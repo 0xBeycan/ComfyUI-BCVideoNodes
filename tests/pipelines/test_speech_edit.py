@@ -61,11 +61,11 @@ def test_paralinguistic_texts_name_exactly_the_selected_lines():
             editx.target_texts(text, lines, positions)
 
 
-def test_the_lines_must_be_in_order_apart_and_inside_the_audio():
-    assert editx.line_spans(speech(ramp(), 10, SPANS)) == SPANS
-    for spans in ([(2, 5), (4, 8)], [(8, 12), (2, 5)], [(2, 21)], [(5, 2)]):
-        with pytest.raises(ValueError, match="must be in order, apart and inside its audio .2.000 s."):
-            editx.line_spans(speech(ramp(), 10, spans))
+@pytest.mark.parametrize("spans", [[(2, 5), (4, 8)], [(8, 12), (2, 5)], [(2, 21)], [(5, 2)]])
+def test_the_lines_must_be_in_order_apart_and_inside_the_audio(recorder, spans):
+    with pytest.raises(ValueError, match="must be in order, apart and inside its audio .2.000 s."):
+        editx.edit_speech(speech(ramp(), 10, spans), config(recorder))
+    assert recorder.calls == []
 
 
 def test_rebuild_keeps_the_pauses_and_moves_the_later_lines():

@@ -37,7 +37,7 @@ voice = Names("voice", {
     "roformer_loaded": Ref("models.mel_roformer.loader", "_loaded"),
     "demucs_unload": Ref("models.demucs.loader", "unload"),
     "demucs_loaded": Ref("models.demucs.loader", "_loaded"),
-    **refs("pipelines.rvc", "RVCConvertConfig", "line_spans", "peak_guard", "mapped"),
+    **refs("pipelines.rvc", "RVCConvertConfig", "peak_guard", "mapped"),
     **seams("pipelines.rvc", "convert_speech"),
     **refs("pipelines.rvc_train", "RVCDatasetConfig", "RVCTrainConfig", "slice_pieces", "normalise_piece",
            "filelist_lines", "complete_pieces", "clip_sources", "load_item", "collate", "train_step", "safe_name",

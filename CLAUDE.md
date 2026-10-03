@@ -158,8 +158,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      selection, audio), video_encode (the codec table, the writer), video_compare (the
                      Video Comparer's side by side), av_types (the AV contract's TypedDicts and type names),
                      av_timing (the AV timing math: the clock, the Wan latent grid, S2V chunks and audio
-                     buckets, the mask rows, interpolation and resampling counts, the stems' lengths;
-                     resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
+                     buckets, the mask rows, interpolation and resampling counts, the stems' lengths, a
+                     speech's line spans; resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
                      one clip, mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
                      silence, a 1-D clip resampled), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
                      script (the script format, the routing table, the voice handle TtsVoice),
