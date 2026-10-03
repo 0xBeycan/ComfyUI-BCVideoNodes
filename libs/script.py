@@ -9,8 +9,8 @@ The tag's fields are optional from the right and may be empty (`[A] text`, `[A|p
 `[|zh-TW|calm] text`); an untagged line and an empty field take the parse's defaults. A
 `[pause:seconds]` marker, on a line of its own or at the end of a spoken line, sets the silence
 after the spoken line before it (several markers add up); without one, the default pause separates
-two lines and nothing follows the last. A marker inside a line's text, or before the first line,
-raises: a line is spoken whole, never split.
+two lines and nothing follows the last. A marker inside a line's text, at the start of a spoken
+line, or before the first line, raises: a line is spoken whole, never split.
 
 A voice (BCV_TTS_VOICE, TtsVoice) is what a voice node hands the speech router: the engine and model
 that speak, the generation settings, and the speaker prompt computed once from the reference. The
@@ -79,6 +79,9 @@ def parse_script(text, default_speaker="A", default_lang="en", default_style="",
                                  f"the speech starts with the first line.")
             explicit[-1] = (explicit[-1] or 0.0) + sum(_seconds(v, number) for v in _PAUSE.findall(line))
             continue
+        if _PAUSE.match(line):
+            raise ValueError(f"script line {number}: a pause starts a spoken line; put it on a line of its own or at "
+                             f"the end of the line it follows.")
         speaker, lang, style, body = default_speaker, default_lang, default_style, line
         tag = _TAG.match(line)
         if tag:

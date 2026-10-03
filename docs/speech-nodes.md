@@ -43,8 +43,9 @@ line and an empty field take the defaults. `lang` is a language code (`zh-TW`,
 `pt-BR`, `tr`, `en`, ...); each engine maps it to its own language names.
 `[pause:seconds]`, on a line of its own or at the end of a spoken line, sets
 the silence after the line before it (several add up); without one, `pause_s`
-separates two lines and nothing follows the last. A pause inside a line, or
-before the first line, raises: a line is spoken whole. Brackets inside the
+separates two lines and nothing follows the last. A pause inside a line, at
+the start of a spoken line, or before the first line, raises: a line is spoken
+whole. Brackets inside the
 text are text (BreezyVoice's readings, `好[:ㄏㄠ3]`).
 
 ## The voice nodes
@@ -65,7 +66,11 @@ voice clone prompt, VoxCPM2's prompt cache), so every line reuses it.
   use it.
 
 The models go through ComfyUI's model management: loading Wan evicts them
-like any other model, and they come back on their next line. They stay
+like any other model, and they come back on their next line. What an engine
+keeps on the GPU besides its weights leaves with them: VoxCPM2's KV caches are
+freed and allocated again, Qwen3-TTS's `cuda_graphs` runtime is dropped (with
+its graphs and static cache) and built again, and BreezyVoice's speech
+tokenizer runs on the CPU (once per voice). They stay
 loaded between runs, one slot per model and load setting, so a graph with
 two engines never reloads either; ComfyUI-BCNodes' full clear drops them.
 Their weights are downloaded from the engines' official Hugging Face
@@ -88,6 +93,11 @@ Chatterbox Multilingual V3 (Resemble AI): 23 languages, 24 kHz.
   padded 100 ms), up to 6 s, with 10 ms fades, for both conditionings. Off:
   the package's raw first 10 s (S3Gen) and 6 s (T3). The pt-BR pack's own
   Space uses the raw prefix.
+- The text is tokenized as each model's Space tokenizes it: V3 with its case
+  kept, NFKD-decomposed (Chinese as Cangjie codes and Russian with stress marks
+  first), the pt-BR pack as written. The pip package lowercases and decomposes
+  every line. Its generate still capitalises a line's first letter, as the
+  pt-BR Space does; the V3 Space keeps it.
 - `watermark` on: Resemble AI's Perth watermark in every line, as the package
   applies it; off: no watermark, the samples as the model makes them (Perth is
   not called; its DummyWatermarker would round them to 5 decimals).
@@ -107,8 +117,8 @@ Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz.
   (with an optional `instruct`, 1.7B only). Base takes no instruction.
 - `runtime`: `transformers` (qwen_tts's generate) or `cuda_graphs`
   (faster-qwen3-tts: the same model with CUDA-graph decoding; CUDA only; it
-  is built again after ComfyUI has moved its weights, since its graphs hold
-  their addresses)
+  is built again after ComfyUI has moved any of its weights, since its graphs
+  hold their addresses)
 - `dtype` bfloat16, `attention` sdpa
 - `temperature` 0.9, `top_k` 50, `top_p` 1.0, `repetition_penalty` 1.05: the
   models' generation_config
@@ -116,7 +126,9 @@ Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz.
   tokens per second of speech (the official default 2048 cuts at 163.84 s), so
   the cap is derived per line: its length at this slowest speaking rate, at
   least 2 s. A line that reaches its cap raises instead of coming out cut;
-  lower `chars_per_second` to raise the cap.
+  lower `chars_per_second` to raise the cap. The `cuda_graphs` runtime also
+  stops where its static cache ends, 2048 tokens with the prompt (163.84 s of
+  speech, less the prompt); a line that reaches that end raises too: split it.
 
 ### VoxCPM2 Voice
 
@@ -131,8 +143,8 @@ VoxCPM2 (OpenBMB): 30 languages read from the text itself, 48 kHz.
 - `control` is written in parentheses before each line, as the README writes it
 - `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len` 4096,
   `normalize` off, `retry_badcase` on (a line whose audio is far too long for
-  its text is spoken again, whole), `optimize` on (torch.compile at load,
-  CUDA only)
+  its text is spoken again, whole, up to `retry_badcase_max_times` 3 times in
+  all, the first included), `optimize` on (torch.compile at load, CUDA only)
 
 ### BreezyVoice Voice
 
@@ -292,10 +304,21 @@ from each package's metadata; they have not been run yet.
 
 | Engine | Install |
 |--------|---------|
-| Chatterbox | `pip install --no-deps chatterbox-tts==0.1.7 resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg pykakasi==2.3.0 librosa soundfile silero-vad` (diffusers and transformers from ComfyUI's environment) |
+| Chatterbox | `pip install --no-deps git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg librosa soundfile silero-vad` (diffusers and transformers from ComfyUI's environment). The package's commit, not the PyPI wheel: both say 0.1.7, but the wheel's T3 ends a line as soon as two speech tokens repeat and keeps the last token's noise; the engine refuses it. Over an installed wheel, add `--force-reinstall` for the git package. |
 | Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate librosa soundfile einops onnxruntime sox`; the `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3`. qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
 | VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect addict wetext simplejson sortedcontainers soundfile librosa pydantic argbind safetensors` |
-| BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml onnxruntime-gpu openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented conformer lightning hydra-core rich omegaconf` |
+| BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml onnxruntime openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented conformer lightning hydra-core rich omegaconf` |
+
+`onnxruntime` and `onnxruntime-gpu` install the same `onnxruntime` module, and
+the one installed last replaces the other's files. Qwen3-TTS only imports it
+(for its 25 Hz tokenizer, which the 12 Hz models do not use) and BreezyVoice
+runs it on the CPU (its speech tokenizer, CAM++ and G2PW), so either package
+serves them. If `onnxruntime-gpu` is already in ComfyUI's environment (other
+packs use it), leave `onnxruntime` out of the commands above: installed over
+it, the CPU package takes the GPU build's place. A `pip install qwen-tts` (or
+`qwen-tts-hf`) without `--no-deps` pulls `onnxruntime` in the same way; to
+repair it, `pip uninstall -y onnxruntime onnxruntime-gpu`, then
+`pip install --no-deps onnxruntime-gpu`.
 
 BreezyVoice runs its checkout's `cosyvoice` package (the model repository's
 `cosyvoice.yaml` builds its modules by their `cosyvoice.*` and `matcha.*`
@@ -317,5 +340,9 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 
 Chatterbox's Chinese tokenizer fetches `Cangjie5_TC.json` itself on first use
 (into the Chatterbox folder). Silero VAD (Chatterbox's `reference_vad`) ships
-its model in its package; G2PW (BreezyVoice's `bopomofo` rare) fetches its own
-model on first use.
+its model in its package. G2PW (BreezyVoice's `bopomofo` rare; the g2pw
+package is Apache-2.0) downloads its model on first use, a 589 MB zip from its
+authors' storage, into `models/tts/breezyvoice/G2PWModel/` (or uses that folder
+of any `tts` extra model path that holds it; the package's own default is a
+folder in ComfyUI's working directory), and its BERT tokenizer
+(`bert-base-chinese`) into the Hugging Face cache.

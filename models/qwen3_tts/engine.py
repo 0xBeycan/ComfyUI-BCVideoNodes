@@ -9,10 +9,15 @@ faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-grap
   is computed once by the voice node and reused for every line.
 - A generate call stops at max_new_tokens, one per 1/12.5 s of speech, with no message; the cap is
   derived per line from its length at the slowest rate the voice speaks (`chars_per_second`), and a
-  line that reaches it raises instead of coming out cut.
-- The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on;
-  once ComfyUI has moved the weights (evicted them for another model) the runtime is built again.
+  line that reaches it raises instead of coming out cut. The faster runtime also stops, silently,
+  where its static cache ends (its max_seq_len, 2048 tokens with the prompt); a line that reaches
+  that end raises too.
+- The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on.
+  A model ComfyUI evicts is dropped at once, with its graphs and its static cache, which ComfyUI
+  neither counts nor moves; one ComfyUI evicted in part (some modules, smallest first, moved out
+  and back) is found at its next line by the weights' addresses. Either is built again.
 """
+import itertools
 import math
 
 import torch
@@ -97,12 +102,16 @@ def _build(model, load):
     loaded = engine.EngineModel(_label(model, load), runtime,
                                 {"talker": talker, "codec": talker.speech_tokenizer.model}, qwen=qwen)
     loaded.extras["placed"] = _placed(loaded)
+    if load["runtime"] == CUDA_GRAPHS:
+        engine.drop_when_evicted(_key(model, load), loaded)
     return loaded
 
 
 def _placed(loaded):
-    """Where the weights are: the address of the first one."""
-    return next(loaded.weights.parameters()).data_ptr()
+    """Where the weights are: the address of every weight and buffer (a partial eviction moves the
+    smallest modules out and back and leaves the first weight where it was)."""
+    weights = loaded.weights
+    return tuple(t.data_ptr() for t in itertools.chain(weights.parameters(), weights.buffers()))
 
 
 def _model(model, load):
@@ -204,4 +213,12 @@ class Qwen3TTSEngine:
             raise ValueError(f"Qwen3-TTS reached its {cap}-token cap ({cap / TOKEN_RATE:.1f} s) on the line "
                              f"{text[:40]!r}, so its end may be cut; lower chars_per_second (the slowest rate the "
                              f"voice speaks) to raise the cap.")
+        if voice["load"]["runtime"] == CUDA_GRAPHS:
+            # the decode stops at the step that would fill the static cache's last place: the cache then holds
+            # max_seq_len - 1 tokens (the prompt and the speech); a line that ended on its own holds fewer
+            graph = runtime.talker_graph
+            if int(graph.static_cache.get_seq_length()) >= graph.max_seq_len - 1:
+                raise ValueError(f"Qwen3-TTS cuda_graphs reached the end of its {graph.max_seq_len}-token sequence (the "
+                                 f"prompt included) on the line {text[:40]!r}, so its end may be cut; split the line in "
+                                 f"the script, or use the transformers runtime.")
         return samples, int(rate)

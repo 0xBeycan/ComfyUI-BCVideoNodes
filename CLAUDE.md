@@ -108,7 +108,9 @@ models/              __init__ (imports the model packages in registration order)
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
                      download), their models under ComfyUI's model management (EngineModel; managed: one
-                     module as its own runtime), the multi-slot cache of everything they build and its unload;
+                     module as its own runtime; on_evict, drop_when_evicted: what a runtime keeps on the
+                     device outside its weights, freed when ComfyUI evicts it), the multi-slot cache of
+                     everything they build and its unload;
                      vad: Silero VAD, an optional engine on the CPU, for Speech Segments and Chatterbox's
                      reference; attention: an attention override scoped to one module's forward, installed by
                      object patch; folders: model folders a loader registers on first use, model_folder also

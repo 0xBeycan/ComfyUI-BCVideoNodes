@@ -130,4 +130,4 @@ def test_a_real_engine_refuses_a_language_before_anything_is_spoken(monkeypatch,
         tts.speak(script, {1: qwen}, "*|* = 1", 48000)
     with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_2: BreezyVoice speaks Taiwanese Mandarin"):
         tts.speak(script, {1: qwen, 2: breezy}, "A|* = 1\nB|* = 2", 48000)
-    assert not fake.named("generate_voice_design") and not fake.named("frontend_zero_shot")
+    assert not fake.named("generate_voice_design") and not fake.named("CosyVoiceModel.inference")

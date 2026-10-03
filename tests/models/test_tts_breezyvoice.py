@@ -1,7 +1,8 @@
 """models/breezyvoice: what the BreezyVoice engine calls in its repository checkout (a fake of
 mtkresearch/BreezyVoice d592c9d: cosyvoice.cli.frontend, cosyvoice.cli.model, hyperpyyaml, g2pw), the
-reference at 16 kHz, a line spoken whole in one call, and the text side ported from its
-single_inference.py, compared with the original functions written out below. Nothing runs a model."""
+speech tokenizer on the CPU, the reference at 16 kHz turned into the model's inputs once per voice, a
+line spoken whole in one call, and the text side ported from its single_inference.py, compared with
+the original functions written out below. Nothing runs a model."""
 import re
 from collections import Counter, defaultdict
 
@@ -114,14 +115,29 @@ def test_the_model_is_built_as_its_script_builds_it(fake):
     assert list(loaded.weights) == ["llm", "flow", "hift"] and loaded.extras["sample_rate"] == 22050
 
 
-def test_the_reference_is_read_at_16_khz_with_its_transcript(fake):
+def test_the_speech_tokenizer_runs_on_the_cpu(fake):
+    # the frontend builds it on CUDA, outside ComfyUI's model management (522 MB and its arena would stay on the
+    # GPU while Wan samples); the voice node is its only user
+    tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference())
+    folder = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice-300M")
+    session = tts._loaded[("breezyvoice", "BreezyVoice-300M")].extras["frontend"].speech_tokenizer_session
+    assert session.path == f"{folder}/speech_tokenizer_v1.onnx" and session.providers == ["CPUExecutionProvider"]
+    assert session.sess_options.graph_optimization_level == "ORT_ENABLE_ALL"
+    assert fake.named("frontend_zero_shot")[0]["speech_tokenizer"] == ["CPUExecutionProvider"]
+
+
+def test_the_reference_is_read_at_16_khz_with_its_transcript_once(fake):
     reference = tts_fakes.reference(seconds=2.0, rate=44100)
     voice = tts.make_voice("breezyvoice", config(bopomofo="off"), reference)
     expected = tts.resample(tts.audio_dict(reference["waveform"].mean(1, keepdim=True), 44100), 16000)["waveform"][0]
-    assert voice["prompt"]["speech_16k"].shape == (1, 32000)
-    torch.testing.assert_close(voice["prompt"]["speech_16k"], expected)
+    (call,) = fake.named("frontend_zero_shot")
+    assert call["prompt_speech_16k"].shape == (1, 32000)
+    torch.testing.assert_close(call["prompt_speech_16k"], expected)
     frontend, utils = frontend_and_utils(fake)
-    assert voice["prompt"]["text"] == original_text_normalize_new(frontend, utils, "在密碼學中，加密是方法。")
+    assert call["prompt_text"] == original_text_normalize_new(frontend, utils, "在密碼學中，加密是方法。")
+    # the voice keeps the reference's model inputs; a line brings its own text
+    assert voice["prompt"]["prompt_text"] == call["prompt_text"] and "text" not in voice["prompt"]
+    assert voice["prompt"]["llm_prompt_speech_token"][1] is call["prompt_speech_16k"]
     assert voice["params"] == {"bopomofo": "off"} and voice["lang"] == "" and voice["load"] == {}
 
 
@@ -129,12 +145,14 @@ def test_a_line_is_spoken_whole_in_one_call(fake):
     voice = tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference())
     text = "今天天氣真好。我們去散步吧！好嗎？"
     samples, rate = tts.tts_engine("breezyvoice").speak(voice, text, "zh-TW", "", 11)
+    tts.tts_engine("breezyvoice").speak(voice, "好", "zh-TW", "", 12)
     frontend, utils = frontend_and_utils(fake)
-    calls = fake.named("frontend_zero_shot")
-    assert len(calls) == 1 and len(fake.named("CosyVoiceModel.inference")) == 1  # the script would make three
-    assert calls[0]["tts_text"] == original_text_normalize_new(frontend, utils, text)
-    assert calls[0]["prompt_text"] == voice["prompt"]["text"] and calls[0]["prompt_speech_16k"] is voice["prompt"]["speech_16k"]
-    assert calls[0]["seed"] == 11 and rate == 22050 and samples.dtype == torch.float32
+    assert len(fake.named("frontend_zero_shot")) == 1  # the voice node's, not one per line
+    calls = fake.named("CosyVoiceModel.inference")
+    assert len(calls) == 2  # the script would make three for the first line
+    assert calls[0]["text"] == original_text_normalize_new(frontend, utils, text) and calls[0]["text_len"] == len(calls[0]["text"])
+    assert {k: calls[0][k] for k in voice["prompt"]} == voice["prompt"]
+    assert [c["seed"] for c in calls] == [11, 12] and rate == 22050 and samples.dtype == torch.float32
 
 
 @pytest.mark.parametrize("lang", ["zh-TW", "zh", "en"])
@@ -168,13 +186,32 @@ def test_bopomofo_rare_annotates_as_the_script_does(fake):
     tables = tts.frontend.read_word_tables(str(fake.checkout / "utils" / "word_utils.py"))
     converter = lambda text: [[fake.readings.get(c) for c in text]]  # noqa: E731
     frontend, utils = frontend_and_utils(fake)
-    assert voice["prompt"]["text"] == original_get_bopomofo_rare(
+    assert voice["prompt"]["prompt_text"] == original_get_bopomofo_rare(
         original_text_normalize_new(frontend, utils, "銀行很長"), converter, Counter(tables.frequency),
         defaultdict(list, tables.readings), tables.always)
-    assert voice["prompt"]["text"] == "銀行[:ㄏㄤ2]很長[:ㄓㄤ3]。"
+    assert voice["prompt"]["prompt_text"] == "銀行[:ㄏㄤ2]很長[:ㄓㄤ3]。"
     tts.tts_engine("breezyvoice").speak(voice, "天氣好", "zh-TW", "", 0)
-    assert fake.named("frontend_zero_shot")[0]["tts_text"] == "天氣好。"  # 好 read other than first, but common
-    assert fake.named("G2PWConverter") == [{}]
+    assert fake.named("CosyVoiceModel.inference")[0]["text"] == "天氣好。"  # 好 read other than first, but common
+    assert len(fake.named("G2PWConverter")) == 1
+
+
+def test_g2pw_keeps_its_model_in_the_tts_models_folder(fake, tmp_path):
+    import os
+
+    import folder_paths
+
+    # not G2PWConverter's default, G2PWModel/ in ComfyUI's working directory: the breezyvoice folder of the tts models
+    tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+    assert fake.named("G2PWConverter") == [{"model_dir": os.path.join(folder_paths.models_dir, "tts", "breezyvoice",
+                                                                      "G2PWModel")}]
+    # a tts folder of the extra model paths that holds it already
+    extra = tmp_path / "extra_tts"
+    (extra / "breezyvoice" / "G2PWModel").mkdir(parents=True)
+    (extra / "breezyvoice" / "G2PWModel" / "version").write_text("2")
+    folder_paths.add_model_folder_path("tts", str(extra))
+    tts.drop(("breezyvoice", "BreezyVoice-300M"))
+    tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+    assert fake.named("G2PWConverter")[1] == {"model_dir": str(extra / "breezyvoice" / "G2PWModel")}
 
 
 @pytest.mark.parametrize("text", ["鱻行長好天", "好[:ㄏㄠ3]行", "行", "ab長", "長[:ㄔㄤ2]"])

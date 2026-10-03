@@ -4,17 +4,18 @@ libraries.
 `install(monkeypatch, tmp_path)` puts stand-ins for every library the TTS engines import into
 sys.modules: chatterbox, perth, silero_vad, librosa, soundfile, safetensors.torch, qwen_tts,
 faster_qwen3_tts, voxcpm, the BreezyVoice checkout's cosyvoice (with its utils/word_utils.py on disk),
-hyperpyyaml, g2pw, and huggingface_hub.snapshot_download; ComfyUI's models folder is moved under tmp_path,
+hyperpyyaml, g2pw, onnxruntime, and huggingface_hub.snapshot_download; ComfyUI's models folder is moved under tmp_path,
 the VRAM make_room and the GPU load are recorded instead of run. Each fake records the calls it gets
 in `fake.calls` as (name, kwargs) with the arguments by name, so a test states which API calls an
 engine makes, with which values. The fakes have the signatures of the sources the engines were
 written from (resemble-ai/chatterbox 5de7a54 and the V3 Space, QwenLM/Qwen3-TTS 022e286,
-faster-qwen3-tts 0.5.3, OpenBMB/VoxCPM f0c787f, mtkresearch/BreezyVoice d592c9d).
+faster-qwen3-tts 0.5.3, voxcpm 2.0.3, mtkresearch/BreezyVoice d592c9d).
 
 Standard library only at module level; torch and numpy are imported inside install().
 """
 import sys
 import types
+import unicodedata
 
 from names import Names, Ref, Seam, refs, seams
 
@@ -79,7 +80,7 @@ def install(monkeypatch, tmp_path):
     import folder_paths
 
     fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, timestamps=[], speakers=["vivian", "ryan"],
-                                 readings={}, downloads=[], rooms=[], loads=[], device=torch.device("cpu"))
+                                 readings={}, downloads=[], rooms=[], loads=[], device=torch.device("cpu"), prefill=60)
 
     def record(name, **kwargs):
         fake.calls.append((name, kwargs))
@@ -194,6 +195,8 @@ def install(monkeypatch, tmp_path):
 
         def generate(self, text, language_id, audio_prompt_path=None, exaggeration=0.5, cfg_weight=0.5,
                      temperature=0.8, repetition_penalty=1.2, min_p=0.05, top_p=1.0):
+            # as generate tokenizes (after its punc_norm, which these texts pass unchanged)
+            self.tokenizer.text_to_tokens(text, language_id=language_id.lower() if language_id else None)
             record("chatterbox.generate", text=text, language_id=language_id, audio_prompt_path=audio_prompt_path,
                    exaggeration=exaggeration, cfg_weight=cfg_weight, temperature=temperature,
                    repetition_penalty=repetition_penalty, min_p=min_p, top_p=top_p, conds=self.conds,
@@ -202,9 +205,34 @@ def install(monkeypatch, tmp_path):
             wav, _ = samples(text, 24000, 960)
             return torch.from_numpy(self.watermarker.apply_watermark(wav, sample_rate=self.sr)).unsqueeze(0)
 
-    def mtl_tokenizer(path):
-        record("MTLTokenizer", path=path)
-        return "tokenizer"
+    class MTLTokenizer:
+        """The package's tokenizer (5de7a54 models/tokenizers/tokenizer.py): encode lowercases and NFKD-decomposes by
+        default, runs its zh (Cangjie), ja, he, ko and ru processing, prepends [lang] and writes the spaces as [SPACE];
+        the ids are the code points of the string it encodes, which "MTLTokenizer.encode" records."""
+
+        def __init__(self, path):
+            record("MTLTokenizer", path=path)
+
+        def cangjie_converter(self, text):
+            return "".join(f"[cj_{c}]" if unicodedata.category(c) == "Lo" else c for c in text)
+
+        def text_to_tokens(self, text, language_id=None, lowercase=True, nfkd_normalize=True):
+            return torch.IntTensor(self.encode(text, language_id, lowercase, nfkd_normalize)).unsqueeze(0)
+
+        def encode(self, txt, language_id=None, lowercase=True, nfkd_normalize=True):
+            txt = txt.lower() if lowercase else txt
+            txt = unicodedata.normalize("NFKD", txt) if nfkd_normalize else txt
+            if language_id == "zh":
+                txt = self.cangjie_converter(txt)
+            elif language_id in ("ja", "he", "ko", "ru"):
+                txt = f"<{language_id} processing:{txt}>"
+            txt = (f"[{language_id.lower()}]{txt}" if language_id else txt).replace(" ", "[SPACE]")
+            record("MTLTokenizer.encode", text=txt)
+            return [ord(c) for c in txt]
+
+    def add_russian_stress(text):
+        record("add_russian_stress", text=text)
+        return text.replace("о", "о\u0301")
 
     chatterbox_modules = {
         "chatterbox": module("chatterbox"),
@@ -213,7 +241,9 @@ def install(monkeypatch, tmp_path):
         "chatterbox.models.t3": module("chatterbox.models.t3", T3=lambda config: Weights("t3")),
         "chatterbox.models.t3.modules": module("chatterbox.models.t3.modules"),
         "chatterbox.models.t3.modules.t3_config": module("chatterbox.models.t3.modules.t3_config", T3Config=T3Config),
-        "chatterbox.models.tokenizers": module("chatterbox.models.tokenizers", MTLTokenizer=mtl_tokenizer),
+        "chatterbox.models.tokenizers": module("chatterbox.models.tokenizers", MTLTokenizer=MTLTokenizer),
+        "chatterbox.models.tokenizers.tokenizer": module("chatterbox.models.tokenizers.tokenizer",
+                                                         MTLTokenizer=MTLTokenizer, add_russian_stress=add_russian_stress),
         "chatterbox.models.voice_encoder": module("chatterbox.models.voice_encoder", VoiceEncoder=lambda: Weights("ve")),
         "chatterbox.mtl_tts": module("chatterbox.mtl_tts", ChatterboxMultilingualTTS=ChatterboxMultilingualTTS,
                                      Conditionals=Conditionals),
@@ -277,17 +307,39 @@ def install(monkeypatch, tmp_path):
             return self._speak("generate_custom_voice", text, speaker=speaker, language=language, instruct=instruct,
                                **kwargs)
 
+    class StaticCache:
+        """transformers' StaticCache as the talker graph fills it: get_seq_length is the tokens cached."""
+
+        def __init__(self):
+            self.length = 0
+
+        def get_seq_length(self, layer_idx=0):
+            return torch.tensor(self.length)
+
     class FasterQwen3TTS(Qwen3TTSModel):
-        def __init__(self, path, kwargs):
+        def __init__(self, path, kwargs, max_seq_len):
             super().__init__(path, kwargs)
             self.model = Qwen3TTSModel(path, kwargs)
+            self.talker_graph = types.SimpleNamespace(max_seq_len=max_seq_len, static_cache=StaticCache())
 
         @classmethod
         def from_pretrained(cls, model_name, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa",
                             max_seq_len=2048, **kwargs):
             record("FasterQwen3TTS.from_pretrained", path=model_name, device=device, dtype=dtype,
                    attn_implementation=attn_implementation)
-            return cls(model_name, {})
+            return cls(model_name, {}, max_seq_len)
+
+        def _speak(self, name, text, **kwargs):
+            """fast_generate's decode loop: the prompt (fake.prefill tokens) in the static cache, then one token
+            per codec frame up to EOS; where the cache ends (max_seq_len - 1 tokens cached) it stops without a
+            word, the frames so far its audio."""
+            wavs, rate = super()._speak(name, text, **kwargs)
+            room = self.talker_graph.max_seq_len - fake.prefill  # the frames it can make
+            frames = len(wavs[0]) // 1920
+            if frames >= room:
+                wavs = [wavs[0][:room * 1920]]
+            self.talker_graph.static_cache.length = min(fake.prefill + frames, self.talker_graph.max_seq_len - 1)
+            return wavs, rate
 
     qwen_modules = {
         "qwen_tts": module("qwen_tts", Qwen3TTSModel=Qwen3TTSModel),
@@ -295,12 +347,21 @@ def install(monkeypatch, tmp_path):
     }
 
     # --- VoxCPM2 (voxcpm.VoxCPM, VoxCPM2Model) ---------------------------------------------------------
+    class StaticKVCache:
+        """minicpm4's StaticKVCache: a plain tensor, [2, layers, batch, kv heads, max length, head dim]."""
+
+        def __init__(self, layers):
+            self.kv_cache = torch.zeros(2, layers, 1, 2, 16, 4, dtype=torch.bfloat16)
+
     class VoxCPM2Model(torch.nn.Module):
         sample_rate = 48000
 
-        def __init__(self):
+        def __init__(self, device):
             super().__init__()
+            self.device = device
             self.layer = torch.nn.Linear(2, 2, bias=False)
+            self.base_lm = types.SimpleNamespace(kv_cache=StaticKVCache(28))
+            self.residual_lm = types.SimpleNamespace(kv_cache=StaticKVCache(8))
 
         def build_prompt_cache(self, prompt_text=None, prompt_wav_path=None, reference_wav_path=None,
                                trim_silence_vad=False):
@@ -313,24 +374,25 @@ def install(monkeypatch, tmp_path):
         def generate_with_prompt_cache(self, target_text, prompt_cache, min_len=2, max_len=2000,
                                        inference_timesteps=10, cfg_value=2.0, retry_badcase=False,
                                        retry_badcase_max_times=3, retry_badcase_ratio_threshold=6.0,
-                                       streaming_prefix_len=4, seed=None):
+                                       streaming_prefix_len=4):
+            # 2.0.3 takes no seed (only the unreleased git f0c787f does): the generators' state is what seeds it
             record("generate_with_prompt_cache", target_text=target_text, prompt_cache=prompt_cache, min_len=min_len,
                    max_len=max_len, inference_timesteps=inference_timesteps, cfg_value=cfg_value,
                    retry_badcase=retry_badcase, retry_badcase_max_times=retry_badcase_max_times,
-                   retry_badcase_ratio_threshold=retry_badcase_ratio_threshold, seed=seed)
+                   retry_badcase_ratio_threshold=retry_badcase_ratio_threshold, seed=torch.initial_seed())
             wav, _ = samples(target_text, 48000, 2000)
             return torch.from_numpy(wav).unsqueeze(0), None, None
 
     class VoxCPM:
-        def __init__(self):
-            self.tts_model = VoxCPM2Model()
+        def __init__(self, device):
+            self.tts_model = VoxCPM2Model(device)
 
         @classmethod
         def from_pretrained(cls, hf_model_id="openbmb/VoxCPM2", load_denoiser=True, optimize=True, device=None,
                             **kwargs):
             record("VoxCPM.from_pretrained", hf_model_id=hf_model_id, load_denoiser=load_denoiser, optimize=optimize,
                    device=device)
-            return cls()
+            return cls(device)
 
     class TextNormalizer:
         def normalize(self, text):
@@ -360,20 +422,47 @@ def install(monkeypatch, tmp_path):
         def normalize(self, text):
             return text + self.mark
 
+    class InferenceSession:
+        def __init__(self, path, sess_options=None, providers=None):
+            record("onnxruntime.InferenceSession", path=path, sess_options=sess_options, providers=providers)
+            self.path, self.sess_options, self.providers = path, sess_options, providers
+
+    class SessionOptions:
+        graph_optimization_level = None
+
+    onnxruntime = module("onnxruntime", InferenceSession=InferenceSession, SessionOptions=SessionOptions,
+                         GraphOptimizationLevel=types.SimpleNamespace(ORT_ENABLE_ALL="ORT_ENABLE_ALL"))
+
     class CosyVoiceFrontEnd:
+        """cosyvoice/cli/frontend.py: both ONNX sessions built in __init__, the speech tokenizer's on CUDA when
+        torch sees it; frontend_zero_shot's inputs, the text tokens being the texts themselves here."""
+
         def __init__(self, get_tokenizer, feat_extractor, model_dir, campplus_model, speech_tokenizer_model,
                      spk2info="", instruct=False, allowed_special="all"):
             record("CosyVoiceFrontEnd", model_dir=model_dir, campplus_model=campplus_model,
                    speech_tokenizer_model=speech_tokenizer_model, spk2info=spk2info, instruct=instruct,
                    allowed_special=allowed_special)
+            self.campplus_session = InferenceSession(campplus_model, providers=["CPUExecutionProvider"])
+            self.speech_tokenizer_session = InferenceSession(speech_tokenizer_model, providers=["CUDAExecutionProvider"])
             self.use_ttsfrd = False
             self.zh_tn_model, self.en_tn_model = Normalizer("。"), Normalizer("")
             self.inflect_parser = "inflect"
 
+        def _extract_text_token(self, text):
+            record("_extract_text_token", text=text)
+            return text, len(text)
+
         def frontend_zero_shot(self, tts_text, prompt_text, prompt_speech_16k):
             record("frontend_zero_shot", tts_text=tts_text, prompt_text=prompt_text, prompt_speech_16k=prompt_speech_16k,
-                   seed=torch.initial_seed())
-            return {"text": tts_text}
+                   speech_tokenizer=self.speech_tokenizer_session.providers)
+            text, text_len = self._extract_text_token(tts_text)
+            prompt, prompt_len = self._extract_text_token(prompt_text)
+            tokens = ("speech tokens", prompt_speech_16k)
+            return {"text": text, "text_len": text_len, "prompt_text": prompt, "prompt_text_len": prompt_len,
+                    "llm_prompt_speech_token": tokens, "llm_prompt_speech_token_len": 2,
+                    "flow_prompt_speech_token": tokens, "flow_prompt_speech_token_len": 2,
+                    "prompt_speech_feat": ("mel", prompt_speech_16k), "prompt_speech_feat_len": 3,
+                    "llm_embedding": "embedding", "flow_embedding": "embedding"}
 
     class CosyVoiceModel:
         def __init__(self, llm, flow, hift):
@@ -383,7 +472,7 @@ def install(monkeypatch, tmp_path):
             record("CosyVoiceModel.load", llm_model=llm_model, flow_model=flow_model, hift_model=hift_model)
 
         def inference(self, **model_input):
-            record("CosyVoiceModel.inference", **model_input)
+            record("CosyVoiceModel.inference", seed=torch.initial_seed(), **model_input)
             wav, _ = samples(model_input["text"], 22050, 900)
             return {"tts_speech": torch.from_numpy(wav).unsqueeze(0)}
 
@@ -401,8 +490,8 @@ def install(monkeypatch, tmp_path):
         return {"llm": Weights("llm"), "flow": Weights("flow"), "hift": Weights("hift"), "get_tokenizer": "tokenizer",
                 "feat_extractor": "mel", "allowed_special": "all", "sample_rate": 22050}
 
-    def g2pw_converter():
-        record("G2PWConverter")
+    def g2pw_converter(model_dir="G2PWModel/"):
+        record("G2PWConverter", model_dir=model_dir)
         return lambda text: [[fake.readings.get(char) for char in text]]
 
     breezy_modules = {
@@ -414,6 +503,7 @@ def install(monkeypatch, tmp_path):
         "cosyvoice.utils.frontend_utils": frontend_utils,
         "hyperpyyaml": module("hyperpyyaml", load_hyperpyyaml=load_hyperpyyaml),
         "g2pw": module("g2pw", G2PWConverter=g2pw_converter),
+        "onnxruntime": onnxruntime,
     }
 
     for name, mod in {**chatterbox_modules, **qwen_modules, **vox_modules, **breezy_modules}.items():

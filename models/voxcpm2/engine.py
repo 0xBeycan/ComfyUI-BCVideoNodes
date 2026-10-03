@@ -13,9 +13,16 @@ The reference is encoded once by the voice node (VoxCPM2Model.build_prompt_cache
 from a file at its own rate and resamples it as the package does) and the cache is reused for every
 line (generate_with_prompt_cache). The text is cleaned as VoxCPM.generate cleans it: line breaks
 and runs of white space become one space, and the package's text normaliser runs when `normalize`
-is on.
+is on. The released package (INSTALL) takes no seed: the generators are seeded before each line, as
+for the other engines, and a retried line draws on from there.
+
+The model's two static KV caches (8192 tokens each, about 300 MB in bfloat16) are plain tensors,
+which neither ComfyUI nor Module.to moves: when ComfyUI evicts the model their memory is freed with
+the weights, and they are allocated again when it is loaded back (every generate refills them).
 """
 import re
+
+import torch
 
 from ...libs import log
 from ...libs.optional import missing_package
@@ -44,13 +51,34 @@ def _build(load):
         raise missing_package("VoxCPM2 (voxcpm)", INSTALL, error) from error
     folder = engine.fetch(ENGINE, REPO, FILES)
     device = engine.make_room(engine.files_bytes(folder, FILES))
-    vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"], device=str(device))
-    return engine.EngineModel(f"VoxCPM2 (optimize {load['optimize']})", vox, {"model": vox.tts_model})
+    # "cuda", not "cuda:0": optimize() compiles only on a device named exactly "cuda" (anything else prints a
+    # warning and runs uncompiled); ComfyUI's CUDA device is always the current one, which "cuda" names
+    name = "cuda" if device.type == "cuda" else str(device)
+    vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"], device=name)
+    loaded = engine.EngineModel(f"VoxCPM2 (optimize {load['optimize']})", vox, {"model": vox.tts_model})
+    model = vox.tts_model
+    loaded.on_evict(lambda: _free_kv_caches(model))
+    return loaded
+
+
+def _kv_caches(model):
+    """The model's static KV caches (minicpm4 StaticKVCache, the tensor in its `kv_cache`)."""
+    return model.base_lm.kv_cache, model.residual_lm.kv_cache
+
+
+def _free_kv_caches(model):
+    """Frees the caches' memory (ComfyUI evicted the model), keeping their shape and dtype (meta)."""
+    for cache in _kv_caches(model):
+        cache.kv_cache = cache.kv_cache.to("meta")
 
 
 def _model(load):
     loaded = engine.loaded(_key(load), f"VoxCPM2 (optimize {load['optimize']})", lambda: _build(load))
-    return loaded, loaded.load()
+    vox = loaded.load()
+    for cache in _kv_caches(vox.tts_model):
+        if cache.kv_cache.is_meta:
+            cache.kv_cache = torch.zeros_like(cache.kv_cache, device=vox.tts_model.device)
+    return loaded, vox
 
 
 def clean_text(text):
@@ -125,9 +153,10 @@ class VoxCPM2Engine:
 
                 loaded.extras["normalizer"] = TextNormalizer()
             text = loaded.extras["normalizer"].normalize(text)
+        engine.seed_everything(seed)
         wav, _, _ = vox.tts_model.generate_with_prompt_cache(
             target_text=text, prompt_cache=voice["prompt"], min_len=p["min_len"], max_len=p["max_len"],
             inference_timesteps=p["inference_timesteps"], cfg_value=p["cfg_value"], retry_badcase=p["retry_badcase"],
             retry_badcase_max_times=p["retry_badcase_max_times"],
-            retry_badcase_ratio_threshold=p["retry_badcase_ratio_threshold"], seed=seed)
+            retry_badcase_ratio_threshold=p["retry_badcase_ratio_threshold"])
         return engine.output_samples(wav), int(vox.tts_model.sample_rate)
