@@ -22,6 +22,7 @@ import os
 import torch
 
 from ...libs import log
+from ...libs.optional import missing_package
 from ...libs.script import primary_language
 from ..common import engine, vad
 from .reference import prepare_reference, speech_intervals
@@ -60,7 +61,7 @@ def _imports():
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS, Conditionals
         from safetensors.torch import load_file
     except ImportError as error:
-        raise engine.missing_engine("Chatterbox", INSTALL, error) from error
+        raise missing_package("Chatterbox", INSTALL, error) from error
     if perth.PerthImplicitWatermarker is None:
         # perth's __init__ sets it to None when its own imports fail
         raise ImportError("resemble-perth is installed but its watermarker failed to import; reinstall it with "

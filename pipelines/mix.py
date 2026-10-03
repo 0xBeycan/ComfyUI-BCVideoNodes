@@ -19,7 +19,7 @@ import torch
 from ..libs import log
 from ..libs.audio import audio_dict, check_clip, resample
 from ..libs.config_widgets import choice, number, widget
-from ..models.common.engine import missing_engine
+from ..libs.optional import missing_package
 
 # the other stems a mix takes, besides the speech
 STEMS = 4
@@ -162,8 +162,8 @@ def integrated_loudness(waveform, rate):
     try:
         import pyloudnorm
     except ImportError as error:
-        raise missing_engine("pyloudnorm (Audio Mix's normalize_loudness, ITU-R BS.1770)",
-                             f"{PYLOUDNORM_INSTALL}, or turn normalize_loudness off", error) from error
+        raise missing_package("pyloudnorm (Audio Mix's normalize_loudness, ITU-R BS.1770)",
+                              f"{PYLOUDNORM_INSTALL}, or turn normalize_loudness off", error) from error
     if waveform.shape[-1] < LOUDNESS_BLOCK_S * rate:
         raise ValueError(f"The mix is {waveform.shape[-1] / rate:.3f} s long: its loudness needs at least "
                          f"{LOUDNESS_BLOCK_S} s. Turn normalize_loudness off.")

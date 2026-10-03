@@ -2,13 +2,14 @@
 (pipelines/speech_qa.py) and Chatterbox's reference preparation (models/chatterbox/engine.py).
 
 `silero-vad` is an optional engine, imported on first use: a missing package raises with its install
-command (engine.missing_engine) and never breaks the pack's import. The package ships its model
+command (libs/optional.missing_package) and never breaks the pack's import. The package ships its model
 (silero_vad.jit), so nothing is downloaded. The model runs on the CPU, as Silero runs it (a 2 MB
 TorchScript model, under a millisecond per 32 ms window), so ComfyUI's model management never holds
 it; it is built once and kept in the engines' cache until the full clear (engine.unload).
 """
 import torch
 
+from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes
 from . import engine
 
@@ -31,7 +32,7 @@ class SileroVad:
 
             self.model = load_silero_vad()
         except ImportError as error:
-            raise engine.missing_engine("Silero VAD (silero-vad)", INSTALL, error) from error
+            raise missing_package("Silero VAD (silero-vad)", INSTALL, error) from error
         finally:
             torch.set_num_threads(threads)
         self.get_speech_timestamps = get_speech_timestamps

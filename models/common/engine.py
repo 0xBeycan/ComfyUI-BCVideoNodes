@@ -3,8 +3,8 @@ models/{chatterbox,qwen3_tts,voxcpm2,breezyvoice}/, the ASR engines of models/as
 vad.py).
 
 - An engine library is imported inside the function that uses it, never at module level, so a
-  missing engine never breaks the pack's import; it raises missing_engine's ImportError, which names
-  the install command, when a node needs it.
+  missing engine never breaks the pack's import; it raises libs/optional.missing_package's
+  ImportError, which names the install command, when a node needs it.
 - Its weights come from the engine's official Hugging Face repository into a folder of ComfyUI's
   models/<folder>/ on first use (repo_folder): only the files the engine reads, and a folder that
   already holds them is used as it is, so a run without network works once the files are in place.
@@ -25,21 +25,15 @@ import torch
 
 from ...libs import log
 from ...libs.audio import check_clip, mono
+from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes
 from . import wrapper
+from .folders import model_folder
 
 # the models folder the TTS engines' weights go into: ComfyUI/models/tts/<engine>/<owner>--<name>/
 TTS_FOLDER = "tts"
 
 _loaded = {}
-
-
-def missing_engine(name, install, error):
-    """The ImportError a node raises when the engine library `name` is not installed: the install
-    command `install` and the import that failed (`error`)."""
-    return ImportError(f"{name} is not installed in ComfyUI's Python ({error}). Install it with: {install} "
-                       f"(docs/speech-nodes.md and docs/audio-mix-and-qa.md list every engine's packages; engines go "
-                       f"in with --no-deps, their torch pins would replace ComfyUI's torch).")
 
 
 def repo_folder(folder, path, repo, files, patterns=None):
@@ -50,7 +44,7 @@ def repo_folder(folder, path, repo, files, patterns=None):
     previous run stopped), and every file of `files` must be there after."""
     import folder_paths
 
-    folder_paths.add_model_folder_path(folder, os.path.join(folder_paths.models_dir, folder))
+    model_folder(folder)
     roots = folder_paths.get_folder_paths(folder)
     for root in roots:
         local = os.path.join(root, path)
@@ -62,8 +56,8 @@ def repo_folder(folder, path, repo, files, patterns=None):
     try:
         from huggingface_hub import snapshot_download
     except ImportError as error:
-        raise missing_engine("huggingface_hub", f"pip install --no-deps huggingface_hub, or put {repo}'s files into "
-                                                f"{local} by hand", error) from error
+        raise missing_package("huggingface_hub", f"pip install --no-deps huggingface_hub, or put {repo}'s files into "
+                                                 f"{local} by hand", error) from error
     with log.step(f"downloading {', '.join(wanted)} of {repo} into {local}"):
         snapshot_download(repo_id=repo, local_dir=local, allow_patterns=wanted)
     missing = [name for name in files if not os.path.isfile(os.path.join(local, name))]
@@ -166,7 +160,7 @@ def wav_file(samples, sample_rate):
     try:
         import soundfile
     except ImportError as error:
-        raise missing_engine("soundfile", "pip install --no-deps soundfile", error) from error
+        raise missing_package("soundfile", "pip install --no-deps soundfile", error) from error
     with tempfile.TemporaryDirectory(prefix="bcv_tts_") as folder:
         path = os.path.join(folder, "reference.wav")
         soundfile.write(path, np.ascontiguousarray(samples, dtype=np.float32), sample_rate, subtype="FLOAT")

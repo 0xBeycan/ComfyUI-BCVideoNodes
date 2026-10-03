@@ -28,13 +28,14 @@ import json
 import os
 import random
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import torch
 
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, mono, resample
+from ..libs.config_widgets import choice, number, widget
 from ..libs.optional import missing_package
 from ..models.rvc.convert import F0_METHODS, INTERPOLATE, UNVOICED, WINDOW, coarse_f0, fill_unvoiced
 from ..models.rvc.training import CONFIGS, RATE_TAGS
@@ -56,20 +57,20 @@ LATEST_G, LATEST_D = "G_latest.pth", "D_latest.pth"
 
 @dataclass
 class RVCDatasetConfig:
-    sample_rate: str = field(default="40k", metadata={"choices": tuple(CONFIGS), "tooltip": "The voice model's rate: 40k (the default, upstream's) or 32k / 48k. Train at or below the rate of the source audio: a 24 kHz TTS has nothing above 12 kHz for a 48k model to learn."})
-    f0_method: str = field(default="rmvpe", metadata={"choices": F0_METHODS, "tooltip": "How the pitch of the training audio is measured: rmvpe (upstream's default), harvest (pyworld) or pm (praat-parselmouth)."})
-    slice_seconds: float = field(default=3.7, metadata={"min": 1.5, "max": 10.0, "step": 0.1, "tooltip": "The length of the training pieces, 0.3 s apart (upstream's 3.7; 3.0 on small GPUs)."})
-    unvoiced_f0: str = field(default=INTERPOLATE, metadata={"choices": UNVOICED, "tooltip": "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07); a piece with no voiced frame is dropped. zero: left at 0, as RVC up to 2.2 and the pretrained_v2 base. Convert with the same setting."})
+    sample_rate: str = choice("40k", tuple(CONFIGS), "The voice model's rate: 40k (the default, upstream's) or 32k / 48k. Train at or below the rate of the source audio: a 24 kHz TTS has nothing above 12 kHz for a 48k model to learn.")
+    f0_method: str = choice("rmvpe", F0_METHODS, "How the pitch of the training audio is measured: rmvpe (upstream's default), harvest (pyworld) or pm (praat-parselmouth).")
+    slice_seconds: float = number(3.7, 1.5, 10.0, 0.1, "The length of the training pieces, 0.3 s apart (upstream's 3.7; 3.0 on small GPUs).")
+    unvoiced_f0: str = choice(INTERPOLATE, UNVOICED, "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07); a piece with no voiced frame is dropped. zero: left at 0, as RVC up to 2.2 and the pretrained_v2 base. Convert with the same setting.")
 
 
 @dataclass
 class RVCTrainConfig:
-    epochs: int = field(default=300, metadata={"min": 1, "max": 10000, "step": 1, "tooltip": "Training epochs. 200-300 for a clean 30-50 min corpus; pick the checkpoint by listening and speaker similarity, not by loss."})
-    batch_size: int = field(default=8, metadata={"min": 1, "max": 64, "step": 1, "tooltip": "Pieces per step."})
-    save_every: int = field(default=25, metadata={"min": 1, "max": 1000, "step": 1, "tooltip": "Every this many epochs the voice is saved as models/rvc/<name>/<name>_e<epoch>_s<step>.pth, and the training checkpoints are written for resume."})
-    cache_in_gpu: bool = field(default=True, metadata={"tooltip": "Keep the whole dataset on the GPU (about 2 GB for 40 min at 40k): no data loading between steps."})
-    fp16: bool = field(default=True, metadata={"tooltip": "Mixed precision (fp16 autocast with a gradient scaler) on CUDA, as upstream on fp16 GPUs. Ignored on other devices."})
-    resume: bool = field(default=True, metadata={"tooltip": "Continue from the experiment's last checkpoint when there is one; off starts again from the pretrained base."})
+    epochs: int = number(300, 1, 10000, 1, "Training epochs. 200-300 for a clean 30-50 min corpus; pick the checkpoint by listening and speaker similarity, not by loss.")
+    batch_size: int = number(8, 1, 64, 1, "Pieces per step.")
+    save_every: int = number(25, 1, 1000, 1, "Every this many epochs the voice is saved as models/rvc/<name>/<name>_e<epoch>_s<step>.pth, and the training checkpoints are written for resume.")
+    cache_in_gpu: bool = widget(True, "Keep the whole dataset on the GPU (about 2 GB for 40 min at 40k): no data loading between steps.")
+    fp16: bool = widget(True, "Mixed precision (fp16 autocast with a gradient scaler) on CUDA, as upstream on fp16 GPUs. Ignored on other devices.")
+    resume: bool = widget(True, "Continue from the experiment's last checkpoint when there is one; off starts again from the pretrained base.")
 
 
 # --- dataset -------------------------------------------------------------------------------------
@@ -338,7 +339,7 @@ def build_index(dataset):
     try:
         import faiss
     except ImportError as error:
-        raise missing_package("faiss-cpu", "the RVC index") from error
+        raise missing_package("faiss-cpu (the RVC index)", "python -m pip install faiss-cpu", error) from error
     folder = os.path.join(dataset["folder"], DIRS[4])
     arrays = [np.load(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.endswith(".npy")]
     big = shuffled_features(arrays, CONFIGS[RATE_TAGS[dataset["sample_rate"]]]["train"]["seed"])
@@ -346,7 +347,8 @@ def build_index(dataset):
         try:
             from sklearn.cluster import MiniBatchKMeans
         except ImportError as error:
-            raise missing_package("scikit-learn", f"an RVC index over more than {KMEANS_ABOVE} feature rows") from error
+            raise missing_package(f"scikit-learn (an RVC index over more than {KMEANS_ABOVE} feature rows)",
+                                  "python -m pip install scikit-learn", error) from error
         big = MiniBatchKMeans(n_clusters=KMEANS_CENTERS, verbose=False, batch_size=256 * (os.cpu_count() or 1),
                               compute_labels=False, init="random").fit(big).cluster_centers_
     big = np.ascontiguousarray(big, dtype=np.float32)

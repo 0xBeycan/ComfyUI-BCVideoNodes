@@ -19,6 +19,7 @@ import torch
 
 from ...libs import log
 from ...libs.audio import resample_samples
+from ...libs.optional import missing_package
 from ...libs.script import primary_language
 from ..common import engine
 from .frontend import annotate_rare, normalize, read_word_tables
@@ -48,7 +49,7 @@ def _imports():
         from cosyvoice.utils import frontend_utils
         from hyperpyyaml import load_hyperpyyaml
     except ImportError as error:
-        raise engine.missing_engine("BreezyVoice (its repository's cosyvoice package)", INSTALL, error) from error
+        raise missing_package("BreezyVoice (its repository's cosyvoice package)", INSTALL, error) from error
     root = os.path.dirname(os.path.dirname(os.path.abspath(cosyvoice.__file__)))
     if not os.path.isfile(os.path.join(root, "utils", "word_utils.py")):
         raise ImportError(f"The cosyvoice package Python imports ({root}) is not BreezyVoice's checkout (no "
@@ -88,7 +89,7 @@ def _text(loaded, text, bopomofo):
             try:
                 from g2pw import G2PWConverter
             except ImportError as error:
-                raise engine.missing_engine("g2pw (BreezyVoice's bopomofo rare)", "pip install --no-deps g2pw",
+                raise missing_package("g2pw (BreezyVoice's bopomofo rare)", "pip install --no-deps g2pw",
                                             error) from error
             extras["tables"] = read_word_tables(extras["word_utils"])
             extras["g2pw"] = G2PWConverter()

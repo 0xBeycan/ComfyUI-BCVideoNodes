@@ -18,6 +18,7 @@ is on.
 import re
 
 from ...libs import log
+from ...libs.optional import missing_package
 from ...libs.script import join_style
 from ..common import engine
 
@@ -40,7 +41,7 @@ def _build(load):
     try:
         from voxcpm import VoxCPM
     except ImportError as error:
-        raise engine.missing_engine("VoxCPM2 (voxcpm)", INSTALL, error) from error
+        raise missing_package("VoxCPM2 (voxcpm)", INSTALL, error) from error
     folder = engine.fetch(ENGINE, REPO, FILES)
     device = engine.make_room(engine.files_bytes(folder, FILES))
     vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"], device=str(device))

@@ -100,12 +100,12 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
-                     download), their models under ComfyUI's model management (EngineModel), the missing-engine
-                     error, the multi-slot cache of everything they build and its unload; vad: Silero VAD, an
-                     optional engine on the CPU, for Speech Segments and Chatterbox's reference; attention: an
-                     attention override scoped to one module's forward, installed by object patch; folders: model
-                     folders a loader registers on first use), vitpose/, yolo/, sapiens2/ (net, wrapper, decode,
-                     keypoints),
+                     download), their models under ComfyUI's model management (EngineModel), the multi-slot
+                     cache of everything they build and its unload; vad: Silero VAD, an optional engine on the
+                     CPU, for Speech Segments and Chatterbox's reference; attention: an attention override scoped
+                     to one module's forward, installed by object patch; folders: model folders a loader
+                     registers on first use, model_folder also repo_folder's), vitpose/, yolo/, sapiens2/ (net,
+                     wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
                      postprocess), wan_animate/, wan_animate2/, scail2/, asr/ (engine: the ASR interface,
                      Transcript, managed: a transformers model as an EngineModel, weights_dir; qwen3_asr; whisper:
@@ -153,7 +153,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      silence, a 1-D clip resampled), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
                      script (the script format, the routing table, the voice handle TtsVoice),
                      voice_types (BCV_RVC_MODEL, BCV_RVC_DATASET), mel (librosa's mel banks written out),
-                     optional (the error of a missing optional engine),
+                     optional (missing_package: the one error of a missing optional library),
                      pose_utils/ (vendored, with its LICENSE)
 web/js/              player.js (the player the previews share), load_video.js, save_video.js, video_comparer.js,
                      get_video_info.js (the output groups' colours and dividers)
@@ -399,7 +399,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   hyperpyyaml, g2pw; huggingface_hub for their weights) are imported inside the function that runs
   them, never at module level; their top-level names are in the gate's `HEAVY`; a missing one
   raises at run time with its install command (`pip install --no-deps ...`: their other
-  dependencies come with ComfyUI; through `models/common/engine.missing_engine`)
+  dependencies come with ComfyUI; through `libs/optional.missing_package`)
   and never breaks the pack's import. Their tests put fake modules into `sys.modules`, never
   `importorskip`.
 - Step-Audio-EditX is never imported into ComfyUI's process: its dependencies cannot share ComfyUI's

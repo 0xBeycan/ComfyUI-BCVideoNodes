@@ -110,4 +110,4 @@ def test_the_missing_engine_message():
     error = tts.missing_engine("Thing", "pip install --no-deps thing==1", ModuleNotFoundError("No module named 'thing'"))
     assert isinstance(error, ImportError)
     assert "pip install --no-deps thing==1" in str(error) and "No module named 'thing'" in str(error)
-    assert "docs/speech-nodes.md" in str(error)
+    assert str(error).startswith("Thing is not installed in ComfyUI's Python")
