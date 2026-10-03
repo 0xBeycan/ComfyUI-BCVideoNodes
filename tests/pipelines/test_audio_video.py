@@ -211,7 +211,7 @@ def test_start_from_ref_puts_the_image_in_the_last_6_motion_frames():
 
 
 def cond():
-    return [[torch.zeros(1, 4, 8), {"pooled_output": None, "context_latents": ["bernini"]}]]
+    return [[torch.zeros(1, 4, 8), {"pooled_output": None}]]
 
 
 def prepared(the_plan, **kwargs):
@@ -231,7 +231,7 @@ def test_each_chunk_reads_its_place_in_the_clip(nodes_wan):
         start, count = chunk["start_latent"], chunk["latent_count"]
         assert torch.equal(values["audio_embed"], clip["buckets"][..., 4 * start:4 * (start + count)])
         assert not negative[0][1]["audio_embed"].any() and negative[0][1]["audio_embed"].shape == values["audio_embed"].shape
-        assert values["reference_latents"] == [clip["reference"]] and values["context_latents"] == ["bernini"]
+        assert values["reference_latents"] == [clip["reference"]]
         # pose latent q shows the frames of global latent start + q: its last frame is 4 (start + q)
         pose_frames = (values["control_video"][0, 0, :, 0, 0] * 1000).round().long().tolist()
         assert pose_frames == [4 * (start + q) for q in range(count)]
@@ -242,6 +242,40 @@ def test_each_chunk_reads_its_place_in_the_clip(nodes_wan):
             assert torch.equal(values["reference_motion"], concatenated[:, :, -19:])
         part = torch.full_like(latent["samples"], float(index + 1))
         concatenated = part if concatenated is None else torch.cat((concatenated, part), dim=2)
+
+
+def bernini(*streams):
+    """A conditioning as BerniniConditioning leaves it: its context latents in the options."""
+    return [[torch.zeros(1, 4, 8), {"pooled_output": None, s2v.CONTEXT_LATENTS: list(streams)}]]
+
+
+def test_bernini_s_source_video_follows_the_chunk(nodes_wan):
+    """A context stream of a latent per plan latent (the source video) is cut to each chunk's latents,
+    as core cuts it to a context window; a one-latent stream (a reference image) stays whole; on the
+    positive and the negative alike."""
+    the_plan = plan_of(5, 3, 4)
+    source = torch.arange(12, dtype=torch.float32)[None, None, :, None, None].expand(1, 16, 12, 8, 8)
+    image = torch.rand(1, 16, 1, 6, 10)
+    clip = prepared(the_plan)
+    concatenated = torch.zeros(1, 16, 12, 8, 8)
+    for index, chunk in enumerate(the_plan["chunks"]):
+        start, count = chunk["start_latent"], chunk["latent_count"]
+        positive, negative, _ = s2v.chunk_conditioning(clip, index, bernini(source, image), bernini(source, image), FrameVAE(),
+                                                       concatenated[:, :, :start] if index else None)
+        for conditioning in (positive, negative):
+            window, whole = conditioning[0][1][s2v.CONTEXT_LATENTS]
+            assert window[0, 0, :, 0, 0].tolist() == list(range(start, start + count))
+            assert whole is image
+
+
+def test_a_context_stream_of_another_length_is_refused_on_chunks(nodes_wan):
+    clip = prepared(plan_of(5, 3))
+    with pytest.raises(ValueError, match="set BerniniConditioning's length to 29"):
+        s2v.chunk_conditioning(clip, 0, bernini(torch.zeros(1, 16, 6, 8, 8)), cond(), FrameVAE())
+    # one chunk: the stream as BerniniConditioning made it, as core samples it
+    alone = torch.zeros(1, 16, 6, 8, 8)
+    positive, _, _ = s2v.chunk_conditioning(prepared(plan_of(5)), 0, bernini(alone), cond(), FrameVAE())
+    assert positive[0][1][s2v.CONTEXT_LATENTS][0] is alone
 
 
 def test_a_later_chunk_needs_the_chunks_before_it(nodes_wan):

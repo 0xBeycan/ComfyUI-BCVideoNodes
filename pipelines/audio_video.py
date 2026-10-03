@@ -18,7 +18,9 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
   builds it (pipelines/wan_conditioning.image_to_video: core FLF's, its mask on the pixel rows);
 - speaker masks and an inject scale become the audio gate the S2V patches apply
   (models/wan_s2v/patches.py), set as a model cond on the positive and the negative alike, so the
-  two differ only in their audio, as in core.
+  two differ only in their audio, as in core;
+- BerniniConditioning's context latents (a redub's source video) are cut to each chunk's latents,
+  as core cuts them to a context window; the S2V patches join their tokens to the model's.
 
 Once per clip (`prepare`): the audio buckets of the whole plan, the reference latent, the first
 chunk's motion, the gate of every latent. Per chunk (`chunk_conditioning`): the
@@ -51,6 +53,8 @@ MOTION_FRAMES = 73
 MOTION_LATENTS = 19
 # the official --start_from_ref: the reference image in the last 6 motion frames (speech2video.py:504-506)
 START_FROM_REF_FRAMES = 6
+# BerniniConditioning's in-context latents in a conditioning (comfy_extras/nodes_bernini.py)
+CONTEXT_LATENTS = "context_latents"
 
 
 @dataclass
@@ -305,12 +309,41 @@ def with_model_cond(conditioning, key, value):
     return out
 
 
+def context_window(conditioning, plan, index):
+    """`conditioning` with BerniniConditioning's context latents at chunk `index`'s place: a stream of
+    one latent per latent of the plan (the source video, a reference video as long) cut to the
+    chunk's latents, as core cuts it to a context window (comfy/model_base.py
+    WAN21.resize_cond_for_context_window); a stream of one latent (a reference image) whole. On a
+    plan of more than one chunk a stream of another length is refused: each chunk would read its
+    start."""
+    chunk = plan["chunks"][index]
+    start, count, total = chunk["start_latent"], chunk["latent_count"], plan["total_latents"]
+    out = []
+    for tensor, options in conditioning:
+        streams = options.get(CONTEXT_LATENTS)
+        if streams is not None:
+            windowed = []
+            for number, latent in enumerate(streams, 1):
+                latents = latent.shape[2]
+                if latents == total:
+                    latent = latent[:, :, start:start + count]
+                elif latents > 1 and len(plan["chunks"]) > 1:
+                    raise ValueError(f"BerniniConditioning's context stream {number} is {latents} latents and the plan {total} "
+                                     f"({plan['total_frames']} frames): set BerniniConditioning's length to {plan['total_frames']}, "
+                                     "with a video at least that long, so each chunk reads its own window of it.")
+                windowed.append(latent)
+            options = dict(options, **{CONTEXT_LATENTS: windowed})
+        out.append([tensor, options])
+    return out
+
+
 def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
     """(positive, negative, latent) of chunk `index` of the clip: its audio buckets (zeros on the
     negative), the reference, its motion (the clip's first-chunk motion, or the last 19 latents of
     `motion`, the latent of the chunks before it concatenated), its pose slice encoded (core's
     normalised zeros past the pose's end, and without one), the first chunk's start image concat,
-    the gate of its latents; and its empty latent."""
+    the gate of its latents, BerniniConditioning's context latents at its place (context_window);
+    and its empty latent."""
     import comfy.conds
     import comfy.latent_formats
     import comfy.model_management
@@ -326,6 +359,7 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
         raise ValueError(f"Chunk {index} continues the {start} latents of the chunks before it (found {found}): connect "
                          f"video_latent, the latents of chunks 0 to {index - 1} joined in order.")
     window = clip["buckets"][..., chunk["bucket_start"]:chunk["bucket_start"] + chunk["bucket_count"]]
+    positive, negative = context_window(positive, plan, index), context_window(negative, plan, index)
     positive = node_helpers.conditioning_set_values(positive, {"audio_embed": window})
     negative = node_helpers.conditioning_set_values(negative, {"audio_embed": window * 0.0})
     values = {}

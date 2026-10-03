@@ -17,6 +17,10 @@ DIFFUSION_MODEL wrapper on a clone, never a change to core's classes.
   latents they cover: -19, -14, -9, -4 (motioner.py, s2v_utils.py), which is
   rope_encode(16, ..., t_start=-19, steps_t=4) (libs/av_timing.FRAMEPACK_4X_ROPE). The object
   patch runs core's own forward with that one call rewritten.
+- Bernini's context tokens: core's S2V forward_orig ignores BerniniConditioning's context latents,
+  whose rope core's _forward still adds (core fails on them). The object patch on forward_orig runs
+  core's own forward_orig when the call has none, and in_context.forward_with_context (core's
+  S2V forward with the context tokens joined as core's WanModel joins them) when it has.
 
 Every patched function resolves the module it runs on at call time (from the model the wrapper or
 core hands it), never at patch time: core may apply the patches to a reloaded copy of the model.
@@ -24,6 +28,7 @@ core hands it), never at patch time: core may apply the patches to a reloaded co
 import threading
 
 from ...libs.av_timing import FRAMEPACK_4X_ROPE
+from .in_context import forward_with_context
 
 # the model cond the audio gate travels in: [batch, latents, token rows, token columns]
 GATE = "bcv_audio_gate"
@@ -31,11 +36,12 @@ GATE = "bcv_audio_gate"
 WRAPPER_KEY = "bcvideonodes_s2v"
 INJECTOR_FORWARD = "diffusion_model.audio_injector.forward"
 FRAMEPACK_FORWARD = "diffusion_model.frame_packer.forward"
+CONTEXT_FORWARD = "diffusion_model.forward_orig"
 IMAGE_TO_VIDEO = "image_to_video"
 # core's own FramePack 4x call (comfy/ldm/wan/model.py:1283): rope_encode(4, ..., t_start=-19)
 _CORE_4X = {"t": 4, "t_start": FRAMEPACK_4X_ROPE["t_start"]}
 
-# the model call in progress on this thread: (its audio injector, the per-token gate or None)
+# the model call in progress on this thread: (the diffusion model, the per-token gate or None)
 _call = threading.local()
 
 
@@ -55,21 +61,36 @@ def _gated_model_call(executor, x, timestep, context, clip_fea=None, time_dim_co
     gate = kwargs.pop(GATE, None)
     model = executor.class_obj
     outer = getattr(_call, "current", None)
-    _call.current = (model.audio_injector, None if gate is None else token_gate(gate, x, model.patch_size))
+    _call.current = (model, None if gate is None else token_gate(gate, x, model.patch_size))
     try:
         return executor(x, timestep, context, clip_fea, time_dim_concat, transformer_options, **kwargs)
     finally:
         _call.current = outer
 
 
-def _gated_injector(x, block_id, audio_emb, audio_emb_global, seq_len, scale=1.0):
-    """The audio injector's object patch: core's forward, the gate of the call in progress as its scale."""
+def _current(part):
+    """The model call in progress on this thread, for the object patch of `part`."""
     current = getattr(_call, "current", None)
     if current is None:
-        raise RuntimeError("The S2V audio injector ran outside the model's forward (something called forward_orig directly), "
-                           "where the pack's audio gate cannot reach it: sample through the model's own forward.")
-    injector, gate = current
+        raise RuntimeError(f"The S2V {part} ran outside the model's forward (something called forward_orig directly), where the "
+                           "pack's S2V patches cannot reach it: sample through the model's own forward.")
+    return current
+
+
+def _gated_injector(x, block_id, audio_emb, audio_emb_global, seq_len, scale=1.0):
+    """The audio injector's object patch: core's forward, the gate of the call in progress as its scale."""
+    model, gate = _current("audio injector")
+    injector = model.audio_injector
     return type(injector).forward(injector, x, block_id, audio_emb, audio_emb_global, seq_len, scale=scale if gate is None else gate)
+
+
+def _context_forward_orig(x, t, context, context_latents=None, **kwargs):
+    """forward_orig's object patch: core's own without Bernini context latents, core's with their
+    tokens joined (in_context.forward_with_context) with them."""
+    model, _ = _current("forward_orig")
+    if not context_latents:
+        return type(model).forward_orig(model, x, t, context, **kwargs)
+    return forward_with_context(model, x, t, context, context_latents, **kwargs)
 
 
 class _FramePack4xRope:
@@ -112,8 +133,8 @@ def is_patched(patcher):
 
 def s2v_patched(patcher, framepack_rope_fix=None):
     """A clone of `patcher` (a core WAN22_S2V model) with the pack's S2V patches: image_to_video on a
-    trunk wider than 16 channels and the audio gate, once; the FramePack RoPE fix on (True), off
-    (False), or as the model has it (None)."""
+    trunk wider than 16 channels, the audio gate and Bernini's context tokens, once; the FramePack
+    RoPE fix on (True), off (False), or as the model has it (None)."""
     import comfy.model_base
     import comfy.patcher_extension
 
@@ -126,6 +147,7 @@ def s2v_patched(patcher, framepack_rope_fix=None):
             patched.add_object_patch(IMAGE_TO_VIDEO, True)
         patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, WRAPPER_KEY, _gated_model_call)
         patched.add_object_patch(INJECTOR_FORWARD, _gated_injector)
+        patched.add_object_patch(CONTEXT_FORWARD, _context_forward_orig)
     if framepack_rope_fix:
         patched.add_object_patch(FRAMEPACK_FORWARD, _framepack_forward)
     elif framepack_rope_fix is not None:

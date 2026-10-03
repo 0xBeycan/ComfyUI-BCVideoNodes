@@ -121,7 +121,8 @@ models/              __init__ (imports the model packages in registration order)
                      chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
                      voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
                      (loader: the S2V module attached to a trunk, core's loading; patches: the per-model
-                     S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix; not registered:
+                     S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
+                     tokens; in_context: core's S2V forward with those tokens, the timestep layout; not registered:
                      the S2V nodes and pipelines import it); stand_in/ (weights, patch: the reference stream,
                      its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
                      patch: the cond-only cross-attention mask), not registered either: their pipelines
@@ -498,7 +499,11 @@ pack adds after that still turns the saving off for that prompt, with a console 
   core hands to the model as it is; `models/wan_s2v/patches.py` (`GATE`) takes it off the model
   call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
   model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
-  on at call time, since core may apply them to a reloaded copy of the model.
+  on at call time, since core may apply them to a reloaded copy of the model. BerniniConditioning's
+  `context_latents` ride in the conditioning as core puts them; the S2V chunk conditioning cuts a
+  stream of one latent per plan latent to each chunk's window (`context_window`), and the S2V
+  forward_orig patch joins their tokens (`models/wan_s2v/in_context.py`), core's own forward
+  without them.
 - CoInteract's MoE (`models/cointeract/patch.py`) is per model the same way: each block's router
   and experts are an object patch that adds the attribute `cointeract_moe` to the block (core's
   model management loads them with the model; the clone's size counts them), each block's
