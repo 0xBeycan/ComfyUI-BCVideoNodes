@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all forty-nine nodes, both without
+`tests/test_package.py` the node contract of all fifty nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -59,7 +59,7 @@ preprocessor's geometry and the Apply flow; `tests/models/test_prompt_relay.py` 
 penalty, segments and windows against the reference code written out, its token ranges, and the
 patch's cond-only masking on the toy model.
 The voice tests (`tests/models/test_rvc_model.py`, `tests/models/test_mel_roformer.py`,
-`tests/pipelines/test_rvc_*.py`, `tests/pipelines/test_separation.py`, `tests/libs/test_mel.py`,
+`tests/pipelines/test_rvc_*.py`, `tests/pipelines/test_golden_pack.py`, `tests/pipelines/test_separation.py`, `tests/libs/test_mel.py`,
 `tests/nodes/test_voice_nodes.py`) state RVC's length contract and timing on fakes with HuBERT's
 frame count beside upstream's crop formula, the retrieval and feature layer against upstream's
 formulas, the vendored networks' parameter names, Mel-Band-RoFormer's reshapes against the einops

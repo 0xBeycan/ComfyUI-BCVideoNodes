@@ -21,9 +21,9 @@ TTS engine (Chatterbox, Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, 
 audio-driven Wan (S2V) nodes (keys 38 to 41): Wan S2V Model Loader, Wan Audio Conditioning, Wan
 Segment Planner and Wan S2V Long Video Sampler, and Stand-In Preprocess, Stand-In Apply and Prompt
 Relay (`BCVStandInPreprocess`, `BCVStandInApply`, `BCVPromptRelay`, keys 42 to 44), and the voice
-conversion and separation nodes (`nodes/voice.py`, keys 45 to 49): RVC Loader, RVC Convert, RVC
-Dataset Prep, RVC Train and Separate Speech. The AV nodes are pre-release: their keys, display names and widgets are provisional until the owner confirms
-them.
+conversion and separation nodes (`nodes/voice.py`, keys 45 to 50): RVC Loader, RVC Convert, RVC
+Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech. The AV nodes are pre-release: their
+keys, display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -46,7 +46,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 49 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 50 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -67,7 +67,7 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan Audio Conditioning, Wan Segment
                      Planner, Wan S2V Long Video Sampler),
                      stand_in (Stand-In Preprocess, Stand-In Apply), prompt_relay (Prompt Relay),
-                     voice (RVC Loader, RVC Convert, RVC Dataset Prep, RVC Train, Separate Speech)
+                     voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
                      and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
@@ -85,8 +85,9 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      chunks, seams in the speech's pauses), s2v_long_video (the S2V chunk loop),
                      stand_in (the Stand-In reference image; the model patched with it), prompt_relay
                      (the one encode, the local prompts' token spans, the patched model), rvc (a speech
-                     converted line by line on its own samples), rvc_train (dataset prep, index,
-                     training), separation (speech and background stems, the overlap-add)
+                     converted line by line on its own samples), golden_pack (a script spoken into an RVC
+                     corpus, per-language held-out split), rvc_train (dataset prep, index, training),
+                     separation (speech and background stems, the overlap-add)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights, their models under ComfyUI's
@@ -382,7 +383,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `importorskip`.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 49 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 50 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the

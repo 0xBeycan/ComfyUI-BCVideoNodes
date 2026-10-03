@@ -3,8 +3,10 @@
 RVC voice conversion and training, and speech separation, in `BCVideoNodes/Audio`. The node keys,
 names and widgets are provisional until the owner confirms them.
 
-Two flows:
+The flows:
 
+- **Training a voice**: Script Parse (a multi-language corpus) and the designed voice's voice nodes ->
+  RVC Golden Pack -> `dataset_path` into RVC Dataset Prep's `folder` -> RVC Train.
 - **Identity pass on generated speech**: speech (BCV_SPEECH) -> RVC Convert -> the converted speech,
   on the same timeline, into the mix.
 - **Voice conversion of a driving video** (Animate / SCAIL): the video's audio -> Separate Speech ->
@@ -69,6 +71,27 @@ What the widgets do, as upstream RVC WebUI (its single-inference defaults):
 
 ContentVec features: layer 12 (`last_hidden_state`) for v2 voices, layer 9 through the final
 projection for v1, as upstream. The whole output is scaled down only if its peak would pass 0.99.
+
+## RVC Golden Pack
+
+- in: `script` (BCV_SCRIPT, the corpus), `voice_1` .. `voice_4` (BCV_TTS_VOICE), `routes`
+- widgets: `name`, `held_out` 0.05
+- out: `dataset_path` (STRING, for RVC Dataset Prep's `folder`), `summary` (STRING)
+
+Turns a designed voice into its RVC corpus: every line of the script is spoken once, whole, by the
+voice the routing table gives it, through the Speech Router's own path (the same rules, the same
+checks before anything is spoken, the voice's seed plus the line's id), and written as a lossless
+float32 WAV at the engine's own rate: nothing resampled, trimmed or normalised. Into
+`output/rvc_datasets/<name>/`:
+
+- `train/<lang>_<line_id>.wav`: the training lines (`dataset_path`);
+- `held_out/`: `held_out` of each language's lines (at least one of a language with two or more),
+  spread through it, for picking the checkpoint by speaker similarity and CER per language;
+- `manifest.json`: every file with its line id, speaker, language tag (the script's and the one it
+  was spoken in), style, text, split, voice slot, engine, model, rate and length.
+
+`summary` lists each language's minutes and lines, training and held out: aim for similar shares
+(30-50 min in all) so the index holds every language's sounds.
 
 ## RVC Dataset Prep
 

@@ -1,9 +1,10 @@
-"""The voice nodes: RVC voice conversion (load a voice, convert a speech or an audio on its own
-timeline), RVC training (dataset prep, train), and speech separation (speech and background stems
-of an audio). The pipelines are pipelines/rvc.py, pipelines/rvc_train.py and
-pipelines/separation.py, imported inside the methods."""
+"""The voice conversion and separation nodes: RVC voice conversion (load a voice, convert a speech or an
+audio on its own timeline), RVC training (the golden pack, dataset prep, train), and speech separation
+(speech and background stems of an audio). The pipelines are pipelines/rvc.py, golden_pack.py,
+rvc_train.py and separation.py, imported inside the methods."""
 
-from ..libs.av_types import SPEECH_TYPE
+from ..libs.av_types import SCRIPT_TYPE, SPEECH_TYPE
+from ..libs.script import VOICE_TYPE
 from ..libs.config_widgets import config_inputs
 from ..libs.voice_types import RVC_DATASET_TYPE, RVC_MODEL_TYPE
 from .common import AUDIO, _config
@@ -70,6 +71,35 @@ class BCVRVCConvert:
         from ..pipelines.rvc import convert_speech
 
         return convert_speech(rvc_model, _config(self._config_class(), values), speech=speech, audio=audio)
+
+
+class BCVRVCGoldenPack:
+    @classmethod
+    def INPUT_TYPES(cls):
+        voice = (VOICE_TYPE, {"tooltip": "A voice from a voice node; the routing table refers to it by its number."})
+        return {
+            "required": {
+                "script": (SCRIPT_TYPE, {"tooltip": "The corpus, from Script Parse: every language the voice must speak, in similar shares (30-50 min in all), varied in prosody."}),
+                "voice_1": voice,
+                "routes": ("STRING", {"default": "*|* = 1", "multiline": True, "tooltip": "Which voice speaks which line, as the Speech Router's table: speaker|lang = voice number, * for any; the most specific rule wins."}),
+                "name": ("STRING", {"default": "my_voice", "tooltip": "The pack's folder: output/rvc_datasets/<name>/ (made afresh)."}),
+                "held_out": ("FLOAT", {"default": 0.05, "min": 0.0, "max": 0.5, "step": 0.01, "tooltip": "The share of each language's lines kept out of training (at least one line of a language with two or more), in held_out/, for picking the checkpoint by speaker similarity and CER per language."}),
+            },
+            "optional": {f"voice_{slot}": voice for slot in (2, 3, 4)},
+        }
+
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("dataset_path", "summary")
+    FUNCTION = "build"
+    CATEGORY = AUDIO
+    OUTPUT_NODE = True
+    DESCRIPTION = "Speaks a multi-language script with the voices the routing table gives each line, through the Speech Router's own path, and writes every line as a lossless WAV at its engine's own rate (nothing resampled, trimmed or normalised) into output/rvc_datasets/<name>/: train/ (dataset_path, for RVC Dataset Prep's folder), held_out/ (a share of every language) and manifest.json (each file's line, language tags, split, engine, rate and length). summary: each language's minutes and lines."
+
+    def build(self, script, voice_1, routes, name, held_out, voice_2=None, voice_3=None, voice_4=None):
+        from ..pipelines.golden_pack import build_pack
+
+        voices = {slot: v for slot, v in enumerate((voice_1, voice_2, voice_3, voice_4), start=1) if v is not None}
+        return build_pack(name, script, voices, routes, held_out)
 
 
 class BCVRVCDatasetPrep:

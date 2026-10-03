@@ -72,6 +72,7 @@ AV = {
     "BCVPromptRelay": ("Prompt Relay", "BCVideoNodes/Wan", ("model", "positive")),
     "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVRVCGoldenPack": ("RVC Golden Pack", "BCVideoNodes/Audio", ("dataset_path", "summary")),
     "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
     "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVSeparateSpeech": ("Separate Speech", "BCVideoNodes/Audio", ("speech", "background")),

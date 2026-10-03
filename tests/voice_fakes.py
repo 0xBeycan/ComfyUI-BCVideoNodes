@@ -45,7 +45,10 @@ voice = Names("voice", {
            "SEPARATORS"),
     **seams("pipelines.separation", "_roformer", "_htdemucs", "separate_speech"),
     **seams("pipelines.rvc_train", "prepare_dataset", "train_voice"),
-    **refs("nodes.voice", "BCVRVCLoader", "BCVRVCConvert", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech"),
+    **refs("pipelines.golden_pack", "held_out_lines", "summary", "file_name"),
+    **seams("pipelines.golden_pack", "build_pack"),
+    **refs("nodes.voice", "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain",
+           "BCVSeparateSpeech"),
     **seams("nodes.full_clear", "prompt_server"),
     **refs("nodes.full_clear", "drop_cached_models"),
 })

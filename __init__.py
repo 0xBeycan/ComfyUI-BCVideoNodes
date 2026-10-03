@@ -18,7 +18,8 @@ from .nodes.tts import (BCVBreezyVoiceVoice, BCVChatterboxVoice, BCVQwen3TTSVoic
 from .nodes.wan_audio import BCVWanAudioConditioning, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader, BCVWanSegmentPlanner
 from .nodes.stand_in import BCVStandInApply, BCVStandInPreprocess
 from .nodes.prompt_relay import BCVPromptRelay
-from .nodes.voice import BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCLoader, BCVRVCTrain, BCVSeparateSpeech
+from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
+                          BCVSeparateSpeech)
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -69,6 +70,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVPromptRelay": BCVPromptRelay,
     "BCVRVCLoader": BCVRVCLoader,
     "BCVRVCConvert": BCVRVCConvert,
+    "BCVRVCGoldenPack": BCVRVCGoldenPack,
     "BCVRVCDatasetPrep": BCVRVCDatasetPrep,
     "BCVRVCTrain": BCVRVCTrain,
     "BCVSeparateSpeech": BCVSeparateSpeech,
@@ -121,6 +123,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVPromptRelay": "Prompt Relay",
     "BCVRVCLoader": "RVC Loader",
     "BCVRVCConvert": "RVC Convert",
+    "BCVRVCGoldenPack": "RVC Golden Pack",
     "BCVRVCDatasetPrep": "RVC Dataset Prep",
     "BCVRVCTrain": "RVC Train",
     "BCVSeparateSpeech": "Separate Speech",

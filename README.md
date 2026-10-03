@@ -56,6 +56,7 @@ it, save the result, compare two videos in the node.
 | [**Prompt Relay**](docs/prompt-relay.md#prompt-relay) | `BCVPromptRelay` | `BCVideoNodes/Wan` |
 | [**RVC Loader**](docs/voice.md#rvc-loader) | `BCVRVCLoader` | `BCVideoNodes/Audio` |
 | [**RVC Convert**](docs/voice.md#rvc-convert) | `BCVRVCConvert` | `BCVideoNodes/Audio` |
+| [**RVC Golden Pack**](docs/voice.md#rvc-golden-pack) | `BCVRVCGoldenPack` | `BCVideoNodes/Audio` |
 | [**RVC Dataset Prep**](docs/voice.md#rvc-dataset-prep) | `BCVRVCDatasetPrep` | `BCVideoNodes/Audio` |
 | [**RVC Train**](docs/voice.md#rvc-train) | `BCVRVCTrain` | `BCVideoNodes/Audio` |
 | [**Separate Speech**](docs/voice.md#separate-speech) | `BCVSeparateSpeech` | `BCVideoNodes/Audio` |
@@ -111,7 +112,7 @@ nodes' engines are optional too, each imported only by the node that needs it (`
 ### Voice conversion and separation
 
 - [Voice conversion and separation](docs/voice.md): RVC Loader, RVC Convert (a speech converted on its own timeline),
-  RVC Dataset Prep and RVC Train, Separate Speech (speech and background stems that add up to
+  RVC Golden Pack (a designed voice's multi-language corpus), RVC Dataset Prep and RVC Train, Separate Speech (speech and background stems that add up to
   the input).
 
 ### Preprocess nodes

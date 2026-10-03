@@ -73,7 +73,7 @@ NODE_KEYS = [
     "BCVSpeechRouter",
     "BCVWanS2VModelLoader", "BCVWanAudioConditioning", "BCVWanSegmentPlanner", "BCVWanS2VLongVideoSampler",
     "BCVStandInPreprocess", "BCVStandInApply", "BCVPromptRelay",
-    "BCVRVCLoader", "BCVRVCConvert", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech",
+    "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -227,6 +227,7 @@ CHECK3_MODULES = [
     "models.demucs.loader",
     "pipelines.rvc",
     "pipelines.rvc_train",
+    "pipelines.golden_pack",
     "pipelines.separation",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
