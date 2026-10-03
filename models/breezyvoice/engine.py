@@ -28,13 +28,14 @@ from ...libs.audio import resample_samples
 from ...libs.optional import missing_package
 from ...libs.script import primary_language
 from ..common import engine
+from ..common.folders import find_in_folder, model_folder
 from .frontend import annotate_rare, normalize, read_word_tables
 
 ENGINE = "breezyvoice"
 COMMIT = "d592c9d3e8927a0f53f68616387060dcd32a05ea"
 INSTALL = (f"git clone https://github.com/mtkresearch/BreezyVoice, check out {COMMIT[:7]}, add its folder and its "
            f"third_party/Matcha-TTS folder to a .pth file in ComfyUI's site-packages, then pip install --no-deps "
-           f"hyperpyyaml onnxruntime-gpu openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented "
+           f"hyperpyyaml onnxruntime openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented "
            f"conformer lightning hydra-core rich omegaconf")
 REPO = "MediaTek-Research/BreezyVoice-300M"
 FILES = ("cosyvoice.yaml", "llm.pt", "flow.pt", "hift.pt", "campplus.onnx", "speech_tokenizer_v1.onnx", "spk2info.pt")
@@ -43,6 +44,8 @@ PROMPT_RATE = 16000  # the rate the frontend reads the reference at (load_wav(pa
 LANGUAGES = ("zh", "en")  # Taiwanese Mandarin, with English code-switching
 RARE, OFF = "rare", "off"
 BOPOMOFO = (RARE, OFF)
+# G2PW's model (`bopomofo` rare): the folder G2PWConverter downloads its zip into, in models/tts/breezyvoice/
+G2PW = "G2PWModel"
 
 
 def _imports():
@@ -105,7 +108,13 @@ def _text(loaded, text, bopomofo):
                 raise missing_package("g2pw (BreezyVoice's bopomofo rare)", "pip install --no-deps g2pw",
                                             error) from error
             extras["tables"] = read_word_tables(extras["word_utils"])
-            extras["g2pw"] = G2PWConverter()
+            # G2PWConverter's own default folder is G2PWModel/ in the working directory: the tts models' breezyvoice/
+            # instead, any that holds it (its `version` file, what the converter checks) or the first
+            found = find_in_folder(engine.TTS_FOLDER, ENGINE, G2PW, "version")
+            folder = os.path.dirname(found) if found else os.path.join(model_folder(engine.TTS_FOLDER), ENGINE, G2PW)
+            if not found:
+                log.info(f"G2PW's model (a 589 MB zip) is downloaded into {folder}")
+            extras["g2pw"] = G2PWConverter(model_dir=folder)
         text = annotate_rare(text, extras["g2pw"], extras["tables"])
     return text
 

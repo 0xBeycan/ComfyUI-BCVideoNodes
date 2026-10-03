@@ -490,8 +490,8 @@ def install(monkeypatch, tmp_path):
         return {"llm": Weights("llm"), "flow": Weights("flow"), "hift": Weights("hift"), "get_tokenizer": "tokenizer",
                 "feat_extractor": "mel", "allowed_special": "all", "sample_rate": 22050}
 
-    def g2pw_converter():
-        record("G2PWConverter")
+    def g2pw_converter(model_dir="G2PWModel/"):
+        record("G2PWConverter", model_dir=model_dir)
         return lambda text: [[fake.readings.get(char) for char in text]]
 
     breezy_modules = {

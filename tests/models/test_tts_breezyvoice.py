@@ -192,7 +192,26 @@ def test_bopomofo_rare_annotates_as_the_script_does(fake):
     assert voice["prompt"]["prompt_text"] == "銀行[:ㄏㄤ2]很長[:ㄓㄤ3]。"
     tts.tts_engine("breezyvoice").speak(voice, "天氣好", "zh-TW", "", 0)
     assert fake.named("CosyVoiceModel.inference")[0]["text"] == "天氣好。"  # 好 read other than first, but common
-    assert fake.named("G2PWConverter") == [{}]
+    assert len(fake.named("G2PWConverter")) == 1
+
+
+def test_g2pw_keeps_its_model_in_the_tts_models_folder(fake, tmp_path):
+    import os
+
+    import folder_paths
+
+    # not G2PWConverter's default, G2PWModel/ in ComfyUI's working directory: the breezyvoice folder of the tts models
+    tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+    assert fake.named("G2PWConverter") == [{"model_dir": os.path.join(folder_paths.models_dir, "tts", "breezyvoice",
+                                                                      "G2PWModel")}]
+    # a tts folder of the extra model paths that holds it already
+    extra = tmp_path / "extra_tts"
+    (extra / "breezyvoice" / "G2PWModel").mkdir(parents=True)
+    (extra / "breezyvoice" / "G2PWModel" / "version").write_text("2")
+    folder_paths.add_model_folder_path("tts", str(extra))
+    tts.drop(("breezyvoice", "BreezyVoice-300M"))
+    tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+    assert fake.named("G2PWConverter")[1] == {"model_dir": str(extra / "breezyvoice" / "G2PWModel")}
 
 
 @pytest.mark.parametrize("text", ["鱻行長好天", "好[:ㄏㄠ3]行", "行", "ab長", "長[:ㄔㄤ2]"])

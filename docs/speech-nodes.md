@@ -307,7 +307,18 @@ from each package's metadata; they have not been run yet.
 | Chatterbox | `pip install --no-deps git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg librosa soundfile silero-vad` (diffusers and transformers from ComfyUI's environment). The package's commit, not the PyPI wheel: both say 0.1.7, but the wheel's T3 ends a line as soon as two speech tokens repeat and keeps the last token's noise; the engine refuses it. Over an installed wheel, add `--force-reinstall` for the git package. |
 | Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate librosa soundfile einops onnxruntime sox`; the `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3`. qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
 | VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect addict wetext simplejson sortedcontainers soundfile librosa pydantic argbind safetensors` |
-| BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml onnxruntime-gpu openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented conformer lightning hydra-core rich omegaconf` |
+| BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml onnxruntime openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented conformer lightning hydra-core rich omegaconf` |
+
+`onnxruntime` and `onnxruntime-gpu` install the same `onnxruntime` module, and
+the one installed last replaces the other's files. Qwen3-TTS only imports it
+(for its 25 Hz tokenizer, which the 12 Hz models do not use) and BreezyVoice
+runs it on the CPU (its speech tokenizer, CAM++ and G2PW), so either package
+serves them. If `onnxruntime-gpu` is already in ComfyUI's environment (other
+packs use it), leave `onnxruntime` out of the commands above: installed over
+it, the CPU package takes the GPU build's place. A `pip install qwen-tts` (or
+`qwen-tts-hf`) without `--no-deps` pulls `onnxruntime` in the same way; to
+repair it, `pip uninstall -y onnxruntime onnxruntime-gpu`, then
+`pip install --no-deps onnxruntime-gpu`.
 
 BreezyVoice runs its checkout's `cosyvoice` package (the model repository's
 `cosyvoice.yaml` builds its modules by their `cosyvoice.*` and `matcha.*`
@@ -329,5 +340,9 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 
 Chatterbox's Chinese tokenizer fetches `Cangjie5_TC.json` itself on first use
 (into the Chatterbox folder). Silero VAD (Chatterbox's `reference_vad`) ships
-its model in its package; G2PW (BreezyVoice's `bopomofo` rare) fetches its own
-model on first use.
+its model in its package. G2PW (BreezyVoice's `bopomofo` rare; the g2pw
+package is Apache-2.0) downloads its model on first use, a 589 MB zip from its
+authors' storage, into `models/tts/breezyvoice/G2PWModel/` (or uses that folder
+of any `tts` extra model path that holds it; the package's own default is a
+folder in ComfyUI's working directory), and its BERT tokenizer
+(`bert-base-chinese`) into the Hugging Face cache.
