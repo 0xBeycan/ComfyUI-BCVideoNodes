@@ -89,6 +89,11 @@ Chatterbox Multilingual V3 (Resemble AI): 23 languages, 24 kHz.
   padded 100 ms), up to 6 s, with 10 ms fades, for both conditionings. Off:
   the package's raw first 10 s (S3Gen) and 6 s (T3). The pt-BR pack's own
   Space uses the raw prefix.
+- The text is tokenized as each model's Space tokenizes it: V3 with its case
+  kept, NFKD-decomposed (Chinese as Cangjie codes and Russian with stress marks
+  first), the pt-BR pack as written. The pip package lowercases and decomposes
+  every line. Its generate still capitalises a line's first letter, as the
+  pt-BR Space does; the V3 Space keeps it.
 - `watermark` on: Resemble AI's Perth watermark in every line, as the package
   applies it; off: no watermark, the samples as the model makes them (Perth is
   not called; its DummyWatermarker would round them to 5 decimals).
@@ -293,7 +298,7 @@ from each package's metadata; they have not been run yet.
 
 | Engine | Install |
 |--------|---------|
-| Chatterbox | `pip install --no-deps git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg pykakasi==2.3.0 librosa soundfile silero-vad` (diffusers and transformers from ComfyUI's environment). The package's commit, not the PyPI wheel: both say 0.1.7, but the wheel's T3 ends a line as soon as two speech tokens repeat and keeps the last token's noise; the engine refuses it. Over an installed wheel, add `--force-reinstall` for the git package. |
+| Chatterbox | `pip install --no-deps git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg librosa soundfile silero-vad` (diffusers and transformers from ComfyUI's environment). The package's commit, not the PyPI wheel: both say 0.1.7, but the wheel's T3 ends a line as soon as two speech tokens repeat and keeps the last token's noise; the engine refuses it. Over an installed wheel, add `--force-reinstall` for the git package. |
 | Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate librosa soundfile einops onnxruntime sox`; the `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3`. qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
 | VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect addict wetext simplejson sortedcontainers soundfile librosa pydantic argbind safetensors` |
 | BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml onnxruntime-gpu openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented conformer lightning hydra-core rich omegaconf` |

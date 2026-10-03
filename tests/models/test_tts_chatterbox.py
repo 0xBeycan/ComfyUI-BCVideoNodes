@@ -1,8 +1,9 @@
 """models/chatterbox: what the Chatterbox engine calls in its library (a fake of resemble-ai/chatterbox
 5de7a54 mtl_tts.py, tests/tts_fakes.py): the V3 and pt-BR files, the reference prepared as the
 official V3 Space prepares it (its prepare_reference_audio written out below as the reference), the
-Space's sampling defaults, the watermark switch, the language ids, the 40 s cap, and the messages
-of a missing library. Nothing runs a model."""
+Space's sampling defaults, each model's text tokenized as its Space tokenizes it, the watermark switch,
+the language ids, the 40 s cap, and the messages of a missing library or of the PyPI wheel. Nothing
+runs a model."""
 import numpy as np
 import pytest
 import torch
@@ -178,6 +179,33 @@ def test_the_watermark_off_leaves_the_samples_untouched(fake):
     marked, _ = tts.tts_engine("chatterbox").speak(on, "Hello.", "en", "", 0)
     assert fake.named("perth.apply_watermark") == [{"sample_rate": 24000}]
     np.testing.assert_array_equal(marked.numpy(), made + np.float32(0.25))
+
+
+def nfkd(text):
+    import unicodedata
+
+    return unicodedata.normalize("NFKD", text)
+
+
+@pytest.mark.parametrize("model, lang, text, encoded", [
+    # the pt-BR pack's Space (Chatterbox-Multilingual-TTS-pt-br, tokenizer.py encode): the text as written
+    ("pt_br", "pt-BR", "Não, você está bem?", "[pt]Não,[SPACE]você[SPACE]está[SPACE]bem?"),
+    # the V3 Space (t3_config.py text_preproc "NFKD,fullcase", tokenizer.py preprocess_text): the case kept, NFKD
+    ("multilingual_v3", "pt-BR", "Não, você?", "[pt]" + nfkd("Não,[SPACE]você?")),
+    ("multilingual_v3", "en", "Hello There.", "[en]Hello[SPACE]There."),
+    # zh as Cangjie codes, then NFKD (the full-width comma becomes ',')
+    ("multilingual_v3", "zh-TW", "你好，世界", "[zh][cj_你][cj_好],[cj_世][cj_界]"),
+    # ja, he and ko: no processing of the package's own
+    ("multilingual_v3", "ja", "こんにちは", "[ja]" + nfkd("こんにちは")),
+    # ru: the stress marks (the fake's: an acute on every о) on the text as written, then NFKD
+    ("multilingual_v3", "ru", "Слово ёж", "[ru]" + nfkd("Сло\u0301во\u0301[SPACE]ёж")),
+])
+def test_a_line_is_tokenized_as_the_models_space_tokenizes_it(fake, model, lang, text, encoded):
+    voice = tts.make_voice("chatterbox", tts.ChatterboxVoiceConfig(model=model))
+    tts.tts_engine("chatterbox").speak(voice, text, lang, "", 0)
+    assert fake.named("MTLTokenizer.encode") == [{"text": encoded}]
+    if lang == "ru":
+        assert fake.named("add_russian_stress") == [{"text": text}]  # before NFKD: the composed ё
 
 
 @pytest.mark.parametrize("lang, lang_id", [("zh-TW", "zh"), ("pt-BR", "pt"), ("tr", "tr"), ("en", "en")])

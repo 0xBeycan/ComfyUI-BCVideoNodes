@@ -15,6 +15,7 @@ Standard library only at module level; torch and numpy are imported inside insta
 """
 import sys
 import types
+import unicodedata
 
 from names import Names, Ref, Seam, refs, seams
 
@@ -194,6 +195,8 @@ def install(monkeypatch, tmp_path):
 
         def generate(self, text, language_id, audio_prompt_path=None, exaggeration=0.5, cfg_weight=0.5,
                      temperature=0.8, repetition_penalty=1.2, min_p=0.05, top_p=1.0):
+            # as generate tokenizes (after its punc_norm, which these texts pass unchanged)
+            self.tokenizer.text_to_tokens(text, language_id=language_id.lower() if language_id else None)
             record("chatterbox.generate", text=text, language_id=language_id, audio_prompt_path=audio_prompt_path,
                    exaggeration=exaggeration, cfg_weight=cfg_weight, temperature=temperature,
                    repetition_penalty=repetition_penalty, min_p=min_p, top_p=top_p, conds=self.conds,
@@ -202,9 +205,34 @@ def install(monkeypatch, tmp_path):
             wav, _ = samples(text, 24000, 960)
             return torch.from_numpy(self.watermarker.apply_watermark(wav, sample_rate=self.sr)).unsqueeze(0)
 
-    def mtl_tokenizer(path):
-        record("MTLTokenizer", path=path)
-        return "tokenizer"
+    class MTLTokenizer:
+        """The package's tokenizer (5de7a54 models/tokenizers/tokenizer.py): encode lowercases and NFKD-decomposes by
+        default, runs its zh (Cangjie), ja, he, ko and ru processing, prepends [lang] and writes the spaces as [SPACE];
+        the ids are the code points of the string it encodes, which "MTLTokenizer.encode" records."""
+
+        def __init__(self, path):
+            record("MTLTokenizer", path=path)
+
+        def cangjie_converter(self, text):
+            return "".join(f"[cj_{c}]" if unicodedata.category(c) == "Lo" else c for c in text)
+
+        def text_to_tokens(self, text, language_id=None, lowercase=True, nfkd_normalize=True):
+            return torch.IntTensor(self.encode(text, language_id, lowercase, nfkd_normalize)).unsqueeze(0)
+
+        def encode(self, txt, language_id=None, lowercase=True, nfkd_normalize=True):
+            txt = txt.lower() if lowercase else txt
+            txt = unicodedata.normalize("NFKD", txt) if nfkd_normalize else txt
+            if language_id == "zh":
+                txt = self.cangjie_converter(txt)
+            elif language_id in ("ja", "he", "ko", "ru"):
+                txt = f"<{language_id} processing:{txt}>"
+            txt = (f"[{language_id.lower()}]{txt}" if language_id else txt).replace(" ", "[SPACE]")
+            record("MTLTokenizer.encode", text=txt)
+            return [ord(c) for c in txt]
+
+    def add_russian_stress(text):
+        record("add_russian_stress", text=text)
+        return text.replace("о", "о\u0301")
 
     chatterbox_modules = {
         "chatterbox": module("chatterbox"),
@@ -213,7 +241,9 @@ def install(monkeypatch, tmp_path):
         "chatterbox.models.t3": module("chatterbox.models.t3", T3=lambda config: Weights("t3")),
         "chatterbox.models.t3.modules": module("chatterbox.models.t3.modules"),
         "chatterbox.models.t3.modules.t3_config": module("chatterbox.models.t3.modules.t3_config", T3Config=T3Config),
-        "chatterbox.models.tokenizers": module("chatterbox.models.tokenizers", MTLTokenizer=mtl_tokenizer),
+        "chatterbox.models.tokenizers": module("chatterbox.models.tokenizers", MTLTokenizer=MTLTokenizer),
+        "chatterbox.models.tokenizers.tokenizer": module("chatterbox.models.tokenizers.tokenizer",
+                                                         MTLTokenizer=MTLTokenizer, add_russian_stress=add_russian_stress),
         "chatterbox.models.voice_encoder": module("chatterbox.models.voice_encoder", VoiceEncoder=lambda: Weights("ve")),
         "chatterbox.mtl_tts": module("chatterbox.mtl_tts", ChatterboxMultilingualTTS=ChatterboxMultilingualTTS,
                                      Conditionals=Conditionals),

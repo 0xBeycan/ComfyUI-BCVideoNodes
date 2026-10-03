@@ -10,6 +10,12 @@ single-language pack on the same code.
   on; off, the package's raw prefixes condition the model.
 - Sampling: the Space's T3 defaults (top_p 0.95, min_p 0.05, repetition_penalty 1.2); the package's
   generate passes top_p 1.0.
+- Text: each model's generate gets a SpaceTokenizer, which tokenizes a line as the model's own Space
+  does: V3 with its case kept, then NFKD (its T3Config's text_preproc "NFKD,fullcase"; Chinese as
+  Cangjie codes and Russian with stress marks first), the pt-BR pack as written. The package's
+  tokenizer lowercases and NFKD-decomposes every line and adds a Japanese, Hebrew and Korean
+  processing neither Space runs. The package's generate still runs its punc_norm first, which
+  capitalises a line's first letter: the pt-BR Space does the same, the V3 Space keeps it.
 - The Perth watermark: the package applies it to every output; `watermark` off puts NoWatermark in
   its place for that call, which hands the samples back untouched (Perth's own DummyWatermarker
   rounds them to 5 decimals).
@@ -24,6 +30,7 @@ single-language pack on the same code.
 import copy
 import os
 import sys
+import unicodedata
 
 import torch
 
@@ -36,7 +43,7 @@ from .reference import prepare_reference, speech_intervals
 ENGINE = "chatterbox"
 SOURCE = "git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2"
 INSTALL = (f"pip install --no-deps {SOURCE} resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg "
-           "pykakasi==2.3.0 librosa soundfile silero-vad")
+           "librosa soundfile silero-vad")
 # imported with T3 by the PyPI 0.1.7 wheel only
 ANALYZER = "chatterbox.models.t3.inference.alignment_stream_analyzer"
 BASE_REPO = "ResembleAI/chatterbox"
@@ -45,10 +52,10 @@ TOKENIZER = "grapheme_mtl_merged_expanded_v1.json"
 # the voice encoder, the tokenizer and the built-in voice, from the base repository for both models
 BASE_FILES = ("ve.pt", TOKENIZER, "conds.pt")
 # model -> (T3 repository and file, S3Gen repository and file, S3Gen loaded strictly, the one
-# Chatterbox language it speaks or None)
+# Chatterbox language it speaks or None, its Space's text: NFKD with the case kept or as written)
 MODELS = {
-    "multilingual_v3": (BASE_REPO, "t3_mtl23ls_v3.safetensors", BASE_REPO, "s3gen.pt", True, None),
-    "pt_br": (PT_BR_REPO, "t3_pt_br.safetensors", PT_BR_REPO, "s3gen_v3.pt", False, "pt"),
+    "multilingual_v3": (BASE_REPO, "t3_mtl23ls_v3.safetensors", BASE_REPO, "s3gen.pt", True, None, True),
+    "pt_br": (PT_BR_REPO, "t3_pt_br.safetensors", PT_BR_REPO, "s3gen_v3.pt", False, "pt", False),
 }
 # the package's SUPPORTED_LANGUAGES (mtl_tts.py)
 LANGUAGES = ("ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl", "no", "pl",
@@ -66,6 +73,7 @@ def _imports():
         from chatterbox.models.t3 import T3
         from chatterbox.models.t3.modules.t3_config import T3Config
         from chatterbox.models.tokenizers import MTLTokenizer
+        from chatterbox.models.tokenizers.tokenizer import add_russian_stress
         from chatterbox.models.voice_encoder import VoiceEncoder
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS, Conditionals
         from safetensors.torch import load_file
@@ -81,13 +89,13 @@ def _imports():
         raise ImportError("resemble-perth is installed but its watermarker failed to import; reinstall it with "
                           "pip install --no-deps resemble-perth==1.0.1 and check its dependencies.")
     return {"S3Gen": S3Gen, "T3": T3, "T3Config": T3Config, "MTLTokenizer": MTLTokenizer,
-            "VoiceEncoder": VoiceEncoder, "ChatterboxMultilingualTTS": ChatterboxMultilingualTTS,
-            "Conditionals": Conditionals, "load_file": load_file}
+            "add_russian_stress": add_russian_stress, "VoiceEncoder": VoiceEncoder,
+            "ChatterboxMultilingualTTS": ChatterboxMultilingualTTS, "Conditionals": Conditionals, "load_file": load_file}
 
 
 def _build(model):
     lib = _imports()
-    t3_repo, t3_file, s3_repo, s3_file, strict, _ = MODELS[model]
+    t3_repo, t3_file, s3_repo, s3_file, strict, _, nfkd = MODELS[model]
     base = engine.fetch(ENGINE, BASE_REPO, BASE_FILES)
     t3_dir = engine.fetch(ENGINE, t3_repo, [t3_file])
     s3_dir = engine.fetch(ENGINE, s3_repo, [s3_file])
@@ -109,11 +117,34 @@ def _build(model):
         log.info(f"{s3_file}: {len(keys.missing_keys)} S3Gen weights not in the file, {len(keys.unexpected_keys)} "
                  f"in the file not in S3Gen (loaded as the pack's Space loads it, strict=False)")
     s3gen.to(device).eval()
-    tokenizer = lib["MTLTokenizer"](os.path.join(base, TOKENIZER))
+    tokenizer = SpaceTokenizer(lib["MTLTokenizer"](os.path.join(base, TOKENIZER)), nfkd, lib["add_russian_stress"])
     builtin = lib["Conditionals"].load(os.path.join(base, "conds.pt"), map_location="cpu").to(str(device))
     tts = lib["ChatterboxMultilingualTTS"](t3, s3gen, ve, tokenizer, str(device), conds=builtin)
     return engine.EngineModel(f"Chatterbox {model}", tts, {"t3": t3, "s3gen": s3gen, "ve": ve}, builtin=builtin,
                               watermarkers={True: tts.watermarker, False: NoWatermark()})
+
+
+class SpaceTokenizer:
+    """The tokenizer the package's generate calls (text_to_tokens), tokenizing a line as the model's own
+    Space does. `tokenizer` is the package's MTLTokenizer (the vocabulary, the Cangjie converter), whose
+    own text_to_tokens lowercases and NFKD-decomposes every line. `nfkd` on: the V3 Space (text_preproc
+    "NFKD,fullcase"): the case kept, Chinese as Cangjie codes and Russian with the stress marks of
+    `stress`, then NFKD. Off: the pt-BR pack's Space, the text as written."""
+
+    def __init__(self, tokenizer, nfkd, stress):
+        self.tokenizer, self.nfkd, self.stress = tokenizer, nfkd, stress
+
+    def text_to_tokens(self, text, language_id=None):
+        if self.nfkd:
+            if language_id == "zh":
+                text = self.tokenizer.cangjie_converter(text)
+            elif language_id == "ru":
+                text = self.stress(text)
+            text = unicodedata.normalize("NFKD", text)
+        if language_id:
+            text = f"[{language_id}]{text}"
+        # the package's encode with no preprocessing and no language: the spaces as [SPACE], the vocabulary's ids
+        return torch.IntTensor(self.tokenizer.encode(text, lowercase=False, nfkd_normalize=False)).unsqueeze(0)
 
 
 class NoWatermark:
