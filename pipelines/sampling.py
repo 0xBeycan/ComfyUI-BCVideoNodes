@@ -70,3 +70,25 @@ def sampling_stack(model, shift, sampler_name, scheduler, steps, denoise, sigmas
     else:
         inner = call_node("KSamplerSelect", sampler_name=sampler_name)[0]
     return sigmas, _StepLogger(inner, log_prefix)
+
+
+def sample_experts(high, low, split, sigmas, sampler, seed, cfg, positive, negative, latent, label):
+    """`latent` sampled through `sigmas` by Wan 2.2's two experts, as a pair of core
+    KSamplerAdvanced runs them: `high` for steps [0, split) with the noise added and its leftover
+    noise returned, then `low` for steps [split, end) on that output, no noise added (core
+    SamplerCustom with add_noise False; the same seed for the sampler's own noise). split 0: low
+    samples every step; split at or past the last step, or low None: high samples every step.
+    `sampler` is sampling_stack's: each pass is logged as `label`, " high" or " low" added when
+    both run. Returns SamplerCustom's output latent."""
+    steps = int(sigmas.numel()) - 1
+    if low is None or split >= steps:
+        passes = [(high, sigmas, label)]
+    elif split <= 0:
+        passes = [(low, sigmas, label)]
+    else:
+        passes = [(high, sigmas[:split + 1], label + " high"), (low, sigmas[split:], label + " low")]
+    for index, (model, part, name) in enumerate(passes):
+        sampler.label = name
+        latent = call_node("SamplerCustom", model=model, add_noise=index == 0, noise_seed=seed, cfg=cfg, positive=positive,
+                           negative=negative, sampler=sampler, sigmas=part, latent_image=latent)[0]
+    return latent
