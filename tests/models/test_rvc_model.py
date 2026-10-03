@@ -92,6 +92,21 @@ def test_rmvpe_network_frames():
     assert "unet.encoder.bn.weight" in keys and "fc.0.gru.weight_ih_l0" in keys and "fc.1.weight" in keys
 
 
+def test_rmvpe_audio_reaches_the_device_as_float32(monkeypatch):
+    # the high-passed 16 kHz input is float64 numpy; MPS refuses float64, so it is cast before the move
+    # (upstream rmvpe: audio.float().to(device))
+    seen = []
+
+    def infer(network, mel, audio, dtype):
+        seen.append(audio.dtype)
+        return np.zeros(audio.shape[0] // 160 + 1)
+
+    monkeypatch.setattr(voice, "infer_from_audio", infer)
+    f0 = voice.pitch_hz(np.zeros(1600, dtype=np.float64), 10, "rmvpe", ("network", "mel", torch.device("cpu"),
+                                                                       torch.float32))
+    assert seen == [torch.float32] and f0.shape == (10,)
+
+
 # --- retrieval and protection --------------------------------------------------------------------
 
 def brute_force(vectors):
