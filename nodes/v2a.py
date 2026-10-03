@@ -53,7 +53,7 @@ class BCVHunyuanFoleyLoader:
     RETURN_NAMES = ("hunyuan_foley",)
     FUNCTION = "load"
     CATEGORY = AUDIO
-    DESCRIPTION = "Loads HunyuanVideo-Foley (Tencent, XXL or XL) from models/foley: the diffusion transformer, the DAC VAE, Synchformer, SigLIP2 and CLAP. Nothing is downloaded: the weights are gated behind the Tencent Hunyuan Community License (not valid in the EU, the UK and South Korea, its output included; see NOTICE). Loaded once and kept; ComfyUI moves the models between devices."
+    DESCRIPTION = "Loads HunyuanVideo-Foley (Tencent, XXL or XL) from models/foley: the diffusion transformer, the DAC VAE, Synchformer, SigLIP2 and CLAP. Nothing is downloaded: put the files into models/foley. The weights are under the Tencent Hunyuan Community License (not valid in the EU, the UK and South Korea, its output included; see NOTICE). Loaded once and kept; ComfyUI moves the models between devices."
 
     def load(self, model, vae, synchformer, siglip2, clap):
         from ..models.hunyuan_foley import loader

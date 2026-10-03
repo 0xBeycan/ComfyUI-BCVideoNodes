@@ -34,8 +34,10 @@ The node names, keys and widgets are provisional until the owner confirms them.
   `siglip2` and `clap` (folders holding the Hugging Face repositories)
 - out: `hunyuan_foley`
 
-Everything lives in `ComfyUI/models/foley/` and nothing is downloaded: the
-weights are gated behind Tencent's licence, which you accept on Hugging Face.
+Everything lives in `ComfyUI/models/foley/` and nothing is downloaded: put the
+files there yourself. The Hugging Face repository is not gated; the weights
+and their output are under the Tencent Hunyuan Community License (Licences
+below).
 
 | File or folder | From |
 |----------------|------|
