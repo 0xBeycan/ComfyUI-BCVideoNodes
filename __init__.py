@@ -20,6 +20,7 @@ from .nodes.stand_in import BCVStandInApply, BCVStandInPreprocess
 from .nodes.prompt_relay import BCVPromptRelay
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateSpeech)
+from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -74,6 +75,9 @@ NODE_CLASS_MAPPINGS = {
     "BCVRVCDatasetPrep": BCVRVCDatasetPrep,
     "BCVRVCTrain": BCVRVCTrain,
     "BCVSeparateSpeech": BCVSeparateSpeech,
+    "BCVHunyuanFoleyLoader": BCVHunyuanFoleyLoader,
+    "BCVHunyuanFoley": BCVHunyuanFoley,
+    "BCVLTXFoley": BCVLTXFoley,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -127,6 +131,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVRVCDatasetPrep": "RVC Dataset Prep",
     "BCVRVCTrain": "RVC Train",
     "BCVSeparateSpeech": "Separate Speech",
+    "BCVHunyuanFoleyLoader": "HunyuanVideo-Foley Loader",
+    "BCVHunyuanFoley": "HunyuanVideo-Foley",
+    "BCVLTXFoley": "LTX Foley",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

@@ -1,0 +1,139 @@
+"""The `v2a` Names the video-to-audio tests read pack names through (tests/names.py): the V2A pipeline,
+the HunyuanVideo-Foley port and the LTX Foley adapter, the V2A nodes; and the fakes they run on: a
+HunyuanVideo-Foley model that records what the pipeline hands it, and a core-node dispatcher for the LTX
+Foley adapter's call_node. Standard library only at module level."""
+import types
+
+from names import Names, Ref, refs, seams
+
+v2a = Names("v2a", {
+    **refs("pipelines.v2a", "HunyuanFoleyConfig", "LTXFoleyConfig", "FILL", "BLUR", "MOUTH_MASK_MODES", "windows",
+           "crossfade_into", "window_plan", "read_count", "read_times", "frame_at", "checked_mouth_mask",
+           "gaussian_blur", "mouth_masked", "model_frames", "conditioning_size", "conditioning_frames"),
+    **seams("pipelines.v2a", "hunyuan_foley", "ltx_foley"),
+    **refs("models.hunyuan_foley.net", "HunyuanVideoFoley", "config_from_state_dict", "rope", "apply_rope",
+           "interleave", "deinterleave", "timestep_embedding", "attention", "FinalLayer", "SingleStreamBlock",
+           "TripleStreamBlock", "QKNorm", "ConvMLP", "HEAD_DIM", "VARIANTS", "UNUSED_KEYS", "LATENT_CHANNELS"),
+    **refs("models.hunyuan_foley.synchformer", "SynchformerVisual", "DividedAttention", "segments", "segment_count",
+           "visual_state_dict", "TOKENS_PER_FRAME", "TIME_TOKENS"),
+    **refs("models.hunyuan_foley.dac", "DacDecoder", "decoder_state_dict", "fold_weight_norm", "HOP", "SAMPLE_RATE",
+           "snake"),
+    **refs("models.hunyuan_foley.features", "siglip_input", "sync_input", "sync_size", "latent_length", "SIGLIP_FPS",
+           "SYNC_FPS", "SIGLIP_SIZE", "SYNC_SIZE", "LATENT_RATE", "TEXT_LENGTH", "NEGATIVE_PROMPT", "STEPS", "CFG",
+           "MAX_SECONDS"),
+    **refs("models.hunyuan_foley.wrapper", "HunyuanFoley", "flow_sigmas", "guided"),
+    **refs("models.hunyuan_foley.loader", "weight_files", "encoder_folders", "load_siglip", "load_clap", "unload",
+           "MODEL", "VAE", "SYNCHFORMER", "_loaded_module"),
+    "hvf_loaded": Ref("models.hunyuan_foley.loader", "_loaded"),
+    **seams("models.hunyuan_foley.loader", "load"),
+    **refs("models.ltx_foley.adapter", "frozen_video", "conditioning", "guided_model", "guider", "generate",
+           "audio_rate", "AUDIO_CFG", "VIDEO_CFG", "STG_SCALE", "STG_BLOCKS", "MODALITY_SCALE", "STEPS", "MODEL_FPS",
+           "PROMPT_SUFFIX", "NEGATIVE_PROMPT", "MAX_SECONDS", "LONG_SIDE"),
+    "ltx_call_node": Ref("models.ltx_foley.adapter", "call_node"),
+    **seams("models.ltx_foley.adapter", "call_node"),
+    **refs("nodes.v2a", "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley", "HUNYUAN_FOLEY_TYPE", "_fps"),
+    **refs("nodes.common", "AUDIO"),
+    **refs("libs.av_timing", "make_clock", "ltx_padded_frames", "resampled_length"),
+    **refs("libs.av_types", "CLOCK_TYPE"),
+})
+
+
+class FakeHunyuanFoley:
+    """A HunyuanVideo-Foley model for the pipeline: records the frames and features handed in; the
+    features say how many frames they came from; the latents are the noise; decode gives `level`
+    (one value per window, in order) for every sample of the latents' audio."""
+
+    sample_rate = 48000
+
+    def __init__(self, levels=(1.0,)):
+        self.calls = []
+        self.levels = list(levels)
+
+    def encode_text(self, prompt, negative):
+        import torch
+
+        self.calls.append(("text", prompt, negative))
+        return torch.ones(1, 5, 768), torch.zeros(1, 5, 768)
+
+    def encode_siglip(self, frames):
+        import torch
+
+        self.calls.append(("siglip", frames))
+        return torch.full((1, frames.shape[0], 768), float(frames.shape[0]))
+
+    def encode_sync(self, frames):
+        import torch
+
+        self.calls.append(("sync", frames))
+        segments = (frames.shape[0] - 16) // 8 + 1
+        return torch.full((1, 8 * segments, 768), float(frames.shape[0]))
+
+    def sample(self, noise, clip_feat, sync_feat, cond, uncond, steps, cfg, label):
+        self.calls.append(("sample", noise.clone(), clip_feat.shape, sync_feat.shape, steps, cfg, label))
+        return noise
+
+    def decode(self, latents):
+        import torch
+
+        level = self.levels[len([c for c in self.calls if c[0] == "decode"])]
+        self.calls.append(("decode", latents.shape))
+        return torch.full((1, 1, 960 * latents.shape[-1]), level)
+
+    def of(self, kind):
+        return [call for call in self.calls if call[0] == kind]
+
+
+class FakeCore:
+    """call_node for models/ltx_foley/adapter.py: each core node the adapter runs, recorded with its
+    inputs, returning stand-ins; LTXVAudioVAEDecode decodes `levels[i]` (window i) stereo for the audio
+    latent's frames at `rate`, as long as the padded frames last."""
+
+    def __init__(self, rate=48000, levels=(1.0,)):
+        self.calls = []
+        self.rate = rate
+        self.levels = list(levels)
+
+    def __call__(self, node_id, **inputs):
+        import torch
+
+        self.calls.append((node_id, inputs))
+        if node_id == "CLIPTextEncode":
+            return ([[inputs["text"], {}]],)
+        if node_id == "LTXVConditioning":
+            return ([[inputs["positive"][0][0], {"frame_rate": inputs["frame_rate"]}]],
+                    [[inputs["negative"][0][0], {"frame_rate": inputs["frame_rate"]}]])
+        if node_id in ("LTXVSpatioTemporalGuidance", "LTXVModalityGuidance"):
+            return (types.SimpleNamespace(patched_by=getattr(inputs["model"], "patched_by", ()) + (node_id,)),)
+        if node_id == "LTXVDualCFGGuider":
+            return (types.SimpleNamespace(**inputs),)
+        if node_id == "KSamplerSelect":
+            return (types.SimpleNamespace(sample=None, name=inputs["sampler_name"]),)
+        if node_id == "VAEEncode":
+            frames = inputs["pixels"].shape[0]
+            return ({"samples": torch.zeros(1, 4, (frames - 1) // 8 + 1, 2, 2)},)
+        if node_id == "LTXVEmptyLatentAudio":
+            return ({"samples": torch.zeros(1, 8, round(inputs["frames_number"] / inputs["frame_rate"] * 25), 16),
+                     "type": "audio", "frames": inputs["frames_number"], "frame_rate": inputs["frame_rate"]},)
+        if node_id == "LTXVConcatAVLatent":
+            return ({"video": inputs["video_latent"], "audio": inputs["audio_latent"], "samples": inputs["video_latent"]["samples"]},)
+        if node_id == "LTXVScheduler":
+            return (torch.linspace(1, 0, inputs["steps"] + 1),)
+        if node_id == "RandomNoise":
+            return (types.SimpleNamespace(seed=inputs["noise_seed"]),)
+        if node_id == "SamplerCustomAdvanced":
+            return (inputs["latent_image"], inputs["latent_image"])
+        if node_id == "LTXVSeparateAVLatent":
+            return (inputs["av_latent"]["video"], inputs["av_latent"]["audio"])
+        if node_id == "LTXVAudioVAEDecode":
+            latent = inputs["samples"]
+            samples = round(latent["frames"] / latent["frame_rate"] * self.rate)
+            level = self.levels[len(self.of("LTXVAudioVAEDecode")) - 1]
+            return ({"waveform": torch.full((1, 2, samples), level), "sample_rate": self.rate},)
+        raise AssertionError(f"the adapter called an unexpected core node {node_id}")
+
+    def of(self, node_id):
+        return [inputs for name, inputs in self.calls if name == node_id]
+
+
+def fake_audio_vae(rate=48000):
+    return types.SimpleNamespace(first_stage_model=types.SimpleNamespace(output_sample_rate=rate))

@@ -76,6 +76,9 @@ AV = {
     "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
     "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVSeparateSpeech": ("Separate Speech", "BCVideoNodes/Audio", ("speech", "background")),
+    "BCVHunyuanFoleyLoader": ("HunyuanVideo-Foley Loader", "BCVideoNodes/Audio", ("hunyuan_foley",)),
+    "BCVHunyuanFoley": ("HunyuanVideo-Foley", "BCVideoNodes/Audio", ("audio",)),
+    "BCVLTXFoley": ("LTX Foley", "BCVideoNodes/Audio", ("audio",)),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

@@ -74,6 +74,7 @@ NODE_KEYS = [
     "BCVWanS2VModelLoader", "BCVWanAudioConditioning", "BCVWanSegmentPlanner", "BCVWanS2VLongVideoSampler",
     "BCVStandInPreprocess", "BCVStandInApply", "BCVPromptRelay",
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech",
+    "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
