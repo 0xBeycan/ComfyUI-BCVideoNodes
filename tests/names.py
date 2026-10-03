@@ -162,6 +162,8 @@ nodes = Names("nodes", {
     **refs("nodes.audio", "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"),
     **refs("nodes.wan_audio", "BCVWanS2VModelLoader", "BCVWanAudioConditioning", "BCVWanSegmentPlanner",
            "BCVWanS2VLongVideoSampler"),
+    **refs("nodes.stand_in", "BCVStandInPreprocess", "BCVStandInApply"),
+    **refs("nodes.prompt_relay", "BCVPromptRelay"),
     "_config_inputs": Ref("libs.config_widgets", "config_inputs"),
 })
 

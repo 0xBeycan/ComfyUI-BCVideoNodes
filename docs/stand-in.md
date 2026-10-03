@@ -63,6 +63,11 @@ Weights: Kijai's fp16 safetensors (`Stand-In_wan2.2_T2V_A14B_HIGH_fp16`,
 `..._LOW_fp16`, from `Kijai/WanVideo_comfy`, `LoRAs/Stand-In/`) or the official
 `.ckpt` files (`BowenXue/Stand-In`), which are read with torch's weights-only
 reader: a checkpoint it refuses (one that would run code) is refused with an
-error, and the safetensors conversion is the file to use. The node takes the
-files from `models/loras/`; it does not download them. Stand-In is a patch of
+error, and the safetensors conversion is the file to use. To convert such a
+checkpoint yourself once, from a source you trust (this load runs the
+checkpoint's pickle code):
+
+    python -c "import torch, safetensors.torch as st; sd = torch.load('in.ckpt', weights_only=False); sd = sd.get('state_dict', sd); st.save_file({k: v.contiguous() for k, v in sd.items()}, 'out.safetensors')"
+
+The node takes the files from `models/loras/`; it does not download them. Stand-In is a patch of
 the model, not a ComfyUI LoRA: do not load these files with a LoRA loader.
