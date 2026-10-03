@@ -13,7 +13,8 @@ The reference is encoded once by the voice node (VoxCPM2Model.build_prompt_cache
 from a file at its own rate and resamples it as the package does) and the cache is reused for every
 line (generate_with_prompt_cache). The text is cleaned as VoxCPM.generate cleans it: line breaks
 and runs of white space become one space, and the package's text normaliser runs when `normalize`
-is on.
+is on. The released package (INSTALL) takes no seed: the generators are seeded before each line, as
+for the other engines, and a retried line draws on from there.
 """
 import re
 
@@ -125,9 +126,10 @@ class VoxCPM2Engine:
 
                 loaded.extras["normalizer"] = TextNormalizer()
             text = loaded.extras["normalizer"].normalize(text)
+        engine.seed_everything(seed)
         wav, _, _ = vox.tts_model.generate_with_prompt_cache(
             target_text=text, prompt_cache=voice["prompt"], min_len=p["min_len"], max_len=p["max_len"],
             inference_timesteps=p["inference_timesteps"], cfg_value=p["cfg_value"], retry_badcase=p["retry_badcase"],
             retry_badcase_max_times=p["retry_badcase_max_times"],
-            retry_badcase_ratio_threshold=p["retry_badcase_ratio_threshold"], seed=seed)
+            retry_badcase_ratio_threshold=p["retry_badcase_ratio_threshold"])
         return engine.output_samples(wav), int(vox.tts_model.sample_rate)

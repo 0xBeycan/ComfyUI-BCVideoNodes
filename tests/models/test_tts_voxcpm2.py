@@ -1,8 +1,8 @@
-"""models/voxcpm2: what the VoxCPM2 engine calls in voxcpm (a fake of OpenBMB/VoxCPM f0c787f core.py and
-VoxCPM2Model): the files, the load without the denoiser, the three modes as the README writes them
+"""models/voxcpm2: what the VoxCPM2 engine calls in voxcpm (a fake of the voxcpm 2.0.3 release's core.py
+and VoxCPM2Model): the files, the load without the denoiser, the three modes as the README writes them
 (the "(...)" control text, the reference cache built once from a file at the clip's own rate), the
-text cleaning of VoxCPM.generate, the generation settings and the seed, 48 kHz out. Nothing runs a
-model."""
+text cleaning of VoxCPM.generate, the generation settings and the seed (the generators seeded before
+the call: 2.0.3's generate takes no seed), 48 kHz out. Nothing runs a model."""
 import numpy as np
 import pytest
 import torch

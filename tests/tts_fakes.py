@@ -9,7 +9,7 @@ the VRAM make_room and the GPU load are recorded instead of run. Each fake recor
 in `fake.calls` as (name, kwargs) with the arguments by name, so a test states which API calls an
 engine makes, with which values. The fakes have the signatures of the sources the engines were
 written from (resemble-ai/chatterbox 5de7a54 and the V3 Space, QwenLM/Qwen3-TTS 022e286,
-faster-qwen3-tts 0.5.3, OpenBMB/VoxCPM f0c787f, mtkresearch/BreezyVoice d592c9d).
+faster-qwen3-tts 0.5.3, voxcpm 2.0.3, mtkresearch/BreezyVoice d592c9d).
 
 Standard library only at module level; torch and numpy are imported inside install().
 """
@@ -313,11 +313,12 @@ def install(monkeypatch, tmp_path):
         def generate_with_prompt_cache(self, target_text, prompt_cache, min_len=2, max_len=2000,
                                        inference_timesteps=10, cfg_value=2.0, retry_badcase=False,
                                        retry_badcase_max_times=3, retry_badcase_ratio_threshold=6.0,
-                                       streaming_prefix_len=4, seed=None):
+                                       streaming_prefix_len=4):
+            # 2.0.3 takes no seed (only the unreleased git f0c787f does): the generators' state is what seeds it
             record("generate_with_prompt_cache", target_text=target_text, prompt_cache=prompt_cache, min_len=min_len,
                    max_len=max_len, inference_timesteps=inference_timesteps, cfg_value=cfg_value,
                    retry_badcase=retry_badcase, retry_badcase_max_times=retry_badcase_max_times,
-                   retry_badcase_ratio_threshold=retry_badcase_ratio_threshold, seed=seed)
+                   retry_badcase_ratio_threshold=retry_badcase_ratio_threshold, seed=torch.initial_seed())
             wav, _ = samples(target_text, 48000, 2000)
             return torch.from_numpy(wav).unsqueeze(0), None, None
 
