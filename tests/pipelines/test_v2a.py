@@ -341,6 +341,17 @@ def test_ltx_windows_are_seeded_and_crossfaded(monkeypatch):
     assert torch.equal(audio["waveform"][..., end:], torch.full((1, 2, 576000 - end), 3.0))
 
 
+def test_ltx_collects_each_window_s_audio_on_the_cpu(monkeypatch):
+    # under --gpu-only the decoded audio comes back on the GPU; the second window's crossfade into the CPU output
+    # would mix devices, so each window's audio is moved to the CPU where it is collected
+    core = FakeCore(levels=(1.0, 3.0), on_gpu=True)
+    monkeypatch.setattr(v2a, "call_node", core)
+    audio = v2a.ltx_foley("model", "clip", "vae", fake_audio_vae(), clip(360, 64, 96), 30.0, "rain",
+                          ltx_config(long_side=0), 5)
+    _, expected = run_ltx(monkeypatch, clip(360, 64, 96), levels=(1.0, 3.0), seed=5)
+    assert type(audio["waveform"]) is torch.Tensor and torch.equal(audio["waveform"], expected["waveform"])
+
+
 def test_ltx_conditioning_size():
     assert v2a.conditioning_size(720, 1280, 960) == (544, 960)
     assert v2a.conditioning_size(1280, 720, 960) == (960, 544)

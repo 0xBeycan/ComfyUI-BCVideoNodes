@@ -331,5 +331,5 @@ def ltx_foley(model, clip, vae, audio_vae, images, fps, prompt, config, seed):
                                      config.model_fps, config.steps, seed + index)
         if audio["sample_rate"] != rate:
             raise RuntimeError(f"the audio VAE decoded at {audio['sample_rate']} Hz, not the {rate} Hz it reports.")
-        pieces.append(audio["waveform"][:1])
+        pieces.append(audio["waveform"][:1].cpu())  # on the GPU under --gpu-only; the join is on the CPU
     return audio_dict(_joined(pieces, plan, total, pieces[0].shape[1]), rate)
