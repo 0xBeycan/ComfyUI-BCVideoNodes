@@ -11,6 +11,7 @@ import os
 import torch
 
 from ...libs import log
+from ..common.folders import find_in_folder, model_folder
 from . import dac as dac_module
 from . import net as net_module
 from . import synchformer as synchformer_module
@@ -23,20 +24,12 @@ MODEL, VAE, SYNCHFORMER = "model", "vae", "synch"
 _loaded = {"key": None, "model": None}
 
 
-def _folders():
-    """ComfyUI's foley folders, models/foley registered on first use."""
-    import folder_paths
-
-    folder_paths.add_model_folder_path(FOLDER, os.path.join(folder_paths.models_dir, FOLDER))
-    return folder_paths.get_folder_paths(FOLDER)
-
-
 def weight_files(kind):
     """The weight files in the foley folders for a widget: VAE the files with "vae" in their name,
     SYNCHFORMER those with "synch", MODEL the others."""
     import folder_paths
 
-    _folders()
+    model_folder(FOLDER)
     names = [name for name in folder_paths.get_filename_list(FOLDER) if name.lower().endswith(WEIGHT_EXTENSIONS)]
 
     def kind_of(name):
@@ -48,27 +41,27 @@ def weight_files(kind):
 
 def encoder_folders():
     """The folders in the foley folders that hold a Hugging Face model (a config.json)."""
+    import folder_paths
+
+    model_folder(FOLDER)
     found = set()
-    for folder in _folders():
+    for folder in folder_paths.get_folder_paths(FOLDER):
         if os.path.isdir(folder):
             found.update(name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name, "config.json")))
     return sorted(found)
 
 
 def _file(name, what):
-    import folder_paths
-
-    path = folder_paths.get_full_path(FOLDER, name)
-    if path is None:
+    path = find_in_folder(FOLDER, name)
+    if path is None or not os.path.isfile(path):
         raise FileNotFoundError(f"{what} {name!r} is not in models/{FOLDER}; put the file there and refresh.")
     return path
 
 
 def _folder(name, what, repo):
-    for folder in _folders():
-        path = os.path.join(folder, name)
-        if os.path.isfile(os.path.join(path, "config.json")):
-            return path
+    config = find_in_folder(FOLDER, name, "config.json")
+    if config is not None:
+        return os.path.dirname(config)
     raise FileNotFoundError(f"{what} folder {name!r} is not in models/{FOLDER}; put the files of the Hugging Face "
                             f"repository {repo} into models/{FOLDER}/{name}.")
 
