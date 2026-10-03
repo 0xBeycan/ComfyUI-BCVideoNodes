@@ -120,6 +120,13 @@ class EngineModel:
         return {self.label: module_bytes(self.weights)}
 
 
+def managed(label, model):
+    """The nn.Module `model` (a transformers model, a native net) under ComfyUI's model management as
+    its own runtime: kept on the offload device, brought to the compute device by load() before each
+    run, moved out when another model needs the room; held() names it `label`."""
+    return EngineModel(label, model, {"model": model})
+
+
 def loaded(key, label, build):
     """The object kept under `key`, built by `build()` the first time (an EngineModel, an ASR engine,
     Silero VAD: anything with held())."""

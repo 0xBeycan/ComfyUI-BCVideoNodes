@@ -8,11 +8,12 @@ AutomaticSpeechRecognitionPipeline), two engines on one code path:
 
 Both run as Breeze-ASR-25's model card runs it, with return_timestamps=True (long-form decoding past
 30 s needs it) or "word" for the word times (both generation_configs carry Whisper's alignment heads),
-under ComfyUI's model management (engine.managed). Only the files transformers reads are downloaded:
+under ComfyUI's model management (models/common/engine.managed). Only the files transformers reads are downloaded:
 the repositories also hold Flax, PyTorch-bin and fp32 copies, an optimizer state and openai-whisper
 files. Written from source reading, not run against the weights.
 """
-from .engine import AsrEngine, Transcript, Word, compute_dtype, managed, primary, weights_dir
+from ..common.engine import managed
+from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
 PATTERNS = ("config.json", "generation_config.json", "preprocessor_config.json", "tokenizer*.json",
             "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt",

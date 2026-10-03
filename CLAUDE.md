@@ -100,16 +100,16 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
-                     download), their models under ComfyUI's model management (EngineModel), the multi-slot
-                     cache of everything they build and its unload; vad: Silero VAD, an optional engine on the
-                     CPU, for Speech Segments and Chatterbox's reference; attention: an attention override scoped
-                     to one module's forward, installed by object patch; folders: model folders a loader
-                     registers on first use, model_folder also repo_folder's), vitpose/, yolo/, sapiens2/ (net,
-                     wrapper, decode, keypoints),
+                     download), their models under ComfyUI's model management (EngineModel; managed: one
+                     module as its own runtime), the multi-slot cache of everything they build and its unload;
+                     vad: Silero VAD, an optional engine on the CPU, for Speech Segments and Chatterbox's
+                     reference; attention: an attention override scoped to one module's forward, installed by
+                     object patch; folders: model folders a loader registers on first use, model_folder also
+                     repo_folder's), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
                      postprocess), wan_animate/, wan_animate2/, scail2/, asr/ (engine: the ASR interface,
-                     Transcript, managed: a transformers model as an EngineModel, weights_dir; qwen3_asr; whisper:
-                     Whisper large-v3 and Breeze-ASR-25 on one code path; loader: ENGINES, load_engine); it is
+                     Transcript, weights_dir; qwen3_asr; whisper: Whisper large-v3 and Breeze-ASR-25 on one
+                     code path; loader: ENGINES, load_engine); it is
                      not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
                      chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
                      voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/

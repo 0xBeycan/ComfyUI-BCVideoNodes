@@ -9,7 +9,8 @@ one, detected when not) -> generate -> decode(return_format="parsed"); the align
 prepare_forced_aligner_inputs -> forward -> decode_forced_alignment. Written from source reading,
 not run against the weights.
 """
-from .engine import AsrEngine, Transcript, Word, compute_dtype, managed, primary, weights_dir
+from ..common.engine import managed
+from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
 # the files transformers reads from the -hf repositories
 PATTERNS = ("*.json", "*.jinja", "*.safetensors")

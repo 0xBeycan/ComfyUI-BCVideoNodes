@@ -24,7 +24,8 @@ audio = Names("audio", {
     "asr_loader": Ref("models.asr.loader"),
     **refs("models.asr.loader", "ENGINES"),
     **seams("models.asr.loader", "load_engine"),
-    **refs("models.asr.engine", "SAMPLE_RATE", "FOLDER", "managed", "weights_dir", "primary", "compute_dtype"),
+    **refs("models.asr.engine", "SAMPLE_RATE", "FOLDER", "weights_dir", "primary", "compute_dtype"),
+    **refs("models.common.engine", "managed"),
     # the names the engine modules import from engine.py, patched where they are read, and the GPU load
     # every EngineModel.load goes through
     "engine_weights_dir": Seam(Ref("models.asr.qwen3_asr", "weights_dir"), Ref("models.asr.whisper", "weights_dir")),

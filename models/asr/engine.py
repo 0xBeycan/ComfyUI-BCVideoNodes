@@ -1,6 +1,6 @@
 """The interface the Speech QA pipeline runs every ASR engine through, and what the engines share: the
-transcript types, the weights folder, the compute dtype, and a library's model under ComfyUI's model
-management (models/common/engine.EngineModel).
+transcript types, the weights folder and the compute dtype; a library's model runs under ComfyUI's
+model management (models/common/engine.managed).
 
 An engine transcribes a list of clips, 16 kHz mono float32 numpy arrays, one per script line, each in
 its line's language (a BCP-47 code, "" for unknown), and returns one Transcript per clip, its word
@@ -10,7 +10,7 @@ from typing import List, Optional, TypedDict
 
 import torch
 
-from ..common.engine import EngineModel, repo_folder
+from ..common.engine import repo_folder
 
 # the rate every engine reads (Whisper's and Qwen3-ASR's feature extractors)
 SAMPLE_RATE = 16000
@@ -57,13 +57,6 @@ class AsrEngine:
     def held(self):
         """{model name: bytes of its weights} of the models the engine keeps."""
         raise NotImplementedError
-
-
-def managed(repo, model):
-    """The transformers model `model` of the repository `repo` under ComfyUI's model management: kept
-    on the offload device, brought to the compute device by its load() before each run, moved out
-    when another model needs the room; held() names it by `repo`."""
-    return EngineModel(repo, model, {"model": model})
 
 
 def compute_dtype():
