@@ -162,6 +162,21 @@ def test_the_cuda_graphs_runtime_is_rebuilt_once_its_weights_moved(fake):
     assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 2
 
 
+def test_the_cuda_graphs_runtime_is_rebuilt_once_some_of_its_weights_moved(fake):
+    # ComfyUI's partial eviction moves the smallest modules out and back (new storage) and leaves the first weight
+    import torch
+
+    voice = tts.make_voice("qwen3_tts", config(runtime="cuda_graphs", model="1.7B-VoiceDesign", instruct="x"))
+    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs", "bfloat16", "sdpa")
+    first = tts._loaded[key]
+    codec = first.weights["codec"].layer.weight
+    assert codec is not next(first.weights.parameters())
+    with torch.no_grad():
+        codec.data = codec.data.clone()
+    speak(voice)
+    assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 2 and tts._loaded[key] is not first
+
+
 def test_the_transformers_runtime_is_not_rebuilt_when_its_weights_move(fake):
     import torch
 

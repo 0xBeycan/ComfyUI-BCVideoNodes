@@ -11,8 +11,10 @@ faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-grap
   derived per line from its length at the slowest rate the voice speaks (`chars_per_second`), and a
   line that reaches it raises instead of coming out cut.
 - The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on;
-  once ComfyUI has moved the weights (evicted them for another model) the runtime is built again.
+  once ComfyUI has moved any of them (evicted the model, or some of its modules, smallest first, for
+  another model) the runtime is built again.
 """
+import itertools
 import math
 
 import torch
@@ -101,8 +103,10 @@ def _build(model, load):
 
 
 def _placed(loaded):
-    """Where the weights are: the address of the first one."""
-    return next(loaded.weights.parameters()).data_ptr()
+    """Where the weights are: the address of every weight and buffer (a partial eviction moves the
+    smallest modules out and back and leaves the first weight where it was)."""
+    weights = loaded.weights
+    return tuple(t.data_ptr() for t in itertools.chain(weights.parameters(), weights.buffers()))
 
 
 def _model(model, load):
