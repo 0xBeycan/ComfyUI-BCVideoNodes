@@ -5,8 +5,8 @@ chunk's last frames (continue_motion, or previous_frames for SCAIL-2) and the dr
 read from the returned video_frame_offset, so they stay aligned across the whole run.
 The sampling stack (ModelSamplingSD3 -> BasicScheduler -> KSamplerSelect ->
 SamplerCustom -> TrimVideoLatent -> VAEDecode) is called node-by-node from
-ComfyUI's own registry, so this stays in step with core (the wan_dpmpp sampler is built the
-way core's SamplerDPMPP_2M_SDE builds its sampler). What differs per core
+ComfyUI's own registry, so this stays in step with core (the schedule and the sampler are
+pipelines/sampling.py, which the other Wan samplers share). What differs per core
 conditioning node is its animate adapter (models/common/animate.py), picked from
 the registry by the node id: the core call's continuation inputs, its outputs, the videos it
 seeks and the input checks. The chunk-length policy is the node's last_chunk widget
@@ -26,45 +26,13 @@ import logging
 
 # torch and comfy.* are imported inside the functions that use them, so this
 # module (and the package __init__) imports without a ComfyUI install.
+from ..libs.av_timing import frame_count, latent_count
 from ..libs.chunking import LAST_CHUNK, format_plan, overlap_for_motion_frames, plan_chunks, produced_frames, snap_up
 from ..libs.color import apply_transfer, feather, lab_transfer
-from ..libs.log import active_bar, log_beside_bar
-from ..libs.sigmas import WAN_BETA, WAN_DPMPP, wan_beta_sigmas
 from ..libs.video import TAIL_PADDING, is_half, requantized
 from ..models.common import registry
 from ..models.common.core_nodes import call_node, node_class
-
-
-class _StepLogger:
-    """Wraps the sampler (KSamplerSelect's, or wan_dpmpp's) so every denoising step is logged with
-    its chunk and the console bar carries the chunk label. SamplerCustom
-    builds its own callback (preview + progress bar) and CFGGuider hands it to
-    sampler.sample; that is the one point on the core chain where the step is
-    visible without re-implementing SamplerCustom. Everything else is
-    delegated to the real sampler."""
-
-    def __init__(self, sampler, log_prefix):
-        self._sampler = sampler
-        self._log_prefix = log_prefix
-        self.label = ""
-
-    def __getattr__(self, name):
-        return getattr(self._sampler, name)
-
-    def sample(self, model_wrap, sigmas, extra_args, callback, noise, latent_image=None, denoise_mask=None, disable_pbar=False):
-        label = self.label
-        prefix = self._log_prefix
-
-        def logged(step, x0, x, total_steps):
-            if step == 0:
-                bar = active_bar(total_steps)
-                if bar is not None:
-                    bar.set_description(label, refresh=False)
-            log_beside_bar("%s %s step %d/%d", prefix, label, step + 1, total_steps)
-            if callback is not None:
-                callback(step, x0, x, total_steps)
-
-        return self._sampler.sample(model_wrap, sigmas, extra_args, logged, noise, latent_image, denoise_mask, disable_pbar)
+from .sampling import sampling_stack
 
 
 def generate(
@@ -96,7 +64,6 @@ def generate(
 ):
     import torch
     import comfy.model_management
-    import comfy.samplers
     import comfy.utils
 
     if last_chunk not in LAST_CHUNK:
@@ -181,22 +148,7 @@ def generate(
         logging.info("%s %s is painted black where %s is above 0, a chunk's window at a time.", log_prefix, video, mask)
 
     patched = adapter.patch_model(call_node("ModelSamplingSD3", model=model, shift=shift)[0], animate_inputs)
-    if sigmas_override is not None:
-        sigmas = sigmas_override
-        logging.info("%s sigmas_override connected: scheduler / steps / denoise widgets are ignored.", log_prefix)
-    elif scheduler == WAN_BETA:
-        sigmas = wan_beta_sigmas(steps, shift, denoise)
-    else:
-        sigmas = call_node("BasicScheduler", model=patched, scheduler=scheduler, steps=steps, denoise=denoise)[0]
-    if sigmas.numel() < 2:
-        raise ValueError("The sigma schedule is empty (denoise too low, or an empty sigmas_override).")
-    logging.info("%s sigmas (%s): %s", log_prefix, "override" if sigmas_override is not None else scheduler, ", ".join("{:.4f}".format(float(v)) for v in sigmas))
-    if sampler_name == WAN_DPMPP:
-        # as core's SamplerDPMPP_2M_SDE builds it: eta 0 is the deterministic DPM-Solver++ 2M (libs/sigmas.py)
-        inner = comfy.samplers.ksampler("dpmpp_2m_sde", {"eta": 0.0, "s_noise": 1.0, "solver_type": "midpoint"})
-    else:
-        inner = call_node("KSamplerSelect", sampler_name=sampler_name)[0]
-    sampler = _StepLogger(inner, log_prefix)
+    sigmas, sampler = sampling_stack(patched, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
 
     progress = comfy.utils.ProgressBar(len(plan))
     output = None  # [total, H, W, C], allocated at the first decode of a run of more than one chunk
@@ -288,12 +240,12 @@ def generate(
         del animate, chunk_positive, chunk_negative, chunk_inputs, latent  # nothing reads the conditioning after sampling
         if trim_latent > 0:
             sampled = call_node("TrimVideoLatent", samples=sampled, trim_amount=trim_latent)[0]
-        decoded = 4 * int(sampled["samples"].shape[2]) - 3  # the frames the chunk decodes to: 4 per latent frame after the first
+        decoded = frame_count(int(sampled["samples"].shape[2]))  # the frames the chunk decodes to: 4 per latent frame after the first
         needed = snap_up(trim_image + total - produced)
         if needed < decoded:
             # the last chunk runs past total: the Wan VAE decodes causally, so the latent frames
             # that decode only to frames past total are left out instead of decoded and cut
-            sampled = dict(sampled, samples=sampled["samples"][:, :, :(needed - 1) // 4 + 1])
+            sampled = dict(sampled, samples=sampled["samples"][:, :, :latent_count(needed)])
         images = call_node("VAEDecode", vae=vae, samples=sampled)[0]
         del sampled
         if color_anchor_strength > 0 and anchor is not None and trim_image > 0:

@@ -81,6 +81,7 @@ CHECK3_MODULES = [
     "libs.video_compare",
     "pipelines",
     "pipelines.long_video",
+    "pipelines.sampling",
     "pipelines.pose",
     "pipelines.face",
     "pipelines.guard",

@@ -52,7 +52,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      video_input (Load Video, Get Video Info, Load Reference Image, Conform Video),
                      video_output (Save Video, Video Comparer), full_clear (drop_cached_models: the hook
                      ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock)
-pipelines/           long_video (the chunk loop), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
+pipelines/           long_video (the chunk loop), sampling (the schedule, sampler and step logger the Wan
+                     samplers share), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
                      on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
