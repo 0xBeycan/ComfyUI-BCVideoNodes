@@ -268,14 +268,17 @@ def test_bernini_s_source_video_follows_the_chunk(nodes_wan):
             assert whole is image
 
 
-def test_a_context_stream_of_another_length_is_refused_on_chunks(nodes_wan):
-    clip = prepared(plan_of(5, 3))
-    with pytest.raises(ValueError, match="set BerniniConditioning's length to 29"):
-        s2v.chunk_conditioning(clip, 0, bernini(torch.zeros(1, 16, 6, 8, 8)), cond(), FrameVAE())
-    # one chunk: the stream as BerniniConditioning made it, as core samples it
-    alone = torch.zeros(1, 16, 6, 8, 8)
-    positive, _, _ = s2v.chunk_conditioning(prepared(plan_of(5)), 0, bernini(alone), cond(), FrameVAE())
-    assert positive[0][1][s2v.CONTEXT_LATENTS][0] is alone
+def test_a_context_stream_of_another_length_stays_whole_in_every_chunk(nodes_wan):
+    """Core's context-window rule (WAN21.resize_cond_for_context_window): only a stream as long as the
+    sampled latent is windowed; a stream of 6 latents on a plan of 8 (5 + 3) is every chunk's whole."""
+    the_plan = plan_of(5, 3)
+    clip = prepared(the_plan)
+    other = torch.rand(1, 16, 6, 8, 8)
+    concatenated = torch.zeros(1, 16, 8, 8, 8)
+    for index, chunk in enumerate(the_plan["chunks"]):
+        motion = concatenated[:, :, :chunk["start_latent"]] if index else None
+        positive, negative, _ = s2v.chunk_conditioning(clip, index, bernini(other), bernini(other), FrameVAE(), motion)
+        assert positive[0][1][s2v.CONTEXT_LATENTS][0] is other and negative[0][1][s2v.CONTEXT_LATENTS][0] is other
 
 
 def test_a_later_chunk_needs_the_chunks_before_it(nodes_wan):

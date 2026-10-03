@@ -19,8 +19,9 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
 - speaker masks and an inject scale become the audio gate the S2V patches apply
   (models/wan_s2v/patches.py), set as a model cond on the positive and the negative alike, so the
   two differ only in their audio, as in core;
-- BerniniConditioning's context latents (a redub's source video) are cut to each chunk's latents,
-  as core cuts them to a context window; the S2V patches join their tokens to the model's.
+- BerniniConditioning's context latents (a redub's source video) are cut to each chunk's latents
+  when they are as long as the plan, kept whole otherwise, as core cuts them to a context window;
+  the S2V patches join their tokens to the model's.
 
 Once per clip (`prepare`): the audio buckets of the whole plan, the reference latent, the first
 chunk's motion, the gate of every latent. Per chunk (`chunk_conditioning`): the
@@ -309,28 +310,18 @@ def with_model_cond(conditioning, key, value):
 
 
 def context_window(conditioning, plan, index):
-    """`conditioning` with BerniniConditioning's context latents at chunk `index`'s place: a stream of
-    one latent per latent of the plan (the source video, a reference video as long) cut to the
-    chunk's latents, as core cuts it to a context window (comfy/model_base.py
-    WAN21.resize_cond_for_context_window); a stream of one latent (a reference image) whole. On a
-    plan of more than one chunk a stream of another length is refused: each chunk would read its
-    start."""
+    """`conditioning` with BerniniConditioning's context latents at chunk `index`'s place, by core's
+    context-window rule (comfy/model_base.py WAN21.resize_cond_for_context_window): a stream of more
+    than one latent and one latent per latent of the plan (the source video, a reference video as
+    long) cut to the chunk's latents; any other stream (a reference image, a video of another
+    length) whole, in every chunk."""
     chunk = plan["chunks"][index]
     start, count, total = chunk["start_latent"], chunk["latent_count"], plan["total_latents"]
     out = []
     for tensor, options in conditioning:
         streams = options.get(CONTEXT_LATENTS)
         if streams is not None:
-            windowed = []
-            for number, latent in enumerate(streams, 1):
-                latents = latent.shape[2]
-                if latents == total:
-                    latent = latent[:, :, start:start + count]
-                elif latents > 1 and len(plan["chunks"]) > 1:
-                    raise ValueError(f"BerniniConditioning's context stream {number} is {latents} latents and the plan {total} "
-                                     f"({plan['total_frames']} frames): set BerniniConditioning's length to {plan['total_frames']}, "
-                                     "with a video at least that long, so each chunk reads its own window of it.")
-                windowed.append(latent)
+            windowed = [latent[:, :, start:start + count] if 1 < latent.shape[2] == total else latent for latent in streams]
             options = dict(options, **{CONTEXT_LATENTS: windowed})
         out.append([tensor, options])
     return out

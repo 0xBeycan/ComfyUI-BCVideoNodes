@@ -501,7 +501,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
   model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
   on at call time, since core may apply them to a reloaded copy of the model. BerniniConditioning's
   `context_latents` ride in the conditioning as core puts them; the S2V chunk conditioning cuts a
-  stream of one latent per plan latent to each chunk's window (`context_window`), and the S2V
+  stream of one latent per plan latent to each chunk's window and keeps any other whole, core's
+  context-window rule (`context_window`), and the S2V
   forward_orig patch joins their tokens (`models/wan_s2v/in_context.py`), core's own forward
   without them.
 - CoInteract's MoE (`models/cointeract/patch.py`) is per model the same way: each block's router
