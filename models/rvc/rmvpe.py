@@ -2,11 +2,14 @@
 # Copyright (c) 2023 源文雨
 # Copyright (c) 2023 Ftps
 # MIT License, see models/rvc/LICENSE.
+# RMVPE's network (src/deepunet.py, src/seq.py), its log-mel input (src/spec.py) and its salience decoding
+# with the cents mapping (src/utils.py) come from Dream-High/RMVPE (https://github.com/Dream-High/RMVPE,
+# a6db1cd7), Apache License 2.0, see models/rvc/LICENSE-rmvpe. This file is changed: see below.
 """RMVPE, the pitch estimator RVC uses by default, vendored from
-RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8, infer/rmvpe.py): the E2E network
-(parameter names upstream's, so rmvpe.pt loads as it is), its log-mel input and the salience
-decoding. librosa's HTK mel filter bank comes from libs/mel.py instead of librosa, and the
-DirectML / ONNX paths are left out."""
+RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8, infer/rmvpe.py), which took it from
+Dream-High/RMVPE: the E2E network (parameter names upstream's, so rmvpe.pt loads as it is), its
+log-mel input and the salience decoding. Changed: librosa's HTK mel filter bank comes from libs/mel.py
+instead of librosa, and the DirectML / ONNX paths are left out."""
 import numpy as np
 import torch
 import torch.nn as nn

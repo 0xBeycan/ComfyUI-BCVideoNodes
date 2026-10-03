@@ -620,6 +620,9 @@ in the Load Video, Save Video and Video Comparer previews).
 - The files vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8) are MIT
   (`models/rvc/LICENSE`) and keep its copyright lines (liujing04, 源文雨, Ftps) as their header:
   `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
+  RMVPE's code in `models/rvc/rmvpe.py` (the network, its log-mel input, the salience decoding) comes
+  from Dream-High/RMVPE through RVC and is Apache-2.0 as well (`models/rvc/LICENSE-rmvpe`): its header
+  names both.
   The Mel-Band-RoFormer from ZFTurbo/Music-Source-Separation-Training (84b1eac0) is MIT
   (`models/mel_roformer/LICENSE`): `models/mel_roformer/net.py`. Each file says what was changed.
 - `models/wan_s2v/in_context.py` is derived from core ComfyUI's `comfy/ldm/wan/model.py`
