@@ -12,7 +12,7 @@ av = Names("av", {
            "bucket_source_index", "pose_slice", "interpolated_count", "resample_count", "resample_source",
            "svi_new_frames", "resampled_length", "clip_duration", "ltx_padded_frames"),
     **refs("libs.audio", "S2V_SAMPLE_RATE", "check_audio", "audio_dict", "mono", "resample", "s2v_copy",
-           "fit_length", "silence"),
+           "fit_length", "pad_to", "silence"),
     **refs("nodes.av", "BCVAVClock"),
     **refs("nodes.common", "VIDEO", "WAN", "WAN_AUDIO", "AUDIO", "WAN_STAND_IN"),
 })

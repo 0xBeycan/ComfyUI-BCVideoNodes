@@ -127,6 +127,14 @@ def test_fit_length_cuts_the_end():
         av.fit_length(audio, -1)
 
 
+def test_pad_to_pads_a_shorter_audio_and_never_cuts():
+    audio = tone(0.01, 8000)
+    out = av.pad_to(audio, 100)
+    assert out["waveform"].shape == (1, 2, 100) and torch.equal(out["waveform"][..., :80], audio["waveform"])
+    assert not out["waveform"][..., 80:].any()
+    assert av.pad_to(audio, 80) is audio and av.pad_to(audio, 50) is audio
+
+
 def test_silence():
     out = av.silence(0.4, 48000)
     assert out["sample_rate"] == 48000 and out["waveform"].shape == (1, 1, 19200)

@@ -16,16 +16,17 @@ Wan 2.2: it does not run on the Wan 2.2 S2V model or take its LoRAs.
   the means of layers 0-7, 8-15, 16-23, 24-31 and layer 32, each interpolated from whisper's 50 Hz to
   the clock's audio_map_fps (HuMo is trained at 25 fps: an AV Clock with gen_fps 25, retime
   resample), then core's get_audio_emb_window: 8 frames per latent. The speech's 16 kHz mono copy is
-  cut, or padded with real silence (zero samples), to the frames the windows read: core's window
-  fills frames past the audio with zero vectors, which is the negative's audio, not silence. Core's
-  whisper reads at most 30 s.
+  encoded whole, as core's WanHuMoImageToVideo and the official preprocess encode it (whisper is not
+  causal: the speech after the clip changes every feature), padded with real silence (zero samples)
+  when it is shorter than the frames the windows read: core's window fills frames past the audio
+  with zero vectors, which is the negative's audio, not silence. Core's whisper reads at most 30 s.
 
 comfy.*, node_helpers and comfy_extras are imported inside the functions that use them.
 """
 import math
 
 from ..libs import log
-from ..libs.audio import S2V_SAMPLE_RATE, fit_length, s2v_copy
+from ..libs.audio import S2V_SAMPLE_RATE, pad_to, s2v_copy
 from ..libs.av_timing import frame_count, latent_count
 from ..libs.resize import LANCZOS, PAD, fit
 from ..libs.video import requantized
@@ -76,13 +77,15 @@ def audio_embedding(audio_encoder, audio, map_fps, frames):
     if needed > WHISPER_SAMPLES:
         raise ValueError(f"{frames} frames at {map_fps:g} fps read {needed / S2V_SAMPLE_RATE:.1f} s of audio; core's whisper "
                          f"reads at most {WHISPER_SAMPLES / S2V_SAMPLE_RATE:g} s: lower length.")
-    copy = fit_length(s2v_copy(audio), needed)
+    copy = pad_to(s2v_copy(audio), needed)
     encoded = audio_encoder.encode_audio(copy["waveform"], S2V_SAMPLE_RATE)
     layers = encoded["encoded_audio_all_layers"]
     if len(layers) != WHISPER_LAYERS:
         raise ValueError(f"The audio encoder gives {len(layers)} layers; HuMo reads whisper-large-v3's {WHISPER_LAYERS}: load "
                          "whisper_large_v3 with core's Load Audio Encoder.")
-    feats = torch.stack(layers, dim=2)[:, :needed // WHISPER_PAIR * 2]
+    # the whisper frames of the whole speech, as core's node takes them (audio_samples // 640 * 2): the
+    # interpolation below maps the ends of what it gets onto each other, so the count sets every value
+    feats = torch.stack(layers, dim=2)[:, :copy["waveform"].shape[-1] // WHISPER_PAIR * 2]
     groups = [feats[:, :, first:last].mean(dim=2) for first, last in LAYER_GROUPS]
     embedding = torch.stack([linear_interpolation(group, WHISPER_RATE, map_fps) for group in groups], dim=2)[0]
     window, _ = get_audio_emb_window(embedding, frames, frame0_idx=0)

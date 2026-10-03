@@ -32,7 +32,7 @@ import math
 from dataclasses import dataclass
 
 from ..libs import log
-from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, fit_length, resample, s2v_copy
+from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, pad_to, resample, s2v_copy
 from ..libs.av_timing import (FEATURE_RATE, INTERPOLATE, av_plan, bucket_source_index, frame_count, latent_count, latent_frames,
                               pose_slice)
 from ..libs.config_widgets import choice, number, widget
@@ -151,8 +151,7 @@ def audio_buckets(audio_encoder, audio, clock, mapping, offset_frames, buckets, 
     # two features' worth of samples more cover wav2vec2's 400-sample first frame
     features = bucket_source_index(buckets - 1, fps, feature_rate) + 2
     needed = math.ceil((features + 2) / feature_rate * S2V_SAMPLE_RATE)
-    if copy["waveform"].shape[-1] < needed:
-        copy = fit_length(copy, needed)
+    copy = pad_to(copy, needed)
     encoded = audio_encoder.encode_audio(copy["waveform"], S2V_SAMPLE_RATE)
     feat = linear_interpolation(torch.cat(encoded["encoded_audio_all_layers"]), input_fps=WAV2VEC_RATE, output_fps=feature_rate)
     if feat.shape[1] < features:
