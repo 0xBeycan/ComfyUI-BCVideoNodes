@@ -17,9 +17,9 @@ import re
 from dataclasses import dataclass
 
 from ..libs import log
-from ..libs.audio import audio_dict, check_clip, resample
+from ..libs.audio import audio_dict, check_clip, resample_samples
+from ..libs.config_widgets import choice, number, widget
 from ..models.step_audio_editx import engine as editx
-from .tts import _choice, _flag, _number, _text
 
 ALL = "all"
 _TARGET_ROW = re.compile(r"^(\d+)\s*[:：]\s*(.+)$")
@@ -28,47 +28,47 @@ _TARGET_ROW = re.compile(r"^(\d+)\s*[:：]\s*(.+)$")
 @dataclass
 class StepAudioEditConfig:
     """The edit (which lines, how, how many rounds) and the worker's settings (tts_infer.py's options)."""
-    lines: str = _text(ALL, "all: every line of the speech. Or the line_ids to edit, separated by commas or "
-                            "spaces (0, 2, 5); the other lines are kept as they are.")
-    edit: str = _choice("emotion: happy", editx.EDITS,
-                        "emotion: ... / style: ...: the line made more of that emotion or speaking style (remove "
-                        "takes the emotion or style out). speed: ...: its pace. paralinguistic: non-verbal sounds "
-                        "added where target_text's tags say. denoise: the noise taken out. vad: the silences "
-                        "inside the line taken out.")
-    target_text: str = _text("", "paralinguistic only: each selected line's new text with its tags, one per line as "
-                                 "`line_id: text`, e.g. `2: Great[Laughter], the weather is so nice today.` Tags: "
-                                 "[Breathing] [Laughter] [Surprise-oh] [Confirmation-en] [Uhm] [Surprise-ah] "
-                                 "[Surprise-wa] [Sigh] [Question-ei] [Dissatisfaction-hnn].")
-    iterations: int = _number(1, 1, 10, 1, "How many times the edit is applied, each round on the previous round's "
-                                           "output (the official README: whisper needs more than one; the effect "
-                                           "grows over about three rounds).")
-    repo_dir: str = _text("", "The Step-Audio-EditX checkout (git clone of stepfun-ai/Step-Audio-EditX); the worker "
-                              "runs its code.")
-    python: str = _text("", "The Python of the venv built for Step-Audio-EditX. Empty: the checkout's own "
-                            ".venv (what `uv sync` in the checkout makes).")
-    model_dir: str = _text("", "The stepfun-ai/Step-Audio-EditX weights folder (or the AWQ-4bit one). Empty: "
-                               "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX.")
-    tokenizer_dir: str = _text("", "The stepfun-ai/Step-Audio-Tokenizer folder. Empty: "
-                                   "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer.")
-    gpu_memory_utilization: float = _number(0.5, 0.05, 0.95, 0.01, "The share of the GPU's memory vLLM takes for "
-                                                                    "the model and its cache (tts_infer.py's 0.5); "
-                                                                    "ComfyUI frees it before the worker starts. The "
-                                                                    "README's memory-efficient setting: 0.1 with "
-                                                                    "the AWQ model.")
-    max_model_len: int = _number(3072, 512, 32768, 256, "vLLM's longest sequence, the line's audio tokens and the "
-                                                        "edit's together (tts_infer.py's 3072, about 30 s of "
-                                                        "audio); an edit that reaches it raises instead of "
-                                                        "coming out cut.")
-    enforce_eager: bool = _flag(False, "vLLM without CUDA graphs: about 0.5 GB less, slower.")
-    cosyvoice_dtype: str = _choice("bfloat16", editx.COSYVOICE_DTYPES, "The CosyVoice vocoder's precision "
-                                                                       "(tts_infer.py's bfloat16).")
-    cosyvoice_cuda_graph: bool = _flag(True, "The CosyVoice vocoder with CUDA graphs (off saves memory, slower).")
-    keep_loaded: bool = _flag(False, "Off: the worker is stopped when this node is done, its VRAM given back (ComfyUI "
-                                     "cannot evict a worker's VRAM). On: the worker keeps its model in VRAM between "
-                                     "runs, so the next edit starts at once, while editing the speech alone; "
-                                     "ComfyUI-BCNodes' full clear stops it.")
-    timeout_s: int = _number(600, 10, 7200, 10, "How long the worker may take to start and load, and for each edit, "
-                                                "in seconds; past it the worker is stopped and the node raises.")
+    lines: str = widget(ALL, "all: every line of the speech. Or the line_ids to edit, separated by commas or "
+                             "spaces (0, 2, 5); the other lines are kept as they are.")
+    edit: str = choice("emotion: happy", editx.EDITS,
+                       "emotion: ... / style: ...: the line made more of that emotion or speaking style (remove "
+                       "takes the emotion or style out). speed: ...: its pace. paralinguistic: non-verbal sounds "
+                       "added where target_text's tags say. denoise: the noise taken out. vad: the silences "
+                       "inside the line taken out.")
+    target_text: str = widget("", "paralinguistic only: each selected line's new text with its tags, one per line as "
+                                  "`line_id: text`, e.g. `2: Great[Laughter], the weather is so nice today.` Tags: "
+                                  "[Breathing] [Laughter] [Surprise-oh] [Confirmation-en] [Uhm] [Surprise-ah] "
+                                  "[Surprise-wa] [Sigh] [Question-ei] [Dissatisfaction-hnn].")
+    iterations: int = number(1, 1, 10, 1, "How many times the edit is applied, each round on the previous round's "
+                                          "output (the official README: whisper needs more than one; the effect "
+                                          "grows over about three rounds).")
+    repo_dir: str = widget("", "The Step-Audio-EditX checkout (git clone of stepfun-ai/Step-Audio-EditX); the worker "
+                               "runs its code.")
+    python: str = widget("", "The Python of the venv built for Step-Audio-EditX. Empty: the checkout's own "
+                             ".venv (what `uv sync` in the checkout makes).")
+    model_dir: str = widget("", "The stepfun-ai/Step-Audio-EditX weights folder (or the AWQ-4bit one). Empty: "
+                                "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX.")
+    tokenizer_dir: str = widget("", "The stepfun-ai/Step-Audio-Tokenizer folder. Empty: "
+                                    "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer.")
+    gpu_memory_utilization: float = number(0.5, 0.05, 0.95, 0.01, "The share of the GPU's memory vLLM takes for "
+                                                                  "the model and its cache (tts_infer.py's 0.5); "
+                                                                  "ComfyUI frees it before the worker starts. The "
+                                                                  "README's memory-efficient setting: 0.1 with "
+                                                                  "the AWQ model.")
+    max_model_len: int = number(3072, 512, 32768, 256, "vLLM's longest sequence, the line's audio tokens and the "
+                                                       "edit's together (tts_infer.py's 3072, about 30 s of "
+                                                       "audio); an edit that reaches it raises instead of "
+                                                       "coming out cut.")
+    enforce_eager: bool = widget(False, "vLLM without CUDA graphs: about 0.5 GB less, slower.")
+    cosyvoice_dtype: str = choice("bfloat16", editx.COSYVOICE_DTYPES, "The CosyVoice vocoder's precision "
+                                                                      "(tts_infer.py's bfloat16).")
+    cosyvoice_cuda_graph: bool = widget(True, "The CosyVoice vocoder with CUDA graphs (off saves memory, slower).")
+    keep_loaded: bool = widget(False, "Off: the worker is stopped when this node is done, its VRAM given back (ComfyUI "
+                                      "cannot evict a worker's VRAM). On: the worker keeps its model in VRAM between "
+                                      "runs, so the next edit starts at once, while editing the speech alone; "
+                                      "ComfyUI-BCNodes' full clear stops it.")
+    timeout_s: int = number(600, 10, 7200, 10, "How long the worker may take to start and load, and for each edit, "
+                                               "in seconds; past it the worker is stopped and the node raises.")
 
 
 def selected(spec, lines):
@@ -190,7 +190,7 @@ def edit_speech(speech, config):
                                                   line["text"].strip(), edit_type, edit_info,
                                                   targets.get(position), config.iterations, settings,
                                                   config.timeout_s)
-                edited[position] = resample(audio_dict(samples[None, None], sample_rate), rate)["waveform"][0, 0]
+                edited[position] = resample_samples(samples, sample_rate, rate)
                 result["seconds"] = f"{(end - start) / rate:.2f} -> {edited[position].numel() / rate:.2f}"
     finally:
         if not config.keep_loaded:

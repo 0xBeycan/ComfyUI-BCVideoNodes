@@ -16,28 +16,16 @@ Standard library only at module level; torch and numpy are imported inside insta
 import sys
 import types
 
-from names import Names, Ref, Seam, Value, refs, seams
-
-
-def weights_dir(engine, repo):
-    """Where the engine `engine` fetches the repository `repo` to, with no extra model paths: ComfyUI's
-    models/tts/<engine>/<owner>--<name>/ (the layout docs/models.md states), written out."""
-    import os
-
-    import folder_paths
-
-    return os.path.join(folder_paths.models_dir, "tts", engine, repo.replace("/", "--"))
-
+from names import Names, Ref, Seam, refs, seams
 
 tts = Names("tts", {
     **refs("libs.script", "VOICE_TYPE", "TtsVoice", "Route", "ANY", "parse_script", "parse_routes", "route",
            "join_style", "primary_language"),
     **refs("libs.av_types", "Script", "ScriptLine", "Speech", "SpeechLine", "SCRIPT_TYPE", "SPEECH_TYPE"),
     **refs("libs.audio", "audio_dict", "resample", "silence"),
-    **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "fetch", "files_bytes", "loaded", "drop", "unload",
-           "mono_samples", "wav_file", "output_samples", "seed_everything"),
+    **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "weights_dir", "fetch", "files_bytes", "loaded", "drop",
+           "unload", "mono_samples", "wav_file", "output_samples", "seed_everything"),
     "missing_engine": Ref("libs.optional", "missing_package"),
-    "weights_dir": Value(lambda: weights_dir),
     **seams("models.common.engine", "make_room", "_loaded"),
     "load_models": Seam(Ref("models.common.wrapper", "load_models")),
     "registry": Ref("models.common.registry"),

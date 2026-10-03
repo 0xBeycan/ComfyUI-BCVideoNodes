@@ -67,10 +67,21 @@ def repo_folder(folder, path, repo, files, patterns=None):
     return local
 
 
+def _tts_path(engine, repo):
+    """Where the TTS engine `engine` keeps the Hugging Face repository `repo` inside a tts folder."""
+    return os.path.join(engine, repo.replace("/", "--"))
+
+
+def weights_dir(engine, repo):
+    """ComfyUI/models/tts/<engine>/<owner>--<name>/, the folder of the Hugging Face repository `repo`
+    for the TTS engine `engine`; nothing is downloaded."""
+    return os.path.join(model_folder(TTS_FOLDER), _tts_path(engine, repo))
+
+
 def fetch(engine, repo, files):
     """The folder holding `files` of the Hugging Face repository `repo` for the TTS engine `engine`:
     <owner>--<name> in its models/tts/<engine>/ (repo_folder)."""
-    return repo_folder(TTS_FOLDER, os.path.join(engine, repo.replace("/", "--")), repo, files)
+    return repo_folder(TTS_FOLDER, _tts_path(engine, repo), repo, files)
 
 
 def files_bytes(folder, files):
