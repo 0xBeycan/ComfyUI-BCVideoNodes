@@ -214,6 +214,11 @@ The Mel-Band-RoFormer vendored from ZFTurbo/Music-Source-Separation-Training is 
 (`models/mel_roformer/LICENSE`, Copyright (c) 2024 Roman Solovyev (ZFTurbo)):
 `models/mel_roformer/net.py`.
 
+`models/wan_s2v/in_context.py` is derived from ComfyUI (GPL-3.0): its `forward_with_context` is
+core's `comfy/ldm/wan/model.py` `WanModel_S2V.forward_orig` (commit 79be670e) written out with
+Bernini's context tokens, so the file is under GPL-3.0 (`models/wan_s2v/LICENSE-comfyui`); its
+header names the source and what was changed.
+
 `models/hunyuan_foley/` is ported from Tencent HunyuanVideo-Foley and stays under the Tencent
 Hunyuan Community License (`models/hunyuan_foley/LICENSE`; each file names its source and what
 was changed), with the parts it took from Synchformer (MIT, `LICENSE-synchformer`), Motionformer

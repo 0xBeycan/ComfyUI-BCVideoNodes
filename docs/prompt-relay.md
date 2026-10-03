@@ -7,8 +7,11 @@ paper's Apache-2.0 reference code (the GordonChen19/Wan2.2 fork).
 
 Status: written and tested against the reference formula on a toy model; not
 yet run with a real model. The reference was tested on Wan 2.2 T2V; the patch
-reaches every Wan trunk's text cross-attention, and whether I2V and the audio
-trunks follow it is a pod test.
+reaches every Wan trunk's text cross-attention (tested at toy size on core's
+T2V, S2V and HuMo trunks: the penalty is built for the sampled latent's frames,
+which a wrapper on the model reads from its input, and an S2V or HuMo trunk's
+reference and motion tokens after the video get none), and whether I2V and the
+audio trunks follow it is a pod test.
 
 ## Prompt Relay
 

@@ -1,8 +1,9 @@
 # Models
 
 Everything is downloaded on first use; nothing has to be fetched by hand, but
-the Stand-In weights, HunyuanVideo-Foley's files, Step-Audio-EditX and the CoInteract and HuMo
-files (below) and the voice conversion and separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
+the Wan S2V files (the trunk, the S2V module and the wav2vec2 audio encoder), the Stand-In weights,
+HunyuanVideo-Foley's files, Step-Audio-EditX and the CoInteract and HuMo files (below) and the voice
+conversion and separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
 
 - Detection and pose models: from
   [huggingface.co/beycanai/BCVideoNodes-models](https://huggingface.co/beycanai/BCVideoNodes-models)

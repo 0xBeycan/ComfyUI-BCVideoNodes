@@ -1,9 +1,9 @@
 """HuMo Conditioning's flow (pipelines/humo.py) against core ComfyUI's own WanHuMoImageToVideo: with one
 reference of the video's size and the speech exactly as long as the clip reads, the conditioning is
-core's (the audio embedding, the references, the negative's zeros, the latent); with several references
-each is fitted on white and encoded alone, joined in order into one reference latent; the speech is cut,
-or padded with silence, to the frames the windows read at the clock's rate; whisper-large-v3 only, 30 s
-at most. The whisper encoder and the VAE are stand-ins (tests/cointeract_fakes.py, tests/s2v_fakes.py).
+core's (the audio embedding, the references, the negative's zeros, the latent), and so it is with a
+longer speech, encoded whole; with several references each is fitted on white and encoded alone, joined
+in order into one reference latent; a shorter speech is padded with silence to the frames the windows
+read at the clock's rate; whisper-large-v3 only, 30 s at most. The whisper encoder and the VAE are stand-ins (tests/cointeract_fakes.py, tests/s2v_fakes.py).
 """
 import pytest
 
@@ -82,14 +82,25 @@ def test_without_references_core_s_zero_reference():
 
 
 @pytest.mark.parametrize("samples", [NEEDED // 3, NEEDED * 4])
-def test_the_speech_is_cut_or_padded_with_silence_to_the_frames_read(samples):
+def test_a_short_speech_is_padded_with_silence_and_a_long_one_heard_whole(samples):
     encoder = WhisperEncoder()
     audio = speech(samples)
     ci.humo_conditioning(cond(), cond(), FrameVAE(), encoder, clock(), audio, SIZE, SIZE, LENGTH)
     heard = encoder.waveforms[0]
-    assert heard.shape == (1, 1, NEEDED)
-    kept = min(samples, NEEDED)
-    assert torch.equal(heard[..., :kept], audio["waveform"][..., :kept]) and not heard[..., kept:].any()
+    assert heard.shape == (1, 1, max(samples, NEEDED))
+    assert torch.equal(heard[..., :samples], audio["waveform"]) and not heard[..., samples:].any()
+
+
+def test_a_speech_longer_than_the_clip_is_core_s_humo_conditioning(nodes_wan):
+    """Core's WanHuMoImageToVideo encodes the whole speech and interpolates all its whisper frames
+    (audio_samples // 640 * 2) before it picks the clip's windows: the same audio embedding."""
+    audio = speech(NEEDED * 4)
+    ours = ci.humo_conditioning(cond(), cond(), FrameVAE(), WhisperEncoder(), clock(), audio, SIZE, SIZE, LENGTH)
+    encoded = WhisperEncoder().encode_audio(audio["waveform"], 16000)
+    theirs = nodes_wan.WanHuMoImageToVideo.execute(cond(), cond(), FrameVAE(), SIZE, SIZE, LENGTH, 1,
+                                                   audio_encoder_output=encoded).args
+    for side in (0, 1):
+        assert torch.equal(ours[side][0][1]["audio_embed"], theirs[side][0][1]["audio_embed"])
 
 
 def test_the_clock_sets_the_frames_read():

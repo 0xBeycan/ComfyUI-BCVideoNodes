@@ -21,6 +21,9 @@ DIFFUSION_MODEL wrapper on a clone, never a change to core's classes.
   whose rope core's _forward still adds (core fails on them). The object patch on forward_orig runs
   core's own forward_orig when the call has none, and in_context.forward_with_context (core's
   S2V forward with the context tokens joined as core's WanModel joins them) when it has.
+- The latents the patch embedding embeds beside the video: the same object patch first checks the
+  reference latent and the context latents against the trunk's channels (in_context.check_embedded):
+  an I2V trunk takes neither, and core's conv would fail on the reference with a channel mismatch.
 
 Every patched function resolves the module it runs on at call time (from the model the wrapper or
 core hands it), never at patch time: core may apply the patches to a reloaded copy of the model.
@@ -28,7 +31,7 @@ core hands it), never at patch time: core may apply the patches to a reloaded co
 import threading
 
 from ...libs.av_timing import FRAMEPACK_4X_ROPE
-from .in_context import forward_with_context
+from .in_context import check_embedded, forward_with_context
 
 # the model cond the audio gate travels in: [batch, latents, token rows, token columns]
 GATE = "bcv_audio_gate"
@@ -85,9 +88,11 @@ def _gated_injector(x, block_id, audio_emb, audio_emb_global, seq_len, scale=1.0
 
 
 def _context_forward_orig(x, t, context, context_latents=None, **kwargs):
-    """forward_orig's object patch: core's own without Bernini context latents, core's with their
-    tokens joined (in_context.forward_with_context) with them."""
+    """forward_orig's object patch: the reference and context latents checked against the trunk
+    (in_context.check_embedded), then core's own forward_orig without Bernini context latents, core's
+    with their tokens joined (in_context.forward_with_context) with them."""
     model, _ = _current("forward_orig")
+    check_embedded(model, kwargs.get("reference_latent"), context_latents or ())
     if not context_latents:
         return type(model).forward_orig(model, x, t, context, **kwargs)
     return forward_with_context(model, x, t, context, context_latents, **kwargs)

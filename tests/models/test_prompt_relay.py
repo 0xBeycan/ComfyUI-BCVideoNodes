@@ -1,8 +1,9 @@
 """Prompt Relay against the reference code written out (GordonChen19/Wan2.2, Apache-2.0:
 wan/text2video.py _prepare_prompts, the segments, windows and midpoints; wan/modules/model.py
 build_temporal_cost, the penalty), the token-range bookkeeping, the segment lengths' conversion to
-latent frames and their checks, and the patch on core's Wan trunk at toy size: the cond rows of the
-text cross-attention masked, the uncond rows and every other attention call untouched."""
+latent frames and their checks, and the patch on core's Wan trunks at toy size (T2V, S2V, HuMo): the
+cond rows of the text cross-attention masked over the sampled latent's frames, the uncond rows and
+every other attention call untouched."""
 import math
 
 import pytest
@@ -11,7 +12,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
 from names import Names, refs  # noqa: E402
-from stand_in_fakes import DIM, HEADS, TEXT, TEXT_DIM, patched_in, relay, tiny_wan  # noqa: E402
+from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, patched_in, relay, tiny_wan  # noqa: E402
 from wan_fakes import core  # noqa: E402,F401
 
 timing = Names("timing", refs("libs.av_timing", "latent_frames"))
@@ -213,9 +214,11 @@ def masked_cross_attention(attn, x, context, cost):
 
 
 def cross(model, x, context, flags, **options):
+    """Block 0's cross-attention called as its block calls it, the latent grid in transformer_options as
+    the wrapper puts it there."""
     block = model.blocks[0]
     return block.cross_attn(x, context, context_img_len=None,
-                            transformer_options={"cond_or_uncond": flags, "grid_sizes": GRID, **options})
+                            transformer_options={"cond_or_uncond": flags, relay.GRID: GRID, **options})
 
 
 def test_the_cond_rows_are_masked_and_the_uncond_rows_untouched():
@@ -252,24 +255,84 @@ def test_an_override_installed_before_keeps_the_calls_relay_does_not_take():
     assert seen == [1, 2]  # the uncond row of the mixed batch, then the whole uncond batch
 
 
-def test_only_the_text_attention_is_penalized():
-    # an I2V trunk's cross-attention attends to the CLIP image tokens first: that call, with
-    # context_img_len keys, is handed on untouched
-    state = relay.PromptRelay(SPANS, None, FORK_SIGMA)
-    override = state.attention(0)(None, torch.zeros(1, 4 + TEXT, DIM), context_img_len=4)
-    calls = []
+def penalized_keys(override, key_counts):
+    """The key counts among `key_counts` whose cond call `override` penalizes (the others are handed on
+    to core's attention, which records them)."""
+    handed_on = []
 
     def func(q, k, v, **kwargs):
-        calls.append(k.shape[1])
+        handed_on.append(k.shape[1])
         return q
 
-    options = {"transformer_options": {"cond_or_uncond": [0], "grid_sizes": GRID}}
+    options = {"transformer_options": {"cond_or_uncond": [0], relay.GRID: GRID}}
     q = torch.randn(1, VIDEO, DIM)
-    image_keys = torch.randn(1, 4, DIM)
-    assert override(func, None, q, image_keys, image_keys, heads=HEADS, **options) is q
-    text_keys = torch.randn(1, TEXT, DIM)
-    out = override(func, None, q, text_keys, text_keys, heads=HEADS, **options)
-    assert calls == [4] and out.shape == q.shape
+    for count in key_counts:
+        keys = torch.randn(1, count, DIM)
+        assert override(func, None, q, keys, keys, heads=HEADS, **options).shape == q.shape
+    return [count for count in key_counts if count not in handed_on]
+
+
+def test_only_the_text_attention_is_penalized():
+    """An I2V cross-attention (image keys) attends to the context's first context_img_len tokens, the
+    CLIP image tokens, in a call of its own, handed on untouched; a text-only one attends to the whole
+    context, whatever context_img_len its block passes (S2V's blocks pass none: core's default, 257)."""
+    state = relay.PromptRelay(SPANS, None, FORK_SIGMA)
+    image_and_text = state.attention(True)(None, torch.zeros(1, 4 + TEXT, DIM), context_img_len=4)
+    assert penalized_keys(image_and_text, [4, TEXT]) == [TEXT]
+    text_only = state.attention(False)(None, torch.zeros(1, TEXT, DIM), context_img_len=257)
+    assert penalized_keys(text_only, [TEXT]) == [TEXT]
+
+
+def test_the_latent_grid_is_core_s_patchified_grid():
+    """core's WanModel._forward pads the latent to whole patches, the time_dim_concat frames after it."""
+    assert relay.latent_grid(torch.zeros(1, 16, 9, 4, 6), None, (1, 2, 2)) == (9, 2, 3)
+    assert relay.latent_grid(torch.zeros(1, 16, 9, 5, 7), torch.zeros(1, 16, 2, 5, 7), (1, 2, 2)) == (11, 3, 4)
+
+
+TRUNKS = {
+    # core's T2V trunk, which publishes its grid_sizes; S2V and HuMo, which keep theirs, and whose
+    # blocks call the cross-attention with no context_img_len (S2V) or None (HuMo)
+    "t2v": {},
+    "s2v": {"model_class": "WanModel_S2V", "audio_dim": 8, "audio_inject_layers": [0], "cond_dim": 0},
+    "humo": {"model_class": "HumoWanModel"},
+}
+
+
+@pytest.mark.parametrize("trunk", sorted(TRUNKS))
+def test_every_wan_trunk_s_cond_pass_gets_the_penalty_of_its_video_frames(trunk, monkeypatch):
+    import comfy.ldm.wan.model
+
+    options = dict(TRUNKS[trunk])
+    if "model_class" in options:
+        options["model_class"] = getattr(comfy.ldm.wan.model, options["model_class"])
+    patcher = tiny_wan(**options)
+    patched = relay.apply(patcher, SPANS, None, FORK_SIGMA)
+    seen = []
+    mask = relay.PromptRelay.mask
+
+    def recorded(self, queries, keys, grid, dtype, device):
+        seen.append((keys, tuple(grid)))
+        return mask(self, queries, keys, grid, dtype, device)
+
+    monkeypatch.setattr(relay.PromptRelay, "mask", recorded)
+    generator = torch.Generator().manual_seed(9)
+    x = torch.randn(2, 16, 3, 4, 5, generator=generator)  # padded to 3 x 4 x 6: a 3 x 2 x 3 token grid
+    timestep, context = torch.full((2,), 500.0), torch.randn(2, TEXT, TEXT_DIM, generator=generator)
+    with torch.inference_mode():
+        plain = forward(patcher, x, timestep, context, [0, 1])
+        with patched_in(patched):
+            out = forward(patched, x, timestep, context, [0, 1])
+    assert seen == [(TEXT, (3, 2, 3))] * LAYERS
+    assert torch.allclose(out[1], plain[1], atol=1e-6)
+    assert not torch.allclose(out[0], plain[0], atol=1e-4)
+
+
+def test_the_cross_attention_needs_the_model_s_forward():
+    patched = relay.apply(tiny_wan(), SPANS, None, FORK_SIGMA)
+    x, context = cross_inputs(1)
+    with torch.inference_mode(), patched_in(patched) as model:
+        with pytest.raises(RuntimeError, match="did not go through core's WanModel.forward"):
+            model.blocks[0].cross_attn(x, context, context_img_len=None, transformer_options={"cond_or_uncond": [0]})
 
 
 def test_the_patched_model_runs_both_passes():
@@ -280,11 +343,12 @@ def test_the_patched_model_runs_both_passes():
     timestep, context = torch.full((2,), 500.0), torch.randn(2, TEXT, TEXT_DIM, generator=generator)
     with torch.inference_mode():
         plain = patcher.get_model_object("diffusion_model")(x, timestep, context)
-        with patched_in(patched) as model:
-            out = model(x, timestep, context, transformer_options={"cond_or_uncond": [0, 1]})
+        with patched_in(patched):
+            out = forward(patched, x, timestep, context, [0, 1])
     assert torch.allclose(out[1], plain[1], atol=1e-6)
     assert not torch.allclose(out[0], plain[0], atol=1e-4)
     assert all(f"diffusion_model.blocks.{i}.cross_attn.forward" in patched.object_patches for i in range(2))
+    assert patched.get_wrappers("diffusion_model", relay.KEY)
 
 
 def test_a_model_that_is_not_wan_is_refused():

@@ -90,7 +90,9 @@ The keys core's WanSoundImageToVideo / Extend set, so core samples them as its o
   Extend reads the first frames every chunk) and motion (the last 19 latents of `video_latent`,
   the chunks before it joined) at its place in the clip;
 - `ref_image`: the identity reference. `start_from_ref`: the first chunk continues from it, as
-  the official `--start_from_ref` (the image in the last 6 of the 73 motion frames);
+  the official `--start_from_ref` (the image in the last 6 of the 73 motion frames). A 16-channel
+  trunk only: an I2V or IS2V trunk's patch embedding takes 36 channels (the video and its image
+  concat), so it takes no reference, and the model refuses one (core's would fail in its conv);
 - `start_image`: an I2V trunk's start frame(s), the first chunk's concat as
   [Wan Image To Video](wan.md#wan-image-to-video) builds it (core FLF's, pixel-row mask);
 - `speaker_mask_1`: where the audio drives the video, as the area each token covers (one frame,
@@ -100,8 +102,9 @@ The keys core's WanSoundImageToVideo / Extend set, so core samples them as its o
   (not 4g..4g+3, which would open and close a mask 3 frames late). Masks and `inject_scale` gate
   the positive and the negative alike, so the two differ only in their audio. They need the model
   from Wan S2V Model Loader or the S2V sampler: core's loader ignores them.
-- A positive from BerniniConditioning: its source video (and a reference video as long) is cut to
-  the chunk's latents, its reference images stay whole (see [Bernini redub](#bernini-redub)).
+- A positive from BerniniConditioning: its source video (and a reference video as long), at the
+  plan's length, is cut to the chunk's latents; its reference images, and a stream of another
+  length, stay whole (see [Bernini redub](#bernini-redub)).
 
 ## Wan S2V Long Video Sampler
 
@@ -144,10 +147,11 @@ audio encoder). Bernini Conditioning's `latent` output is not used: the sampler 
   video tokens attend to them. S2V's reference and motion tokens keep timestep 0 and the audio
   drives the video tokens only.
 - Each chunk reads its own window of the source video: a context stream of one latent per latent
-  of the plan is cut to the chunk's latents (as core cuts it to a context window), a one-latent
-  stream (a reference image) stays whole. On a plan of more than one chunk, a stream of another
-  length is refused: set Bernini Conditioning's `length` to the plan's `total_frames`, with a
-  source video at least that long.
+  of the plan is cut to the chunk's latents, and any other stream (a reference image, a video of
+  another length) stays whole in every chunk, as core's context windows treat them. A source video
+  that should follow the chunks needs Bernini Conditioning's `length` set to the plan's
+  `total_frames`, with a source video at least that long; at another length every chunk attends to
+  the whole of it.
 - An I2V (36-channel) trunk takes no context latents.
 - Memory: core's memory estimate (the VRAM it frees for a step) does not count the context
   tokens. A source video at the video's size doubles the tokens a chunk attends over (a 20-latent

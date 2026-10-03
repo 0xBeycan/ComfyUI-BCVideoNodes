@@ -19,7 +19,7 @@ import logging
 
 from ..libs.av_timing import frame_count, latent_count, svi_new_frames
 from ..libs.chunking import snap_up
-from ..libs.color import REINHARD, match_segments
+from ..libs.color import REINHARD, fixed_segments, match_segments
 from ..models.common.core_nodes import call_node
 from .sampling import chunk_seed, sample_experts, sampling_stack
 from .wan_conditioning import _fitted, svi_pro
@@ -28,11 +28,6 @@ from .wan_conditioning import _fitted, svi_pro
 def chunk_count(total_frames, length, new_frames):
     """Chunks of `length` frames, each after the first adding `new_frames`, that reach total_frames."""
     return 1 + max(0, -(-(total_frames - length) // new_frames))
-
-
-def chunk_spans(chunks, length, new_frames):
-    """[(start, count)] of the frames each chunk adds to the decoded output."""
-    return [(0, length)] + [(length + index * new_frames, new_frames) for index in range(chunks - 1)]
 
 
 def _experts(start_image, t2v_high_model, t2v_low_model):
@@ -127,9 +122,9 @@ def generate(node_name, high_model, low_model, positive, negative, vae, width, h
     images = call_node("VAEDecode", vae=vae, samples={"samples": assembled[:, :, :latent_count(snap_up(total))]})[0]
     images = images[:total]
     if color_anchor_strength > 0 and chunks > 1:
-        # every later chunk's frames moved toward the first chunk's colours, one Lab transfer each
-        spans = [(start, min(count, total - start)) for start, count in chunk_spans(chunks, length, new_frames)
-                 if start < total]
+        # every later chunk's frames moved toward the first chunk's colours, one Lab transfer each: the
+        # frames each chunk adds, the last chunk's cut at total
+        spans = fixed_segments(total, length, new_frames)
         for start, count, transfer in match_segments(images, images[:spans[0][1]], spans[1:], REINHARD,
                                                      color_anchor_strength, images):
             logging.info("%s color anchor %.2f, frames %d-%d: mean dL %+.2f da %+.2f db %+.2f", log_prefix,

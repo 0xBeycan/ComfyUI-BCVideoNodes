@@ -90,6 +90,12 @@ def fit_length(audio, samples):
     return audio_dict(padded, audio["sample_rate"])
 
 
+def pad_to(audio, samples):
+    """`audio` with at least `samples` samples: silence added after it when it is shorter, as it is
+    otherwise (a longer audio is never cut)."""
+    return audio if audio["waveform"].shape[-1] >= samples else fit_length(audio, samples)
+
+
 def silence(seconds, sample_rate, channels=1):
     """`seconds` of silence (round(seconds * sample_rate) zero samples) as AUDIO, float32."""
     if seconds < 0:

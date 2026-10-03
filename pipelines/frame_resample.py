@@ -100,6 +100,11 @@ def _interpolate_pairs(interp_model, images, pairs, result):
             frame = pad_to_patch_size(frame, (align, align), padding_mode="reflect")
         return frame
 
+    def write(indices, mids):
+        # a write at a list of indices is an index_put_, which needs the model's frames on the result's
+        # device (the intermediate device; core's slice writes copy across devices)
+        result[indices] = mids[:, :, :height, :width].to(device=result.device, dtype=result.dtype)
+
     multi = getattr(model, "forward_multi_timestep", None)
     batch = max(map(len, pairs.values()))  # halved on out-of-memory, kept for the later pairs
     progress = comfy.utils.ProgressBar(sum(map(len, pairs.values())))
@@ -115,8 +120,7 @@ def _interpolate_pairs(interp_model, images, pairs, result):
         steps = [t for _, t in wanted]
         if multi is not None:
             try:
-                mids = multi(img0, img1, steps, cache=cache)
-                result[indices] = mids[:, :, :height, :width].to(result.dtype)
+                write(indices, multi(img0, img1, steps, cache=cache))
                 progress.update(len(steps))
                 continue
             except model_management.OOM_EXCEPTION:
@@ -127,9 +131,9 @@ def _interpolate_pairs(interp_model, images, pairs, result):
             size = min(batch, len(steps) - done)
             try:
                 timestep = torch.tensor(steps[done:done + size], device=device, dtype=dtype).reshape(size, 1, 1, 1)
-                mids = model(img0.expand(size, -1, -1, -1), img1.expand(size, -1, -1, -1),
-                             timestep=timestep.expand(-1, 1, img0.shape[2], img0.shape[3]), cache=cache)
-                result[indices[done:done + size]] = mids[:, :, :height, :width].to(result.dtype)
+                write(indices[done:done + size], model(img0.expand(size, -1, -1, -1), img1.expand(size, -1, -1, -1),
+                                                       timestep=timestep.expand(-1, 1, img0.shape[2], img0.shape[3]),
+                                                       cache=cache))
                 progress.update(size)
                 done += size
             except model_management.OOM_EXCEPTION:

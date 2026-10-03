@@ -91,6 +91,18 @@ def test_the_person_is_stretched_and_the_product_joins_it_in_one_reference_laten
     assert prefix is clip["person"] and "reference_motion" not in positive[0][1]
 
 
+def test_the_person_and_product_stretch_is_pil_s_default_resize():
+    """Official batch_infer.py: Image.open(...).convert("RGB").resize((width, height)), no filter given,
+    which in Pillow is BICUBIC; ProductImageEmbedder resizes the product the same way."""
+    import numpy as np
+    from PIL import Image
+
+    image = torch.rand(1, 40, 90, 3, generator=torch.Generator().manual_seed(3))
+    pixels = torch.round(image[0] * 255).to(torch.uint8).numpy()
+    official = np.array(Image.fromarray(pixels).convert("RGB").resize((SIZE, 48)))
+    assert torch.equal(ci.stretched(image, SIZE, 48)[0], torch.from_numpy(official).float() / 255)
+
+
 def test_chunk_r_moves_with_the_last_73_frames_before_it_encoded(core):
     vae = FrameVAE()
     clip = prepare(vae=vae)

@@ -24,6 +24,11 @@ STRETCH = "stretch"
 LANCZOS = "lanczos"
 # comfy.utils.common_upscale's methods; lanczos is PIL's, the others torch's interpolate and bislerp
 METHODS = [LANCZOS, "bicubic", "bilinear", "area", "nearest-exact", "bislerp"]
+# not one of the widgets' methods: PIL's default filter (Image.resize without a resample argument is
+# BICUBIC), on 8-bit pixels as lanczos: the official CoInteract person and product images
+PIL_BICUBIC = "pil_bicubic"
+# the methods PIL runs on 8-bit pixels, and their PIL filter
+_PIL_FILTERS = {LANCZOS: "LANCZOS", PIL_BICUBIC: "BICUBIC"}
 
 
 def crop_box(width, height, target_width, target_height):
@@ -61,8 +66,8 @@ def contain_box(width, height, target_width, target_height, scale=1.0):
 
 def fit(frame, out, how=CROP, method=LANCZOS, scale=1.0, fill=0.0):
     """Writes `frame` fitted to `out`'s size into `out`: `how` is CROP, PAD, CUT (`out` no larger
-    than the frame; `method` unused) or STRETCH, `method` one of METHODS. PAD only: the frame at
-    `scale` times the contain size (contain_box), the bars `fill` (0: black, 1: white)."""
+    than the frame; `method` unused) or STRETCH, `method` one of METHODS or PIL_BICUBIC. PAD only:
+    the frame at `scale` times the contain size (contain_box), the bars `fill` (0: black, 1: white)."""
     height, width = frame.shape[:2]
     target_height, target_width = out.shape[:2]
     if how == CROP:
@@ -89,12 +94,13 @@ def _resize(frame, out, method):
     height, width = out.shape[:2]
     if frame.shape[:2] == (height, width):
         store(frame, out)
-    elif method == LANCZOS:
-        # comfy.utils.lanczos: PIL LANCZOS on 8-bit pixels, then / 255
+    elif method in _PIL_FILTERS:
+        # comfy.utils.lanczos: PIL LANCZOS on 8-bit pixels, then / 255 (PIL_BICUBIC: the same with BICUBIC)
         from PIL import Image
 
         image = Image.fromarray(np.ascontiguousarray(_pixels(frame)))
-        store(np.array(image.resize((width, height), resample=Image.Resampling.LANCZOS)), out)
+        resample = getattr(Image.Resampling, _PIL_FILTERS[method])
+        store(np.array(image.resize((width, height), resample=resample)), out)
     elif method in METHODS:
         from comfy.utils import common_upscale
 
@@ -103,7 +109,7 @@ def _resize(frame, out, method):
         resized = common_upscale(planes[None], width, height, method, "disabled")[0]
         out.copy_(resized[0] if out.ndim == 2 else resized.movedim(0, -1))
     else:
-        raise ValueError(f"method {method!r} is not one of {', '.join(METHODS)}.")
+        raise ValueError(f"method {method!r} is not one of {', '.join([*METHODS, PIL_BICUBIC])}.")
 
 
 def store(frame, out):

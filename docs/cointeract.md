@@ -120,8 +120,9 @@ white-background product photo.
 The keys core's WAN22_S2V reads, so core samples them as its own:
 
 - `audio_embed`: the chunk's window (above); the negative's is zeros.
-- `reference_latents`: the person image stretched to width x height (the official PIL resize; give
-  it the video's aspect) and the product image, each encoded as one frame, joined along time into
+- `reference_latents`: the person image stretched to width x height (the official PIL resize, its
+  default bicubic filter; give it the video's aspect) and the product image (stretched the same way
+  when it is another size), each encoded as one frame, joined along time into
   ONE latent: core keeps only the last entry of `reference_latents`, and its RoPE puts a 2-frame
   reference at temporal positions 30 and 31, CoInteract's person and product positions (for
   `chunk_latents` up to 21). The product's RoPE scale of the official CSV (default 1.0) is not

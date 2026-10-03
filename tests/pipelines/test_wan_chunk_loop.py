@@ -177,11 +177,15 @@ def lab_statistics(images):
 
 
 @pytest.mark.parametrize("strength", [0.0, 1.0])
-def test_the_color_anchor_moves_every_later_chunk_to_the_first(loop, strength):
-    spans = wan.chunk_spans(3, LENGTH, 12)
+@pytest.mark.parametrize("total_frames, spans", [
+    (0, [(0, LENGTH), (17, 12), (29, 12)]),  # three chunks, every frame they make: 41
+    (35, [(0, LENGTH), (17, 12), (29, 6)]),  # the last chunk's frames cut at total_frames
+])
+def test_the_color_anchor_moves_every_later_chunk_to_the_first(loop, strength, total_frames, spans):
     clip = drifting_clip(spans, 41)
     loop.mappings["VAEDecode"] = loop.node("VAEDecode", lambda vae, samples: (clip.clone(),))
-    images, _ = run(color_anchor_strength=strength)
+    images, _ = run(total_frames=total_frames, color_anchor_strength=strength)
+    assert images.shape[0] == spans[-1][0] + spans[-1][1]
     reference = lab_statistics(clip[:LENGTH])
     assert torch.equal(images[:LENGTH], clip[:LENGTH])
     for start, count in spans[1:]:
@@ -191,8 +195,3 @@ def test_the_color_anchor_moves_every_later_chunk_to_the_first(loop, strength):
         else:
             assert torch.equal(images[start:start + count], clip[start:start + count])
             assert got != pytest.approx(reference, abs=0.5)
-
-
-def test_chunk_spans():
-    assert wan.chunk_spans(3, 81, 76) == [(0, 81), (81, 76), (157, 76)]
-    assert wan.chunk_spans(1, 81, 76) == [(0, 81)]

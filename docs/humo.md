@@ -36,11 +36,13 @@ The keys core's WanHuMoImageToVideo sets (`reference_latents`, `audio_embed`), w
 - the audio: whisper-large-v3's every layer, the official grouping (the means of layers 0-7, 8-15,
   16-23, 24-31 and layer 32), interpolated from 50 Hz to the clock's `audio_map_fps`, then core's
   window of 8 frames per latent. HuMo is trained at 25 fps (97-frame clips): another clock is
-  used as it is, with a console warning. The speech's 16 kHz mono copy is cut, or padded with real
-  silence, to the frames the windows read (core fills a window past the audio with zero vectors,
-  the negative's audio); core's whisper reads at most 30 s. The negative's audio is zeros.
+  used as it is, with a console warning. The speech's 16 kHz mono copy is encoded whole, as core's
+  node and the official code encode it (whisper is not causal: the speech after the clip changes
+  every feature), padded with real silence when it is shorter than the frames the windows read
+  (core fills a window past the audio with zero vectors, the negative's audio); core's whisper
+  reads at most 30 s. The negative's audio is zeros.
 
-With one reference of the video's size and the speech as long as the clip reads, the
+With one reference of the video's size and a speech at least as long as the clip reads, the
 conditioning is core's node's exactly (stated in `tests/pipelines/test_humo.py`).
 
 Sampling, from the official configuration (`humo/configs/inference/generate.yaml`): 50 steps,
