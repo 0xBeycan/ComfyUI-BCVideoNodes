@@ -156,6 +156,11 @@ def route(line, routes):
     return best[1]
 
 
+def join_style(*parts):
+    """The non-empty `parts` (a voice's instruction, a line's style) joined with ", "."""
+    return ", ".join(part.strip() for part in parts if part and part.strip())
+
+
 def primary_language(code):
     """The primary subtag of the language code `code`, lowercased: zh-TW -> zh, pt-BR -> pt, tr -> tr."""
     return code.replace("_", "-").split("-")[0].strip().lower()

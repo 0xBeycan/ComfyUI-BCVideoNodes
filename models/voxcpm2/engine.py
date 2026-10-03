@@ -18,6 +18,7 @@ is on.
 import re
 
 from ...libs import log
+from ...libs.script import join_style
 from ..common import engine
 
 ENGINE = "voxcpm2"
@@ -49,10 +50,6 @@ def _build(load):
 def _model(load):
     loaded = engine.loaded(_key(load), f"VoxCPM2 (optimize {load['optimize']})", lambda: _build(load))
     return loaded, loaded.load()
-
-
-def _join(*parts):
-    return ", ".join(part.strip() for part in parts if part and part.strip())
 
 
 def clean_text(text):
@@ -116,7 +113,7 @@ class VoxCPM2Engine:
                 log.warning(f"VoxCPM2 ultimate_clone takes no style; the line's style {style!r} is not used")
             control = ""
         else:
-            control = _join(p["control"], style)
+            control = join_style(p["control"], style)
         if not text.strip():
             raise ValueError("VoxCPM2 got an empty line to speak.")
         text = clean_text(f"({control}){text}" if control else text)

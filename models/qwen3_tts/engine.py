@@ -18,7 +18,7 @@ import math
 import torch
 
 from ...libs import log
-from ...libs.script import primary_language
+from ...libs.script import join_style, primary_language
 from ..common import engine
 
 ENGINE = "qwen3_tts"
@@ -126,10 +126,6 @@ def _check(settings):
     return model, MODELS[model], load
 
 
-def _join(*parts):
-    return ", ".join(part.strip() for part in parts if part and part.strip())
-
-
 class Qwen3TTSEngine:
     ENGINE = ENGINE
     MODELS = tuple(MODELS)
@@ -195,13 +191,13 @@ class Qwen3TTSEngine:
             wavs, rate = runtime.generate_voice_clone(text=text, language=name, ref_text=prompt[0].ref_text or "",
                                                       voice_clone_prompt=prompt, **kwargs)
         elif p["mode"] == "design":
-            wavs, rate = runtime.generate_voice_design(text=text, instruct=_join(p["instruct"], style), language=name,
+            wavs, rate = runtime.generate_voice_design(text=text, instruct=join_style(p["instruct"], style), language=name,
                                                        **kwargs)
         else:
             if style and voice["model"].startswith("0.6B"):
                 log.warning(f"Qwen3-TTS {voice['model']} takes no instruction; the line's style {style!r} is not used")
             wavs, rate = runtime.generate_custom_voice(text=text, speaker=p["speaker"], language=name,
-                                                       instruct=_join(p["instruct"], style) or None, **kwargs)
+                                                       instruct=join_style(p["instruct"], style) or None, **kwargs)
         samples = engine.output_samples(wavs[0])
         if samples.numel() >= (cap - 1) * SAMPLES_PER_TOKEN:
             raise ValueError(f"Qwen3-TTS reached its {cap}-token cap ({cap / TOKEN_RATE:.1f} s) on the line "

@@ -20,7 +20,7 @@ from names import Names, Ref, Seam, refs, seams
 
 tts = Names("tts", {
     **refs("libs.script", "VOICE_TYPE", "TtsVoice", "Route", "ANY", "parse_script", "parse_routes", "route",
-           "primary_language"),
+           "join_style", "primary_language"),
     **refs("libs.av_types", "Script", "ScriptLine", "Speech", "SpeechLine", "SCRIPT_TYPE", "SPEECH_TYPE"),
     **refs("libs.audio", "audio_dict", "resample", "silence"),
     **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "missing_engine", "weights_dir", "fetch",

@@ -110,3 +110,8 @@ def test_primary_language(code, primary):
 def test_the_voice_type():
     assert tts.VOICE_TYPE == "BCV_TTS_VOICE"
     assert list(typing.get_type_hints(tts.TtsVoice)) == ["engine", "model", "load", "lang", "params", "seed", "prompt"]
+
+
+def test_join_style():
+    assert tts.join_style(" a warm voice ", "", None, "excited") == "a warm voice, excited"
+    assert tts.join_style("", "  ") == ""
