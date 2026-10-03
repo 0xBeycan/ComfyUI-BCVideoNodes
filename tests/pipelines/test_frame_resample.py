@@ -2,7 +2,8 @@
 interpolation models, RIFE (IFNet) and FILM, built small with seeded random weights in core's
 model patcher on the CPU: Frame Interpolate is core FrameInterpolate at the clock's multiplier;
 Frame Resample at an integer ratio equals it, and at any ratio copies the whole positions and
-interpolates the fractional ones at their fraction, as the model's forward written out gives it."""
+interpolates the fractional ones at their fraction, as the model's forward written out gives it;
+with the model on the GPU it writes the model's frames into its CPU output."""
 import sys
 
 import pytest
@@ -16,18 +17,26 @@ ifnet = pytest.importorskip("comfy_extras.frame_interpolation_models.ifnet")
 film_net = pytest.importorskip("comfy_extras.frame_interpolation_models.film_net")
 
 
-def patched(model):
+def patched(model, device="cpu"):
     torch.manual_seed(0)
     for parameter in model.parameters():
         torch.nn.init.normal_(parameter, std=0.05)
-    cpu = torch.device("cpu")
-    return model_patcher.CoreModelPatcher(model.eval(), load_device=cpu, offload_device=cpu)
+    return model_patcher.CoreModelPatcher(model.eval(), load_device=torch.device(device), offload_device=torch.device("cpu"))
 
 
 MODELS = {
-    "rife": lambda: patched(ifnet.IFNet(head_ch=4, channels=(16, 16, 16, 16, 16))),
-    "film": lambda: patched(film_net.FILMNet(filters=4, flow_convs=(1, 1, 1, 1), flow_filters=(4, 4, 4, 4))),
+    "rife": lambda device="cpu": patched(ifnet.IFNet(head_ch=4, channels=(16, 16, 16, 16, 16)), device),
+    "film": lambda device="cpu": patched(film_net.FILMNet(filters=4, flow_convs=(1, 1, 1, 1), flow_filters=(4, 4, 4, 4)),
+                                         device),
 }
+
+
+def accelerator():
+    """The device ComfyUI loads the model on while the frames it outputs stay on the intermediate device,
+    the CPU: this machine's GPU. A machine without one runs everything on the CPU, and so does the test."""
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
 @pytest.fixture
@@ -104,6 +113,18 @@ def test_resample_copies_whole_positions_and_interpolates_at_the_fraction(name, 
         source, t = wan.resample_source(index, fps_in, fps_out)
         expected = images[source] if t == 0.0 else forward(model, images, source, t)
         assert torch.allclose(out[index], expected, atol=1e-5), (index, source, t)
+
+
+@pytest.mark.parametrize("name", sorted(MODELS))
+def test_resample_writes_a_model_on_the_gpu_into_the_cpu_output(name):
+    """The model on the GPU, the output on the intermediate device (the CPU, ComfyUI's default): every
+    model frame is written across devices, and the frames equal the model's on the CPU."""
+    images, clock = clip(5), wan.make_clock(25.0, 1, 30.0, "resample")
+    with torch.inference_mode():
+        expected = wan.resample(MODELS[name](), images, clock)
+        out = wan.resample(MODELS[name](accelerator()), images, clock)
+    assert out.device == torch.device("cpu") and out.shape == expected.shape
+    assert torch.allclose(out, expected, atol=1e-4)
 
 
 def test_25_to_30_by_hand():
