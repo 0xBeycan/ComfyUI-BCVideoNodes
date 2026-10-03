@@ -17,3 +17,13 @@ Everything is downloaded on first use; nothing has to be fetched by hand.
   (`sapiens2_pose_<size>_<bf16|int8_convrot>.safetensors`).
   `scripts/convert_sapiens2.py` writes the bf16 file from the transformers
   checkpoint; the int8 ConvRot file is made from it with convert_to_quant.
+- ASR engines (Speech QA): from each model's own Hugging Face repository into
+  `ComfyUI/models/asr/<repository name>/`, only the files the engine reads,
+  when its engine first runs: `Qwen/Qwen3-ASR-1.7B-hf` (and
+  `Qwen/Qwen3-ForcedAligner-0.6B-hf` with `word_timestamps`; safetensors,
+  transformers' native Qwen3-ASR), `Systran/faster-whisper-large-v3`
+  (CTranslate2 `model.bin`), `MediaTek-Research/Breeze-ASR-25` (safetensors;
+  not its optimizer state or openai-whisper copies). A folder that already
+  holds an engine's files is used as it is, without network.
+- Silero VAD (Speech Segments): inside the `silero-vad` package; nothing is
+  downloaded.

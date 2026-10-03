@@ -9,6 +9,7 @@ from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2Pr
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
 from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
 from .nodes.av import BCVAVClock
+from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -35,6 +36,9 @@ NODE_CLASS_MAPPINGS = {
     "BCVSaveVideo": BCVSaveVideo,
     "BCVVideoComparer": BCVVideoComparer,
     "BCVAVClock": BCVAVClock,
+    "BCVAudioMix": BCVAudioMix,
+    "BCVSpeechSegments": BCVSpeechSegments,
+    "BCVSpeechQA": BCVSpeechQA,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -60,6 +64,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVSaveVideo": "Save Video",
     "BCVVideoComparer": "Video Comparer",
     "BCVAVClock": "AV Clock",
+    "BCVAudioMix": "Audio Mix",
+    "BCVSpeechSegments": "Speech Segments",
+    "BCVSpeechQA": "Speech QA",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

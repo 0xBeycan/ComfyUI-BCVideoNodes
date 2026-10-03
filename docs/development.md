@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all twenty-two nodes, both without
+`tests/test_package.py` the node contract of all twenty-five nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -25,3 +25,10 @@ Wan latent grid, S2V chunks and audio buckets, the mask rows, the FramePack posi
 interpolation and resampling counts, the stems' lengths) against core ComfyUI called directly
 and the official formulas written out; `tests/libs/test_audio.py` the audio helpers against
 core's resampler and audio encoder input. No model runs.
+`tests/libs/test_error_rate.py` states the CER and WER by hand; `tests/pipelines/test_mix.py` the
+mix (the speech times one uniform gain wherever no other stem sounds, the ducking curve and fades by
+hand, the true peak against core's oversampling) with a fake pyloudnorm meter;
+`tests/pipelines/test_speech_qa.py`, `tests/models/test_asr_engines.py` and
+`tests/nodes/test_audio_nodes.py` run Speech Segments and Speech QA on fake engine modules (Silero
+VAD, faster-whisper, the transformers objects of Qwen3-ASR and Breeze-ASR-25) put into
+`sys.modules`: no engine is installed or downloaded for the tests.

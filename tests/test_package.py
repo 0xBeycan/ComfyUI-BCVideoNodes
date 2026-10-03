@@ -48,6 +48,9 @@ PREPROCESS = {
 # id -> (display name, category, output names): the audio-video nodes
 AV = {
     "BCVAVClock": ("AV Clock", "BCVideoNodes/Video", ("clock", "out_fps")),
+    "BCVAudioMix": ("Audio Mix", "BCVideoNodes/Audio", ("audio",)),
+    "BCVSpeechSegments": ("Speech Segments", "BCVideoNodes/Audio", ("speech",)),
+    "BCVSpeechQA": ("Speech QA", "BCVideoNodes/Audio", ("report", "metrics")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

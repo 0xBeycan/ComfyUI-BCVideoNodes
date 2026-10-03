@@ -51,6 +51,8 @@ HEAVY = [
     "yaml", "postfx", "caption_audit",
     # ComfyUI (a bare `nodes` is its nodes.py), its progress bar, onnx
     "comfy", "comfy_extras", "tqdm", "onnx", "nodes",
+    # the optional audio engines: VAD, ASR, loudness (imported inside the functions that run them)
+    "silero_vad", "faster_whisper", "ctranslate2", "pyloudnorm",
 ]
 NODE_KEYS = [
     "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVPoseDetection", "BCVPoseConfig",
@@ -59,6 +61,7 @@ NODE_KEYS = [
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
     "BCVSaveVideo", "BCVVideoComparer", "BCVAVClock",
+    "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -147,6 +150,17 @@ CHECK3_MODULES = [
     "libs.av_types",
     "libs.av_timing",
     "libs.audio",
+    "libs.error_rate",
+    "pipelines.mix",
+    "pipelines.speech_qa",
+    "models.silero_vad",
+    "models.silero_vad.vad",
+    "models.asr",
+    "models.asr.engine",
+    "models.asr.qwen3_asr",
+    "models.asr.faster_whisper",
+    "models.asr.breeze_asr",
+    "models.asr.loader",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).
@@ -161,7 +175,7 @@ ALLOWED = {
 # check 4: the modules that import without ComfyUI. scripts/ needs the first six,
 # test-scripts the guard and the three SAM 3.1 Multiplex helpers, scripts/convert_models.py
 # libs.bbox, the offline draw-rule evaluation the draw rule; the AV contract (types, timing, audio
-# helpers: core's resampler is imported inside the function) is ComfyUI-free.
+# helpers: core's resampler is imported inside the function) and the QA's error rates are ComfyUI-free.
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -179,6 +193,7 @@ CHECK4_MODULES = [
     "libs.av_types",
     "libs.av_timing",
     "libs.audio",
+    "libs.error_rate",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")
 
