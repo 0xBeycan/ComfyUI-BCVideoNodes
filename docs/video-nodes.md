@@ -1,7 +1,8 @@
 # Video nodes
 
 Load a video at the generation size of the model it is for, fit the reference
-image to it, save the result, compare two videos. Decoding and encoding use
+image to it, save the result, compare two videos, and set the timing of an
+audio-video generation (AV Clock). Decoding and encoding use
 PyAV, which comes with ComfyUI. Load Video, Save Video and the Video Comparer
 play in the node: the pack's player, drawn on the node, with a play button, a
 seek bar and, when the clip has sound, a mute button. Nothing plays until
@@ -257,3 +258,26 @@ Clips of different length are cut to the shorter one, and the node says so;
 a smaller frame is scaled to fit the larger and letterboxed on black. Nothing
 is saved into the workflow: like Preview Image, the comparison lives with the
 run.
+
+## AV Clock
+
+The one timing of an audio-video generation, read by the nodes that map audio
+to frames, plan chunks, interpolate, resample, add sound and save.
+
+- widgets: `gen_fps` 16 (the model's generation rate: 16 for Wan 2.2, 25 for
+  CoInteract and HuMo), `multiplier` 2 (how many times the frames are
+  interpolated), `out_fps` 30 (the saved file's rate), `retime` `interpolate`
+  (or `resample`)
+- out: `clock` (BCV_CLOCK), `out_fps` (FLOAT, for Save Video's `fps`)
+
+`retime` says how the generated frames reach `out_fps`, and so the rate the
+audio is mapped to them at, their play rate:
+
+| `retime` | The frames | Audio mapped at | Example |
+|----------|------------|-----------------|---------|
+| `interpolate` | interpolated `multiplier` times and played at `out_fps` | `out_fps / multiplier` | 16 -> x2 -> 30: 15 fps, generated frame n plays at n / 15 s |
+| `resample` | resampled from `gen_fps` to `out_fps` at their own times | `gen_fps` | 25 -> 30: 25 fps; `multiplier` is not used |
+
+The audio is never retimed; the frames follow it. Interpolated, N generated
+frames become (N - 1) x `multiplier` + 1: interpolate the whole clip once, as
+per chunk every seam loses a frame. Resampled 25 -> 30, 81 frames become 97.

@@ -18,6 +18,8 @@ PyAV is imported inside the functions that use it.
 import math
 from fractions import Fraction
 
+from .av_timing import resampled_length
+
 X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"]
 
 # codec -> the encoder, the container, the audio encoder, the values of the crf, preset and pix_fmt
@@ -106,11 +108,6 @@ def frame_rate(fps):
 def even_size(height, width):
     """The size a frame is written at: odd sides padded to even, as 4:2:0 needs."""
     return height + height % 2, width + width % 2
-
-
-def audio_samples(frames, fps, sample_rate):
-    """How many audio samples cover `frames` video frames at `fps`."""
-    return round(frames * sample_rate / fps)
 
 
 KR, KB = 0.2126, 0.0722  # BT.709 luma weights of red and blue
@@ -239,7 +236,7 @@ class _AudioTrack:
         import av
         import numpy as np
 
-        end = min(self.wave.shape[-1], audio_samples(frames, self.fps, self.sample_rate))
+        end = min(self.wave.shape[-1], resampled_length(frames, self.fps, self.sample_rate))
         if end <= self.written:
             return
         piece = np.ascontiguousarray(self.wave[:, self.written:end].float().cpu().numpy())

@@ -1,0 +1,90 @@
+"""The audio-video contract the AV nodes pass between them: the clock (BCV_CLOCK), the parsed script
+(BCV_SCRIPT), the timed speech (BCV_SPEECH) and the chunk plan of an audio-driven generation
+(BCV_AV_PLAN). Plain dicts at runtime; the TypedDicts are their annotations and fix their keys.
+Standard library only: node modules read the type names at import. libs/av_timing.py builds the
+clock and the plan."""
+from typing import List, TypedDict
+
+from .video_info import Audio
+
+# ComfyUI's type names of the four values, as the nodes declare them
+CLOCK_TYPE = "BCV_CLOCK"
+SCRIPT_TYPE = "BCV_SCRIPT"
+SPEECH_TYPE = "BCV_SPEECH"
+AV_PLAN_TYPE = "BCV_AV_PLAN"
+
+
+class Clock(TypedDict):
+    """The one timing of a generation, from the AV Clock node: the model's generation rate, the
+    frame interpolation factor, the saved file's rate, how the generated frames reach out_fps
+    (libs/av_timing.RETIMES), and the rate the audio is mapped to the generated frames at, which
+    is the generated frames' wall-clock rate: generated frame n is shown at n / audio_map_fps
+    seconds. interpolate: the frames are interpolated multiplier times and the result relabelled
+    to out_fps, so audio_map_fps = out_fps / multiplier (16 -> x2 -> 30: 15). resample: the
+    frames are resampled from gen_fps to out_fps at their own times, so audio_map_fps = gen_fps
+    (25 -> 30: 25) and multiplier plays no part in the timing."""
+    gen_fps: float
+    multiplier: int
+    out_fps: float
+    retime: str
+    audio_map_fps: float
+
+
+class ScriptLine(TypedDict):
+    """One line of a script: its index in the script, who speaks it, its language code (zh-TW,
+    pt-BR, tr, en, ...), its style or emotion tag ("" for none), its text, and the silence after
+    it in seconds."""
+    line_id: int
+    speaker: str
+    lang: str
+    style: str
+    text: str
+    pause_after_s: float
+
+
+class Script(TypedDict):
+    """A parsed script: its lines in speaking order."""
+    lines: List[ScriptLine]
+
+
+class SpeechLine(TypedDict):
+    """Where a script line sits in the speech audio: from start_s to end_s seconds, sample-exact at
+    the audio's rate."""
+    line_id: int
+    speaker: str
+    lang: str
+    text: str
+    start_s: float
+    end_s: float
+
+
+class Speech(TypedDict):
+    """The speech audio (core's AUDIO dict) and the timing of each line in it, in speaking order."""
+    audio: Audio
+    lines: List[SpeechLine]
+
+
+class AvChunk(TypedDict):
+    """One chunk of an audio-driven generation whose chunks are concatenated in latent space and
+    decoded in one pass: its index, its first latent in the concatenated latent and its latent
+    count, the first frame it decodes to and how many (4L - 3 for the first chunk, 4L for the
+    others), and the audio buckets it is conditioned on (core's frame_offset and batch_frames:
+    4 * start_latent, 4L). Displayed frame d is driven by bucket d."""
+    index: int
+    start_latent: int
+    latent_count: int
+    start_frame: int
+    frame_count: int
+    bucket_start: int
+    bucket_count: int
+
+
+class AvPlan(TypedDict):
+    """The chunks of an audio-driven generation on its clock, and their totals: the concatenated
+    latent count, the frames it decodes to (4 * total_latents - 3) and the audio buckets the
+    chunks are conditioned on (4 * total_latents)."""
+    clock: Clock
+    chunks: List[AvChunk]
+    total_latents: int
+    total_frames: int
+    total_buckets: int

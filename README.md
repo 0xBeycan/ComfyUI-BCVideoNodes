@@ -31,6 +31,7 @@ it, save the result, compare two videos in the node.
 | [**Conform Video**](docs/video-nodes.md#conform-video) | `BCVConformVideo` | `BCVideoNodes/Video` |
 | [**Save Video**](docs/video-nodes.md#save-video) | `BCVSaveVideo` | `BCVideoNodes/Video` |
 | [**Video Comparer**](docs/video-nodes.md#video-comparer) | `BCVVideoComparer` | `BCVideoNodes/Video` |
+| [**AV Clock**](docs/video-nodes.md#av-clock) | `BCVAVClock` | `BCVideoNodes/Video` |
 
 ## Install
 
@@ -53,7 +54,8 @@ are needed only for the offline conversion and upload scripts
 ### Video nodes
 
 - [Video nodes](docs/video-nodes.md): Load Video, Get Video Info, Load Reference Image, Conform
-  Video, Save Video, Video Comparer, and the player in the node.
+  Video, Save Video, Video Comparer, and the player in the node; AV Clock, the timing of an
+  audio-video generation.
 
 ### Preprocess nodes
 

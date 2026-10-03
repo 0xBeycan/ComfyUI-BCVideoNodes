@@ -9,6 +9,7 @@ is at least MIN_CHUNK frames. After the first chunk, each chunk re-seeds from
 the previous output and the node trims the seeded frames back off, so a later
 chunk only contributes ``length - overlap`` new frames.
 """
+from .av_timing import frame_count, latent_count
 
 MIN_CHUNK = 5
 MIN_LAST_CHUNK = 29  # last_chunk min29: the official Wan-Animate-2 shortest last clip, on the 4k+1 grid
@@ -44,8 +45,7 @@ def overlap_for_motion_frames(motion_frames):
     motion_frames = int(motion_frames)
     if motion_frames <= 0:
         return 0
-    latents = ((motion_frames - 1) // 4) + 1
-    return max(0, latents * 4 - 3)
+    return frame_count(latent_count(motion_frames))
 
 
 def next_chunk_length(produced, total_frames, frames_per_chunk, overlap):

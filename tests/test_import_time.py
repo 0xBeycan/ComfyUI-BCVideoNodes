@@ -58,7 +58,7 @@ NODE_KEYS = [
     "BCVWanAnimatePreprocess", "BCVWanAnimatePreprocessGuard", "BCVSCAIL2LongVideoSampler", "BCVSCAIL2ColoredMask",
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
-    "BCVSaveVideo", "BCVVideoComparer",
+    "BCVSaveVideo", "BCVVideoComparer", "BCVAVClock",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -144,6 +144,9 @@ CHECK3_MODULES = [
     "libs.resize",
     "libs.video_decode",
     "pipelines.video_input",
+    "libs.av_types",
+    "libs.av_timing",
+    "libs.audio",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).
@@ -157,7 +160,8 @@ ALLOWED = {
 }
 # check 4: the modules that import without ComfyUI. scripts/ needs the first six,
 # test-scripts the guard and the three SAM 3.1 Multiplex helpers, scripts/convert_models.py
-# libs.bbox, the offline draw-rule evaluation the draw rule.
+# libs.bbox, the offline draw-rule evaluation the draw rule; the AV contract (types, timing, audio
+# helpers: core's resampler is imported inside the function) is ComfyUI-free.
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -172,6 +176,9 @@ CHECK4_MODULES = [
     "libs.chunking",
     "libs.bbox",
     "libs.draw_rules",
+    "libs.av_types",
+    "libs.av_timing",
+    "libs.audio",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")
 

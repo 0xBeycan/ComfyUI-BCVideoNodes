@@ -11,6 +11,12 @@ from ..libs.config_widgets import config_inputs
 
 PREPROCESS = "BCVideoNodes"
 VIDEO = "BCVideoNodes/Video"
+# the AV nodes' categories: Wan conditioning and the chunk loop; the audio-driven Wan nodes; the
+# audio nodes (script, speech, voice, V2A, mix); Stand-In
+WAN = "BCVideoNodes/Wan"
+WAN_AUDIO = "BCVideoNodes/Wan/Audio"
+AUDIO = "BCVideoNodes/Audio"
+WAN_STAND_IN = "BCVideoNodes/Wan/Stand-In"
 
 
 def prompt_server():

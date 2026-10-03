@@ -45,6 +45,11 @@ PREPROCESS = {
     "BCVConformVideo": ("Conform Video", "BCVideoNodes/Video", ("images",)),
 }
 
+# id -> (display name, category, output names): the audio-video nodes
+AV = {
+    "BCVAVClock": ("AV Clock", "BCVideoNodes/Video", ("clock", "out_fps")),
+}
+
 # id -> (display name, category, output names): the video output nodes return nothing
 VIDEO_OUTPUT = {
     "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ()),
@@ -54,8 +59,8 @@ VIDEO_OUTPUT = {
 
 def test_mappings():
     nodes = importlib.import_module("bcvideonodes")
-    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(VIDEO_OUTPUT)
-    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(VIDEO_OUTPUT)
+    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT)
+    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT)
     assert nodes.WEB_DIRECTORY == "./web"
 
 
@@ -79,10 +84,10 @@ def test_node_contract(node_id):
     assert not (set(required) & set(optional))
 
 
-@pytest.mark.parametrize("node_id", sorted(PREPROCESS))
+@pytest.mark.parametrize("node_id", sorted(PREPROCESS) + sorted(AV))
 def test_preprocess_node_contract(node_id):
     nodes = importlib.import_module("bcvideonodes")
-    display_name, category, outputs = PREPROCESS[node_id]
+    display_name, category, outputs = {**PREPROCESS, **AV}[node_id]
     assert nodes.NODE_DISPLAY_NAME_MAPPINGS[node_id] == display_name
 
     cls = nodes.NODE_CLASS_MAPPINGS[node_id]

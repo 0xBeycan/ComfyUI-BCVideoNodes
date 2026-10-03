@@ -11,6 +11,11 @@ types, categories, display names), because saved workflows depend on it: a chang
 the owner. `tests/test_package.py` and the gate's
 `NODE_KEYS` pin the keys, their order, display names and categories.
 
+The audio-video (AV) layer is being added on top: the AV contract (the types and timing every AV
+node shares, Contracts below) and its first node, AV Clock (`BCVAVClock`, the 22nd key). The AV
+nodes are pre-release: their keys, display names and widgets are provisional until the owner
+confirms them.
+
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
 `SAM3_1_MULTIPLEX_*`, classes `SAM3_1Multiplex*` (in identifiers the dot of 3.1 is an underscore).
@@ -32,11 +37,12 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 21 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 22 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
-nodes/               common (the PREPROCESS and VIDEO categories, _config, _ConfigNode, prompt_server), unused_outputs (the
+nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
+                     _config, _ConfigNode, prompt_server), unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
                      drop_unwanted, drop_unlinked_heavy), sampler, pose (Pose Detection, Pose Config, the
                      pose_model widget's POSE_MODELS), sam3_1_multiplex (and track_reference: the character on
@@ -45,7 +51,7 @@ nodes/               common (the PREPROCESS and VIDEO categories, _config, _Conf
                      scail2 (SCAIL-2 Colored Mask, the SCAIL-2 Preprocess wrapper, SCAIL-2 Preprocess Guard),
                      video_input (Load Video, Get Video Info, Load Reference Image, Conform Video),
                      video_output (Save Video, Video Comparer), full_clear (drop_cached_models: the hook
-                     ComfyUI-BCNodes' full clear calls, and its registration)
+                     ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock)
 pipelines/           long_video (the chunk loop), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
                      on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
@@ -68,7 +74,12 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      center-crop rule),
                      video_decode (PyAV decode, frame
                      selection, audio), video_encode (the codec table, the writer), video_compare (the
-                     Video Comparer's side by side), pose_utils/ (vendored, with its LICENSE)
+                     Video Comparer's side by side), av_types (the AV contract's TypedDicts and type names),
+                     av_timing (the AV timing math: the clock, the Wan latent grid, S2V chunks and audio
+                     buckets, the mask rows, interpolation and resampling counts, the stems' lengths;
+                     resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
+                     mono, resample to the exact length, the S2V 16 kHz copy, pad and cut, silence),
+                     pose_utils/ (vendored, with its LICENSE)
 web/js/              player.js (the player the previews share), load_video.js, save_video.js, video_comparer.js,
                      get_video_info.js (the output groups' colours and dividers)
 scripts/             offline model conversion and upload (ComfyUI-free)
@@ -309,7 +320,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
     so importing either package triggers neither E1 nor E3.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 21 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 22 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -355,6 +366,16 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `Detection`) are annotations only, and `tests/pipelines/test_pose_data.py` ties them to the keys
   the pose pipeline writes. The guard rows and the SAM counts work the same way
   (`test_guard_rows.py`, `test_sam3_1_multiplex_counts.py`).
+- The AV types, BCV_CLOCK, BCV_SCRIPT, BCV_SPEECH and BCV_AV_PLAN, are plain dicts at runtime;
+  `libs/av_types.py` holds their annotations (Clock, Script and ScriptLine, Speech and SpeechLine,
+  AvPlan and AvChunk), which fix their keys, and their type names (CLOCK_TYPE, SCRIPT_TYPE,
+  SPEECH_TYPE, AV_PLAN_TYPE). A clock is built only by `libs/av_timing.make_clock` and a plan only
+  by `av_plan`; `tests/libs/test_av_timing.py` ties the annotations to the keys they write. The
+  AV nodes import the types and `libs/av_timing.py` and never redefine them. The clock's
+  `audio_map_fps` is the generated frames' wall-clock rate: `out_fps / multiplier` when they are
+  interpolated and relabelled (`retime` interpolate), `gen_fps` when they are resampled to
+  `out_fps` (`retime` resample). The S2V convention: chunks concatenated in latent space and
+  decoded in one pass, so displayed frame d is driven by audio bucket d.
 - BCV_VIDEO_INFO is a plain dict at runtime too: `libs/video_info.VideoInfo` is its annotation
   and fixes its key order, which is Get Video Info's output order. Its first key, `audio`, is Load
   Video's audio output itself (core's AUDIO dict or None, never a copy): Save Video and the Video
