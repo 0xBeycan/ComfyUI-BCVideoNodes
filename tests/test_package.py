@@ -63,6 +63,10 @@ AV = {
     "BCVVoxCPM2Voice": ("VoxCPM2 Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVBreezyVoiceVoice": ("BreezyVoice Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVWanS2VModelLoader": ("Wan S2V Model Loader", "BCVideoNodes/Wan/Audio", ("model",)),
+    "BCVWanAudioConditioning": ("Wan Audio Conditioning", "BCVideoNodes/Wan/Audio", ("positive", "negative", "latent")),
+    "BCVWanSegmentPlanner": ("Wan Segment Planner", "BCVideoNodes/Wan/Audio", ("plan",)),
+    "BCVWanS2VLongVideoSampler": ("Wan S2V Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images", "latent")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

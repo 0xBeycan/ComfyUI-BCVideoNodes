@@ -16,9 +16,11 @@ node shares, Contracts below), its first node, AV Clock (`BCVAVClock`, the 22nd 
 nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
 `BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), the silent Wan video path (Wan Image To
 Video, Wan SVI Pro Conditioning, Wan Long Video Sampler, Frame Interpolate, Frame Resample, Segment
-Color Match, keys 26 to 31) and the speech nodes (keys 32 to 37): Script Parse, a voice node per
-TTS engine (Chatterbox, Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router. The AV nodes are
-pre-release: their keys, display names and widgets are provisional until the owner confirms them.
+Color Match, keys 26 to 31), the speech nodes (keys 32 to 37): Script Parse, a voice node per
+TTS engine (Chatterbox, Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the
+audio-driven Wan (S2V) nodes (keys 38 to 41): Wan S2V Model Loader, Wan Audio Conditioning, Wan
+Segment Planner and Wan S2V Long Video Sampler. The AV nodes are pre-release: their keys, display
+names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -41,7 +43,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 37 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 41 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -58,7 +60,9 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock), audio (Audio
                      Mix, Speech Segments, Speech QA), wan (Wan Image To Video, Wan SVI Pro Conditioning,
                      Wan Long Video Sampler), interpolation (Frame Interpolate, Frame Resample), color
-                     (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router)
+                     (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
+                     wan_audio (the S2V nodes: Wan S2V Model Loader, Wan Audio Conditioning, Wan Segment
+                     Planner, Wan S2V Long Video Sampler)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
                      and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
@@ -70,7 +74,10 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      (Audio Mix: MixConfig, StemConfig, the ducking depth, the stems' gain, the true peak, the
                      loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
-                     (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join)
+                     (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join),
+                     audio_video (the S2V conditioning: the audio buckets of a whole plan, the speaker
+                     gate, a chunk's conditioning at its place in the clip), segment_planner (the S2V
+                     chunks, seams in the speech's pauses), s2v_long_video (the S2V chunk loop)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights, their models under ComfyUI's
@@ -83,7 +90,10 @@ models/              __init__ (imports the model packages in registration order)
                      unload); neither is registered: the
                      speech_qa pipeline imports them; the TTS engines (the `tts_engine` family):
                      chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
-                     voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported)
+                     voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
+                     (loader: the S2V module attached to a trunk, core's loading; patches: the per-model
+                     S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix; not registered:
+                     the S2V nodes and pipelines import it)
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -123,7 +133,8 @@ docs/                the user documentation, one page per category, linked from 
   each other, and `models/common/` never imports a model package. Inside `models/`, only
   `models/__init__.py` imports the model packages: that is the registration list.
 - The layers above `models/`, and `scripts/`, may import a model package directly: the SAM 3.1
-  Multiplex pipeline imports `models/sam3_1_multiplex/` (SAM is not registered), and
+  Multiplex pipeline imports `models/sam3_1_multiplex/` (SAM is not registered), the S2V nodes and
+  pipelines import `models/wan_s2v/` (not registered either), and
   `scripts/convert_models.py` imports the ViTPose decoder. No pipeline imports an
   animate adapter package but the SCAIL-2 guard (`pipelines/guard/scail2.py`), which reads the
   colored-mask conventions (`ON`, `mask_convention`) of `models/scail2/adapter.py`; the sampler
@@ -353,7 +364,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `importorskip`.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 37 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 41 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -423,6 +434,12 @@ pack adds after that still turns the saving off for that prompt, with a console 
   speak `lang`; the router asks it for every line before speaking any) and `speak(voice, text,
   lang, style, seed)` -> (1-D float32 samples, rate). The speech is never edited: a line is generated whole, then only resampled and
   laid end to end with silence.
+- The S2V audio gate (speaker masks times the inject scale, [batch, latents, token rows, token
+  columns]) travels as the model cond `bcv_audio_gate` in a conditioning's `model_conds`, which
+  core hands to the model as it is; `models/wan_s2v/patches.py` (`GATE`) takes it off the model
+  call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
+  model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
+  on at call time, since core may apply them to a reloaded copy of the model.
 - BCV_VIDEO_INFO is a plain dict at runtime too: `libs/video_info.VideoInfo` is its annotation
   and fixes its key order, which is Get Video Info's output order. Its first key, `audio`, is Load
   Video's audio output itself (core's AUDIO dict or None, never a copy): Save Video and the Video

@@ -1,0 +1,308 @@
+"""The S2V model package against core ComfyUI itself: a tiny Wan S2V model (core's WanModel_S2V, width
+128, 2 blocks, random weights, tests/s2v_fakes.py) written as a full S2V file, a trunk and the S2V
+module. The trunk with the module attached loads through core's own detection and loading exactly
+as core loads the full file (with the trunk's key prefix and its quantisation metadata); the
+patched model's forward equals core's where the patches change nothing, gates the audio
+injector's residual per token, takes image_to_video on an I2V trunk, and puts the FramePack 4x
+motion tokens at the official temporal positions. Runs where ComfyUI is importable.
+"""
+import json
+
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from s2v_fakes import comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
+
+T, H, W = 3, 8, 8  # the latent the forward tests sample: latents, height, width (FramePack's 4x needs 8)
+
+
+def float32_options():
+    return dict(cpu_options(), dtype=torch.float32)
+
+
+def core_load(path):
+    import comfy.sd
+
+    return comfy.sd.load_diffusion_model(path, model_options=float32_options(), disable_dynamic=True)
+
+
+def ours(paths, module=True):
+    return s2v.load_s2v_model(paths["trunk"] if module else paths["full"], paths["module"] if module else None,
+                              float32_options(), disable_dynamic=True)
+
+
+def weights(patcher):
+    return patcher.model.diffusion_model.state_dict()
+
+
+def same_weights(a, b):
+    return a.keys() == b.keys() and all(torch.equal(a[key], b[key]) for key in a)
+
+
+@pytest.fixture
+def files(comfy_cpu, tmp_path):
+    return write_files(str(tmp_path), tiny_s2v())
+
+
+# --- the loader ------------------------------------------------------------------------------------
+
+def test_the_module_is_core_s_s2v_only_tensors(files):
+    """The module the fakes split off is the 165 tensors of drozbay's module: core's S2V-only submodules."""
+    from safetensors.torch import load_file
+
+    module = load_file(files["module"])
+    assert len(module) == 165
+    assert {key.split(".", 1)[0] for key in module} == set(s2v.S2V_MODULES)
+
+
+@pytest.mark.parametrize("prefix", ["", "model.diffusion_model."])
+def test_trunk_and_module_load_as_core_loads_the_full_file(comfy_cpu, tmp_path, prefix):
+    import comfy.model_base
+
+    paths = write_files(str(tmp_path), tiny_s2v(), prefix=prefix)
+    attached = ours(paths)
+    assert isinstance(attached.model, comfy.model_base.WAN22_S2V)
+    assert same_weights(weights(attached), weights(core_load(paths["full"])))
+
+
+def test_a_full_s2v_file_loads_alone(files):
+    assert same_weights(weights(ours(files, module=False)), weights(core_load(files["full"])))
+
+
+def test_the_trunk_s_quantisation_metadata_is_kept(comfy_cpu, tmp_path):
+    """A trunk with an fp8 layer (its _quantization_metadata in the file's header): attached, the
+    layer is quantised exactly as core quantises it loading the trunk alone, and the module's layers
+    are not."""
+    state = tiny_s2v()
+    layer = "blocks.0.ffn.0"
+    scale = torch.tensor(0.01)
+    fp8 = (state[layer + ".weight"] / scale).to(torch.float8_e4m3fn)
+    metadata = {"_quantization_metadata": json.dumps({"format_version": "1.0", "layers": {layer: {"format": "float8_e4m3fn"}}})}
+    trunk_only = {key: value for key, value in state.items() if key.split(".", 1)[0] not in s2v.S2V_MODULES}
+    paths = write_files(str(tmp_path), dict(state, **{layer + ".weight": fp8}), metadata=metadata,
+                        extra_trunk={layer + ".weight": fp8, layer + ".weight_scale": scale})
+    from safetensors.torch import save_file
+
+    alone = str(tmp_path / "trunk_alone.safetensors")
+    save_file(dict(trunk_only, **{layer + ".weight": fp8, layer + ".weight_scale": scale}), alone, metadata=metadata)
+
+    attached = ours(paths).model.diffusion_model
+    core_trunk = core_load(alone).model.diffusion_model
+    assert attached.blocks[0].ffn[0].quant_format == core_trunk.blocks[0].ffn[0].quant_format == "float8_e4m3fn"
+    assert torch.equal(attached.blocks[0].ffn[0].weight.dequantize(), core_trunk.blocks[0].ffn[0].weight.dequantize())
+    assert getattr(attached.audio_injector.injector[0].q, "quant_format", None) is None
+    assert getattr(attached.blocks[0].ffn[2], "quant_format", None) is None
+
+
+def test_the_reload_is_the_loader_itself(files):
+    patcher = ours(files)
+    load, args = patcher.cached_patcher_init
+    assert load is s2v.load_s2v_model and args[:2] == (files["trunk"], files["module"])
+    assert same_weights(weights(load(*args, disable_dynamic=True)), weights(patcher))
+
+
+def test_the_wrong_files_say_what_to_pick(files, tmp_path):
+    from safetensors.torch import load_file, save_file
+
+    with pytest.raises(ValueError, match="no S2V layers"):
+        s2v.load_s2v_model(files["trunk"], None, float32_options(), disable_dynamic=True)
+    with pytest.raises(ValueError, match="already holds the S2V layers"):
+        s2v.load_s2v_model(files["full"], files["module"], float32_options(), disable_dynamic=True)
+    with pytest.raises(ValueError, match="not the S2V module"):
+        s2v.load_s2v_model(files["trunk"], files["trunk"], float32_options(), disable_dynamic=True)
+    module = load_file(files["module"])
+    narrow = str(tmp_path / "narrow.safetensors")
+    save_file(dict(module, **{"trainable_cond_mask.weight": torch.zeros(3, 64)}), narrow)
+    with pytest.raises(ValueError, match="64 wide and the trunk 128"):
+        s2v.load_s2v_model(files["trunk"], narrow, float32_options(), disable_dynamic=True)
+    other = str(tmp_path / "other.safetensors")
+    save_file({"weight": torch.zeros(2)}, other)
+    with pytest.raises(ValueError, match="not a Wan diffusion model"):
+        s2v.load_s2v_model(other, files["module"], float32_options(), disable_dynamic=True)
+
+
+def test_the_weight_dtype_options_are_core_s_unet_loader_s():
+    assert s2v.WEIGHT_DTYPES == ("default", "fp8_e4m3fn", "fp8_e4m3fn_fast", "fp8_e5m2")
+    assert s2v.weight_dtype_options("default") == {}
+    assert s2v.weight_dtype_options("fp8_e4m3fn_fast") == {"dtype": torch.float8_e4m3fn, "fp8_optimizations": True}
+    with pytest.raises(ValueError, match="weight_dtype"):
+        s2v.weight_dtype_options("fp4")
+
+
+# --- the patches -----------------------------------------------------------------------------------
+
+def inputs(seed=1):
+    torch.manual_seed(seed)
+    return {"x": torch.randn(1, 16, T, H, W), "t": torch.tensor([500.0]), "context": torch.randn(1, 8, 4096),
+            "audio_embed": torch.randn(1, 25, 1024, 4 * T), "reference_motion": torch.randn(1, 16, 19, H, W)}
+
+
+def forward(patcher, audio=True, motion=False, **conds):
+    """The diffusion model's forward, as core's sampling calls it: the patcher's object patches
+    applied and its wrappers in transformer_options."""
+    given = inputs()
+    kwargs = dict(conds)
+    if audio:
+        kwargs["audio_embed"] = given["audio_embed"]
+    if motion:
+        kwargs["reference_motion"] = given["reference_motion"]
+    patcher.patch_model(load_weights=False)
+    try:
+        with torch.no_grad():
+            return patcher.model.diffusion_model(given["x"], given["t"], context=given["context"],
+                                                 transformer_options={"wrappers": patcher.wrappers}, **kwargs)
+    finally:
+        patcher.unpatch_model(unpatch_weights=False)
+
+
+def test_without_a_gate_the_patched_model_is_core(files):
+    core = core_load(files["full"])
+    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    assert s2v.is_patched(patched) and not s2v.is_patched(core)
+    assert torch.equal(forward(patched), forward(core))
+    assert torch.equal(forward(patched, motion=True), forward(core, motion=True))
+
+
+def test_a_gate_of_one_is_core_and_a_gate_of_zero_is_no_audio(files):
+    core = core_load(files["full"])
+    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    ones = torch.ones(1, T, H // 2, W // 2)
+    assert torch.equal(forward(patched, **{s2v.GATE: ones}), forward(core))
+    assert torch.equal(forward(patched, **{s2v.GATE: ones * 0}), forward(core, audio=False))
+    assert not torch.equal(forward(core), forward(core, audio=False))
+
+
+def test_the_gate_scales_each_token_s_residual(files):
+    """At the injector: x + residual * gate, residual = core's own (scale 1) output minus x."""
+    model = s2v.s2v_patched(ours(files)).model.diffusion_model
+    injector = model.audio_injector
+    torch.manual_seed(2)
+    tokens = T * (H // 2) * (W // 2)
+    x = torch.randn(1, tokens + 5, 128)  # 5 tokens past seq_len (reference / motion) the injector leaves alone
+    audio_emb = torch.randn(1, T, 5, 128)
+    audio_global = torch.randn(1, T, 1, 128)
+    gate = torch.rand(1, T, H // 2, W // 2) * 2
+    with torch.no_grad():
+        residual = type(injector).forward(injector, x.clone(), 0, audio_emb, audio_global, tokens) - x
+        s2v._call.current = (injector, s2v.token_gate(gate, torch.zeros(1, 16, T, H, W), model.patch_size))
+        try:
+            gated = s2v._gated_injector(x.clone(), 0, audio_emb, audio_global, tokens)
+        finally:
+            s2v._call.current = None
+    expected = x.clone()
+    expected[:, :tokens] += residual[:, :tokens] * gate.reshape(1, tokens, 1)
+    assert torch.allclose(gated, expected, atol=1e-6)
+    assert torch.equal(gated[:, tokens:], x[:, tokens:])
+
+
+def test_a_gate_for_another_chunk_is_refused():
+    gate = torch.ones(1, T + 1, H // 2, W // 2)
+    with pytest.raises(ValueError, match="another chunk length or size"):
+        s2v.token_gate(gate, torch.zeros(1, 16, T, H, W), (1, 2, 2))
+    # an odd latent size: core pads it up to whole patches, so the grid rounds up
+    assert s2v.token_gate(torch.ones(2, T, 3, 4), torch.zeros(2, 16, T, 5, 7), (1, 2, 2)).shape == (2, T * 12, 1)
+
+
+def test_the_injector_patch_needs_the_model_call():
+    with pytest.raises(RuntimeError, match="outside the model's forward"):
+        s2v._gated_injector(None, 0, None, None, 0)
+
+
+def test_an_i2v_trunk_gets_image_to_video(comfy_cpu, tmp_path):
+    """Core's WAN22_S2V has no image_to_video, which WAN21.concat_cond reads for a 36-channel trunk
+    sampled without a start image; patched, it gets core's I2V answer: 20 zero channels."""
+    paths = write_files(str(tmp_path), tiny_s2v(in_dim=36))
+    plain = ours(paths)
+    noise = torch.zeros(1, 16, T, H, W)
+    with pytest.raises(AttributeError, match="image_to_video"):
+        plain.model.concat_cond(noise=noise, device="cpu")
+    patched = s2v.s2v_patched(plain)
+    assert patched.object_patches[s2v.IMAGE_TO_VIDEO] is True
+    patched.patch_model(load_weights=False)
+    try:
+        concat = patched.model.concat_cond(noise=noise, device="cpu")
+    finally:
+        patched.unpatch_model(unpatch_weights=False)
+    assert concat.shape == (1, 20, T, H, W) and not concat.any()
+    assert not hasattr(plain.model, "image_to_video")  # the object patch is undone
+
+
+def test_a_t2v_trunk_keeps_core_s_concat(files):
+    assert s2v.IMAGE_TO_VIDEO not in s2v.s2v_patched(ours(files)).object_patches
+
+
+def rope_positions(patcher):
+    """The temporal positions of every rope_encode call of the FramePack motion tokens, by call:
+    the model's rope embedder recording the ids it is handed."""
+    model = patcher.model.diffusion_model
+    embedder = model.rope_embedder
+    seen = []
+
+    class Recording(torch.nn.Module):
+        def forward(self, ids):
+            seen.append(sorted(set(ids[0, :, 0].tolist())))
+            return embedder(ids)
+
+    model.rope_embedder = Recording()
+    try:
+        forward(patcher, motion=True)
+    finally:
+        model.rope_embedder = embedder
+    return seen
+
+
+def test_the_framepack_fix_puts_the_4x_tokens_at_the_official_positions(files):
+    """Official Wan2.2 s2v_utils.py: f_sam = linspace(-f_o, -t_f - f_o + 1, seq_f) for the 4x bucket
+    (f_o = 19 latents back, t_f = 16 latents, seq_f = 16 // 4 tokens), conjugated: -19, -14, -9, -4.
+    Core places them at -19..-16; the 1x (-1) and 2x (-3) tokens are the same in both."""
+    import numpy as np
+
+    f_o, t_f, seq_f = -19, 16, 16 // 4
+    official = sorted((-np.linspace(-f_o, (-t_f - f_o) + 1, seq_f).astype(int)).tolist())
+    assert official == [-19, -14, -9, -4]
+    plain = rope_positions(s2v.s2v_patched(ours(files), framepack_rope_fix=False))
+    fixed = rope_positions(s2v.s2v_patched(ours(files), framepack_rope_fix=True))
+    # the calls: the main tokens, then the motion tokens' 1x, 2x and 4x
+    assert plain[1:] == [[-1.0], [-3.0], [-19.0, -18.0, -17.0, -16.0]]
+    assert fixed[1:] == [[-1.0], [-3.0], [float(p) for p in official]]
+    assert plain[0] == fixed[0] == [0.0, 1.0, 2.0]
+
+
+def test_the_framepack_fix_is_a_toggle(files):
+    core = core_load(files["full"])
+    on = s2v.s2v_patched(ours(files), framepack_rope_fix=True)
+    off = s2v.s2v_patched(on, framepack_rope_fix=False)
+    kept = s2v.s2v_patched(on)
+    assert s2v.FRAMEPACK_FORWARD in kept.object_patches and s2v.FRAMEPACK_FORWARD not in off.object_patches
+    assert torch.equal(forward(off, motion=True), forward(core, motion=True))
+    assert not torch.equal(forward(on, motion=True), forward(core, motion=True))
+    assert torch.equal(forward(on), forward(core))  # no motion tokens: nothing to place
+
+
+def test_the_framepack_fix_refuses_a_changed_core():
+    class Packer:
+        def forward(self, motion_latents, rope_embedder, add_last_motion=2):
+            return rope_embedder.rope_encode(5, 2, 2, t_start=-20)
+
+    class Model:
+        frame_packer = Packer()
+
+        def rope_encode(self, t, h, w, t_start=0, steps_t=None, **kwargs):
+            return t
+
+    with pytest.raises(RuntimeError, match="turn framepack_rope_fix off"):
+        s2v._framepack_forward(None, Model())
+
+
+def test_only_an_s2v_model_is_patched(comfy_cpu, tmp_path):
+    from safetensors.torch import save_file
+
+    import comfy.ops
+    from comfy.ldm.wan.model import WanModel
+
+    net = WanModel(model_type="t2v", dim=128, ffn_dim=256, num_heads=1, num_layers=2, operations=comfy.ops.disable_weight_init)
+    path = str(tmp_path / "t2v.safetensors")
+    save_file({key: torch.randn(value.shape) for key, value in net.state_dict().items()}, path)
+    with pytest.raises(ValueError, match="not a Wan S2V model"):
+        s2v.s2v_patched(core_load(path))

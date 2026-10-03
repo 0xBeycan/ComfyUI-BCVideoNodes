@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all thirty-seven nodes, both without
+`tests/test_package.py` the node contract of all forty-one nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -46,3 +46,8 @@ faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice and their helpers), with the s
 sources the engines were written from; they state the API calls each engine makes, and compare the
 Chatterbox V3 Space's reference preparation and BreezyVoice's text functions with the originals
 written out in the tests. No engine is installed and no model runs.
+The S2V tests (`tests/models/test_wan_s2v.py`, `tests/pipelines/test_audio_video.py`,
+`test_segment_planner.py`, `test_s2v_long_video.py`, `tests/nodes/test_wan_audio_nodes.py`) build
+a tiny Wan S2V model with core's own classes (width 128, 2 blocks, random weights), load it
+through core's detection and loading, and compare its forward, the conditioning and the bucket
+math with core's; the audio encoder and the VAE are stand-ins. No real model runs.
