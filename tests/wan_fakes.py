@@ -14,7 +14,7 @@ from names import Names, refs
 wan = Names("wan", {
     **refs("pipelines.sampling", "sampling_stack", "sample_experts", "chunk_seed", "_StepLogger"),
     **refs("pipelines.wan_conditioning", "image_to_video", "svi_pro", "concat_mask"),
-    **refs("pipelines.wan_chunk_loop", "generate", "chunk_count", "chunk_spans"),
+    **refs("pipelines.wan_chunk_loop", "generate", "chunk_count"),
     **refs("pipelines.frame_resample", "interpolate", "resample"),
     **refs("libs.color", "moments", "mkl_transfer", "reinhard_transfer", "lab_transfer", "apply_transfer", "LinearTransfer",
            "LabTransfer", "match_segments", "fixed_segments", "srgb_to_lab", "RATIO_LIMITS", "REINHARD", "MKL", "METHODS",
