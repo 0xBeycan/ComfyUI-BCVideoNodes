@@ -1,8 +1,8 @@
 """nodes/speech_edit.py: Step-Audio-EditX Edit's surface (the speech, then the config's widgets in
 its order; target_text multiline), and one run end to end through the real worker subprocess on the
 fake checkout of tests/step_audio_editx_fakes.py: the edited line is the fake's output resampled to
-the speech's rate, the other lines and the pauses untouched, and with keep_loaded off the worker is
-gone when the node returns."""
+the speech's rate, the other lines and the pauses untouched, and with keep_loaded off (its default)
+the worker is gone when the node returns."""
 import dataclasses
 import sys
 
@@ -19,8 +19,9 @@ def test_the_inputs_are_the_speech_and_the_configs_widgets():
     required = spec["required"]
     assert list(required) == ["speech"] + [f.name for f in dataclasses.fields(editx.StepAudioEditConfig)]
     assert required["speech"][0] == editx.SPEECH_TYPE == "BCV_SPEECH"
-    assert required["edit_type"][0] == list(editx.EDIT_TYPES)
-    assert required["edit_info"][0] == list(editx.INFO_CHOICES)
+    assert required["edit"] == (list(editx.EDITS), {"default": "emotion: happy",
+                                                       "tooltip": required["edit"][1]["tooltip"]})
+    assert "keep_loaded" in required and required["keep_loaded"][1]["default"] is False
     assert required["target_text"] == ("STRING", {"default": "", "multiline": True,
                                                   "tooltip": required["target_text"][1]["tooltip"]})
     assert "multiline" not in required["lines"][1]
@@ -44,8 +45,8 @@ def test_a_run_through_the_worker(monkeypatch, tmp_path):
              for i, (text, start, end) in enumerate((("one", 0, 100), ("two", 200, 300), ("three", 400, 500)))]
     source = {"audio": {"waveform": waveform, "sample_rate": rate}, "lines": lines}
     widgets = {f.name: f.default for f in dataclasses.fields(editx.StepAudioEditConfig)}
-    widgets.update(lines="1", edit_type="emotion", edit_info="sad", repo_dir=repo, python=sys.executable,
-                   model_dir=model, tokenizer_dir=tokenizer, keep_loaded=False, timeout_s=60)
+    widgets.update(lines="1", edit="emotion: sad", repo_dir=repo, python=sys.executable, model_dir=model,
+                   tokenizer_dir=tokenizer, timeout_s=60)
     speech, audio = editx.BCVStepAudioEdit().edit(source, **widgets)
     assert audio is speech["audio"] and audio["sample_rate"] == rate
     edit = [c for c in fakes.calls(repo) if c["name"] == "edit"]
@@ -57,4 +58,4 @@ def test_a_run_through_the_worker(monkeypatch, tmp_path):
     assert np.array_equal(audio["waveform"][0, 0].numpy(), expected)
     assert [(round(l["start_s"] * rate), round(l["end_s"] * rate)) for l in speech["lines"]] == [
         (0, 100), (200, 303), (403, 503)]
-    assert "session" not in editx._worker  # keep_loaded off: stopped
+    assert "session" not in editx._worker  # keep_loaded off (the default): stopped

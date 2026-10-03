@@ -237,7 +237,8 @@ The model weights keep their own licences:
 | SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | `google/siglip2-base-patch16-512`, `laion/larger_clap_general` | Apache-2.0 |
 | LTX-2.3, LTX-2.5 (LTX Foley) | `Lightricks/LTX-2.3`, `Lightricks/LTX-2.5` | LTX-2 / LTX-2.x Community License: a paid licence from USD 10M annual revenue |
 | LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
-| Step-Audio-EditX, Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-EditX`, `stepfun-ai/Step-Audio-Tokenizer` | not stated on Hugging Face (the code is Apache-2.0): confirm with StepFun before commercial use |
+| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | not stated on Hugging Face (the code is Apache-2.0): confirm with StepFun before commercial use |
+| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
 
 The optional audio engines are the user's installs, not part of this package:
 silero-vad and pyloudnorm are MIT.

@@ -30,13 +30,11 @@ class StepAudioEditConfig:
     """The edit (which lines, how, how many rounds) and the worker's settings (tts_infer.py's options)."""
     lines: str = _text(ALL, "all: every line of the speech. Or the line_ids to edit, separated by commas or "
                             "spaces (0, 2, 5); the other lines are kept as they are.")
-    edit_type: str = _choice(editx.EMOTION, editx.EDIT_TYPES,
-                             "emotion, style, speed: made more of edit_info (remove takes the emotion or style "
-                             "out). paralinguistic: non-verbal sounds added where target_text's tags say. "
-                             "denoise: the noise taken out. vad: the silences taken out.")
-    edit_info: str = _choice("happy", editx.INFO_CHOICES,
-                             "emotion: happy ... admiration, remove. style: serious ... exaggerated, remove. speed: "
-                             "faster, slower, more faster, more slower. none for paralinguistic, denoise and vad.")
+    edit: str = _choice("emotion: happy", editx.EDITS,
+                        "emotion: ... / style: ...: the line made more of that emotion or speaking style (remove "
+                        "takes the emotion or style out). speed: ...: its pace. paralinguistic: non-verbal sounds "
+                        "added where target_text's tags say. denoise: the noise taken out. vad: the silences "
+                        "inside the line taken out.")
     target_text: str = _text("", "paralinguistic only: each selected line's new text with its tags, one per line as "
                                  "`line_id: text`, e.g. `2: Great[Laughter], the weather is so nice today.` Tags: "
                                  "[Breathing] [Laughter] [Surprise-oh] [Confirmation-en] [Uhm] [Surprise-ah] "
@@ -65,9 +63,10 @@ class StepAudioEditConfig:
     cosyvoice_dtype: str = _choice("bfloat16", editx.COSYVOICE_DTYPES, "The CosyVoice vocoder's precision "
                                                                        "(tts_infer.py's bfloat16).")
     cosyvoice_cuda_graph: bool = _flag(True, "The CosyVoice vocoder with CUDA graphs (off saves memory, slower).")
-    keep_loaded: bool = _flag(True, "On: the worker keeps its model in VRAM between runs, so the next edit starts at "
-                                    "once (ComfyUI-BCNodes' full clear stops it). Off: the worker is stopped when "
-                                    "this node is done, its VRAM given back for the video model.")
+    keep_loaded: bool = _flag(False, "Off: the worker is stopped when this node is done, its VRAM given back (ComfyUI "
+                                     "cannot evict a worker's VRAM). On: the worker keeps its model in VRAM between "
+                                     "runs, so the next edit starts at once, while editing the speech alone; "
+                                     "ComfyUI-BCNodes' full clear stops it.")
     timeout_s: int = _number(600, 10, 7200, 10, "How long the worker may take to start and load, and for each edit, "
                                                 "in seconds; past it the worker is stopped and the node raises.")
 
@@ -162,14 +161,14 @@ def edit_speech(speech, config):
     lines, rate = speech["lines"], audio["sample_rate"]
     spans = line_spans(speech)
     positions = selected(config.lines, lines)
-    editx.check_edit(config.edit_type, config.edit_info)
-    targets = target_texts(config.target_text, lines, positions) if config.edit_type == editx.PARALINGUISTIC else {}
+    edit_type, edit_info = editx.split_edit(config.edit)
+    targets = target_texts(config.target_text, lines, positions) if edit_type == editx.PARALINGUISTIC else {}
     for position in positions:
         line = lines[position]
         if spans[position][0] == spans[position][1]:
             raise ValueError(f"speech line {line['line_id']} holds no audio; leave it out of lines.")
-        if config.edit_type in editx.NEEDS_TEXT and not line["text"].strip():
-            raise ValueError(f"speech line {line['line_id']} has no text, and edit_type {config.edit_type} gives "
+        if edit_type in editx.NEEDS_TEXT and not line["text"].strip():
+            raise ValueError(f"speech line {line['line_id']} has no text, and the {edit_type} edit gives "
                              f"Step-Audio-EditX the audio's words (Speech Segments' lines carry none); leave it out "
                              f"of lines.")
     if not positions:
@@ -180,16 +179,15 @@ def edit_speech(speech, config):
         gpu_memory_utilization=config.gpu_memory_utilization, max_model_len=config.max_model_len,
         enforce_eager=config.enforce_eager, cosyvoice_dtype=config.cosyvoice_dtype,
         cosyvoice_cuda_graph=config.cosyvoice_cuda_graph)
-    info = "" if config.edit_info == editx.NO_INFO else f" {config.edit_info}"
     edited = {}
     try:
         for position in positions:
             line, (start, end) = lines[position], spans[position]
             result = {}
-            with log.step(f"Step-Audio-EditX {config.edit_type}{info} x{config.iterations} on speech line "
+            with log.step(f"Step-Audio-EditX {config.edit} x{config.iterations} on speech line "
                           f"{line['line_id']}", result):
                 samples, sample_rate = editx.edit(audio["waveform"][0, :, start:end].mean(dim=0), rate,
-                                                  line["text"].strip(), config.edit_type, config.edit_info,
+                                                  line["text"].strip(), edit_type, edit_info,
                                                   targets.get(position), config.iterations, settings,
                                                   config.timeout_s)
                 edited[position] = resample(audio_dict(samples[None, None], sample_rate), rate)["waveform"][0, 0]

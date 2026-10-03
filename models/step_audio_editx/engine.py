@@ -32,7 +32,6 @@ WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".onnx")
 ADVISED_SECONDS = 30.0
 
 EMOTION, STYLE, SPEED, PARALINGUISTIC, DENOISE, VAD = "emotion", "style", "speed", "paralinguistic", "denoise", "vad"
-EDIT_TYPES = (EMOTION, STYLE, SPEED, PARALINGUISTIC, DENOISE, VAD)
 REMOVE = "remove"
 # the edit infos of each edit type that takes one (config/edit_config.py, tts_infer.py)
 INFOS = {
@@ -44,9 +43,11 @@ INFOS = {
             "loudly", REMOVE, "exaggerated"),
     SPEED: ("faster", "slower", "more faster", "more slower"),
 }
-NO_INFO = "none"
-# every edit info, for the one combo: none first, then each type's in order, each once
-INFO_CHOICES = tuple(dict.fromkeys((NO_INFO, *(info for infos in INFOS.values() for info in infos))))
+SEPARATOR = ": "
+# the node's one edit combo: "type: info" for each info of an edit type that takes one, the type alone
+# for the others, so a type and an info that do not go together cannot be picked
+EDITS = (*(f"{edit_type}{SEPARATOR}{info}" for edit_type, infos in INFOS.items() for info in infos),
+         PARALINGUISTIC, DENOISE, VAD)
 # the edit types whose instruction quotes the audio's text (tts.py _build_audio_edit_instruction)
 NEEDS_TEXT = (EMOTION, STYLE, SPEED, PARALINGUISTIC)
 COSYVOICE_DTYPES = ("bfloat16", "float16", "float32")
@@ -76,13 +77,13 @@ class Settings(NamedTuple):
 _worker = {}
 
 
-def check_edit(edit_type, edit_info):
-    """Raises unless `edit_info` is one of `edit_type`'s (none for an edit type that takes none)."""
-    if edit_type not in EDIT_TYPES:
-        raise ValueError(f"unknown edit_type {edit_type!r}; expected one of {', '.join(EDIT_TYPES)}.")
-    infos = INFOS.get(edit_type, (NO_INFO,))
-    if edit_info not in infos:
-        raise ValueError(f"edit_type {edit_type} takes edit_info {', '.join(infos)}; got {edit_info!r}.")
+def split_edit(edit):
+    """(edit type, edit info or None) of the EDITS entry `edit`; raises on any other value."""
+    if edit not in EDITS:
+        raise ValueError(f"unknown edit {edit!r}; expected an entry of the edit list, such as 'emotion: happy', "
+                         f"'style: whisper', 'speed: faster', 'paralinguistic', 'denoise' or 'vad'.")
+    edit_type, _, info = edit.partition(SEPARATOR)
+    return edit_type, info or None
 
 
 def venv_python(repo_dir):
@@ -175,8 +176,8 @@ def temp_folder():
 def edit(samples, sample_rate, prompt_text, edit_type, edit_info, target_text, iterations, settings, timeout_s):
     """`samples` (1-D float, one clip at `sample_rate`) edited `iterations` times, each round on the
     previous round's output: (1-D float32 samples, their rate, Step-Audio-EditX's 24 kHz).
-    `prompt_text` is the clip's words; `target_text` a paralinguistic edit's new text. The caller has
-    checked the edit (check_edit)."""
+    `edit_type` and `edit_info` (None for a type that takes none) are split_edit's; `prompt_text` is
+    the clip's words, `target_text` a paralinguistic edit's new text."""
     session = worker(settings, timeout_s)
     text = prompt_text
     with tempfile.TemporaryDirectory(prefix="bcv_step_audio_editx_", dir=temp_folder()) as folder:
@@ -189,7 +190,7 @@ def edit(samples, sample_rate, prompt_text, edit_type, edit_info, target_text, i
                             f"{ADVISED_SECONDS:g} s")
             output = os.path.join(folder, f"edit_{round_}.wav")
             reply = session.request("edit", timeout_s, input=path, output=output, prompt_text=text,
-                                    edit_type=edit_type, edit_info=None if edit_info == NO_INFO else edit_info,
+                                    edit_type=edit_type, edit_info=edit_info,
                                     target_text=target_text if edit_type == PARALINGUISTIC else None)
             path, seconds = output, reply["samples"] / reply["sample_rate"]
             if edit_type == PARALINGUISTIC:

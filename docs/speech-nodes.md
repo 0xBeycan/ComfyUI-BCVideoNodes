@@ -178,26 +178,29 @@ voice's `language` when it has one).
 ## Step-Audio-EditX Edit
 
 - in: `speech` (BCV_SPEECH)
-- widgets, the edit: `lines` `all`, `edit_type` `emotion`, `edit_info`
-  `happy`, `target_text` (multiline, empty), `iterations` 1
+- widgets, the edit: `lines` `all`, `edit` `emotion: happy`, `target_text`
+  (multiline, empty), `iterations` 1
 - widgets, the worker: `repo_dir`, `python`, `model_dir`, `tokenizer_dir`
   (empty: the defaults below), `gpu_memory_utilization` 0.5, `max_model_len`
   3072, `enforce_eager` off, `cosyvoice_dtype` bfloat16,
-  `cosyvoice_cuda_graph` on (tts_infer.py's defaults), `keep_loaded` on,
+  `cosyvoice_cuda_graph` on (tts_infer.py's defaults), `keep_loaded` off,
   `timeout_s` 600
 - out: `speech` (BCV_SPEECH), `audio` (its AUDIO)
 
 Step-Audio-EditX (StepFun; Mandarin, English, Sichuanese, Cantonese,
-Japanese, Korean) re-synthesises a line from its own audio and its words:
+Japanese, Korean) re-synthesises a line from its own audio and its words.
+`edit` is one list of `type: info` entries (`emotion: happy`, `style: whisper`,
+`speed: faster`) and the three types that take no info, so a type and an info
+that do not go together cannot be picked:
 
-| `edit_type` | `edit_info` | what it does |
-|-------------|-------------|--------------|
-| `emotion` | happy, angry, sad, humour, confusion, disgusted, empathy, embarrass, fear, surprised, excited, depressed, coldness, admiration, remove | more of that emotion (remove: none) |
-| `style` | serious, arrogant, child, older, girl, pure, sister, sweet, ethereal, whisper, gentle, recite, generous, act_coy, warm, shy, comfort, authority, chat, radio, soulful, story, vivid, program, news, advertising, roar, murmur, shout, deeply, loudly, remove, exaggerated | more of that speaking style |
-| `speed` | faster, slower, more faster, more slower | the pace |
-| `paralinguistic` | none | the non-verbal sounds `target_text` places: [Breathing] [Laughter] [Surprise-oh] [Confirmation-en] [Uhm] [Surprise-ah] [Surprise-wa] [Sigh] [Question-ei] [Dissatisfaction-hnn] |
-| `denoise` | none | the noise taken out |
-| `vad` | none | the silences inside the line taken out |
+| `edit` | what it does |
+|--------|--------------|
+| `emotion:` happy, angry, sad, humour, confusion, disgusted, empathy, embarrass, fear, surprised, excited, depressed, coldness, admiration, remove | more of that emotion (remove: none) |
+| `style:` serious, arrogant, child, older, girl, pure, sister, sweet, ethereal, whisper, gentle, recite, generous, act_coy, warm, shy, comfort, authority, chat, radio, soulful, story, vivid, program, news, advertising, roar, murmur, shout, deeply, loudly, remove, exaggerated | more of that speaking style |
+| `speed:` faster, slower, more faster, more slower | the pace |
+| `paralinguistic` | the non-verbal sounds `target_text` places: [Breathing] [Laughter] [Surprise-oh] [Confirmation-en] [Uhm] [Surprise-ah] [Surprise-wa] [Sigh] [Question-ei] [Dissatisfaction-hnn] |
+| `denoise` | the noise taken out |
+| `vad` | the silences inside the line taken out |
 
 - `lines`: `all`, or the line_ids to edit (`0, 2, 5`); the other lines are
   kept as they are.
@@ -237,11 +240,12 @@ the model once, and is spoken to in JSON lines over its stdin and stdout;
 the clips go through WAV files in ComfyUI's temp folder. Its console output
 appears in ComfyUI's console.
 
-- `keep_loaded` on: the worker and its model stay in VRAM between runs, so
-  the next edit starts at once; ComfyUI does not see that memory as a model
-  it can evict. ComfyUI-BCNodes' full clear stops the worker. Off: the
-  worker is stopped when the node is done, its VRAM given back for the video
-  model (turn it off in a graph that generates the video in the same run).
+- `keep_loaded` off (the default): the worker is stopped when the node is
+  done, its VRAM given back, so the video model that runs next has it.
+  On: the worker and its model stay in VRAM between runs, so the next edit
+  starts at once (for editing the speech alone); ComfyUI does not see that
+  memory as a model it can evict, and ComfyUI-BCNodes' full clear stops the
+  worker.
 - Other worker settings stop the running worker and start another; a
   worker that exited is started again on the next run, with its exit code
   in the console.
@@ -274,7 +278,8 @@ folders above (any other folder can be typed in). The node downloads nothing.
 Licence: Step-Audio-EditX's code is Apache-2.0 (it is not shipped with this
 package: the user clones it). Its weights' licence is not stated on Hugging
 Face (no licence field, no LICENSE file in the model repository): confirm it
-with StepFun before commercial use.
+with StepFun before commercial use. Step-Audio-Tokenizer's model card says
+Apache-2.0.
 
 ## Installing the engines
 
@@ -307,7 +312,8 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-<model>` | the model, its tokenizer and `speech_tokenizer/` | `models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | `model.safetensors`, `audiovae.pth`, config and tokenizer | `models/tts/voxcpm2/openbmb--VoxCPM2/` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | Apache-2.0 |
-| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`), `stepfun-ai/Step-Audio-Tokenizer` | the whole repositories, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/`, `.../stepfun-ai--Step-Audio-Tokenizer/` | not stated (code Apache-2.0) |
+| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`) | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | not stated (code Apache-2.0) |
+| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
 
 Chatterbox's Chinese tokenizer fetches `Cangjie5_TC.json` itself on first use
 (into the Chatterbox folder). Silero VAD (Chatterbox's `reference_vad`) ships

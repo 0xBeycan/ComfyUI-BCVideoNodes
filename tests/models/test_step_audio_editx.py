@@ -128,7 +128,7 @@ def test_the_edit_is_the_official_api_call(step):
     assert edit["prompt_text"] == "the words" and (edit["edit_type"], edit["edit_info"]) == ("style", "whisper")
     assert edit["target_text"] is None and edit["rate"] == 16000 and edit["samples"] == [0.5, -0.5]
     # an edit type that takes no info gets none
-    run(step, [0.5], edit_type="denoise", edit_info=editx.NO_INFO)
+    run(step, [0.5], edit_type="denoise", edit_info=None)
     assert fakes.calls(step.repo)[3]["edit_info"] is None
 
 
@@ -144,7 +144,7 @@ def test_iterations_edit_the_previous_output(step):
 
 
 def test_a_paralinguistic_edit_is_told_its_new_text_from_the_second_round(step):
-    run(step, [0.1], text="nice day", edit_type="paralinguistic", edit_info=editx.NO_INFO,
+    run(step, [0.1], text="nice day", edit_type="paralinguistic", edit_info=None,
         target="nice[Laughter] day", iterations=2)
     edits = [c for c in fakes.calls(step.repo) if c["name"] == "edit"]
     assert [(e["prompt_text"], e["target_text"], e["edit_info"]) for e in edits] == [
@@ -326,23 +326,19 @@ def test_the_clips_go_to_comfyuis_temp_folder_and_are_removed(step):
     assert os.listdir(step.temp) == []
 
 
-def test_check_edit_takes_each_types_infos():
-    for edit_type in ("emotion", "style", "speed"):
-        for info in editx.INFOS[edit_type]:
-            editx.check_edit(edit_type, info)
-    for edit_type in ("paralinguistic", "denoise", "vad"):
-        editx.check_edit(edit_type, editx.NO_INFO)
-    with pytest.raises(ValueError, match="edit_type style takes edit_info serious, .*; got 'happy'"):
-        editx.check_edit("style", "happy")
-    with pytest.raises(ValueError, match="edit_type denoise takes edit_info none; got 'happy'"):
-        editx.check_edit("denoise", "happy")
-    with pytest.raises(ValueError, match="unknown edit_type 'clone'"):
-        editx.check_edit("clone", editx.NO_INFO)
+def test_an_edit_entry_is_its_type_and_info():
+    assert editx.split_edit("emotion: happy") == ("emotion", "happy")
+    assert editx.split_edit("style: act_coy") == ("style", "act_coy")
+    assert editx.split_edit("speed: more slower") == ("speed", "more slower")
+    assert [editx.split_edit(e) for e in ("paralinguistic", "denoise", "vad")] == [
+        ("paralinguistic", None), ("denoise", None), ("vad", None)]
+    for wrong in ("style: happy", "denoise: happy", "clone", "emotion:happy", "emotion"):
+        with pytest.raises(ValueError, match=f"unknown edit {wrong!r}; expected an entry of the edit list"):
+            editx.split_edit(wrong)
 
 
 def test_the_tables_are_the_official_choices():
     """config/edit_config.py of stepfun-ai/Step-Audio-EditX a652e87, written out."""
-    assert editx.EDIT_TYPES == ("emotion", "style", "speed", "paralinguistic", "denoise", "vad")
     assert editx.INFOS["emotion"] == (
         'happy', 'angry', 'sad', 'humour', 'confusion', 'disgusted', 'empathy', 'embarrass', 'fear', 'surprised',
         'excited', 'depressed', 'coldness', 'admiration', 'remove')
@@ -352,4 +348,10 @@ def test_the_tables_are_the_official_choices():
         'vivid', 'program', 'news', 'advertising', 'roar', 'murmur', 'shout', 'deeply', 'loudly', 'remove',
         'exaggerated')
     assert editx.INFOS["speed"] == ("faster", "slower", "more faster", "more slower")
-    assert editx.INFO_CHOICES[0] == "none" and len(editx.INFO_CHOICES) == len(set(editx.INFO_CHOICES)) == 1 + 15 + 32 + 4
+    # the combo: every info of emotion, style and speed under its type, then the three types without one
+    assert editx.EDITS[:2] == ("emotion: happy", "emotion: angry") and editx.EDITS[-3:] == ("paralinguistic", "denoise",
+                                                                                          "vad")
+    assert len(editx.EDITS) == len(set(editx.EDITS)) == 15 + 33 + 4 + 3
+    assert [editx.split_edit(e) for e in editx.EDITS] == [
+        *((t, i) for t in ("emotion", "style", "speed") for i in editx.INFOS[t]),
+        ("paralinguistic", None), ("denoise", None), ("vad", None)]

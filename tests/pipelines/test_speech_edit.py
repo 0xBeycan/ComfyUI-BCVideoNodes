@@ -128,7 +128,7 @@ def test_the_selected_lines_are_edited_and_resampled_back(recorder):
     waveform = torch.linspace(-0.5, 0.5, 2 * 8000).reshape(1, 2, 8000)
     spans = [(1000, 3000), (4000, 5000), (6000, 7500)]
     source = speech(waveform, rate, spans, texts=[" first ", "second", "third"])
-    out = editx.edit_speech(source, config(recorder, lines="0, 2", edit_type="style", edit_info="whisper",
+    out = editx.edit_speech(source, config(recorder, lines="0, 2", edit="style: whisper",
                                            iterations=3, timeout_s=90))
     assert [c["prompt_text"] for c in recorder.calls] == ["first", "third"]
     for call, (start, end) in zip(recorder.calls, (spans[0], spans[2])):
@@ -147,19 +147,21 @@ def test_the_selected_lines_are_edited_and_resampled_back(recorder):
     shift = n0 - 2000
     assert [(line["start_s"] * rate, line["end_s"] * rate) for line in out["lines"]] == [
         (1000, 1000 + n0), (4000 + shift, 5000 + shift), (6000 + shift, 6000 + shift + n2)]
-    assert recorder.unloads == []  # keep_loaded
+    assert recorder.unloads == [1]  # keep_loaded off by default
 
 
 def test_a_paralinguistic_edit_gets_each_lines_new_text(recorder):
     source = speech(torch.zeros(1, 1, 8000), 16000, [(0, 1000), (2000, 3000)], texts=["nice day", "go now"])
-    editx.edit_speech(source, config(recorder, lines="1", edit_type="paralinguistic", edit_info="none",
+    editx.edit_speech(source, config(recorder, lines="1", edit="paralinguistic",
                                      target_text="1: go[Sigh] now"))
     assert [(c["prompt_text"], c["target_text"], c["edit_info"]) for c in recorder.calls] == [
-        ("go now", "go[Sigh] now", "none")]
+        ("go now", "go[Sigh] now", None)]
 
 
 def test_keep_loaded_off_stops_the_worker_after_the_node_even_on_an_error(recorder, monkeypatch):
     source = speech(torch.zeros(1, 1, 8000), 16000, [(0, 1000)])
+    editx.edit_speech(source, config(recorder, keep_loaded=True))
+    assert recorder.unloads == []
     editx.edit_speech(source, config(recorder, keep_loaded=False))
     assert recorder.unloads == [1]
 
@@ -173,9 +175,9 @@ def test_keep_loaded_off_stops_the_worker_after_the_node_even_on_an_error(record
 
 
 @pytest.mark.parametrize("values, texts, message", [
-    (dict(edit_type="style", edit_info="happy"), None, "edit_type style takes edit_info serious"),
-    (dict(edit_type="emotion", edit_info="happy"), ["", "b"], "speech line 0 has no text, and edit_type emotion gives"),
-    (dict(edit_type="paralinguistic", edit_info="none", target_text=""), None, "missing \\[0, 1\\]"),
+    (dict(edit="style: happy"), None, "unknown edit 'style: happy'"),
+    (dict(edit="emotion: happy"), ["", "b"], "speech line 0 has no text, and the emotion edit gives"),
+    (dict(edit="paralinguistic", target_text=""), None, "missing \\[0, 1\\]"),
     (dict(lines="5"), None, "'5' is not a line_id"),
     (dict(repo_dir=""), None, "repo_dir is empty"),
 ])
@@ -195,7 +197,7 @@ def test_a_line_without_audio_is_refused(recorder):
 
 def test_denoise_and_vad_take_lines_without_text(recorder):
     source = speech(torch.zeros(1, 1, 8000), 16000, [(0, 1000)], texts=[""])
-    editx.edit_speech(source, config(recorder, edit_type="vad", edit_info="none"))
+    editx.edit_speech(source, config(recorder, edit="vad"))
     assert [c["prompt_text"] for c in recorder.calls] == [""]
 
 
@@ -207,8 +209,8 @@ def test_a_speech_without_lines_is_handed_back(recorder):
 
 def test_the_config_defaults_are_tts_infers():
     fields = {f.name: f.default for f in dataclasses.fields(editx.StepAudioEditConfig)}
-    assert fields == {"lines": "all", "edit_type": "emotion", "edit_info": "happy", "target_text": "", "iterations": 1,
+    assert fields == {"lines": "all", "edit": "emotion: happy", "target_text": "", "iterations": 1,
                       "repo_dir": "", "python": "", "model_dir": "", "tokenizer_dir": "",
                       "gpu_memory_utilization": 0.5, "max_model_len": 3072, "enforce_eager": False,
-                      "cosyvoice_dtype": "bfloat16", "cosyvoice_cuda_graph": True, "keep_loaded": True,
+                      "cosyvoice_dtype": "bfloat16", "cosyvoice_cuda_graph": True, "keep_loaded": False,
                       "timeout_s": 600}
