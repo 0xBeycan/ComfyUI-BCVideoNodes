@@ -9,7 +9,9 @@ faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-grap
   is computed once by the voice node and reused for every line.
 - A generate call stops at max_new_tokens, one per 1/12.5 s of speech, with no message; the cap is
   derived per line from its length at the slowest rate the voice speaks (`chars_per_second`), and a
-  line that reaches it raises instead of coming out cut.
+  line that reaches it raises instead of coming out cut. The faster runtime also stops, silently,
+  where its static cache ends (its max_seq_len, 2048 tokens with the prompt); a line that reaches
+  that end raises too.
 - The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on;
   once ComfyUI has moved any of them (evicted the model, or some of its modules, smallest first, for
   another model) the runtime is built again.
@@ -208,4 +210,12 @@ class Qwen3TTSEngine:
             raise ValueError(f"Qwen3-TTS reached its {cap}-token cap ({cap / TOKEN_RATE:.1f} s) on the line "
                              f"{text[:40]!r}, so its end may be cut; lower chars_per_second (the slowest rate the "
                              f"voice speaks) to raise the cap.")
+        if voice["load"]["runtime"] == CUDA_GRAPHS:
+            # the decode stops at the step that would fill the static cache's last place: the cache then holds
+            # max_seq_len - 1 tokens (the prompt and the speech); a line that ended on its own holds fewer
+            graph = runtime.talker_graph
+            if int(graph.static_cache.get_seq_length()) >= graph.max_seq_len - 1:
+                raise ValueError(f"Qwen3-TTS cuda_graphs reached the end of its {graph.max_seq_len}-token sequence (the "
+                                 f"prompt included) on the line {text[:40]!r}, so its end may be cut; split the line in "
+                                 f"the script, or use the transformers runtime.")
         return samples, int(rate)

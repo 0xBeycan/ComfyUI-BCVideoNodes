@@ -80,7 +80,7 @@ def install(monkeypatch, tmp_path):
     import folder_paths
 
     fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, timestamps=[], speakers=["vivian", "ryan"],
-                                 readings={}, downloads=[], rooms=[], loads=[], device=torch.device("cpu"))
+                                 readings={}, downloads=[], rooms=[], loads=[], device=torch.device("cpu"), prefill=60)
 
     def record(name, **kwargs):
         fake.calls.append((name, kwargs))
@@ -307,17 +307,39 @@ def install(monkeypatch, tmp_path):
             return self._speak("generate_custom_voice", text, speaker=speaker, language=language, instruct=instruct,
                                **kwargs)
 
+    class StaticCache:
+        """transformers' StaticCache as the talker graph fills it: get_seq_length is the tokens cached."""
+
+        def __init__(self):
+            self.length = 0
+
+        def get_seq_length(self, layer_idx=0):
+            return torch.tensor(self.length)
+
     class FasterQwen3TTS(Qwen3TTSModel):
-        def __init__(self, path, kwargs):
+        def __init__(self, path, kwargs, max_seq_len):
             super().__init__(path, kwargs)
             self.model = Qwen3TTSModel(path, kwargs)
+            self.talker_graph = types.SimpleNamespace(max_seq_len=max_seq_len, static_cache=StaticCache())
 
         @classmethod
         def from_pretrained(cls, model_name, device="cuda", dtype=torch.bfloat16, attn_implementation="sdpa",
                             max_seq_len=2048, **kwargs):
             record("FasterQwen3TTS.from_pretrained", path=model_name, device=device, dtype=dtype,
                    attn_implementation=attn_implementation)
-            return cls(model_name, {})
+            return cls(model_name, {}, max_seq_len)
+
+        def _speak(self, name, text, **kwargs):
+            """fast_generate's decode loop: the prompt (fake.prefill tokens) in the static cache, then one token
+            per codec frame up to EOS; where the cache ends (max_seq_len - 1 tokens cached) it stops without a
+            word, the frames so far its audio."""
+            wavs, rate = super()._speak(name, text, **kwargs)
+            room = self.talker_graph.max_seq_len - fake.prefill  # the frames it can make
+            frames = len(wavs[0]) // 1920
+            if frames >= room:
+                wavs = [wavs[0][:room * 1920]]
+            self.talker_graph.static_cache.length = min(fake.prefill + frames, self.talker_graph.max_seq_len - 1)
+            return wavs, rate
 
     qwen_modules = {
         "qwen_tts": module("qwen_tts", Qwen3TTSModel=Qwen3TTSModel),

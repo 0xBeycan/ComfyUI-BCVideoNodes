@@ -122,7 +122,9 @@ Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz.
   tokens per second of speech (the official default 2048 cuts at 163.84 s), so
   the cap is derived per line: its length at this slowest speaking rate, at
   least 2 s. A line that reaches its cap raises instead of coming out cut;
-  lower `chars_per_second` to raise the cap.
+  lower `chars_per_second` to raise the cap. The `cuda_graphs` runtime also
+  stops where its static cache ends, 2048 tokens with the prompt (163.84 s of
+  speech, less the prompt); a line that reaches that end raises too: split it.
 
 ### VoxCPM2 Voice
 

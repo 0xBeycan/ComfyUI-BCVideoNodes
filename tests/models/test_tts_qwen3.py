@@ -145,6 +145,19 @@ def test_the_cuda_graphs_runtime(fake):
     assert len(fake.named("create_voice_clone_prompt")) == 1  # on the runtime's own qwen_tts model
 
 
+def test_the_cuda_graphs_runtime_raises_where_its_sequence_ends(fake):
+    # faster-qwen3-tts stops decoding at max_seq_len (2048, the prompt included) with no message, short of a long
+    # line's cap: 400 characters at 2 per second are a 2500-token cap
+    voice = tts.make_voice("qwen3_tts", config(runtime="cuda_graphs", model="1.7B-VoiceDesign", instruct="x"))
+    text = "x" * 400
+    fake.lengths[text] = 2400 * 1920  # a line that does not end: the runtime cuts it at 2048 - 60 frames
+    with pytest.raises(ValueError, match="2048-token sequence"):
+        speak(voice, text)
+    fake.lengths[text] = (2048 - 60 - 2) * 1920  # one that ends just before
+    samples, _ = speak(voice, text)
+    assert samples.numel() == (2048 - 62) * 1920
+
+
 def test_the_cuda_graphs_runtime_is_rebuilt_once_its_weights_moved(fake):
     import torch
 
