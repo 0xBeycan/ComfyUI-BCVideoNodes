@@ -31,6 +31,13 @@ def check_audio(audio, what="audio"):
         raise ValueError(f"{what}'s sample_rate must be a whole number above 0, got {rate!r}.")
 
 
+def check_clip(audio, what="audio"):
+    """check_audio, and `audio` holds one clip (batch 1): the AV nodes take one recording at a time."""
+    check_audio(audio, what)
+    if audio["waveform"].shape[0] != 1:
+        raise ValueError(f"{what} must be one clip; got a batch of {audio['waveform'].shape[0]}.")
+
+
 def audio_dict(waveform, sample_rate):
     """The AUDIO of `waveform` [batch, channels, samples] at `sample_rate`, checked."""
     audio = {"waveform": waveform, "sample_rate": sample_rate}

@@ -32,6 +32,9 @@ it, save the result, compare two videos in the node.
 | [**Save Video**](docs/video-nodes.md#save-video) | `BCVSaveVideo` | `BCVideoNodes/Video` |
 | [**Video Comparer**](docs/video-nodes.md#video-comparer) | `BCVVideoComparer` | `BCVideoNodes/Video` |
 | [**AV Clock**](docs/video-nodes.md#av-clock) | `BCVAVClock` | `BCVideoNodes/Video` |
+| [**Audio Mix**](docs/audio-mix-and-qa.md#audio-mix) | `BCVAudioMix` | `BCVideoNodes/Audio` |
+| [**Speech Segments**](docs/audio-mix-and-qa.md#speech-segments) | `BCVSpeechSegments` | `BCVideoNodes/Audio` |
+| [**Speech QA**](docs/audio-mix-and-qa.md#speech-qa) | `BCVSpeechQA` | `BCVideoNodes/Audio` |
 
 ## Install
 
@@ -56,6 +59,13 @@ are needed only for the offline conversion and upload scripts
 - [Video nodes](docs/video-nodes.md): Load Video, Get Video Info, Load Reference Image, Conform
   Video, Save Video, Video Comparer, and the player in the node; AV Clock, the timing of an
   audio-video generation.
+
+### Audio nodes
+
+- [Audio Mix, Speech Segments and Speech QA](docs/audio-mix-and-qa.md): the final mix (gain, fades,
+  ducking, loudness, peak ceiling; the speech never changed on its own), the speech segments of a
+  recording (Silero VAD), and the ASR check of each line (CER, WER, word times). Their engines are
+  optional installs.
 
 ### Preprocess nodes
 
@@ -123,6 +133,13 @@ The model weights keep their own licences:
 | YOLOv10x | `yolov10x_fp32.safetensors` | AGPL-3.0 |
 | SAM 3.1 | `sam3.1_multiplex_fp16.safetensors` | Meta's SAM License |
 | Sapiens2 pose | `sapiens2_pose_*.safetensors` | Sapiens2 License (Meta) |
+| Silero VAD | inside the `silero-vad` package | MIT |
+| Qwen3-ASR-1.7B, Qwen3-ForcedAligner-0.6B | `Qwen/Qwen3-ASR-1.7B-hf`, `Qwen/Qwen3-ForcedAligner-0.6B-hf` | Apache-2.0 |
+| Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |
+| Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
+
+The optional audio engines are the user's installs, not part of this package:
+silero-vad and pyloudnorm are MIT.
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted

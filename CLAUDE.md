@@ -12,9 +12,10 @@ the owner. `tests/test_package.py` and the gate's
 `NODE_KEYS` pin the keys, their order, display names and categories.
 
 The audio-video (AV) layer is being added on top: the AV contract (the types and timing every AV
-node shares, Contracts below) and its first node, AV Clock (`BCVAVClock`, the 22nd key). The AV
-nodes are pre-release: their keys, display names and widgets are provisional until the owner
-confirms them.
+node shares, Contracts below) and its first node, AV Clock (`BCVAVClock`, the 22nd key), then the
+audio nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
+`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25). The AV nodes are pre-release: their keys,
+display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -37,7 +38,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 22 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 25 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -51,18 +52,27 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      scail2 (SCAIL-2 Colored Mask, the SCAIL-2 Preprocess wrapper, SCAIL-2 Preprocess Guard),
                      video_input (Load Video, Get Video Info, Load Reference Image, Conform Video),
                      video_output (Save Video, Video Comparer), full_clear (drop_cached_models: the hook
-                     ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock)
+                     ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock), audio (Audio
+                     Mix, Speech Segments, Speech QA)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler and step logger the Wan
                      samplers share), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
                      on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
-                     the node calls), video_input (Load Video, Load Reference Image, Conform Video)
+                     the node calls), video_input (Load Video, Load Reference Image, Conform Video), mix
+                     (Audio Mix: MixConfig, StemConfig, the ducking depth, the stems' gain, the true peak, the
+                     loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
+                     SegmentsConfig, the auto engine table, the per-line clips, the report and metrics)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
-                     postprocess), wan_animate/, wan_animate2/, scail2/
+                     postprocess), wan_animate/, wan_animate2/, scail2/, silero_vad/ (vad: Silero VAD, an
+                     optional engine, on the CPU), asr/ (engine: the ASR interface, Transcript, the Held
+                     holder and Managed patcher of a library's model, weights_dir; qwen3_asr; whisper:
+                     Whisper large-v3 and Breeze-ASR-25 on one code path; loader: ENGINES, load_engine,
+                     unload); neither is registered: the
+                     speech_qa pipeline imports them
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -79,7 +89,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      av_timing (the AV timing math: the clock, the Wan latent grid, S2V chunks and audio
                      buckets, the mask rows, interpolation and resampling counts, the stems' lengths;
                      resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
-                     mono, resample to the exact length, the S2V 16 kHz copy, pad and cut, silence),
+                     one clip, mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
+                     silence), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
                      pose_utils/ (vendored, with its LICENSE)
 web/js/              player.js (the player the previews share), load_video.js, save_video.js, video_comparer.js,
                      get_video_info.js (the output groups' colours and dividers)
@@ -319,9 +330,14 @@ pack adds after that still turns the saving off for that prompt, with a console 
     tracker, before the detection folder is registered.
   - `pipelines/sam3_1_multiplex/__init__.py` and `models/sam3_1_multiplex/__init__.py` stay empty,
     so importing either package triggers neither E1 nor E3.
+- The optional engines (Silero VAD, pyloudnorm; the transformers models) are imported inside the
+  function that runs them, never at module level; their top-level
+  names are in the gate's `HEAVY`; a missing one raises at run time with its install command
+  (`pip install --no-deps ...`: their other dependencies come with ComfyUI) and never breaks the
+  pack's import. Their tests put fake modules into `sys.modules`, never `importorskip`.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 22 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 25 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -377,6 +393,12 @@ pack adds after that still turns the saving off for that prompt, with a console 
   interpolated and relabelled (`retime` interpolate), `gen_fps` when they are resampled to
   `out_fps` (`retime` resample). The S2V convention: chunks concatenated in latent space and
   decoded in one pass, so displayed frame d is driven by audio bucket d.
+- The speech stem is never retimed, cut or levelled on its own. Audio Mix resamples it to the
+  master rate at its exact length and adds it as it is; only the other stems get gains, fades and
+  ducking; the whole mix then gets one uniform gain (loudness target, peak ceiling), so wherever no
+  other stem sounds the mix is the speech times that gain (`tests/pipelines/test_mix.py` states
+  it). A mix length shorter than the speech is an error. Speech Segments' lines are on the
+  recording's own sample grid.
 - BCV_VIDEO_INFO is a plain dict at runtime too: `libs/video_info.VideoInfo` is its annotation
   and fixes its key order, which is Get Video Info's output order. Its first key, `audio`, is Load
   Video's audio output itself (core's AUDIO dict or None, never a copy): Save Video and the Video
@@ -423,7 +445,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
   nothing was loaded); idempotent, and the next node call loads the model again. Ours is
   `drop_cached_models` (`nodes/full_clear.py`, registered by the root `__init__` when a PromptServer
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
-  holds) and of `models/sam3_1_multiplex/loader.py`. A loader that keeps a model between runs gets
+  holds), of `models/sam3_1_multiplex/loader.py`, of `models/silero_vad/vad.py` and of
+  `models/asr/loader.py` (every ASR engine built). A loader that keeps a model between runs gets
   an `unload()` and is called from it.
 
 ## Closed decisions
