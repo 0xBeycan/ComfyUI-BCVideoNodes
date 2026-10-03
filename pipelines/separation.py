@@ -106,7 +106,8 @@ def _roformer(mix, overlap):
 
 
 def _htdemucs(mix):
-    """htdemucs_ft's vocals of `mix` [2, samples] at 44.1 kHz, normalised as demucs' separate.py does."""
+    """htdemucs_ft's vocals of `mix` [2, samples] at 44.1 kHz, normalised as demucs' separator does
+    (demucs/api.py: the mono mix's mean and std + 1e-8, so a silent input stays silent)."""
     from comfy import model_management as mm
 
     from ..models.demucs.loader import OVERLAP, SHIFTS, VOCALS, load_htdemucs_ft
@@ -116,7 +117,7 @@ def _htdemucs(mix):
 
     mm.load_models_gpu([patcher], force_full_load=True)
     ref = mix.mean(0)
-    mean, std = ref.mean(), ref.std()
+    mean, std = ref.mean(), ref.std() + 1e-8
     normalised = (mix - mean) / std
     with torch.inference_mode():
         sources = apply_model(model, normalised[None], device=patcher.load_device, shifts=SHIFTS, split=True,
