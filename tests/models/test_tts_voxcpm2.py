@@ -35,6 +35,24 @@ def test_the_files_and_the_load(fake):
     assert voice["prompt"] is None and voice["lang"] == "" and voice["load"] == {"optimize": False}
 
 
+def test_optimize_gets_the_device_name_it_compiles_on(fake):
+    # VoxCPM2Model.optimize compiles only when its device is exactly "cuda"; ComfyUI's device is cuda:0
+    import torch
+
+    fake.device = torch.device("cuda", 0)
+    tts.make_voice("voxcpm2", config(mode="design", control="calm"))
+    assert fake.named("VoxCPM.from_pretrained")[0]["device"] == "cuda"
+
+
+def test_retry_badcase_max_times_counts_attempts_from_one():
+    # voxcpm's loop `while retry_badcase_times < retry_badcase_max_times` is the only place the audio is made: 0
+    # would leave it unset and crash every line
+    from names import spec
+
+    options = spec("BCVVoxCPM2Voice")["required"]["retry_badcase_max_times"][1]
+    assert options["min"] == 1 and options["default"] == 3
+
+
 def test_design_writes_the_description_before_each_line(fake):
     voice = tts.make_voice("voxcpm2", config(mode="design", control="a young woman, gentle voice"))
     samples, rate = speak(voice, "Hello,\n  welcome   here.", style="cheerful")

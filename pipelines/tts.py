@@ -97,7 +97,8 @@ class VoxCPM2VoiceConfig:
     max_len: int = number(4096, 16, 8192, 16, "The longest line, in model tokens (6.25 per second).")
     normalize: bool = widget(False, "Run the package's text normaliser (numbers, symbols) before speaking.")
     retry_badcase: bool = widget(True, "Speak a line again (whole) when its audio is far too long for its text.")
-    retry_badcase_max_times: int = number(3, 0, 10, 1, "How many times a line is spoken again at most.")
+    retry_badcase_max_times: int = number(3, 1, 10, 1, "With retry_badcase: how many times a line is spoken at most, "
+                                                       "the first time included (1: never again).")
     retry_badcase_ratio_threshold: float = number(6.0, 1.0, 20.0, 0.5, "Audio-to-text length ratio above which a "
                                                                        "line is spoken again.")
     optimize: bool = widget(True, "torch.compile the model when it loads (CUDA only); slower first load, faster lines.")

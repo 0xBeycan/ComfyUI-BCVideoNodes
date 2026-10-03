@@ -45,7 +45,10 @@ def _build(load):
         raise missing_package("VoxCPM2 (voxcpm)", INSTALL, error) from error
     folder = engine.fetch(ENGINE, REPO, FILES)
     device = engine.make_room(engine.files_bytes(folder, FILES))
-    vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"], device=str(device))
+    # "cuda", not "cuda:0": optimize() compiles only on a device named exactly "cuda" (anything else prints a
+    # warning and runs uncompiled); ComfyUI's CUDA device is always the current one, which "cuda" names
+    name = "cuda" if device.type == "cuda" else str(device)
+    vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"], device=name)
     return engine.EngineModel(f"VoxCPM2 (optimize {load['optimize']})", vox, {"model": vox.tts_model})
 
 

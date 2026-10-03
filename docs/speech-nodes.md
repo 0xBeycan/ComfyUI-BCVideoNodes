@@ -132,8 +132,8 @@ VoxCPM2 (OpenBMB): 30 languages read from the text itself, 48 kHz.
 - `control` is written in parentheses before each line, as the README writes it
 - `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len` 4096,
   `normalize` off, `retry_badcase` on (a line whose audio is far too long for
-  its text is spoken again, whole), `optimize` on (torch.compile at load,
-  CUDA only)
+  its text is spoken again, whole, up to `retry_badcase_max_times` 3 times in
+  all, the first included), `optimize` on (torch.compile at load, CUDA only)
 
 ### BreezyVoice Voice
 
