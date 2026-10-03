@@ -6,48 +6,23 @@
 # features are encoded from frames the pipeline hands in, the Euler flow sampler is written out (the
 # reference's scheduler at shift 1, reversed, euler), the noise comes from a seeded CPU generator, the
 # transformer runs in its compute dtype instead of under autocast.
-"""HunyuanVideo-Foley as the V2A pipeline runs it: its five models, each under ComfyUI's model management
-(kept on the offload device, brought to the compute device before it runs, moved out when another model
-needs the room), and the steps that run them: the text features (CLAP), the frame features (SigLIP2,
+"""HunyuanVideo-Foley as the V2A pipeline runs it: its five models, each an EngineModel
+(models/common/engine.py) under ComfyUI's model management (kept on the offload device, brought to the
+compute device before it runs, moved out when another model needs the room), and the steps that run them: the text features (CLAP), the frame features (SigLIP2,
 Synchformer), the denoising (Euler on the flow from sigma 1 to 0, classifier-free guidance against the
 negative prompt and the learned "no video" features) and the decode (the DAC VAE)."""
 import torch
 
 from ...libs import log
-from ...libs.tensor_bytes import module_bytes
+from ..common.engine import EngineModel
 from . import features
 from .synchformer import segments
 
 
-class Held(torch.nn.Module):
-    """A model under one module for ComfyUI's ModelPatcher, which sets `device` on the module it manages:
-    a transformers model's `device` is a read-only property."""
-
-    def __init__(self, module):
-        super().__init__()
-        self.module = module
-
-
-class Managed:
-    """A model under ComfyUI's model management: `module` the model, `patcher` its ModelPatcher.
-    full_load False lets ComfyUI load it partially (the diffusion transformer, built from ComfyUI's
-    casting operations); the other models are plain torch and load whole."""
-
-    def __init__(self, module, full_load=True):
-        from comfy import model_management as mm
-        from comfy.model_patcher import ModelPatcher
-
-        self.module = module
-        self.full_load = full_load
-        self.patcher = ModelPatcher(Held(module), load_device=mm.get_torch_device(),
-                                    offload_device=mm.unet_offload_device())
-
-    def load(self):
-        """Brings the model to the compute device; returns the device."""
-        from comfy import model_management as mm
-
-        mm.load_models_gpu([self.patcher], force_full_load=self.full_load)
-        return self.patcher.load_device
+def on_device(model):
+    """(the model, the compute device it is on): an EngineModel (models/common/engine.py) brought to the
+    compute device by ComfyUI's model management, whole."""
+    return model.load(), model.patcher.load_device
 
 
 def flow_sigmas(steps):
@@ -66,32 +41,27 @@ class HunyuanFoley:
     """The loaded models (models/hunyuan_foley/loader.py builds it): `dit` the diffusion transformer,
     `dac` the VAE decoder, `synchformer` the sync encoder, `siglip` the SigLIP2 vision model, `clap` the
     CLAP text model and its `tokenizer`; `dtype` the transformer's compute dtype. `names` names the
-    files, for the full clear's report."""
+    five models' files, for log lines and the full clear's report."""
 
     sample_rate = features.SAMPLE_RATE
 
     def __init__(self, dit, dac, synchformer, siglip, clap, tokenizer, dtype, names):
-        self.dit = Managed(dit, full_load=False)
-        self.dac = Managed(dac)
-        self.synchformer = Managed(synchformer)
-        self.siglip = Managed(siglip)
-        self.clap = Managed(clap)
+        self.dit, self.dac, self.synchformer, self.siglip, self.clap = (
+            EngineModel(name, module, {"model": module}) for name, module in zip(names, (dit, dac, synchformer, siglip, clap)))
         self.tokenizer = tokenizer
         self.dtype = dtype
-        self.names = names
 
     def held(self):
         """{model name: bytes of its weights} of the five models."""
-        managed = (self.dit, self.dac, self.synchformer, self.siglip, self.clap)
-        return {name: module_bytes(model.module) for name, model in zip(self.names, managed)}
+        return {model.label: model.nbytes() for model in (self.dit, self.dac, self.synchformer, self.siglip, self.clap)}
 
     @torch.inference_mode()
     def encode_text(self, prompt, negative):
         """(the prompt's CLAP features, the negative prompt's) [1, L, 768] float32 on the CPU, tokenized
         together (padded to the longer) and cut to the model's 77 tokens, as the reference encodes them."""
-        device = self.clap.load()
+        clap, device = on_device(self.clap)
         tokens = self.tokenizer([negative, prompt], padding=True, return_tensors="pt")
-        out = self.clap.module(input_ids=tokens["input_ids"].to(device),
+        out = clap(input_ids=tokens["input_ids"].to(device),
                                attention_mask=tokens["attention_mask"].to(device)).last_hidden_state
         out = out[:, :features.TEXT_LENGTH].float().cpu()
         return out[1:], out[:1]
@@ -99,17 +69,17 @@ class HunyuanFoley:
     @torch.inference_mode()
     def encode_siglip(self, frames):
         """SigLIP2's pooled features [1, K, 768] (float32, CPU) of `frames` [K, 3, 512, 512] (siglip_input)."""
-        device = self.siglip.load()
-        out = self.siglip.module(pixel_values=frames.to(device)).pooler_output
+        siglip, device = on_device(self.siglip)
+        out = siglip(pixel_values=frames.to(device)).pooler_output
         return out.float().cpu()[None]
 
     @torch.inference_mode()
     def encode_sync(self, frames):
         """Synchformer's features [1, 8 * S, 768] (float32, CPU) of `frames` [K, 3, 224, 224] (sync_input) read
         in S segments of 16 frames every 8; float16 autocast on CUDA, as the reference runs it."""
-        device = self.synchformer.load()
+        synchformer, device = on_device(self.synchformer)
         with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"):
-            out = self.synchformer.module(segments(frames.to(device)))
+            out = synchformer(segments(frames.to(device)))
         return out.float().cpu().reshape(1, -1, out.shape[-1])
 
     @torch.inference_mode()
@@ -123,8 +93,7 @@ class HunyuanFoley:
         import comfy.model_management as mm
         import comfy.utils
 
-        device = self.dit.load()
-        net = self.dit.module
+        net, device = on_device(self.dit)
         dtype = self.dtype
         with_cfg = cfg > 1.0
         clip_feat, sync_feat, text = (t.to(device, dtype) for t in (clip_feat, sync_feat, cond))
@@ -151,5 +120,5 @@ class HunyuanFoley:
     @torch.inference_mode()
     def decode(self, latents):
         """The DAC VAE's mono audio [1, 1, 960 L] (float32, CPU) of `latents` [1, 128, L]."""
-        device = self.dac.load()
-        return self.dac.module(latents.to(device, torch.float32)).float().cpu()
+        dac, device = on_device(self.dac)
+        return dac(latents.to(device, torch.float32)).float().cpu()

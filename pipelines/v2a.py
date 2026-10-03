@@ -89,8 +89,8 @@ def windows(total, window, overlap):
         raise ValueError(f"the crossfade ({overlap} samples) must be shorter than the window ({window} samples).")
     if total <= window:
         return [(0, total)]
-    count = math.ceil((total - overlap) / (window - overlap))
-    length = math.ceil((total + (count - 1) * overlap) / count)
+    count = -(-(total - overlap) // (window - overlap))
+    length = -(-(total + (count - 1) * overlap) // count)
     return [(i * (total - length) // (count - 1), length) for i in range(count)]
 
 

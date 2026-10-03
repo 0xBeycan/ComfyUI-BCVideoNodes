@@ -241,7 +241,7 @@ class VelocityNet(torch.nn.Module):
 
 def sampling_model(net):
     model = v2a.HunyuanFoley.__new__(v2a.HunyuanFoley)
-    model.dit = types.SimpleNamespace(module=net, load=lambda: torch.device("cpu"))
+    model.dit = types.SimpleNamespace(load=lambda: net, patcher=types.SimpleNamespace(load_device=torch.device("cpu")))
     model.dtype = torch.float32
     return model
 
@@ -477,3 +477,10 @@ def test_synchformer_forward_is_the_reference_motionformer():
 
     with torch.inference_mode():
         assert torch.allclose(visual(segments), reference(segments), atol=1e-4)
+
+
+def test_each_model_is_an_engine_model_under_comfys_management():
+    modules = [torch.nn.Linear(2, 2, bias=False) for _ in range(5)]
+    model = v2a.HunyuanFoley(*modules, tokenizer=None, dtype=torch.float32, names=("m", "v", "s", "g", "c"))
+    assert model.held() == {"m": 16, "v": 16, "s": 16, "g": 16, "c": 16}
+    assert model.siglip.load() is modules[3] and model.dit.patcher.model["model"] is modules[0]

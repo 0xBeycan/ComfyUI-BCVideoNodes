@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all fifty nodes, both without
+`tests/test_package.py` the node contract of all fifty-three nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -66,3 +66,12 @@ formulas, the vendored networks' parameter names, Mel-Band-RoFormer's reshapes a
 original, the overlap-add and the stems' sum, the mel banks against core's, and one training step on
 a tiny generator; no weights and no optional engine (faiss, pyworld, parselmouth, demucs) are
 needed.
+The video-to-audio tests (`tests/pipelines/test_v2a.py`, `tests/models/test_hunyuan_foley.py`,
+`tests/models/test_ltx_foley.py`, `tests/nodes/test_v2a_nodes.py`) state the windows and their
+crossfade, the frames each model reads (HunyuanVideo-Foley's get_frames_av rule and LTX's 24 fps
+padded to 1 + 8k written out) and the exact output length on a fake model and fake core nodes; the
+HunyuanVideo-Foley port against the reference's own code written out with einops (RoPE,
+interleaving, q/k/v layouts, the divided attention and the MotionFormer forward, weight norm, the
+unmodulated final layer), small random-weight models, the Euler flow sampler and the transformers
+encoders on tiny synthetic checkpoints; LTX Foley's guidance as core's nodes compose it against
+ComfyUI-LTXVideo's MultimodalGuider sum. No real weights; no model runs.

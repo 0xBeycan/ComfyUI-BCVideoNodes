@@ -22,8 +22,10 @@ audio-driven Wan (S2V) nodes (keys 38 to 41): Wan S2V Model Loader, Wan Audio Co
 Segment Planner and Wan S2V Long Video Sampler, and Stand-In Preprocess, Stand-In Apply and Prompt
 Relay (`BCVStandInPreprocess`, `BCVStandInApply`, `BCVPromptRelay`, keys 42 to 44), and the voice
 conversion and separation nodes (`nodes/voice.py`, keys 45 to 50): RVC Loader, RVC Convert, RVC
-Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech. The AV nodes are pre-release: their
-keys, display names and widgets are provisional until the owner confirms them.
+Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech, and the video-to-audio nodes
+(`nodes/v2a.py`, keys 51 to 53): HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley. The AV
+nodes are pre-release: their keys, display names and widgets are provisional until the owner confirms
+them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -46,7 +48,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 50 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -67,7 +69,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan Audio Conditioning, Wan Segment
                      Planner, Wan S2V Long Video Sampler),
                      stand_in (Stand-In Preprocess, Stand-In Apply), prompt_relay (Prompt Relay),
-                     voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech)
+                     voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
+                     v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
                      and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
@@ -87,7 +90,9 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      (the one encode, the local prompts' token spans, the patched model), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
                      corpus, per-language held-out split), rvc_train (dataset prep, index, training),
-                     separation (speech and background stems, the overlap-add)
+                     separation (speech and background stems, the overlap-add),
+                     v2a (video to audio: the configs, the windows and their equal-power crossfade, the
+                     frames each model reads, the mouth mask, the HunyuanVideo-Foley and LTX Foley flows)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights, their models under ComfyUI's
@@ -110,7 +115,12 @@ models/              __init__ (imports the model packages in registration order)
                      patch: the cond-only cross-attention mask), not registered either: their pipelines
                      import them; the voice packages, not registered either: rvc/ (vendored RVC:
                      synthesizer, rmvpe, hubert, slicer, convert, training; loader), mel_roformer/ (vendored
-                     Mel-Band-RoFormer; loader), demucs/ (loader of the optional demucs package)
+                     Mel-Band-RoFormer; loader), demucs/ (loader of the optional demucs package);
+                     hunyuan_foley/ (net, synchformer, dac: ported from Tencent HunyuanVideo-Foley under its
+                     licence; features: rates and the encoders' frame preprocessing; wrapper: the five models
+                     as EngineModels, the Euler flow sampler; loader: models/foley, unload) and ltx_foley/
+                     (adapter: the Foley V2A recipe on core's LTXV nodes), not registered: pipelines/v2a.py
+                     imports them
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -383,7 +393,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `importorskip`.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 50 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 53 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -506,8 +516,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `drop_cached_models` (`nodes/full_clear.py`, registered by the root `__init__` when a PromptServer
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
   holds), of `models/sam3_1_multiplex/loader.py`, of `models/silero_vad/vad.py`, of
-  `models/asr/loader.py` (every ASR engine built) and of `models/common/engine.py` (the TTS
-  engines' models). A loader that keeps a model between runs gets an `unload()` and is called
+  `models/asr/loader.py` (every ASR engine built), of `models/common/engine.py` (the TTS
+  engines' models) and of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models). A loader that keeps a model between runs gets an `unload()` and is called
   from it.
 
 ## Closed decisions
@@ -565,4 +575,12 @@ in the Load Video, Save Video and Video Comparer previews).
   `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
   The Mel-Band-RoFormer from ZFTurbo/Music-Source-Separation-Training (84b1eac0) is MIT
   (`models/mel_roformer/LICENSE`): `models/mel_roformer/net.py`. Each file says what was changed.
+- `models/hunyuan_foley/` is ported from Tencent HunyuanVideo-Foley and stays under the Tencent
+  Hunyuan Community License (`models/hunyuan_foley/LICENSE`): every file's header names its source,
+  the licence and what was changed (the licence's Section 3(b)); the parts taken from Synchformer
+  (MIT), Motionformer (Apache-2.0) and descript-audio-codec (MIT) keep their licence files beside it
+  (`LICENSE-synchformer`, `LICENSE-motionformer`, `LICENSE-dac`). The top-level `NOTICE` carries the
+  notice the licence's Section 3(d) requires and quotes the model licences' conditions (the
+  HunyuanVideo-Foley territory and MAU terms, LTX-2.x's revenue threshold, the Foley LoRA's
+  FoleyBench portion); a model with conditions of its own adds its section there.
 - The model weights keep their own licences, listed in the README.

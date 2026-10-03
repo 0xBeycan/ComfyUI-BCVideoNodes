@@ -230,6 +230,16 @@ CHECK3_MODULES = [
     "pipelines.rvc_train",
     "pipelines.golden_pack",
     "pipelines.separation",
+    "pipelines.v2a",
+    "models.hunyuan_foley",
+    "models.hunyuan_foley.net",
+    "models.hunyuan_foley.synchformer",
+    "models.hunyuan_foley.dac",
+    "models.hunyuan_foley.features",
+    "models.hunyuan_foley.wrapper",
+    "models.hunyuan_foley.loader",
+    "models.ltx_foley",
+    "models.ltx_foley.adapter",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).
