@@ -166,7 +166,13 @@ def file_sources(folder):
         if not os.path.isfile(path) or not name.lower().endswith(AUDIO_EXTENSIONS):
             continue
         with av.open(path) as container:
-            seconds = container.duration / av.time_base if container.duration else 0.0
+            if not container.streams.audio:
+                continue
+            stream = container.streams.audio[0]
+            seconds = (float(stream.duration * stream.time_base) if stream.duration else
+                       container.duration / av.time_base if container.duration else None)
+        if seconds is None:
+            raise ValueError(f"{name}: the length of its audio is unknown; convert it to wav or flac.")
         audio = read_audio(path, 0.0, seconds + 1.0)
         if audio is not None and audio["waveform"].shape[-1]:
             sources.append((f"f{len(sources)}", audio))
@@ -483,8 +489,8 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
     commons.clip_grad_value_(net_g.parameters(), None)
     scaler.step(optim_g)
     scaler.update()
-    return {"disc": float(loss_disc), "gen": float(loss_gen), "fm": float(loss_fm), "mel": float(loss_mel),
-            "kl": float(loss_kl)}
+    return {k: float(v.detach()) for k, v in
+            (("disc", loss_disc), ("gen", loss_gen), ("fm", loss_fm), ("mel", loss_mel), ("kl", loss_kl))}
 
 
 def train_voice(dataset, config):

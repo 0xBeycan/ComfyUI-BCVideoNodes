@@ -318,3 +318,28 @@ def test_discriminator_v2_periods():
     y = torch.randn(1, 1, 4000)
     real, fake, fmap_r, fmap_g = d(y, y)
     assert len(real) == 9 and len(fmap_r) == 9
+
+
+def test_contentvec_loads_from_a_transformers_folder(tmp_path):
+    """load_hubert builds RVC's HubertModelWithFinalProj (final_proj: hidden -> classifier_proj_size) from a
+    transformers folder, offline; a tiny random one stands in for hubert_base."""
+    from transformers import HubertConfig
+
+    from bcvideonodes.models.rvc.hubert import load_hubert
+
+    config = HubertConfig(hidden_size=32, num_hidden_layers=12, num_attention_heads=2, intermediate_size=64,
+                          classifier_proj_size=8, conv_dim=(16,) * 7, num_conv_pos_embeddings=16,
+                          num_conv_pos_embedding_groups=2)
+    import transformers
+
+    class Saved(transformers.HubertModel):
+        def __init__(self, config):
+            super().__init__(config)
+            self.final_proj = torch.nn.Linear(config.hidden_size, config.classifier_proj_size)
+
+    Saved(config).save_pretrained(tmp_path)
+    model = load_hubert(str(tmp_path), torch.float32)
+    assert not model.training and model.final_proj.out_features == 8
+    audio = torch.randn(1, 16000)
+    assert voice.extract_features(model, audio, "v2").shape == (1, 49, 32)
+    assert voice.extract_features(model, audio, "v1").shape == (1, 49, 8)
