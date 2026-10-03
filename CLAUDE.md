@@ -517,8 +517,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
   holds), of `models/sam3_1_multiplex/loader.py`, of `models/silero_vad/vad.py`, of
   `models/asr/loader.py` (every ASR engine built), of `models/common/engine.py` (the TTS
-  engines' models) and of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models). A loader that keeps a model between runs gets an `unload()` and is called
-  from it.
+  engines' models) and of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models). A
+  loader that keeps a model between runs gets an `unload()` and is called from it.
 
 ## Closed decisions
 
