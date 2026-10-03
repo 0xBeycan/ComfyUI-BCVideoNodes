@@ -50,6 +50,7 @@ HEAVY = {
     "BCVSCAIL2ColoredMask": ("pose_video_mask",),
     "BCVSCAIL2Preprocess": ("pose_video", "pose_video_mask", "mask"),
     "BCVLoadVideo": ("images",),
+    "BCVWanLongVideoSampler": ("images",),
 }
 WIDGETS = dict(body_stick_width=-1, hand_stick_width=-1, draw_head=True, draw_threshold=0.5)
 

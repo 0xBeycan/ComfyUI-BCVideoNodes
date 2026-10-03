@@ -1,8 +1,10 @@
 # Video nodes
 
 Load a video at the generation size of the model it is for, fit the reference
-image to it, save the result, compare two videos, and set the timing of an
-audio-video generation (AV Clock). Decoding and encoding use
+image to it, save the result, compare two videos, set the timing of an
+audio-video generation (AV Clock), retime the generated frames on it (Frame
+Interpolate, Frame Resample) and match their colours chunk by chunk (Segment
+Color Match). Decoding and encoding use
 PyAV, which comes with ComfyUI. Load Video, Save Video and the Video Comparer
 play in the node: the pack's player, drawn on the node, with a play button, a
 seek bar and, when the clip has sound, a mute button. Nothing plays until
@@ -281,3 +283,51 @@ audio is mapped to them at, their play rate:
 The audio is never retimed; the frames follow it. Interpolated, N generated
 frames become (N - 1) x `multiplier` + 1: interpolate the whole clip once, as
 per chunk every seam loses a frame. Resampled 25 -> 30, 81 frames become 97.
+
+## Frame Interpolate
+
+Core's Run Frame Interpolation Model on the clock's `multiplier` (`retime` `interpolate`).
+
+- in: `interp_model` (core's Load Frame Interpolation Model: RIFE 4.25 or FILM), `images`,
+  `clock`
+- out: `images`
+
+N frames become (N - 1) x `multiplier` + 1, generated frame n lands on output frame n x
+`multiplier`, and played at `out_fps` the frames keep the times the audio is mapped at. Feed it
+the whole sequence: interpolated chunk by chunk, every seam loses its in-between frame. A clock
+with `retime` `resample` is refused (Frame Resample retimes it).
+
+## Frame Resample
+
+Any-ratio retiming from the clock's `gen_fps` to its `out_fps` at the frames' own times (`retime`
+`resample`, 25 -> 30), with core's frame interpolation model.
+
+- in: `interp_model`, `images`, `clock`
+- out: `images`
+
+Output frame j lies at input position j x `gen_fps` / `out_fps`: a whole position copies that
+input frame, a fractional one is the model's frame between its two neighbours at that fraction
+(RIFE takes the timestep directly, FILM per frame). 25 -> 30 turns 81 frames into 97: frames 0, 5,
+10, ... copied, the five between each at 5/6, 2/3, 1/2, 1/3 and 1/6. The model runs as core's
+node runs it (its memory reserved, each frame's features computed once, the frames of a pair
+batched). A clock with `retime` `interpolate` is refused (Frame Interpolate retimes it).
+
+## Segment Color Match
+
+Matches a clip's colours to a reference, one transfer per segment, so the drift of each chunk of a
+generation is corrected and the frames of a chunk move alike.
+
+- in: `images`, `reference` (IMAGE: the anchor or start image, or frames of the first chunk,
+  their statistics together), `method` `mkl` (or `reinhard`), `strength` 1, `first_segment_frames`
+  81, `segment_frames` 76; optional `av_plan`
+- out: `images`
+
+`mkl` is the Monge-Kantorovich linear transfer: the segment's RGB mean and covariance mapped onto
+the reference's by the symmetric linear map that moves the colours least (Pitie and Kokaram
+2007), which also corrects casts that mix channels. `reinhard` matches the Lab mean and std per
+channel, as the samplers' colour anchor. The transfer's scales are kept between 0.5 and 2, so a
+flat segment cannot blow up. The segments are the chunks of an AV plan when one is connected
+(match before Frame Interpolate or Frame Resample, on the frames the plan counts), else a first
+segment of `first_segment_frames` and segments of `segment_frames` after it: for Wan Long Video
+Sampler, `frames_per_chunk` and `frames_per_chunk` - 1 - 4 x `motion_latents` (the defaults, 81
+and 76).

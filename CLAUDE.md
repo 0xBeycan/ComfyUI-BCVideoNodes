@@ -12,9 +12,11 @@ the owner. `tests/test_package.py` and the gate's
 `NODE_KEYS` pin the keys, their order, display names and categories.
 
 The audio-video (AV) layer is being added on top: the AV contract (the types and timing every AV
-node shares, Contracts below) and its first node, AV Clock (`BCVAVClock`, the 22nd key), then the
-audio nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
-`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25). The AV nodes are pre-release: their keys,
+node shares, Contracts below), its first node, AV Clock (`BCVAVClock`, the 22nd key), the audio
+nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
+`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), and the silent Wan video path (Wan Image To
+Video, Wan SVI Pro Conditioning, Wan Long Video Sampler, Frame Interpolate, Frame Resample, Segment
+Color Match, keys 26 to 31). The AV nodes are pre-release: their keys,
 display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
@@ -38,7 +40,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 25 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 31 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -53,9 +55,13 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      video_input (Load Video, Get Video Info, Load Reference Image, Conform Video),
                      video_output (Save Video, Video Comparer), full_clear (drop_cached_models: the hook
                      ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock), audio (Audio
-                     Mix, Speech Segments, Speech QA)
-pipelines/           long_video (the chunk loop), sampling (the schedule, sampler and step logger the Wan
-                     samplers share), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
+                     Mix, Speech Segments, Speech QA), wan (Wan Image To Video, Wan SVI Pro Conditioning,
+                     Wan Long Video Sampler), interpolation (Frame Interpolate, Frame Resample), color
+                     (Segment Color Match)
+pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
+                     and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
+                     SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
+                     frame_resample (Frame Interpolate and Frame Resample on the clock), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
                      on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
@@ -77,7 +83,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
                      Load Video's precision values; requantized and HalfFrames, a half clip read as float32),
-                     color, config_widgets, tensor_bytes (module_bytes: the bytes of a model's weights),
+                     color (the Lab mean / std and Monge-Kantorovich transfers, the segment match),
+                     config_widgets, tensor_bytes (module_bytes: the bytes of a model's weights),
                      pose_data, draw_rules (the Pose Config draw rules: parts left out of the pose images),
                      video_sizes (the model table: sizes, frame rule, grid, NO_MODEL; the orientation rule; the Conform
                      Video ladder), video_info (the VideoInfo TypedDict, its audio an Audio), resize (the one
@@ -337,7 +344,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   pack's import. Their tests put fake modules into `sys.modules`, never `importorskip`.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 25 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 31 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the

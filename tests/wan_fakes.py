@@ -1,7 +1,8 @@
 """The `wan` Names the Wan video path's test bodies read pack names through (tests/names.py): the
 shared sampling stack, the Wan conditioning, the Wan chunk loop, the frame retiming and the colour
 match, and their nodes. Also the `core` fixture: ComfyUI's `nodes` module stubbed with recording
-stand-ins for the core nodes the pack calls (comfy.* stays ComfyUI's own), and a frame-index VAE.
+stand-ins for the core nodes the pack calls (comfy.* stays ComfyUI's own), a frame-placement
+faithful VAE, and core's own WAN21.concat_cond to compare conditionings as the model reads them.
 Standard library only at module level, but pytest."""
 import sys
 import types
@@ -11,8 +12,24 @@ import pytest
 from names import Names, refs
 
 wan = Names("wan", {
-    **refs("pipelines.sampling", "sampling_stack", "sample_experts", "_StepLogger"),
+    **refs("pipelines.sampling", "sampling_stack", "sample_experts", "chunk_seed", "_StepLogger"),
+    **refs("pipelines.wan_conditioning", "image_to_video", "svi_pro", "concat_mask"),
+    **refs("pipelines.wan_chunk_loop", "generate", "chunk_count", "chunk_spans"),
+    **refs("pipelines.frame_resample", "interpolate", "resample"),
+    **refs("libs.color", "moments", "mkl_transfer", "reinhard_transfer", "lab_transfer", "apply_transfer", "LinearTransfer",
+           "LabTransfer", "match_segments", "fixed_segments", "srgb_to_lab", "RATIO_LIMITS", "REINHARD", "MKL", "METHODS",
+           "BATCH"),
+    **refs("libs.av_timing", "frame_count", "latent_count", "known_rows", "svi_new_frames", "interpolated_count",
+           "resample_count", "resample_source", "make_clock", "av_plan", "INTERPOLATE", "RESAMPLE"),
+    **refs("nodes.wan", "BCVWanImageToVideo", "BCVWanSVIProConditioning", "BCVWanLongVideoSampler"),
+    **refs("nodes.interpolation", "BCVFrameInterpolate", "BCVFrameResample"),
+    **refs("nodes.color", "BCVSegmentColorMatch", "plan_segments"),
+    **refs("nodes.common", "WAN", "VIDEO"),
+    **refs("nodes.unused_outputs", "STAMP"),
+    **refs("models.common.core_nodes", "call_node"),
 })
+
+LATENT_DOWN = 8
 
 
 class Recorder:
@@ -45,6 +62,69 @@ class FakeSamplerCustom:
         return out, dict(out)
 
 
+class PixelVAE:
+    """Frame-placement faithful, like the Wan VAE's grid: F frames encode to (F - 1) // 4 + 1 latents
+    (frames past the 1+4k grid dropped), latent 0 holding frame 0 alone, latent t >= 1 frames
+    4t-3..4t. Each frame's RGB, average-pooled by LATENT_DOWN, goes to channels 3s..3s+2 of its
+    latent, s its place in it (0 for frame 0); channels 12..15 stay 0. Decoding gives a frame per
+    place back (4L - 3 frames), at LATENT_DOWN x the latent's size. Records what it encodes."""
+
+    latent_channels = 16
+
+    def __init__(self):
+        self.encoded = []
+
+    @staticmethod
+    def spacial_compression_encode():
+        return LATENT_DOWN
+
+    spacial_compression_decode = spacial_compression_encode
+
+    def encode(self, pixels):
+        import torch
+
+        self.encoded.append(pixels.clone())
+        frames = (pixels.shape[0] - 1) // 4 * 4 + 1
+        pooled = torch.nn.functional.avg_pool2d(pixels[:frames].movedim(-1, 1).float(), LATENT_DOWN)  # [F, 3, h, w]
+        latent = torch.zeros(1, 16, (frames - 1) // 4 + 1, *pooled.shape[-2:])
+        latent[0, 0:3, 0] = pooled[0]
+        for f in range(1, frames):
+            place = (f - 1) % 4
+            latent[0, 3 * place:3 * place + 3, (f - 1) // 4 + 1] = pooled[f]
+        return latent
+
+    def decode(self, latent):
+        import torch
+
+        frames = [latent[0, 0:3, 0]] + [latent[0, 3 * p:3 * p + 3, t] for t in range(1, latent.shape[2]) for p in range(4)]
+        images = torch.stack(frames).movedim(1, -1)  # [F, h, w, 3]
+        return images.repeat_interleave(LATENT_DOWN, 1).repeat_interleave(LATENT_DOWN, 2)
+
+
+def vae_decode(vae, samples):
+    """Core VAEDecode's output for the PixelVAE: the frames, [F, H, W, 3]."""
+    return (vae.decode(samples["samples"]),)
+
+
+def concat_cond(positive, frames_shape):
+    """What core's WAN21.concat_cond (comfy/model_base.py:1630) hands the Wan 2.2 I2V model for the
+    conditioning of `positive`'s first entry: [mask (4, official polarity: 1 = known), normalised
+    latent (16)] over a noise latent of `frames_shape` [B, 16, T, h, w]. Run on core's own method,
+    with an I2V model's input width (36 channels)."""
+    import torch
+    import comfy.latent_formats
+    import comfy.model_base
+
+    latent_format = comfy.latent_formats.Wan21()
+    model = types.SimpleNamespace(
+        diffusion_model=types.SimpleNamespace(patch_embedding=types.SimpleNamespace(weight=torch.zeros(1, 36, 1, 2, 2))),
+        latent_format=latent_format, process_latent_in=latent_format.process_in, image_to_video=False)
+    values = positive[0][1]
+    return comfy.model_base.WAN21.concat_cond(model, noise=torch.zeros(frames_shape), device="cpu",
+                                              concat_latent_image=values["concat_latent_image"].clone(),
+                                              concat_mask=values.get("concat_mask"))
+
+
 @pytest.fixture
 def core(monkeypatch):
     """A Recorder of the stubbed core nodes: ComfyUI's `nodes` module replaced by one holding them.
@@ -55,8 +135,17 @@ def core(monkeypatch):
     stub.NODE_CLASS_MAPPINGS = {
         "SamplerCustom": _node("SamplerCustom", recorder, FakeSamplerCustom.run),
         "KSamplerSelect": _node("KSamplerSelect", recorder, lambda sampler_name: (("sampler", sampler_name),)),
+        "ModelSamplingSD3": _node("ModelSamplingSD3", recorder, lambda model, shift: (("shifted", model, shift),)),
+        "BasicScheduler": _node("BasicScheduler", recorder, lambda model, scheduler, steps, denoise: (lightx2v_sigmas(),)),
+        "VAEDecode": _node("VAEDecode", recorder, vae_decode),
     }
     monkeypatch.setitem(sys.modules, "nodes", stub)
     recorder.mappings = stub.NODE_CLASS_MAPPINGS
     recorder.node = lambda node_id, run: _node(node_id, recorder, run)
     return recorder
+
+
+def lightx2v_sigmas():
+    import torch
+
+    return torch.tensor([1.0, 0.9375, 0.8333, 0.625, 0.0])

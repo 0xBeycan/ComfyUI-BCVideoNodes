@@ -51,6 +51,12 @@ AV = {
     "BCVAudioMix": ("Audio Mix", "BCVideoNodes/Audio", ("audio",)),
     "BCVSpeechSegments": ("Speech Segments", "BCVideoNodes/Audio", ("speech",)),
     "BCVSpeechQA": ("Speech QA", "BCVideoNodes/Audio", ("report", "metrics")),
+    "BCVWanImageToVideo": ("Wan Image To Video", "BCVideoNodes/Wan", ("positive", "negative", "latent")),
+    "BCVWanSVIProConditioning": ("Wan SVI Pro Conditioning", "BCVideoNodes/Wan", ("positive", "negative", "latent")),
+    "BCVWanLongVideoSampler": ("Wan Long Video Sampler", "BCVideoNodes/Wan", ("images", "latent")),
+    "BCVFrameInterpolate": ("Frame Interpolate", "BCVideoNodes/Video", ("images",)),
+    "BCVFrameResample": ("Frame Resample", "BCVideoNodes/Video", ("images",)),
+    "BCVSegmentColorMatch": ("Segment Color Match", "BCVideoNodes/Video", ("images",)),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

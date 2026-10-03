@@ -62,6 +62,8 @@ NODE_KEYS = [
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
     "BCVSaveVideo", "BCVVideoComparer", "BCVAVClock",
     "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA",
+    "BCVWanImageToVideo", "BCVWanSVIProConditioning", "BCVWanLongVideoSampler", "BCVFrameInterpolate", "BCVFrameResample",
+    "BCVSegmentColorMatch",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -161,6 +163,9 @@ CHECK3_MODULES = [
     "models.asr.qwen3_asr",
     "models.asr.whisper",
     "models.asr.loader",
+    "pipelines.wan_conditioning",
+    "pipelines.wan_chunk_loop",
+    "pipelines.frame_resample",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).

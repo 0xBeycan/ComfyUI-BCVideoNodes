@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all twenty-five nodes, both without
+`tests/test_package.py` the node contract of all thirty-one nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -32,3 +32,10 @@ hand, the true peak against core's oversampling) with a fake pyloudnorm meter;
 `tests/nodes/test_audio_nodes.py` run Speech Segments and Speech QA on fake engine modules (Silero
 VAD, the transformers objects of Qwen3-ASR and Whisper) put into
 `sys.modules`: no engine is installed or downloaded for the tests.
+The Wan video path's tests state it against core and the official layouts: the conditioning
+(`tests/pipelines/test_wan_conditioning.py`) against core WanImageToVideo and
+WanFirstLastFrameToVideo, Wan2.2's get_i2v_mask and SVI 2.0 Pro's y, through core's own
+WAN21.concat_cond; the chunk loop (`test_wan_chunk_loop.py`) and the two-expert split
+(`test_sampling.py`) on stubbed core nodes; the retiming (`test_frame_resample.py`) with small
+random-weight RIFE and FILM models run by core's FrameInterpolate on the CPU; the colour transfers
+(`tests/libs/test_color_mkl.py`) against hand-written expectations.

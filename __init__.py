@@ -10,6 +10,9 @@ from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenc
 from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
+from .nodes.wan import BCVWanImageToVideo, BCVWanLongVideoSampler, BCVWanSVIProConditioning
+from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
+from .nodes.color import BCVSegmentColorMatch
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -39,6 +42,12 @@ NODE_CLASS_MAPPINGS = {
     "BCVAudioMix": BCVAudioMix,
     "BCVSpeechSegments": BCVSpeechSegments,
     "BCVSpeechQA": BCVSpeechQA,
+    "BCVWanImageToVideo": BCVWanImageToVideo,
+    "BCVWanSVIProConditioning": BCVWanSVIProConditioning,
+    "BCVWanLongVideoSampler": BCVWanLongVideoSampler,
+    "BCVFrameInterpolate": BCVFrameInterpolate,
+    "BCVFrameResample": BCVFrameResample,
+    "BCVSegmentColorMatch": BCVSegmentColorMatch,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -67,6 +76,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVAudioMix": "Audio Mix",
     "BCVSpeechSegments": "Speech Segments",
     "BCVSpeechQA": "Speech QA",
+    "BCVWanImageToVideo": "Wan Image To Video",
+    "BCVWanSVIProConditioning": "Wan SVI Pro Conditioning",
+    "BCVWanLongVideoSampler": "Wan Long Video Sampler",
+    "BCVFrameInterpolate": "Frame Interpolate",
+    "BCVFrameResample": "Frame Resample",
+    "BCVSegmentColorMatch": "Segment Color Match",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

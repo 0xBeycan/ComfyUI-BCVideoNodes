@@ -28,3 +28,6 @@ Everything is downloaded on first use; nothing has to be fetched by hand.
   holds an engine's files is used as it is, without network.
 - Silero VAD (Speech Segments): inside the `silero-vad` package; nothing is
   downloaded.
+- The Wan video nodes and Frame Interpolate / Frame Resample download nothing: they take the
+  models ComfyUI's own loaders load (the Wan 2.2 experts, LoRAs and VAE; the frame interpolation
+  model from `ComfyUI/models/frame_interpolation/`, e.g. Comfy-Org's `rife_v4.25.safetensors`).
