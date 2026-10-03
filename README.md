@@ -47,6 +47,10 @@ it, save the result, compare two videos in the node.
 | [**VoxCPM2 Voice**](docs/speech-nodes.md#voxcpm2-voice) | `BCVVoxCPM2Voice` | `BCVideoNodes/Audio` |
 | [**BreezyVoice Voice**](docs/speech-nodes.md#breezyvoice-voice) | `BCVBreezyVoiceVoice` | `BCVideoNodes/Audio` |
 | [**Speech Router**](docs/speech-nodes.md#speech-router) | `BCVSpeechRouter` | `BCVideoNodes/Audio` |
+| [**Wan S2V Model Loader**](docs/wan-audio.md#wan-s2v-model-loader) | `BCVWanS2VModelLoader` | `BCVideoNodes/Wan/Audio` |
+| [**Wan Segment Planner**](docs/wan-audio.md#wan-segment-planner) | `BCVWanSegmentPlanner` | `BCVideoNodes/Wan/Audio` |
+| [**Wan Audio Conditioning**](docs/wan-audio.md#wan-audio-conditioning) | `BCVWanAudioConditioning` | `BCVideoNodes/Wan/Audio` |
+| [**Wan S2V Long Video Sampler**](docs/wan-audio.md#wan-s2v-long-video-sampler) | `BCVWanS2VLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
 
 ## Install
 
@@ -111,6 +115,11 @@ connected.
 
 - [Long video samplers](docs/long-video-samplers.md): the three samplers, their wiring and
   defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
+
+### Audio-driven Wan
+
+- [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan S2V Model Loader, Wan Segment Planner, Wan
+  Audio Conditioning, Wan S2V Long Video Sampler; the timing, the model patches and the presets.
 
 ### Reference
 

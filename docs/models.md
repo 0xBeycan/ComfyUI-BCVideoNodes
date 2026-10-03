@@ -36,3 +36,9 @@ Everything is downloaded on first use; nothing has to be fetched by hand.
   first time a voice node needs them (the files of the chosen model only); a
   file already there is not fetched again. The repositories and files are in
   [Speech nodes](speech-nodes.md#models).
+- Wan S2V (the audio-driven nodes): nothing is downloaded. The trunk and the S2V module go into
+  `ComfyUI/models/diffusion_models/` (e.g. a Wan 2.2 14B T2V / I2V or Bernini-R expert, int8
+  convrot, and drozbay/Wan2.2-S2V-14B-module's bf16 module; or a full S2V file such as
+  noctrex/Wan2.2-S2V-14B-int8_convrot), the wav2vec2 audio encoder into
+  `ComfyUI/models/audio_encoders/` (Comfy-Org's `wav2vec2_large_english_fp16`), loaded by core's
+  Load Audio Encoder.

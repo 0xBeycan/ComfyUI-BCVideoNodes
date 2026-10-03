@@ -1,0 +1,131 @@
+"""The `s2v` Names the audio-driven Wan (S2V) test bodies read pack names through (tests/names.py):
+the S2V model package, the audio-video conditioning, the segment planner, the S2V chunk loop and
+their nodes. Also the tiny synthetic Wan S2V model the model tests build through core's own
+classes: core's WanModel_S2V at width 128 with 2 blocks and random weights, written as the files
+the loader reads (a trunk, the S2V module, a full S2V file), and a CPU-only loading context.
+Standard library only at module level, but pytest."""
+import os
+
+import pytest
+
+from names import Names, refs
+
+s2v = Names("s2v", {
+    **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "WEIGHT_DTYPES", "weight_dtype_options", "unet_prefix",
+           "attach_module", "load_s2v_model"),
+    **refs("models.wan_s2v.patches", "GATE", "WRAPPER_KEY", "INJECTOR_FORWARD", "FRAMEPACK_FORWARD", "IMAGE_TO_VIDEO",
+           "token_gate", "is_patched", "s2v_patched", "_gated_injector", "_framepack_forward", "_call"),
+    **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "MOTION_FRAMES", "MOTION_LATENTS",
+           "START_FROM_REF_FRAMES", "S2VConditioningConfig", "map_fps", "s2v_input", "audio_buckets", "token_grid",
+           "_per_latent", "speaker_weights", "speaker_gate", "reference_motion", "prepare",
+           "with_model_cond", "chunk_conditioning"),
+    **refs("pipelines.segment_planner", "plan_segments", "seam_frames", "in_speech"),
+    **refs("pipelines.s2v_long_video", "generate"),
+    **refs("pipelines.audio_video", "speech_audio", "clip_plan", "speaker_masks"),
+})
+
+WIDTH = 128  # the tiny model's width: one 128-wide head, as core detects num_heads = dim // 128
+
+
+def cpu_options():
+    """Model options that keep a load on the CPU."""
+    import torch
+
+    return {"load_device": torch.device("cpu"), "offload_device": torch.device("cpu")}
+
+
+def tiny_s2v(in_dim=16, seed=0):
+    """Core's WanModel_S2V, width 128, 2 blocks, `in_dim` input channels (16: a T2V trunk, 36: I2V),
+    random weights: its state dict."""
+    import comfy.ops
+    import torch
+    from comfy.ldm.wan.model import WanModel_S2V
+
+    torch.manual_seed(seed)
+    net = WanModel_S2V(dim=WIDTH, ffn_dim=256, num_heads=1, num_layers=2, in_dim=in_dim,
+                       operations=comfy.ops.disable_weight_init)
+    return {key: torch.randn(value.shape) * 0.05 for key, value in net.state_dict().items()}
+
+
+def is_module_key(key):
+    return key.split(".", 1)[0] in s2v.S2V_MODULES
+
+
+def write_files(folder, state_dict, prefix="", metadata=None, extra_trunk=None):
+    """Writes the full S2V file, the trunk (prefixed with `prefix`, with `metadata` and the
+    `extra_trunk` tensors) and the module (unprefixed) of `state_dict` into `folder`: their paths."""
+    from safetensors.torch import save_file
+
+    paths = {name: os.path.join(folder, f"{name}.safetensors") for name in ("full", "trunk", "module")}
+    save_file(state_dict, paths["full"])
+    trunk = {prefix + key: value for key, value in state_dict.items() if not is_module_key(key)}
+    trunk.update(extra_trunk or {})
+    save_file(trunk, paths["trunk"], metadata=metadata)
+    save_file({key: value for key, value in state_dict.items() if is_module_key(key)}, paths["module"])
+    return paths
+
+
+@pytest.fixture
+def comfy_cpu():
+    """ComfyUI importable, xformers off (as the other core-backed tests set it)."""
+    cli_args = pytest.importorskip("comfy.cli_args")
+    cli_args.args.disable_xformers = True
+    return cli_args
+
+
+def wav2vec_frames(samples):
+    """The frames core's wav2vec2 feature extractor makes of `samples` samples: its conv stack,
+    kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2, no padding
+    (comfy/audio_encoders/wav2vec2.py FeatureExtractor)."""
+    frames = samples
+    for kernel, stride in ((10, 5), (3, 2), (3, 2), (3, 2), (3, 2), (2, 2), (2, 2)):
+        frames = (frames - kernel) // stride + 1
+    return frames
+
+
+class TimeEncoder:
+    """A stand-in for core's audio encoder (encode_audio(waveform, sample_rate)) with wav2vec2's frame
+    count, whose features are a ramp that core's 50 -> 30 Hz linear interpolation turns into each 30
+    Hz feature's own index: a bucket's value is the feature index it picked. `layers` x `dim` wide;
+    it records the waveforms it was handed."""
+
+    def __init__(self, layers=2, dim=3):
+        self.layers, self.dim = layers, dim
+        self.waveforms = []
+
+    def encode_audio(self, waveform, sample_rate):
+        import torch
+
+        assert sample_rate == 16000
+        self.waveforms.append(waveform)
+        frames = wav2vec_frames(waveform.shape[-1])
+        grid = int(frames / 50.0 * 30)
+        ramp = torch.arange(frames, dtype=torch.float64) * (grid - 1) / (frames - 1)
+        layer = ramp.float()[None, :, None].expand(1, frames, self.dim)
+        return {"encoded_audio_all_layers": tuple(layer + 1000 * k for k in range(self.layers))}
+
+
+class FrameVAE:
+    """A Wan-shaped VAE stand-in: encode(images [frames, H, W, 3]) gives [1, 16, latents, H / 8, W / 8],
+    latent q holding the mean of the last frame it would decode to (frame 0 for latent 0, 4q after),
+    so a test reads which frames a latent was made of. It records what it encoded."""
+
+    latent_channels = 16
+
+    def __init__(self):
+        self.encoded = []
+
+    def spacial_compression_encode(self):
+        return 8
+
+    def spacial_compression_decode(self):
+        return 8
+
+    def encode(self, images):
+        import torch
+
+        self.encoded.append(images)
+        frames, height, width = images.shape[:3]
+        latents = (frames - 1) // 4 + 1
+        values = torch.stack([images[min(4 * q, frames - 1)].float().mean() for q in range(latents)])
+        return values[None, None, :, None, None].expand(1, 16, latents, height // 8, width // 8).clone()
