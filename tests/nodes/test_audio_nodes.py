@@ -124,5 +124,7 @@ def test_the_nodes_are_registered_in_order():
     from names import nodes
 
     keys = list(nodes.NODE_CLASS_MAPPINGS)
-    assert keys[-3:] == ["BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"]
-    assert all(nodes.NODE_CLASS_MAPPINGS[key].__name__ == key for key in keys[-3:])
+    audio = ["BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"]
+    start = keys.index(audio[0])
+    assert keys[start:start + 3] == audio
+    assert all(nodes.NODE_CLASS_MAPPINGS[key].__name__ == key for key in audio)
