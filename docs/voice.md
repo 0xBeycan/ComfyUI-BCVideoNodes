@@ -35,7 +35,8 @@ ContentVec runs through `transformers`, which comes with ComfyUI.
 
 Loads any RVC voice: v1 (256-dim) or v2 (768-dim) features, with or without pitch, 32, 40 or 48 kHz.
 The weights stay in the loader's cache under ComfyUI's model management (Wan evicts them when it
-needs the room; ComfyUI-BCNodes' full clear drops them).
+needs the room; ComfyUI-BCNodes' full clear drops them). An index is read once and shared by every
+checkpoint loaded with it, so trying a voice's checkpoints one after another holds its index once.
 
 ## RVC Convert
 
