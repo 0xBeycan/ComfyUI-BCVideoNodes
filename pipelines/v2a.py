@@ -12,12 +12,14 @@ time-stretched. Each model reads the clip at its own rates, inside the pipeline:
 - LTX: frames at the model's rate (24 fps, the LoRA's) taken as shown at each time (the source frame on
   screen, libs/av_timing.resample_source's position), padded to the 1 + 8k frames the video latent
   takes (libs/av_timing.ltx_padded_frames) with the frames that follow, the last one held past the clip's
-  end, and the audio cut back to the window: the card's workflow cuts the clip down to 1 + 8k frames
-  instead, up to 7 frames of audio short.
+  end, 8 frames more while the audio the audio VAE decodes for them is shorter than the window (its
+  causal decode gives 4 L - 3 mel frames for L latents, up to 45 ms less than the frames last), and the
+  audio cut back to the window: the card's workflow cuts the clip down to 1 + 8k frames instead, up to 7
+  frames of audio short.
 
 Both read a window's frames up to its end, the last frame held for its own display time (the reference
 reads up to the last frame's timestamp, so its audio ends up to a frame early), then cut the generated
-audio to the window.
+audio to the window; a decode shorter than its window is an error, never padded with silence.
 
 A clip longer than the window (HunyuanVideo-Foley 15 s, the reference's longest; LTX 7 s, the card's
 workflow's) is generated in equal windows overlapping by at least the crossfade, each sampled at its own
@@ -212,23 +214,18 @@ def model_frames(images, indices, out, prepare, mouth_mask=None, mode=FILL, sigm
     return out
 
 
-def _fitted(piece, length):
-    """`piece` [B, C, n] cut or padded with silence to `length` samples."""
-    if piece.shape[-1] >= length:
-        return piece[..., :length]
-    import torch
-
-    return torch.nn.functional.pad(piece, (0, length - piece.shape[-1]))
-
-
 def _joined(pieces, plan, total, channels):
-    """The windows' audio `pieces` (each [1, C, >= its length]) joined into [1, channels, total]."""
+    """The windows' audio `pieces` (each [1, C, >= its length], cut to it) joined into [1, channels, total].
+    A piece shorter than its window raises: its end would be silence."""
     import torch
 
     out = torch.zeros((1, channels, total), dtype=torch.float32)
     end = 0
-    for (start, length), piece in zip(plan, pieces):
-        crossfade_into(out, start, _fitted(piece.float(), length), end)
+    for index, ((start, length), piece) in enumerate(zip(plan, pieces)):
+        if piece.shape[-1] < length:
+            raise RuntimeError(f"window {index + 1} decoded {piece.shape[-1]} samples for its {length}: the frames it "
+                               f"read are too few for its audio. Report it with the clip's frame count and fps.")
+        crossfade_into(out, start, piece[..., :length].float(), end)
         end = start + length
     return out
 
@@ -323,6 +320,9 @@ def ltx_foley(model, clip, vae, audio_vae, images, fps, prompt, config, seed):
     pieces = []
     for index, (start, length) in enumerate(plan):
         count = ltx_padded_frames(read_count(length, rate, config.model_fps))
+        # the audio VAE decodes up to 45 ms less than the frames last: 8 frames more until it covers the window
+        while ltx.decoded_seconds(audio_vae, count, config.model_fps) < Fraction(length, rate):
+            count += 8
         indices = [frame_at(t, fps, frames, shown=True) for t in read_times(start, rate, config.model_fps, count)]
         sampler.label = f"window {index + 1}/{len(plan)}"
         with log.step(f"LTX Foley window {index + 1}/{len(plan)}: {len(indices)} frames ({width}x{height}) at "

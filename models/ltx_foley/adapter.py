@@ -19,6 +19,8 @@ The workflow's two ComfyUI-LTXVideo nodes, as ported here (logic only, no depend
 core: comfy_extras/nodes_lt.py (LTXVConditioning, LTXVScheduler, LTXVConcatAVLatent, LTXVSeparateAVLatent,
 LTXVSpatioTemporalGuidance, LTXVModalityGuidance, LTXVDualCFGGuider), nodes_lt_audio.py
 (LTXVEmptyLatentAudio, LTXVAudioVAEDecode), nodes_custom_sampler.py."""
+from fractions import Fraction
+
 from ..common.core_nodes import call_node
 
 # the card's recipe
@@ -43,6 +45,18 @@ def audio_rate(audio_vae):
     """The sample rate the audio VAE decodes to (LTX-2.3: 48 kHz stereo, the vocoder's bandwidth
     extension), as core's LTXVAudioVAEDecode reads it."""
     return int(audio_vae.first_stage_model.output_sample_rate)
+
+
+def decoded_seconds(audio_vae, frames, frame_rate):
+    """The seconds of audio (a Fraction) the audio VAE decodes from the empty audio latent of `frames` video
+    frames at `frame_rate` (LTXVEmptyLatentAudio): core's num_of_latents_from_frames latents (round(frames /
+    frame_rate * latents_per_second)) decode to target_shape_from_latents' mel frames, 4 L - 3 on the causal
+    VAE (up to 45 ms less than the frames last), mel_hop_length samples each at the VAE's sample_rate; the
+    vocoder keeps that duration at its output rate (comfy/ldm/lightricks/vae/audio_vae.py)."""
+    vae = audio_vae.first_stage_model
+    latents = vae.num_of_latents_from_frames(frames, frame_rate)
+    mel_frames = vae.target_shape_from_latents((1, vae.latent_channels, latents, vae.latent_frequency_bins))[2]
+    return Fraction(mel_frames * vae.mel_hop_length, vae.sample_rate)
 
 
 def conditioning(clip, prompt, negative_prompt, frame_rate):

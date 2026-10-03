@@ -116,7 +116,7 @@ class BCVLTXFoley:
     RETURN_NAMES = ("audio",)
     FUNCTION = "generate"
     CATEGORY = AUDIO
-    DESCRIPTION = "Foley for the final clip with LTX-2.x AV and the Foley V2A LoRA: the video latent is frozen and only the audio is denoised, under the card's guidance (audio cfg 6, video cfg 1, STG 1 on block 29, modality 3), 30 euler steps. The clip is read at model_fps (24) and padded to the 1 + 8k frames LTX takes; the audio (the audio VAE's rate, 48 kHz stereo for LTX-2.3) is cut back to exactly the clip's length. Clips longer than window_seconds (7 s at most) are generated in windows and crossfaded."
+    DESCRIPTION = "Foley for the final clip with LTX-2.x AV and the Foley V2A LoRA: the video latent is frozen and only the audio is denoised, under the card's guidance (audio cfg 6, video cfg 1, STG 1 on block 29, modality 3), 30 euler steps. The clip is read at model_fps (24) and padded to the 1 + 8k frames LTX takes, 8 frames more while the audio VAE would decode less audio than the window lasts; the audio (the audio VAE's rate, 48 kHz stereo for LTX-2.3) is cut back to exactly the clip's length. Clips longer than window_seconds (7 s at most) are generated in windows and crossfaded."
 
     def generate(self, model, clip, vae, audio_vae, images, fps, prompt, seed, clock=None, **widgets):
         from ..pipelines import v2a
