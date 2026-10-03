@@ -1,0 +1,143 @@
+# Video to audio
+
+Foley for the final clip: HunyuanVideo-Foley (Tencent) or LTX-2.x AV with
+Lightricks' Foley V2A LoRA. Both take the clip as it is saved and return AUDIO
+exactly as long as it.
+
+The node names, keys and widgets are provisional until the owner confirms them.
+
+## The timing they share
+
+- The input is the final clip (the clock's `out_fps`, 30 by default). It lasts
+  frames / fps; the audio out lasts exactly that: round(frames x rate / fps)
+  samples at the model's rate. Nothing is time-stretched.
+- `fps` is a widget (default 30); a connected AV Clock's `out_fps` replaces it.
+- Each model reads the clip at its own rates, inside the node; the clip itself
+  is not changed.
+- A clip longer than `window_seconds` is generated in equal windows, each
+  overlapping the next by at least `crossfade_seconds`, and joined with an
+  equal-power crossfade (the windows are independent generations; an
+  equal-power fade keeps their level through the join). Each window is read at
+  its own times, from its start.
+- Each window is read up to its end, the clip's last frame held for its own
+  display time, and the generated audio is cut back to the window.
+
+## HunyuanVideo-Foley Loader
+
+`BCVHunyuanFoleyLoader`, category `BCVideoNodes/Audio`.
+
+- widgets: `model` (the diffusion transformer: `hunyuanvideo_foley.pth` XXL or
+  `hunyuanvideo_foley_xl.pth` XL, or a safetensors conversion, fp8 included;
+  XXL or XL is read from the weights), `vae` (`vae_128d_48k.pth` or a
+  conversion), `synchformer` (`synchformer_state_dict.pth` or a conversion),
+  `siglip2` and `clap` (folders holding the Hugging Face repositories)
+- out: `hunyuan_foley`
+
+Everything lives in `ComfyUI/models/foley/` and nothing is downloaded: the
+weights are gated behind Tencent's licence, which you accept on Hugging Face.
+
+| File or folder | From |
+|----------------|------|
+| `hunyuanvideo_foley.pth`, `hunyuanvideo_foley_xl.pth`, `vae_128d_48k.pth`, `synchformer_state_dict.pth` | `tencent/HunyuanVideo-Foley` |
+| fp8 / fp16 safetensors conversions (same weight names) | `phazei/HunyuanVideo-Foley` |
+| `siglip2-base-patch16-512/` (config and weights) | `google/siglip2-base-patch16-512` |
+| `larger_clap_general/` (config, weights, tokenizer) | `laion/larger_clap_general` |
+
+The widgets list the files by name: `vae` the files with "vae" in their name,
+`synchformer` those with "synch", `model` the others; `siglip2` and `clap` the
+folders with a `config.json`. Only SigLIP2's vision tower and CLAP's text model
+are loaded.
+
+The models are loaded once and kept while the same files are asked for, under
+ComfyUI's model management: kept on the offload device, brought to the GPU
+before they run, moved out when another model needs the room. The diffusion
+transformer keeps the file's dtype (bf16 or fp8) and is cast per layer to
+bfloat16 (float32 where the GPU has no bfloat16). ComfyUI-BCNodes' full clear
+drops them.
+
+## HunyuanVideo-Foley
+
+`BCVHunyuanFoley`, category `BCVideoNodes/Audio`.
+
+- in: `hunyuan_foley`, `images` (the final clip), `fps`, `prompt`; optional
+  `clock`, `mouth_mask`
+- widgets: `negative_prompt` "noisy, harsh", `steps` 50, `cfg` 4.5,
+  `window_seconds` 15 (at most 15), `crossfade_seconds` 1, `mouth_mask_mode`
+  `fill` (or `blur`), `mouth_blur_sigma` 12, `seed`
+- out: `audio`, 48 kHz mono
+
+The defaults are the reference's (Euler on the flow from sigma 1 to 0, CFG
+against the negative prompt and the model's learned "no video" features; cfg 1
+runs no unconditional pass).
+
+How it reads the clip, as the reference's `get_frames_av` does: SigLIP2 frames
+at 8 fps and Synchformer frames at 25 fps, by timestamp (the frame at time
+k / rate is the first frame shown at or after it), SigLIP2 frames stretched to
+512 x 512, Synchformer frames short side 224 and centre-cropped to 224 x 224,
+both at 8-bit levels. Synchformer reads 16-frame segments every 8 frames, so a
+window must last at least 0.64 s. The audio latent has 50 frames a second over
+the 25 fps frames (the reference's length rule); the decoded audio is cut to
+the window. phazei's node instead spreads a linspace over a `duration` and a
+`frame_rate` widget of its own: with its default 16 fps on a 30 fps clip the
+timeline is compressed 1.875 times.
+
+### Mouth mask
+
+HunyuanVideo-Foley generates unintelligible speech when lips move on screen
+(Tencent's issue #25; a negative prompt does not stop it). Connect a mask of
+the mouth region (one frame, or one per frame, at the clip's size): in the
+frames the model reads, `fill` paints the region with its mean colour, `blur`
+blurs it (a Gaussian of `mouth_blur_sigma` pixels). A soft mask blends. The
+clip itself is not changed. This is the test arm against the speech; the pod
+test decides whether it is needed.
+
+## LTX Foley
+
+`BCVLTXFoley`, category `BCVideoNodes/Audio`.
+
+- in: `model` (LTX-2.3 or LTX-2.5 AV, the Foley LoRA applied with a LoRA
+  loader), `clip` (the LTX text encoder), `vae` (the video VAE), `audio_vae`,
+  `images`, `fps`, `prompt`; optional `clock`
+- widgets: `prompt_suffix` "No speech is present. No music is present."
+  (appended to the prompt), `negative_prompt` (the card's), `steps` 30,
+  `audio_cfg` 6, `video_cfg` 1, `stg_scale` 1, `stg_blocks` "29",
+  `modality_scale` 3, `model_fps` 24, `long_side` 960, `window_seconds` 7 (at
+  most 7), `crossfade_seconds` 1, `seed` (window i samples with seed + i)
+- out: `audio` at the audio VAE's rate (48 kHz stereo for LTX-2.3)
+
+The recipe of the LoRA card and its workflow: the video encoded and frozen (its
+noise mask 0, so its latent is kept at every step), the audio latent denoised
+(mask 1), core's LTXV scheduler (max shift 2.05, base shift 0.95, stretched to
+terminal 0.1), euler. The guidance is the card's multimodal guidance: a CFG
+for the audio (6) and one for the video (1), spatio-temporal guidance (the
+self-attention of block 29 passed through, both modalities) and modality
+guidance (a pass with the audio-video cross-attention cut). The workflow's
+ComfyUI-LTXVideo nodes are not needed: core's LTXV Dual CFG Guider, STG and
+Modality Guidance nodes compose the same sum, as per-model patches.
+
+How it reads the clip: frames at `model_fps` (24, the LoRA's rate), each the
+frame on screen at that time, `long_side` 960 with the aspect kept (both sides
+multiples of 32; 0 keeps the clip's size), padded to the 1 + 8k frames LTX's
+video latent takes with the frames that follow (the last frame held past the
+clip's end); the audio generated for the padded frames is cut back to the
+window. The card's workflow cuts the clip down to 1 + 8k frames instead, so
+its audio ends up to 7 frames (0.29 s) early: a 5.367 s clip got 5.042 s of
+audio.
+
+The conditioning carries `model_fps` as the frame rate (core's LTXV
+Conditioning): LTX places the video frames in time by it, against the audio.
+The card's workflow leaves it out, so its 24 fps clip is placed at core's
+default 25 fps.
+
+The LoRA is seed-sensitive (the card: if a result is silent or wrong, try 2-3
+seeds); guidance around 4 often collapses to near silence.
+
+## Licences
+
+HunyuanVideo-Foley is under the Tencent Hunyuan Community License: it does not
+apply in the European Union, the United Kingdom and South Korea, and its
+output may not be used or displayed there; above 100 million monthly active
+users a licence must be requested from Tencent; its output may not be used to
+improve another AI model. LTX-2.x is free under USD 10 million annual revenue;
+the Foley LoRA's training data includes FoleyBench (CC BY-NC-SA, "academic /
+non-commercial terms apply to that portion"). See `NOTICE` and the README.

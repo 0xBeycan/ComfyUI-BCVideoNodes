@@ -164,6 +164,7 @@ nodes = Names("nodes", {
            "BCVWanS2VLongVideoSampler"),
     **refs("nodes.stand_in", "BCVStandInPreprocess", "BCVStandInApply"),
     **refs("nodes.prompt_relay", "BCVPromptRelay"),
+    **refs("nodes.v2a", "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley"),
     "_config_inputs": Ref("libs.config_widgets", "config_inputs"),
 })
 

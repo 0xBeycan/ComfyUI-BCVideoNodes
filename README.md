@@ -60,6 +60,9 @@ it, save the result, compare two videos in the node.
 | [**RVC Dataset Prep**](docs/voice.md#rvc-dataset-prep) | `BCVRVCDatasetPrep` | `BCVideoNodes/Audio` |
 | [**RVC Train**](docs/voice.md#rvc-train) | `BCVRVCTrain` | `BCVideoNodes/Audio` |
 | [**Separate Speech**](docs/voice.md#separate-speech) | `BCVSeparateSpeech` | `BCVideoNodes/Audio` |
+| [**HunyuanVideo-Foley Loader**](docs/v2a.md#hunyuanvideo-foley-loader) | `BCVHunyuanFoleyLoader` | `BCVideoNodes/Audio` |
+| [**HunyuanVideo-Foley**](docs/v2a.md#hunyuanvideo-foley) | `BCVHunyuanFoley` | `BCVideoNodes/Audio` |
+| [**LTX Foley**](docs/v2a.md#ltx-foley) | `BCVLTXFoley` | `BCVideoNodes/Audio` |
 
 ## Install
 
@@ -114,6 +117,13 @@ nodes' engines are optional too, each imported only by the node that needs it (`
 - [Voice conversion and separation](docs/voice.md): RVC Loader, RVC Convert (a speech converted on its own timeline),
   RVC Golden Pack (a designed voice's multi-language corpus), RVC Dataset Prep and RVC Train, Separate Speech (speech and background stems that add up to
   the input).
+
+### Video to audio
+
+- [Video to audio](docs/v2a.md): Foley for the final clip, exactly as long as it:
+  HunyuanVideo-Foley (its loader, the mouth mask against the speech it hears in lip
+  movement) and LTX Foley (LTX-2.x AV with the Foley LoRA, the video frozen). The models'
+  licences are in `NOTICE`.
 
 ### Preprocess nodes
 
@@ -190,6 +200,13 @@ The Mel-Band-RoFormer vendored from ZFTurbo/Music-Source-Separation-Training is 
 (`models/mel_roformer/LICENSE`, Copyright (c) 2024 Roman Solovyev (ZFTurbo)):
 `models/mel_roformer/net.py`.
 
+`models/hunyuan_foley/` is ported from Tencent HunyuanVideo-Foley and stays under the Tencent
+Hunyuan Community License (`models/hunyuan_foley/LICENSE`; each file names its source and what
+was changed), with the parts it took from Synchformer (MIT, `LICENSE-synchformer`), Motionformer
+(Apache-2.0, `LICENSE-motionformer`) and descript-audio-codec (MIT, `LICENSE-dac`). That licence
+does not apply in the European Union, the United Kingdom and South Korea, where neither the code,
+the weights nor their output may be used, distributed or displayed; `NOTICE` quotes its conditions.
+
 The model weights keep their own licences:
 
 | Model | File | Licence |
@@ -207,6 +224,10 @@ The model weights keep their own licences:
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |
 | Stand-In (Wan 2.2 T2V A14B) | `Stand-In_wan2.2_T2V_A14B_{HIGH,LOW}_fp16.safetensors` (or the official `.ckpt`) | Apache-2.0 (model card) |
+| HunyuanVideo-Foley XXL / XL, its DAC VAE, Synchformer | `tencent/HunyuanVideo-Foley` (or `phazei/HunyuanVideo-Foley` conversions) | Tencent Hunyuan Community License: not in the EU, the UK and South Korea (output included); above 100M monthly active users a licence from Tencent |
+| SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | `google/siglip2-base-patch16-512`, `laion/larger_clap_general` | Apache-2.0 |
+| LTX-2.3, LTX-2.5 (LTX Foley) | `Lightricks/LTX-2.3`, `Lightricks/LTX-2.5` | LTX-2 / LTX-2.x Community License: a paid licence from USD 10M annual revenue |
+| LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
 
 The optional audio engines are the user's installs, not part of this package:
 silero-vad and pyloudnorm are MIT.

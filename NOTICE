@@ -1,0 +1,73 @@
+ComfyUI-BCVideoNodes: notices
+
+The pack's own code is MIT (LICENSE). This file names the third-party code the pack contains under
+other licences and the licence conditions of the models its nodes run; the README's Licences section
+lists the rest. Quotes are verbatim from the licence or model card named. Model weights are not
+distributed with the pack: each user downloads them under their own licence.
+
+
+Tencent HunyuanVideo-Foley (models/hunyuan_foley/, the HunyuanVideo-Foley nodes)
+--------------------------------------------------------------------------------
+
+Tencent Hunyuan is licensed under the Tencent Hunyuan Community License Agreement, Copyright © 2025
+Tencent. All Rights Reserved. The trademark rights of “Tencent Hunyuan” are owned by Tencent or its
+affiliate.
+
+The files of models/hunyuan_foley/ are ported from Tencent HunyuanVideo-Foley
+(https://github.com/Tencent-Hunyuan/HunyuanVideo-Foley) and changed; each file names its source and what
+was changed. The agreement is models/hunyuan_foley/LICENSE; it binds this code, the weights and their
+output. From it:
+
+- "THIS LICENSE AGREEMENT DOES NOT APPLY IN THE EUROPEAN UNION, UNITED KINGDOM AND SOUTH KOREA AND IS
+  EXPRESSLY LIMITED TO THE TERRITORY, AS DEFINED BELOW."
+- "“Territory” shall mean the worldwide territory, excluding the territory of the European Union,
+  United Kingdom and South Korea."
+- 5(c): "You must not use, reproduce, modify, distribute, or display the Tencent Hunyuan Works, Output or
+  results of the Tencent Hunyuan Works outside the Territory. Any such use outside the Territory is
+  unlicensed and unauthorized under this Agreement."
+- 4: "If, on the Tencent Hunyuan version release date, the monthly active users of all products or
+  services made available by or for Licensee is greater than 100 million monthly active users in the
+  preceding calendar month, You must request a license from Tencent, which Tencent may grant to You in
+  its sole discretion, and You are not authorized to exercise any of the rights under this Agreement
+  unless or until Tencent otherwise expressly grants You such rights."
+- 5(b): "You must not use the Tencent Hunyuan Works or any Output or results of the Tencent Hunyuan
+  Works to improve any other AI model (other than Tencent Hunyuan or Model Derivatives thereof)."
+- 5(a): "Your use of the Tencent Hunyuan Works must comply with applicable laws and regulations
+  (including trade compliance laws and regulations) and adhere to the Acceptable Use Policy for the
+  Tencent Hunyuan Works, which is hereby incorporated by reference into this Agreement." The Tencent
+  Hunyuan Works are subject to the use restrictions of Sections 5(a) and 5(b) and of the Acceptable Use
+  Policy (Exhibit A of the agreement).
+
+Third-party code in the port, under its own licence:
+- Synchformer's visual feature extractor (models/hunyuan_foley/synchformer.py): Copyright (c) 2024
+  Vladimir Iashin, MIT (models/hunyuan_foley/LICENSE-synchformer).
+- Motionformer, the video transformer it is built on (models/hunyuan_foley/synchformer.py): Copyright (c)
+  Facebook, Inc. and its affiliates. All Rights Reserved. Copyright 2020 Ross Wightman. Apache-2.0
+  (models/hunyuan_foley/LICENSE-motionformer).
+- descript-audio-codec, which the DAC VAE decoder derives from (models/hunyuan_foley/dac.py): Copyright
+  (c) 2023-present, Descript, MIT (models/hunyuan_foley/LICENSE-dac).
+
+The encoders HunyuanVideo-Foley runs: google/siglip2-base-patch16-512 (Apache-2.0),
+laion/larger_clap_general (Apache-2.0).
+
+
+LTX-2.x and the Foley V2A LoRA (the LTX Foley node)
+---------------------------------------------------
+
+No LTX code or weights are in the pack: LTX Foley runs core ComfyUI's LTXV nodes on the weights the
+user loads.
+
+- LTX-2.3: the LTX-2 Community License Agreement (https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2):
+  "Entities with annual revenues of at least $10,000,000 (the "Commercial Entities") are required to
+  obtain a paid commercial use license in order to use LTX-2 and Derivatives of LTX-2, subject to the
+  terms and provisions of a different license (the "Commercial Use Agreement"), as will be provided by
+  the Licensor."
+- LTX-2.5: the LTX-2.x Community License Agreement (https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x):
+  "Entities with annual revenues of at least $10,000,000 (the "Commercial Entities") are required to
+  obtain a paid license for any use (excluding use solely for a Non-Commercial Purpose as set forth in
+  Section 2.2) of LTX-2.x and Derivatives of LTX-2.x".
+- The Foley V2A LoRA (https://huggingface.co/Lightricks/LTX-2.3-22b-LoRA-Foley-V2A), under the LTX-2
+  Community License; its card on the training data: "FoleyBench — 5k non-speech / non-music clips (CC
+  BY-NC-SA; academic / non-commercial terms apply to that portion)"; on its use: "Research and creative
+  tooling on top of LTX-2.3." and, out of scope, "Not a substitute for licensed commercial SFX libraries
+  when rights matter."

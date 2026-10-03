@@ -1,0 +1,342 @@
+"""Video to audio: Foley for the final clip, by HunyuanVideo-Foley or by LTX-2.x AV with the Foley LoRA.
+
+The input is the clip as it is saved (the clock's out_fps, 30 by default): it lasts frames / fps
+(libs/av_timing.clip_duration) and the AUDIO out lasts exactly that, round(frames * rate / fps) samples
+at the model's rate (HunyuanVideo-Foley 48 kHz mono, LTX its audio VAE's rate, 48 kHz stereo), never
+time-stretched. Each model reads the clip at its own rates, inside the pipeline:
+
+- HunyuanVideo-Foley: SigLIP2 frames at 8 fps and Synchformer frames at 25 fps, taken by timestamp as
+  the reference's get_frames_av takes them (the frame at time k / rate is the first frame shown at or
+  after it; phazei's node spreads a linspace over a duration widget instead), the audio latent 50 per
+  second over the 25 fps frames;
+- LTX: frames at the model's rate (24 fps, the LoRA's) taken as shown at each time (the source frame on
+  screen, libs/av_timing.resample_source's position), padded to the 1 + 8k frames the video latent
+  takes (libs/av_timing.ltx_padded_frames) with the frames that follow, the last one held past the clip's
+  end, and the audio cut back to the window: the card's workflow cuts the clip down to 1 + 8k frames
+  instead, up to 7 frames of audio short.
+
+Both read a window's frames up to its end, the last frame held for its own display time (the reference
+reads up to the last frame's timestamp, so its audio ends up to a frame early), then cut the generated
+audio to the window.
+
+A clip longer than the window (HunyuanVideo-Foley 15 s, the reference's longest; LTX 7 s, the card's
+workflow's) is generated in equal windows overlapping by at least the crossfade, each sampled at its own
+times, and joined with an equal-power crossfade over each overlap (the windows are independent
+generations: an equal-power fade keeps their level through the join).
+
+HunyuanVideo-Foley hears speech in lip movement (Tencent's issue #25): an optional mouth mask fills the
+mouth region with its mean colour, or blurs it, in the frames the encoders read (the clip itself is not
+changed), the test arm against it."""
+import math
+from dataclasses import dataclass, field
+from fractions import Fraction
+
+from ..libs import log
+from ..libs.av_timing import clip_duration, ltx_padded_frames, resampled_length
+from ..models.hunyuan_foley import features as hvf
+from ..models.ltx_foley import adapter as ltx
+
+FILL, BLUR = "fill", "blur"
+MOUTH_MASK_MODES = (FILL, BLUR)
+
+
+def _widget(default, low, high, tooltip, step=None):
+    meta = {"min": low, "max": high, "tooltip": tooltip}
+    if step is not None:
+        meta["step"] = step
+    return field(default=default, metadata=meta)
+
+
+@dataclass
+class HunyuanFoleyConfig:
+    """The HunyuanVideo-Foley node's sampling, window and mouth-mask widgets (the reference's defaults)."""
+    negative_prompt: str = field(default=hvf.NEGATIVE_PROMPT, metadata={"tooltip": "What the audio should not be (the reference's default)."})
+    steps: int = _widget(hvf.STEPS, 1, 200, "Euler steps (reference: 50).")
+    cfg: float = _widget(hvf.CFG, 1.0, 20.0, "Classifier-free guidance against the negative prompt and the learned no-video features (reference: 4.5; 1 runs no unconditional pass).", 0.1)
+    window_seconds: float = _widget(hvf.MAX_SECONDS, 2.0, hvf.MAX_SECONDS, "The longest window generated at once; a longer clip is generated in equal windows (each longer than half of this, so above Synchformer's 0.64 s) and crossfaded (15 s is the reference's longest clip).", 0.5)
+    crossfade_seconds: float = _widget(1.0, 0.0, 5.0, "The least overlap of two windows, crossfaded (equal power). Must be shorter than the window.", 0.1)
+    mouth_mask_mode: str = field(default=FILL, metadata={"choices": MOUTH_MASK_MODES, "tooltip": "With mouth_mask connected: fill the masked region with its mean colour, or blur it, in the frames the model reads (the clip is not changed). Against the speech HunyuanVideo-Foley hears in lip movement."})
+    mouth_blur_sigma: float = _widget(12.0, 0.5, 100.0, "mouth_mask_mode blur: the Gaussian blur's sigma in pixels of the clip.", 0.5)
+
+
+@dataclass
+class LTXFoleyConfig:
+    """The LTX Foley node's prompt, guidance, sampling, frame and window widgets (the Foley LoRA card's
+    recipe, models/ltx_foley/adapter.py)."""
+    prompt_suffix: str = field(default=ltx.PROMPT_SUFFIX, metadata={"tooltip": "Appended to the prompt (the card ends every prompt with it for SFX-only audio). Empty: nothing appended."})
+    negative_prompt: str = field(default=ltx.NEGATIVE_PROMPT, metadata={"tooltip": "The card's negative prompt."})
+    steps: int = _widget(ltx.STEPS, 1, 200, "Steps of core's LTXVScheduler (the card: 30), euler.")
+    audio_cfg: float = _widget(ltx.AUDIO_CFG, 1.0, 30.0, "CFG of the audio (the card: 6; prefer 6-8, around 4 often collapses to near silence).", 0.1)
+    video_cfg: float = _widget(ltx.VIDEO_CFG, 1.0, 30.0, "CFG of the video (the card's workflow: 1). The video is frozen, so this only changes what the model computes on the way.", 0.1)
+    stg_scale: float = _widget(ltx.STG_SCALE, 0.0, 10.0, "Spatio-temporal guidance: the self-attention of the stg_blocks passed through, both modalities (the card: 1). 0: off, no extra pass.", 0.05)
+    stg_blocks: str = field(default=ltx.STG_BLOCKS, metadata={"tooltip": "Transformer blocks STG perturbs, comma-separated (the card: 29)."})
+    modality_scale: float = _widget(ltx.MODALITY_SCALE, 1.0, 10.0, "Audio-video coupling guidance: away from a pass with the audio-video cross-attention cut (the card's workflow: 3). 1: off, no extra pass.", 0.1)
+    model_fps: float = _widget(ltx.MODEL_FPS, 1.0, 120.0, "The rate LTX reads the clip at (the Foley LoRA was trained at 24 fps); the clip is resampled to it, the audio is not.", 0.001)
+    long_side: int = _widget(ltx.LONG_SIDE, 0, 4096, "The conditioning frames' long side, aspect kept, both sides multiples of 32 (the LoRA was trained at 960 x 544). 0: the clip's size, cut to multiples of 32.", 32)
+    window_seconds: float = _widget(ltx.MAX_SECONDS, 1.0, ltx.MAX_SECONDS, "The longest window generated at once; a longer clip is generated in equal windows and crossfaded (the card's workflow: about 7 s, 169 frames at 24 fps).", 0.5)
+    crossfade_seconds: float = _widget(1.0, 0.0, 3.0, "The least overlap of two windows, crossfaded (equal power). Must be shorter than the window.", 0.1)
+
+
+# --- windows ---------------------------------------------------------------------------------------------
+
+def windows(total, window, overlap):
+    """(start, length) in samples of the windows `total` samples are generated in: one window when it fits
+    in `window`, else the fewest equal windows of at most `window` samples, the first at 0 and the last
+    ending at `total`, each overlapping the next by at least `overlap`."""
+    if total < 1 or window < 1:
+        raise ValueError(f"total and window must be at least 1 sample, got {total!r}, {window!r}.")
+    if not 0 <= overlap < window:
+        raise ValueError(f"the crossfade ({overlap} samples) must be shorter than the window ({window} samples).")
+    if total <= window:
+        return [(0, total)]
+    count = -(-(total - overlap) // (window - overlap))
+    length = -(-(total + (count - 1) * overlap) // count)
+    return [(i * (total - length) // (count - 1), length) for i in range(count)]
+
+
+def crossfade_into(out, start, piece, end):
+    """Writes `piece` [..., n] into `out` from `start`, crossfading (equal power) over the samples `out`
+    already holds up to `end`."""
+    import torch
+
+    overlap = max(0, end - start)
+    if overlap:
+        angle = (torch.arange(overlap, dtype=torch.float32) + 0.5) * (math.pi / 2 / overlap)
+        head = out[..., start:start + overlap]
+        head.mul_(torch.cos(angle)).add_(piece[..., :overlap] * torch.sin(angle))
+    out[..., start + overlap:start + piece.shape[-1]] = piece[..., overlap:]
+
+
+def _seconds(seconds, rate):
+    return round(seconds * rate)
+
+
+def window_plan(frames, fps, rate, window_seconds, crossfade_seconds):
+    """(total samples of the clip's duration at `rate`, its windows)."""
+    total = resampled_length(frames, fps, rate)
+    plan = windows(total, _seconds(window_seconds, rate), _seconds(crossfade_seconds, rate))
+    log.info(f"V2A: {frames} frames at {fps:g} fps = {clip_duration(frames, fps):.3f} s, {total} samples at {rate} Hz, "
+             f"{len(plan)} window{'s' if len(plan) > 1 else ''} of {plan[0][1] / rate:.3f} s")
+    return total, plan
+
+
+def read_count(length, rate, fps_out):
+    """The frames at `fps_out` a window of `length` samples at `rate` shows: the times k / fps_out before
+    its end."""
+    return max(1, math.ceil(Fraction(length, rate) * Fraction(fps_out)))
+
+
+def read_times(start, rate, fps_out, count):
+    """The `count` times (Fractions, seconds) start / rate + k / fps_out a window is read at."""
+    return [Fraction(start, rate) + Fraction(k) / Fraction(fps_out) for k in range(count)]
+
+
+def frame_at(time, fps, frames, shown):
+    """The source frame of a clip of `frames` frames at `fps` read at `time`: shown True, the frame on
+    screen then (frame n shows from n / fps, resample_source's position); False, the first frame shown at
+    or after it (HunyuanVideo-Foley's get_frames_av). Past the clip's end, its last frame."""
+    position = time * Fraction(fps)
+    index = math.floor(position) if shown else math.ceil(position)
+    return min(index, frames - 1)
+
+
+# --- frames ------------------------------------------------------------------------------------------------
+
+def checked_mouth_mask(mouth_mask, images):
+    """`mouth_mask` (a MASK or None) as [frames, H, W]; raises unless it has one frame or the clip's frame
+    count, at the clip's size."""
+    if mouth_mask is None:
+        return None
+    if mouth_mask.dim() == 2:
+        mouth_mask = mouth_mask[None]
+    if mouth_mask.shape[0] not in (1, images.shape[0]) or tuple(mouth_mask.shape[1:]) != tuple(images.shape[1:3]):
+        raise ValueError(f"mouth_mask is {tuple(mouth_mask.shape)} (frames, height, width), the images "
+                         f"{tuple(images.shape[:3])}: connect a mask of the clip's size, one frame or one per frame.")
+    return mouth_mask
+
+
+def gaussian_blur(image, sigma):
+    """`image` [H, W, C] blurred by a separable Gaussian of `sigma` pixels (edges replicated)."""
+    import torch
+    import torch.nn.functional as F
+
+    radius = max(1, math.ceil(3 * sigma))
+    taps = torch.arange(-radius, radius + 1, dtype=torch.float32)
+    kernel = torch.exp(-taps ** 2 / (2 * sigma ** 2))
+    kernel = (kernel / kernel.sum()).to(image)
+    channels = image.shape[-1]
+    x = image.permute(2, 0, 1)[None]
+    x = F.conv2d(F.pad(x, (radius, radius, 0, 0), mode="replicate"), kernel.view(1, 1, 1, -1).expand(channels, 1, 1, -1),
+                 groups=channels)
+    x = F.conv2d(F.pad(x, (0, 0, radius, radius), mode="replicate"), kernel.view(1, 1, -1, 1).expand(channels, 1, -1, 1),
+                 groups=channels)
+    return x[0].permute(1, 2, 0)
+
+
+def mouth_masked(frame, mask, mode, sigma):
+    """`frame` [H, W, 3] with the region of `mask` [H, W] (0..1, soft edges blend) filled with its mean
+    colour (FILL) or blurred (BLUR, only the mask's box plus the blur's reach is filtered); a new tensor.
+    An empty mask leaves the frame as it is."""
+    import torch
+
+    weights = mask.to(frame)
+    rows = torch.nonzero(weights.amax(dim=1) > 0).flatten()
+    if rows.numel() == 0:
+        return frame
+    cols = torch.nonzero(weights.amax(dim=0) > 0).flatten()
+    if mode == FILL:
+        colour = (frame * weights[..., None]).sum(dim=(0, 1)) / weights.sum()
+        return frame + (colour - frame) * weights[..., None]
+    if mode != BLUR:
+        raise ValueError(f"mouth_mask_mode must be one of {', '.join(MOUTH_MASK_MODES)}, got {mode!r}.")
+    reach = math.ceil(3 * sigma)
+    top, bottom = max(0, int(rows[0]) - reach), min(frame.shape[0], int(rows[-1]) + reach + 1)
+    left, right = max(0, int(cols[0]) - reach), min(frame.shape[1], int(cols[-1]) + reach + 1)
+    region = frame[top:bottom, left:right]
+    blurred = gaussian_blur(region, sigma)
+    out = frame.clone()
+    out[top:bottom, left:right] = region + (blurred - region) * weights[top:bottom, left:right, None]
+    return out
+
+
+def model_frames(images, indices, out, prepare, mouth_mask=None, mode=FILL, sigma=1.0):
+    """Fills `out` [K, ...] with prepare(frame, out[k]) of the clip's frame indices[k] (non-decreasing; a
+    repeated index is copied), each frame read as float32 (a half clip requantized one frame at a time)
+    and mouth-masked when a mask is given; the clip is not changed."""
+    from ..libs.video import requantized
+
+    previous = None
+    for k, index in enumerate(indices):
+        if index == previous:
+            out[k] = out[k - 1]
+            continue
+        frame = requantized(images[index]).float()
+        if mouth_mask is not None:
+            mask = mouth_mask[0 if mouth_mask.shape[0] == 1 else index]
+            frame = mouth_masked(frame, mask, mode, sigma)
+        prepare(frame, out[k])
+        previous = index
+    return out
+
+
+def _fitted(piece, length):
+    """`piece` [B, C, n] cut or padded with silence to `length` samples."""
+    if piece.shape[-1] >= length:
+        return piece[..., :length]
+    import torch
+
+    return torch.nn.functional.pad(piece, (0, length - piece.shape[-1]))
+
+
+def _joined(pieces, plan, total, channels):
+    """The windows' audio `pieces` (each [1, C, >= its length]) joined into [1, channels, total]."""
+    import torch
+
+    out = torch.zeros((1, channels, total), dtype=torch.float32)
+    end = 0
+    for (start, length), piece in zip(plan, pieces):
+        crossfade_into(out, start, _fitted(piece.float(), length), end)
+        end = start + length
+    return out
+
+
+# --- HunyuanVideo-Foley ----------------------------------------------------------------------------------
+
+def hunyuan_foley(model, images, fps, prompt, config, seed, mouth_mask=None):
+    """The AUDIO (48 kHz mono, exactly frames / fps long) HunyuanVideo-Foley generates for `images` at `fps`.
+    `model` is models/hunyuan_foley/wrapper.HunyuanFoley (or a fake with its methods), `config` a
+    HunyuanFoleyConfig."""
+    import torch
+
+    from ..libs.audio import audio_dict
+    from ..models.hunyuan_foley.net import LATENT_CHANNELS
+
+    mouth_mask = checked_mouth_mask(mouth_mask, images)
+    frames = images.shape[0]
+    rate = model.sample_rate
+    total, plan = window_plan(frames, fps, rate, config.window_seconds, config.crossfade_seconds)
+    masking = {"mouth_mask": mouth_mask, "mode": config.mouth_mask_mode, "sigma": config.mouth_blur_sigma}
+    cond, uncond = model.encode_text(prompt, config.negative_prompt)
+
+    inputs = []
+    with log.step(f"HunyuanVideo-Foley features of {len(plan)} window{'s' if len(plan) > 1 else ''}"):
+        for start, length in plan:
+            siglip, sync = ([frame_at(t, fps, frames, shown=False)
+                             for t in read_times(start, rate, rate_out, read_count(length, rate, rate_out))]
+                            for rate_out in (hvf.SIGLIP_FPS, hvf.SYNC_FPS))
+            siglip_frames = model_frames(images, siglip, torch.empty(len(siglip), 3, hvf.SIGLIP_SIZE, hvf.SIGLIP_SIZE),
+                                         hvf.siglip_input, **masking)
+            sync_frames = model_frames(images, sync, torch.empty(len(sync), 3, hvf.SYNC_SIZE, hvf.SYNC_SIZE),
+                                       hvf.sync_input, **masking)
+            inputs.append((model.encode_siglip(siglip_frames), model.encode_sync(sync_frames),
+                           hvf.latent_length(len(sync))))
+
+    generator = torch.Generator().manual_seed(seed)
+    latents = []
+    for index, (clip_feat, sync_feat, length) in enumerate(inputs):
+        noise = torch.randn((1, LATENT_CHANNELS, length), generator=generator, dtype=torch.float32)
+        latents.append(model.sample(noise, clip_feat, sync_feat, cond, uncond, config.steps, config.cfg,
+                                    f"window {index + 1}/{len(plan)}"))
+    pieces = [model.decode(latent) for latent in latents]
+    return audio_dict(_joined(pieces, plan, total, 1), rate)
+
+
+# --- LTX Foley -----------------------------------------------------------------------------------------------
+
+def conditioning_size(width, height, long_side):
+    """(width, height) of the conditioning frames: the long side `long_side` with the aspect kept, both
+    sides rounded to multiples of 32 (at least 32); long_side 0: the clip's own size cut to multiples of 32."""
+    if long_side == 0:
+        size = (width // 32 * 32, height // 32 * 32)
+    else:
+        scale = long_side / max(width, height)
+        size = (max(1, round(width * scale / 32)) * 32, max(1, round(height * scale / 32)) * 32)
+    if min(size) < 32:
+        raise ValueError(f"a {width}x{height} clip is smaller than LTX's 32-pixel grid; set long_side to 32 or more.")
+    return size
+
+
+def conditioning_frames(images, indices, width, height):
+    """The clip's frames `indices` as a float32 IMAGE [K, height, width, 3] for the video VAE: cut to that
+    size when the clip is at least as large and the aspect matches, else resized (cropped to the aspect,
+    lanczos), frame by frame into one tensor."""
+    import torch
+
+    from ..libs import resize
+
+    how = resize.CUT if (images.shape[2] // 32 * 32, images.shape[1] // 32 * 32) == (width, height) else resize.CROP
+    out = torch.empty((len(indices), height, width, 3), dtype=torch.float32)
+    return model_frames(images, indices, out, lambda frame, target: resize.fit(frame, target, how))
+
+
+def ltx_foley(model, clip, vae, audio_vae, images, fps, prompt, config, seed):
+    """The AUDIO (the audio VAE's rate, exactly frames / fps long) LTX-2.x AV generates for `images` at
+    `fps`: per window the video frozen, the audio denoised (models/ltx_foley/adapter.py). `model` is the
+    LTX AV model with the Foley LoRA applied, `clip` its text encoder, `vae` the video VAE, `audio_vae`
+    the audio VAE; `config` an LTXFoleyConfig. Window i is sampled with seed + i."""
+    from ..libs.audio import audio_dict
+    from .sampling import _StepLogger
+
+    frames = images.shape[0]
+    rate = ltx.audio_rate(audio_vae)
+    total, plan = window_plan(frames, fps, rate, config.window_seconds, config.crossfade_seconds)
+    text = " ".join(part for part in (prompt.strip(), config.prompt_suffix.strip()) if part)
+    positive, negative = ltx.conditioning(clip, text, config.negative_prompt, config.model_fps)
+    guided = ltx.guided_model(model, config.stg_scale, config.stg_blocks, config.modality_scale)
+    guider = ltx.guider(guided, positive, negative, config.video_cfg, config.audio_cfg)
+    sampler = _StepLogger(ltx.sampler(), "[BCVideoNodes] LTX Foley")
+    width, height = conditioning_size(images.shape[2], images.shape[1], config.long_side)
+
+    pieces = []
+    for index, (start, length) in enumerate(plan):
+        count = ltx_padded_frames(read_count(length, rate, config.model_fps))
+        indices = [frame_at(t, fps, frames, shown=True) for t in read_times(start, rate, config.model_fps, count)]
+        sampler.label = f"window {index + 1}/{len(plan)}"
+        with log.step(f"LTX Foley window {index + 1}/{len(plan)}: {len(indices)} frames ({width}x{height}) at "
+                      f"{config.model_fps:g} fps for {length / rate:.3f} s"):
+            audio = ltx.generate(guider, sampler, vae, audio_vae, conditioning_frames(images, indices, width, height),
+                                     config.model_fps, config.steps, seed + index)
+        if audio["sample_rate"] != rate:
+            raise RuntimeError(f"the audio VAE decoded at {audio['sample_rate']} Hz, not the {rate} Hz it reports.")
+        pieces.append(audio["waveform"][:1])
+    return audio_dict(_joined(pieces, plan, total, pieces[0].shape[1]), rate)
