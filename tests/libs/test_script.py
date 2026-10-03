@@ -44,6 +44,9 @@ def test_bracketed_readings_inside_the_text_are_text():
 @pytest.mark.parametrize("text, match", [
     ("[A] one [pause:0.5] two", "split it"),
     ("[pause:0.5]\n[A] one", "before the first line"),
+    # a leading marker is not a speaker tag: the pause and the line's own tag would both be lost
+    ("[A|en] Hi.\n[pause:0.5] Then this.", "starts a spoken line"),
+    ("[A|en] Hi.\n[pause:0.5][B|pt-BR] Ola.", "starts a spoken line"),
     ("[A] one\n[pause:-1]", "seconds 0 or more"),
     ("[A] one [pause:x]", "seconds 0 or more"),
     ("[A|en|calm|extra] one", r"\[speaker\|lang\|style\]"),

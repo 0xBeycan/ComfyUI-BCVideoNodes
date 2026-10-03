@@ -43,8 +43,9 @@ line and an empty field take the defaults. `lang` is a language code (`zh-TW`,
 `pt-BR`, `tr`, `en`, ...); each engine maps it to its own language names.
 `[pause:seconds]`, on a line of its own or at the end of a spoken line, sets
 the silence after the line before it (several add up); without one, `pause_s`
-separates two lines and nothing follows the last. A pause inside a line, or
-before the first line, raises: a line is spoken whole. Brackets inside the
+separates two lines and nothing follows the last. A pause inside a line, at
+the start of a spoken line, or before the first line, raises: a line is spoken
+whole. Brackets inside the
 text are text (BreezyVoice's readings, `好[:ㄏㄠ3]`).
 
 ## The voice nodes
