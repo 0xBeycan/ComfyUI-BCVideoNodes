@@ -30,7 +30,7 @@ def _conditioning_inputs():
     optional = {
         "speech": (SPEECH_TYPE, {"tooltip": "The speech with its lines' timing (two speaker masks need it). Connect this or audio."}),
         "audio": ("AUDIO", {"tooltip": "The speech as a plain AUDIO, one speaker. Connect this or speech."}),
-        "ref_image": ("IMAGE", {"tooltip": "The identity reference (the first frame is used), resized and centre-cropped to the video. Not a start frame: with start_from_ref the first chunk continues from it."}),
+        "ref_image": ("IMAGE", {"tooltip": "The identity reference (the first frame is used), resized and centre-cropped to the video. Not a start frame: with start_from_ref the first chunk continues from it. A 16-channel trunk only: an I2V or IS2V trunk (36 channels) takes no reference, and the model refuses it."}),
         "start_image": ("IMAGE", {"tooltip": "The first frame(s) of the video, for an I2V trunk (36 channels): core's I2V concat, its mask on the frames' pixel rows. A 16-channel trunk (T2V, Bernini-R, S2V) has no concat: the S2V sampler refuses it there."}),
         "control_video": ("IMAGE", {"tooltip": "A pose video, one frame per generated frame (at the clock's audio_map_fps: 15 for 16 -> x2 -> 30): each chunk reads its own frames (chunk k of 20 latents frames 80k to 80k + 76; core's Extend reads the first frames every chunk)."}),
         "speaker_mask_1": ("MASK", {"tooltip": "Where the audio drives the video (the speaker's face or body): the audio injection is gated by the area each token covers. One frame, or one per generated frame. Alone: one speaker, open all the time."}),

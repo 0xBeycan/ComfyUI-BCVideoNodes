@@ -90,7 +90,9 @@ The keys core's WanSoundImageToVideo / Extend set, so core samples them as its o
   Extend reads the first frames every chunk) and motion (the last 19 latents of `video_latent`,
   the chunks before it joined) at its place in the clip;
 - `ref_image`: the identity reference. `start_from_ref`: the first chunk continues from it, as
-  the official `--start_from_ref` (the image in the last 6 of the 73 motion frames);
+  the official `--start_from_ref` (the image in the last 6 of the 73 motion frames). A 16-channel
+  trunk only: an I2V or IS2V trunk's patch embedding takes 36 channels (the video and its image
+  concat), so it takes no reference, and the model refuses one (core's would fail in its conv);
 - `start_image`: an I2V trunk's start frame(s), the first chunk's concat as
   [Wan Image To Video](wan.md#wan-image-to-video) builds it (core FLF's, pixel-row mask);
 - `speaker_mask_1`: where the audio drives the video, as the area each token covers (one frame,

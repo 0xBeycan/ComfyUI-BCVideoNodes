@@ -140,10 +140,12 @@ def inputs(seed=1):
             "audio_embed": torch.randn(1, 25, 1024, 4 * T), "reference_motion": torch.randn(1, 16, 19, H, W)}
 
 
-def forward(patcher, audio=True, motion=False, **conds):
+def forward(patcher, audio=True, motion=False, x=None, **conds):
     """The diffusion model's forward, as core's sampling calls it: the patcher's object patches
-    applied and its wrappers in transformer_options."""
+    applied and its wrappers in transformer_options; `x` the latent (default: inputs()'s)."""
     given = inputs()
+    if x is not None:
+        given["x"] = x
     kwargs = dict(conds)
     if audio:
         kwargs["audio_embed"] = given["audio_embed"]
@@ -496,6 +498,24 @@ def test_context_latents_need_a_16_channel_trunk(comfy_cpu, tmp_path):
     patched = s2v.s2v_patched(ours(paths))
     with pytest.raises(ValueError, match="need a 16-channel trunk"):
         forward(patched, context_latents=[source_video()])
+
+
+def test_an_i2v_trunk_takes_no_reference_latent(comfy_cpu, tmp_path):
+    """Core's S2V forward embeds the reference latent with the trunk's own patch embedding, which on an
+    I2V trunk takes 36 channels (the video latent and its image concat): a 16-channel reference (the
+    VAE's) fails in core's conv. The patched model refuses it first, saying what to do; without it the
+    I2V trunk runs."""
+    paths = write_files(str(tmp_path), tiny_s2v(in_dim=36))
+    torch.manual_seed(8)
+    x, reference = torch.randn(1, 36, T, H, W), torch.randn(1, 16, 1, H, W)
+    with pytest.raises(RuntimeError, match="to have 36 channels"):
+        forward(core_load(paths["full"]), x=x, reference_latent=reference)
+    patched = s2v.s2v_patched(ours(paths))
+    with pytest.raises(ValueError, match="takes no reference image"):
+        forward(patched, x=x, reference_latent=reference)
+    with pytest.raises(ValueError, match="takes no reference image"):
+        forward(patched, x=x, reference_latent=reference, context_latents=[source_video()])
+    assert forward(patched, x=x, motion=True).shape == (1, 16, T, H, W)
 
 
 def test_the_forward_orig_patch_needs_the_model_call():
