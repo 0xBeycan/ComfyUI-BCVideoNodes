@@ -79,6 +79,7 @@ AV = {
     "BCVHunyuanFoleyLoader": ("HunyuanVideo-Foley Loader", "BCVideoNodes/Audio", ("hunyuan_foley",)),
     "BCVHunyuanFoley": ("HunyuanVideo-Foley", "BCVideoNodes/Audio", ("audio",)),
     "BCVLTXFoley": ("LTX Foley", "BCVideoNodes/Audio", ("audio",)),
+    "BCVStepAudioEdit": ("Step-Audio-EditX Edit", "BCVideoNodes/Audio", ("speech", "audio")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

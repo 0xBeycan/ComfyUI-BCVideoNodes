@@ -63,6 +63,7 @@ it, save the result, compare two videos in the node.
 | [**HunyuanVideo-Foley Loader**](docs/v2a.md#hunyuanvideo-foley-loader) | `BCVHunyuanFoleyLoader` | `BCVideoNodes/Audio` |
 | [**HunyuanVideo-Foley**](docs/v2a.md#hunyuanvideo-foley) | `BCVHunyuanFoley` | `BCVideoNodes/Audio` |
 | [**LTX Foley**](docs/v2a.md#ltx-foley) | `BCVLTXFoley` | `BCVideoNodes/Audio` |
+| [**Step-Audio-EditX Edit**](docs/speech-nodes.md#step-audio-editx-edit) | `BCVStepAudioEdit` | `BCVideoNodes/Audio` |
 
 ## Install
 
@@ -110,7 +111,8 @@ nodes' engines are optional too, each imported only by the node that needs it (`
 
 - [Speech nodes](docs/speech-nodes.md): Script Parse, the Chatterbox, Qwen3-TTS, VoxCPM2 and
   BreezyVoice voices, the Speech Router; installing the TTS engines (optional, each with
-  `--no-deps`).
+  `--no-deps`); Step-Audio-EditX Edit, the edit pass before the speech is locked, run by a worker
+  in Step-Audio-EditX's own venv.
 
 ### Voice conversion and separation
 
@@ -192,7 +194,9 @@ header (`libs/pose_utils/LICENSE`):
 `single_inference.py`, Apache-2.0, with its header and `models/breezyvoice/LICENSE`.
 The TTS engines are not shipped: each is installed separately under its own
 licence (Chatterbox MIT, qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT,
-BreezyVoice Apache-2.0; Resemble AI's Perth watermarker MIT).
+BreezyVoice Apache-2.0; Resemble AI's Perth watermarker MIT). Neither is
+Step-Audio-EditX: the user clones its code (Apache-2.0), which runs in its own
+venv; `models/step_audio_editx/worker.py` is this package's own code.
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
 (`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
 its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
@@ -224,18 +228,19 @@ The model weights keep their own licences:
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |
 | Stand-In (Wan 2.2 T2V A14B) | `Stand-In_wan2.2_T2V_A14B_{HIGH,LOW}_fp16.safetensors` (or the official `.ckpt`) | Apache-2.0 (model card) |
-| HunyuanVideo-Foley XXL / XL, its DAC VAE, Synchformer | `tencent/HunyuanVideo-Foley` (or `phazei/HunyuanVideo-Foley` conversions) | Tencent Hunyuan Community License: not in the EU, the UK and South Korea (output included); above 100M monthly active users a licence from Tencent |
-| SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | `google/siglip2-base-patch16-512`, `laion/larger_clap_general` | Apache-2.0 |
-| LTX-2.3, LTX-2.5 (LTX Foley) | `Lightricks/LTX-2.3`, `Lightricks/LTX-2.5` | LTX-2 / LTX-2.x Community License: a paid licence from USD 10M annual revenue |
-| LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
-
-The optional audio engines are the user's installs, not part of this package:
-silero-vad and pyloudnorm are MIT.
 | RVC pretrained_v2 (RVC Train) | `f0G*.pth`, `f0D*.pth` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
 | ContentVec (RVC's hubert_base) | `hubert_base/pytorch_model.bin` | MIT card (lj1995)*; ContentVec MIT |
 | RMVPE | `rmvpe.pt` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
 | Mel-Band-RoFormer (Kim) | `MelBandRoformer.ckpt` | MIT |
 | htdemucs_ft | `htdemucs_ft/*.th` | MIT |
+| HunyuanVideo-Foley XXL / XL, its DAC VAE, Synchformer | `tencent/HunyuanVideo-Foley` (or `phazei/HunyuanVideo-Foley` conversions) | Tencent Hunyuan Community License: not in the EU, the UK and South Korea (output included); above 100M monthly active users a licence from Tencent |
+| SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | `google/siglip2-base-patch16-512`, `laion/larger_clap_general` | Apache-2.0 |
+| LTX-2.3, LTX-2.5 (LTX Foley) | `Lightricks/LTX-2.3`, `Lightricks/LTX-2.5` | LTX-2 / LTX-2.x Community License: a paid licence from USD 10M annual revenue |
+| LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
+| Step-Audio-EditX, Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-EditX`, `stepfun-ai/Step-Audio-Tokenizer` | not stated on Hugging Face (the code is Apache-2.0): confirm with StepFun before commercial use |
+
+The optional audio engines are the user's installs, not part of this package:
+silero-vad and pyloudnorm are MIT.
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted

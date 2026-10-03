@@ -1,8 +1,8 @@
 # Models
 
 Everything is downloaded on first use; nothing has to be fetched by hand, but
-the Stand-In weights and HunyuanVideo-Foley's files (below) and the voice conversion and separation files
-([Voice conversion and separation](#voice-conversion-and-separation)).
+the Stand-In weights, HunyuanVideo-Foley's files and Step-Audio-EditX (below) and the voice conversion and
+separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
 
 - Detection and pose models: from
   [huggingface.co/beycanai/BCVideoNodes-models](https://huggingface.co/beycanai/BCVideoNodes-models)
@@ -33,6 +33,10 @@ the Stand-In weights and HunyuanVideo-Foley's files (below) and the voice conver
 - The Wan video nodes and Frame Interpolate / Frame Resample download nothing: they take the
   models ComfyUI's own loaders load (the Wan 2.2 experts, LoRAs and VAE; the frame interpolation
   model from `ComfyUI/models/frame_interpolation/`, e.g. Comfy-Org's `rife_v4.25.safetensors`).
+- Step-Audio-EditX (Step-Audio-EditX Edit): not downloaded. Its two repositories,
+  `stepfun-ai/Step-Audio-EditX` and `stepfun-ai/Step-Audio-Tokenizer`, are cloned by hand into
+  `ComfyUI/models/tts/step_audio_editx/` (or anywhere, typed into the node), with its code and
+  venv; see [Speech nodes](speech-nodes.md#the-worker).
 - The TTS engines' weights: from each engine's official Hugging Face repository
   into `ComfyUI/models/tts/<engine>/<owner>--<repository>/`, file by file, the
   first time a voice node needs them (the files of the chosen model only); a

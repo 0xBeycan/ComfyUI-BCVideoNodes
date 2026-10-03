@@ -17,8 +17,8 @@ def drop_cached_models():
     SAM 3.1 Multiplex (models/sam3_1_multiplex/loader.py), Silero VAD (models/silero_vad/vad.py), the
     ASR engines (models/asr/loader.py), the TTS engines' models (models/common/engine.py), the RVC
     voices, ContentVec and RMVPE (models/rvc/loader.py), the speech separators (models/mel_roformer/loader.py,
-    models/demucs/loader.py) and HunyuanVideo-Foley (models/hunyuan_foley/loader.py); {model name: bytes of
-    its weights}."""
+    models/demucs/loader.py), HunyuanVideo-Foley (models/hunyuan_foley/loader.py) and the Step-Audio-EditX
+    worker (models/step_audio_editx/engine.py, its process stopped); {model name: bytes of its weights}."""
     from ..models.asr import loader as asr
     from ..models.common import engine, loader
     from ..models.demucs import loader as demucs
@@ -27,10 +27,11 @@ def drop_cached_models():
     from ..models.rvc import loader as rvc
     from ..models.sam3_1_multiplex import loader as sam3_1_multiplex
     from ..models.silero_vad import vad
+    from ..models.step_audio_editx import engine as step_audio_editx
 
     return {**loader.unload(), **sam3_1_multiplex.unload(), **vad.unload(), **asr.unload(), **engine.unload(),
             **rvc.unload(), **mel_roformer.unload(), **demucs.unload(),
-            **hunyuan_foley.unload()}
+            **hunyuan_foley.unload(), **step_audio_editx.unload()}
 
 
 def register_full_clear_hook():

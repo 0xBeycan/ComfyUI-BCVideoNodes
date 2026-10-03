@@ -21,6 +21,7 @@ from .nodes.prompt_relay import BCVPromptRelay
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateSpeech)
 from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
+from .nodes.speech_edit import BCVStepAudioEdit
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -78,6 +79,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVHunyuanFoleyLoader": BCVHunyuanFoleyLoader,
     "BCVHunyuanFoley": BCVHunyuanFoley,
     "BCVLTXFoley": BCVLTXFoley,
+    "BCVStepAudioEdit": BCVStepAudioEdit,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -134,6 +136,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVHunyuanFoleyLoader": "HunyuanVideo-Foley Loader",
     "BCVHunyuanFoley": "HunyuanVideo-Foley",
     "BCVLTXFoley": "LTX Foley",
+    "BCVStepAudioEdit": "Step-Audio-EditX Edit",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt
