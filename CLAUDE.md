@@ -25,8 +25,11 @@ conversion and separation nodes (`nodes/voice.py`, keys 45 to 50): RVC Loader, R
 Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech, the video-to-audio nodes
 (`nodes/v2a.py`, keys 51 to 53): HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and
 Step-Audio-EditX Edit (`BCVStepAudioEdit`, key 54), the speech's edit pass before it is locked, run
-by a worker in Step-Audio-EditX's own venv. The AV nodes are pre-release: their keys, display names
-and widgets are provisional until the owner confirms them.
+by a worker in Step-Audio-EditX's own venv, and CoInteract Apply, Product Pad Image, CoInteract
+Conditioning, CoInteract Long Video Sampler and HuMo Conditioning (`BCVCoInteractApply`,
+`BCVProductPadImage`, `BCVCoInteractConditioning`, `BCVCoInteractLongVideoSampler`,
+`BCVHuMoConditioning`, keys 55 to 59). The AV nodes are pre-release: their keys, display names and
+widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -49,7 +52,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 54 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 59 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -68,11 +71,12 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      Wan Long Video Sampler), interpolation (Frame Interpolate, Frame Resample), color
                      (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan Audio Conditioning, Wan Segment
-                     Planner, Wan S2V Long Video Sampler),
+                     Planner, Wan S2V Long Video Sampler; HuMo Conditioning),
                      stand_in (Stand-In Preprocess, Stand-In Apply), prompt_relay (Prompt Relay),
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
-                     speech_edit (Step-Audio-EditX Edit)
+                     speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Apply, Product Pad Image,
+                     CoInteract Conditioning, CoInteract Long Video Sampler)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, their combos, step logger,
                      chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
@@ -96,7 +100,10 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      v2a (video to audio: the configs, the windows and their equal-power crossfade, the
                      frames each model reads, the mouth mask, the HunyuanVideo-Foley and LTX Foley flows),
                      speech_edit (Step-Audio-EditX Edit: StepAudioEditConfig, the lines it selects, a
-                     paralinguistic edit's texts, the timeline rebuilt around the edited lines)
+                     paralinguistic edit's texts, the timeline rebuilt around the edited lines),
+                     cointeract (CoInteractConfig, the product pad, a chunk's conditioning, the chunk loop
+                     decoded chunk by chunk behind the person or motion latents), humo (HuMo's
+                     conditioning: every reference, the whisper audio on the clock)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
@@ -130,7 +137,9 @@ models/              __init__ (imports the model packages in registration order)
                      JSON-line protocol, the WAV reader and writer both processes use; session: the worker
                      process seen from ComfyUI, its pipes, timeouts and shutdown; engine: the edit types,
                      the worker settings, the kept worker, edit, unload; not registered: the speech_edit
-                     pipeline imports it)
+                     pipeline imports it); cointeract/ (checkpoint: the official keys renamed to core's, the
+                     MoE's tensors; patch: the LoRA through core's loader, the Human-Aware MoE per block), not
+                     registered: the CoInteract nodes import it
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -141,8 +150,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      pose_data, draw_rules (the Pose Config draw rules: parts left out of the pose images),
                      video_sizes (the model table: sizes, frame rule, grid, NO_MODEL; the orientation rule; the Conform
                      Video ladder), video_info (the VideoInfo TypedDict, its audio an Audio), resize (the one
-                     fit function: crop, pad or cut, a frame into a preallocated output; center_crop, core's
-                     center-crop rule),
+                     fit function: crop, pad (at a scale, with a fill), cut or stretch, a frame into a
+                     preallocated output; center_crop, core's center-crop rule),
                      video_decode (PyAV decode, frame
                      selection, audio), video_encode (the codec table, the writer), video_compare (the
                      Video Comparer's side by side), av_types (the AV contract's TypedDicts and type names),
@@ -174,7 +183,8 @@ docs/                the user documentation, one page per category, linked from 
   `models/__init__.py` imports the model packages: that is the registration list.
 - The layers above `models/`, and `scripts/`, may import a model package directly: the SAM 3.1
   Multiplex pipeline imports `models/sam3_1_multiplex/` (SAM is not registered), the S2V nodes and
-  pipelines import `models/wan_s2v/` (not registered either), and
+  pipelines import `models/wan_s2v/` (not registered either), the CoInteract nodes
+  `models/cointeract/`, and
   `scripts/convert_models.py` imports the ViTPose decoder. No pipeline imports an
   animate adapter package but the SCAIL-2 guard (`pipelines/guard/scail2.py`), which reads the
   colored-mask conventions (`ON`, `mask_convention`) of `models/scail2/adapter.py`; the sampler
@@ -410,7 +420,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 54 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 59 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -489,6 +499,12 @@ pack adds after that still turns the saving off for that prompt, with a console 
   call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
   model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
   on at call time, since core may apply them to a reloaded copy of the model.
+- CoInteract's MoE (`models/cointeract/patch.py`) is per model the same way: each block's router
+  and experts are an object patch that adds the attribute `cointeract_moe` to the block (core's
+  model management loads them with the model; the clone's size counts them), each block's
+  `ffn.forward` an object patch, and a DIFFUSION_MODEL wrapper (`bcvideonodes_cointeract`) hands
+  the call's model, target token count and routing to the FFN patches. Its LoRA goes through
+  core's own loader on core's generic keys.
 - BCV_VIDEO_INFO is a plain dict at runtime too: `libs/video_info.VideoInfo` is its annotation
   and fixes its key order, which is Get Video Info's output order. Its first key, `audio`, is Load
   Video's audio output itself (core's AUDIO dict or None, never a copy): Save Video and the Video
@@ -591,7 +607,9 @@ in the Load Video, Save Video and Video Comparer previews).
   licence. The TTS engines themselves are not vendored: they are installed separately.
 - Stand-In (models/stand_in/, pipelines/stand_in.py) and Prompt Relay (models/prompt_relay/) port the
   logic of WeChatCV/Stand-In and of the GordonChen19/Wan2.2 fork (both Apache-2.0); no code is
-  vendored, so they are MIT like the rest.
+  vendored, so they are MIT like the rest. So do CoInteract (models/cointeract/,
+  pipelines/cointeract.py: luoxyhappy/CoInteract, Apache-2.0) and HuMo Conditioning
+  (pipelines/humo.py: Phantom-video/HuMo, Apache-2.0).
 - The files vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8) are MIT
   (`models/rvc/LICENSE`) and keep its copyright lines (liujing04, 源文雨, Ftps) as their header:
   `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.

@@ -129,14 +129,15 @@ def s2v_input(audio, clock, mapping, offset_frames):
     return copy, fps
 
 
-def audio_buckets(audio_encoder, audio, clock, mapping, offset_frames, buckets):
+def audio_buckets(audio_encoder, audio, clock, mapping, offset_frames, buckets, feature_rate=FEATURE_RATE):
     """The audio embedding of `buckets` buckets, [1, layers, dim, buckets], as core's
     wan_sound_to_video makes a chunk's (comfy_extras/nodes_wan.py:892-905) but over the whole clip
     and at the mapping's rate: the S2V input encoded once (core's audio encoder, all its layers),
-    interpolated from wav2vec2's 50 Hz to core's 30 Hz feature grid (core linear_interpolation), its
-    buckets picked by core's get_audio_embed_bucket_fps. The input is padded with silence up to the
-    features the last bucket reads (and one more), so every bucket of the plan is real audio. Kept
-    on the intermediate device: a chunk's window goes to the model when it samples."""
+    interpolated from wav2vec2's 50 Hz to the `feature_rate` grid (core's 30 Hz; CoInteract's 25 Hz)
+    by core's linear_interpolation, its buckets picked by core's get_audio_embed_bucket_fps. The
+    input is padded with silence up to the features the last bucket reads (and one more), so every
+    bucket of the plan is real audio. Kept on the intermediate device: a chunk's window goes to the
+    model when it samples."""
     import comfy.model_management
     import torch
     from comfy_extras.nodes_wan import get_audio_embed_bucket_fps, linear_interpolation
@@ -144,16 +145,16 @@ def audio_buckets(audio_encoder, audio, clock, mapping, offset_frames, buckets):
     copy, fps = s2v_input(audio, clock, mapping, offset_frames)
     # the features the last bucket reads, and one more (core rounds the bucket times in floats);
     # two features' worth of samples more cover wav2vec2's 400-sample first frame
-    features = bucket_source_index(buckets - 1, fps) + 2
-    needed = math.ceil((features + 2) / FEATURE_RATE * S2V_SAMPLE_RATE)
+    features = bucket_source_index(buckets - 1, fps, feature_rate) + 2
+    needed = math.ceil((features + 2) / feature_rate * S2V_SAMPLE_RATE)
     if copy["waveform"].shape[-1] < needed:
         copy = fit_length(copy, needed)
     encoded = audio_encoder.encode_audio(copy["waveform"], S2V_SAMPLE_RATE)
-    feat = linear_interpolation(torch.cat(encoded["encoded_audio_all_layers"]), input_fps=WAV2VEC_RATE, output_fps=FEATURE_RATE)
+    feat = linear_interpolation(torch.cat(encoded["encoded_audio_all_layers"]), input_fps=WAV2VEC_RATE, output_fps=feature_rate)
     if feat.shape[1] < features:
         raise RuntimeError(f"The audio encoder returned {feat.shape[1]} feature frames for {copy['waveform'].shape[-1]} samples, "
                            f"{features} needed: is it a wav2vec2 audio encoder (core's Load Audio Encoder)?")
-    bucketed, _ = get_audio_embed_bucket_fps(feat[:, :features], fps=fps, batch_frames=buckets, m=0, video_rate=FEATURE_RATE)
+    bucketed, _ = get_audio_embed_bucket_fps(feat[:, :features], fps=fps, batch_frames=buckets, m=0, video_rate=feature_rate)
     return bucketed[:buckets].permute(1, 2, 0).unsqueeze(0).to(comfy.model_management.intermediate_device())
 
 

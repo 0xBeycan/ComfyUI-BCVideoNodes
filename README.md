@@ -64,6 +64,11 @@ it, save the result, compare two videos in the node.
 | [**HunyuanVideo-Foley**](docs/v2a.md#hunyuanvideo-foley) | `BCVHunyuanFoley` | `BCVideoNodes/Audio` |
 | [**LTX Foley**](docs/v2a.md#ltx-foley) | `BCVLTXFoley` | `BCVideoNodes/Audio` |
 | [**Step-Audio-EditX Edit**](docs/speech-nodes.md#step-audio-editx-edit) | `BCVStepAudioEdit` | `BCVideoNodes/Audio` |
+| [**CoInteract Apply**](docs/cointeract.md#cointeract-apply) | `BCVCoInteractApply` | `BCVideoNodes/Wan/Audio` |
+| [**Product Pad Image**](docs/cointeract.md#product-pad-image) | `BCVProductPadImage` | `BCVideoNodes/Wan/Audio` |
+| [**CoInteract Conditioning**](docs/cointeract.md#cointeract-conditioning) | `BCVCoInteractConditioning` | `BCVideoNodes/Wan/Audio` |
+| [**CoInteract Long Video Sampler**](docs/cointeract.md#cointeract-long-video-sampler) | `BCVCoInteractLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
+| [**HuMo Conditioning**](docs/humo.md#humo-conditioning) | `BCVHuMoConditioning` | `BCVideoNodes/Wan/Audio` |
 
 ## Install
 
@@ -153,6 +158,11 @@ connected.
 
 - [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan S2V Model Loader, Wan Segment Planner, Wan
   Audio Conditioning, Wan S2V Long Video Sampler; the timing, the model patches and the presets.
+- [CoInteract](docs/cointeract.md): CoInteract Apply, Product Pad Image, CoInteract Conditioning,
+  CoInteract Long Video Sampler: a person handling a product while speaking, on Wan 2.2 S2V at 25
+  fps.
+- [HuMo](docs/humo.md): HuMo Conditioning, core's HuMo (Wan 2.1 based) with several reference
+  images and the whisper audio on the clip's clock.
 
 ### Reference
 
@@ -239,6 +249,9 @@ The model weights keep their own licences:
 | LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | not stated on Hugging Face (the code is Apache-2.0): confirm with StepFun before commercial use |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
+| CoInteract (on Wan 2.2 S2V 14B) | `georgexin/cointeract` `checkpoint.safetensors`, `checkpoint_pose.safetensors` | Apache-2.0 (model card) |
+| wav2vec2 XLSR-53 zh-cn (CoInteract's audio encoder) | `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted | Apache-2.0 |
+| HuMo 17B | `bytedance-research/HuMo` (Comfy-Org/HuMo_ComfyUI's repack) | Apache-2.0 |
 
 The optional audio engines are the user's installs, not part of this package:
 silero-vad and pyloudnorm are MIT.
@@ -259,6 +272,14 @@ repository holds no licence file. Stand-In Preprocess uses neither the official
 preprocessors' face models (insightface antelopev2 and BiSeNet: research-only
 terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
 background from the mask it is given.
+
+The CoInteract checkpoint and its audio encoder are fetched by hand
+([CoInteract](docs/cointeract.md#models)). The Hugging Face repository of the
+checkpoint holds no licence file; its card and the code repository state
+Apache-2.0. The zh-cn audio encoder was fine-tuned on data that includes
+ST-CMDS, whose page gives CC BY-NC-ND 4.0; whether that binds the weights is a
+legal question no licence file answers. HuMo is used through core ComfyUI's
+own HuMo model; whisper-large-v3 (its audio encoder) is listed above.
 
 The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose

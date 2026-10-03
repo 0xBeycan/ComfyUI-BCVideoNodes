@@ -15,6 +15,8 @@ Wiring: AV Clock -> Wan Segment Planner (with the speech) -> Wan S2V Long Video 
 model, the prompts, the VAE, core's Load Audio Encoder and the speech) -> Frame Interpolate ->
 Save Video (`fps` from AV Clock's `out_fps`, the speech as its audio). Wan Audio Conditioning is
 the sampler's conditioning as a node of its own, for sampling a chunk with core's samplers.
+[CoInteract](cointeract.md) (a person and a product, on this S2V model at 25 fps) and
+[HuMo](humo.md) (Wan 2.1 based) have pages of their own.
 
 ## Timing
 

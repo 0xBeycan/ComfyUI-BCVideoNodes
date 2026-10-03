@@ -1,7 +1,9 @@
 """The one resize of the video nodes: a frame fitted to a target size, by cropping (cut to the
 target's aspect, centred, then resized: a cover) or by padding (resized to fit inside, centred
-between black bars: a contain), with one of the methods of comfy.utils.common_upscale; or cut
-(the centred region of the target size, no resampling: Load Video's resolution source).
+between black bars: a contain; or between bars of another value, the frame a given fraction of
+the contain size), with one of the methods of comfy.utils.common_upscale; or cut (the centred
+region of the target size, no resampling: Load Video's resolution source); or stretched (resized
+to the target size, its aspect not kept: the CoInteract person image).
 
 A frame is [H, W] or [H, W, C], either uint8 pixels (numpy; what a decoder gives) or a float
 tensor in [0, 1] (an IMAGE frame). It is written into `out`, a float tensor of the target size,
@@ -15,8 +17,10 @@ import torch
 
 CROP, PAD = "crop", "pad"
 FITS = [CROP, PAD]
-# not one of Conform Video's fits: the centred region of the target size, no resampling
+# not one of Conform Video's fits: the centred region of the target size, no resampling; the frame
+# resized to the target size whatever its aspect
 CUT = "cut"
+STRETCH = "stretch"
 LANCZOS = "lanczos"
 # comfy.utils.common_upscale's methods; lanczos is PIL's, the others torch's interpolate and bislerp
 METHODS = [LANCZOS, "bicubic", "bilinear", "area", "nearest-exact", "bislerp"]
@@ -47,34 +51,37 @@ def center_crop(width, height, new_width, new_height):
     return x, y
 
 
-def contain_box(width, height, target_width, target_height):
+def contain_box(width, height, target_width, target_height, scale=1.0):
     """(x, y, w, h): where a `width` x `height` frame, resized to fit inside the target with its
-    own aspect, sits centred in it."""
-    ratio = min(target_width / width, target_height / height)
+    own aspect (times `scale`: 1 / 1.25 for CoInteract's product image), sits centred in it."""
+    ratio = min(target_width / width, target_height / height) * scale
     w, h = round(width * ratio), round(height * ratio)
     return (target_width - w) // 2, (target_height - h) // 2, w, h
 
 
-def fit(frame, out, how=CROP, method=LANCZOS):
-    """Writes `frame` fitted to `out`'s size into `out`: `how` is CROP, PAD (black bars) or CUT
-    (`out` no larger than the frame; `method` unused), `method` one of METHODS."""
+def fit(frame, out, how=CROP, method=LANCZOS, scale=1.0, fill=0.0):
+    """Writes `frame` fitted to `out`'s size into `out`: `how` is CROP, PAD, CUT (`out` no larger
+    than the frame; `method` unused) or STRETCH, `method` one of METHODS. PAD only: the frame at
+    `scale` times the contain size (contain_box), the bars `fill` (0: black, 1: white)."""
     height, width = frame.shape[:2]
     target_height, target_width = out.shape[:2]
     if how == CROP:
         x, y, w, h = crop_box(width, height, target_width, target_height)
         _resize(frame[y:y + h, x:x + w], out, method)
     elif how == PAD:
-        x, y, w, h = contain_box(width, height, target_width, target_height)
-        out[:y].zero_()
-        out[y + h:].zero_()
-        out[y:y + h, :x].zero_()
-        out[y:y + h, x + w:].zero_()
+        x, y, w, h = contain_box(width, height, target_width, target_height, scale)
+        out[:y].fill_(fill)
+        out[y + h:].fill_(fill)
+        out[y:y + h, :x].fill_(fill)
+        out[y:y + h, x + w:].fill_(fill)
         _resize(frame, out[y:y + h, x:x + w], method)
     elif how == CUT:
         x, y = (width - target_width) // 2, (height - target_height) // 2
         store(frame[y:y + target_height, x:x + target_width], out)
+    elif how == STRETCH:
+        _resize(frame, out, method)
     else:
-        raise ValueError(f"fit {how!r} is not one of {', '.join([*FITS, CUT])}.")
+        raise ValueError(f"fit {how!r} is not one of {', '.join([*FITS, CUT, STRETCH])}.")
 
 
 def _resize(frame, out, method):

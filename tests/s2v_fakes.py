@@ -85,12 +85,12 @@ def wav2vec_frames(samples):
 
 class TimeEncoder:
     """A stand-in for core's audio encoder (encode_audio(waveform, sample_rate)) with wav2vec2's frame
-    count, whose features are a ramp that core's 50 -> 30 Hz linear interpolation turns into each 30
-    Hz feature's own index: a bucket's value is the feature index it picked. `layers` x `dim` wide;
-    it records the waveforms it was handed."""
+    count, whose features are a ramp that core's 50 Hz -> `feature_rate` (30: core's grid; 25:
+    CoInteract's) linear interpolation turns into each feature's own index: a bucket's value is the
+    feature index it picked. `layers` x `dim` wide; it records the waveforms it was handed."""
 
-    def __init__(self, layers=2, dim=3):
-        self.layers, self.dim = layers, dim
+    def __init__(self, layers=2, dim=3, feature_rate=30):
+        self.layers, self.dim, self.feature_rate = layers, dim, feature_rate
         self.waveforms = []
 
     def encode_audio(self, waveform, sample_rate):
@@ -99,7 +99,7 @@ class TimeEncoder:
         assert sample_rate == 16000
         self.waveforms.append(waveform)
         frames = wav2vec_frames(waveform.shape[-1])
-        grid = int(frames / 50.0 * 30)
+        grid = int(frames / 50.0 * self.feature_rate)
         ramp = torch.arange(frames, dtype=torch.float64) * (grid - 1) / (frames - 1)
         layer = ramp.float()[None, :, None].expand(1, frames, self.dim)
         return {"encoded_audio_all_layers": tuple(layer + 1000 * k for k in range(self.layers))}
