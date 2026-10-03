@@ -9,6 +9,9 @@ from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2Pr
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
 from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
 from .nodes.av import BCVAVClock
+from .nodes.wan import BCVWanImageToVideo, BCVWanLongVideoSampler, BCVWanSVIProConditioning
+from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
+from .nodes.color import BCVSegmentColorMatch
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -35,6 +38,12 @@ NODE_CLASS_MAPPINGS = {
     "BCVSaveVideo": BCVSaveVideo,
     "BCVVideoComparer": BCVVideoComparer,
     "BCVAVClock": BCVAVClock,
+    "BCVWanImageToVideo": BCVWanImageToVideo,
+    "BCVWanSVIProConditioning": BCVWanSVIProConditioning,
+    "BCVWanLongVideoSampler": BCVWanLongVideoSampler,
+    "BCVFrameInterpolate": BCVFrameInterpolate,
+    "BCVFrameResample": BCVFrameResample,
+    "BCVSegmentColorMatch": BCVSegmentColorMatch,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -60,6 +69,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVSaveVideo": "Save Video",
     "BCVVideoComparer": "Video Comparer",
     "BCVAVClock": "AV Clock",
+    "BCVWanImageToVideo": "Wan Image To Video",
+    "BCVWanSVIProConditioning": "Wan SVI Pro Conditioning",
+    "BCVWanLongVideoSampler": "Wan Long Video Sampler",
+    "BCVFrameInterpolate": "Frame Interpolate",
+    "BCVFrameResample": "Frame Resample",
+    "BCVSegmentColorMatch": "Segment Color Match",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt
