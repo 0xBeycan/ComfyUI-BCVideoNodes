@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all fifty-three nodes, both without
+`tests/test_package.py` the node contract of all fifty-four nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -75,3 +75,9 @@ interleaving, q/k/v layouts, the divided attention and the MotionFormer forward,
 unmodulated final layer), small random-weight models, the Euler flow sampler and the transformers
 encoders on tiny synthetic checkpoints; LTX Foley's guidance as core's nodes compose it against
 ComfyUI-LTXVideo's MultimodalGuider sum. No real weights; no model runs.
+Step-Audio-EditX Edit's tests (`tests/models/test_step_audio_editx.py`,
+`tests/pipelines/test_speech_edit.py`, `tests/nodes/test_speech_edit_node.py`) run the real worker
+script in a real subprocess, under the test's own Python, on a fake Step-Audio-EditX checkout
+(`tests/step_audio_editx_fakes.py`: its `tts.py`, `tokenizer.py` and `model_loader.py` with the
+official signatures): the protocol, the pipes, the timeouts, the restarts, the crash and hang paths
+and the full clear are the real ones; the timeline rebuild is stated by hand.

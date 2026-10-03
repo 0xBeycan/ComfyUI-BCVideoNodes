@@ -58,6 +58,8 @@ HEAVY = [
     "cosyvoice", "matcha", "hyperpyyaml", "g2pw", "whisper", "onnxruntime",
     # the voice nodes' optional engines (RVC retrieval, pitch, separation, index clustering)
     "faiss", "pyworld", "parselmouth", "demucs", "sklearn",
+    # Step-Audio-EditX's, never imported in ComfyUI's process: it runs in a worker of its own venv
+    "vllm",
 ]
 NODE_KEYS = [
     "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVPoseDetection", "BCVPoseConfig",
@@ -75,6 +77,7 @@ NODE_KEYS = [
     "BCVStandInPreprocess", "BCVStandInApply", "BCVPromptRelay",
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech",
     "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley",
+    "BCVStepAudioEdit",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -240,6 +243,11 @@ CHECK3_MODULES = [
     "models.hunyuan_foley.loader",
     "models.ltx_foley",
     "models.ltx_foley.adapter",
+    "models.step_audio_editx",
+    "models.step_audio_editx.worker",
+    "models.step_audio_editx.session",
+    "models.step_audio_editx.engine",
+    "pipelines.speech_edit",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).
@@ -256,7 +264,8 @@ ALLOWED = {
 # libs.bbox, the offline draw-rule evaluation the draw rule; the AV contract (types, timing, audio
 # helpers: core's resampler is imported inside the function), the QA's error rates and the script parser are
 # ComfyUI-free; so are the voice types, the mel banks and the vendored voice networks (an offline
-# conversion script can build them).
+# conversion script can build them); the Step-Audio-EditX worker runs under another Python, without
+# ComfyUI.
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -284,6 +293,7 @@ CHECK4_MODULES = [
     "models.rvc.convert",
     "models.rvc.training",
     "models.mel_roformer.net",
+    "models.step_audio_editx.worker",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")
 

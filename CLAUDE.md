@@ -22,10 +22,11 @@ audio-driven Wan (S2V) nodes (keys 38 to 41): Wan S2V Model Loader, Wan Audio Co
 Segment Planner and Wan S2V Long Video Sampler, and Stand-In Preprocess, Stand-In Apply and Prompt
 Relay (`BCVStandInPreprocess`, `BCVStandInApply`, `BCVPromptRelay`, keys 42 to 44), and the voice
 conversion and separation nodes (`nodes/voice.py`, keys 45 to 50): RVC Loader, RVC Convert, RVC
-Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech, and the video-to-audio nodes
-(`nodes/v2a.py`, keys 51 to 53): HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley. The AV
-nodes are pre-release: their keys, display names and widgets are provisional until the owner confirms
-them.
+Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech, the video-to-audio nodes
+(`nodes/v2a.py`, keys 51 to 53): HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and
+Step-Audio-EditX Edit (`BCVStepAudioEdit`, key 54), the speech's edit pass before it is locked, run
+by a worker in Step-Audio-EditX's own venv. The AV nodes are pre-release: their keys, display names
+and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -48,7 +49,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 54 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -70,7 +71,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      Planner, Wan S2V Long Video Sampler),
                      stand_in (Stand-In Preprocess, Stand-In Apply), prompt_relay (Prompt Relay),
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
-                     v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type)
+                     v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
+                     speech_edit (Step-Audio-EditX Edit)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
                      and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
@@ -92,7 +94,9 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      corpus, per-language held-out split), rvc_train (dataset prep, index, training),
                      separation (speech and background stems, the overlap-add),
                      v2a (video to audio: the configs, the windows and their equal-power crossfade, the
-                     frames each model reads, the mouth mask, the HunyuanVideo-Foley and LTX Foley flows)
+                     frames each model reads, the mouth mask, the HunyuanVideo-Foley and LTX Foley flows),
+                     speech_edit (Step-Audio-EditX Edit: StepAudioEditConfig, the lines it selects, a
+                     paralinguistic edit's texts, the timeline rebuilt around the edited lines)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights, their models under ComfyUI's
@@ -120,7 +124,12 @@ models/              __init__ (imports the model packages in registration order)
                      licence; features: rates and the encoders' frame preprocessing; wrapper: the five models
                      as EngineModels, the Euler flow sampler; loader: models/foley, unload) and ltx_foley/
                      (adapter: the Foley V2A recipe on core's LTXV nodes), not registered: pipelines/v2a.py
-                     imports them
+                     imports them;
+                     step_audio_editx/ (worker: the script the Step-Audio-EditX venv's Python runs, its
+                     JSON-line protocol, the WAV reader and writer both processes use; session: the worker
+                     process seen from ComfyUI, its pipes, timeouts and shutdown; engine: the edit types,
+                     the worker settings, the kept worker, edit, unload; not registered: the speech_edit
+                     pipeline imports it)
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -391,9 +400,15 @@ pack adds after that still turns the saving off for that prompt, with a console 
   dependencies come with ComfyUI; the TTS engines through `models/common/engine.missing_engine`)
   and never breaks the pack's import. Their tests put fake modules into `sys.modules`, never
   `importorskip`.
+- Step-Audio-EditX is never imported into ComfyUI's process: its dependencies cannot share ComfyUI's
+  environment, so `models/step_audio_editx/worker.py` runs under the Python of its own venv, with
+  its checkout on that process's own path (ComfyUI's `sys.path` is never touched), started without
+  PYTHONPATH. The worker is standard library only at module level; the pack imports it only for its
+  WAV reader and writer. `vllm` is in the gate's `HEAVY`. Its tests run the real worker in a
+  subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 53 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 54 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -462,7 +477,10 @@ pack adds after that still turns the saving off for that prompt, with a console 
   has `make_voice(settings, reference)`, `language(voice, lang)` (raises when the voice cannot
   speak `lang`; the router asks it for every line before speaking any) and `speak(voice, text,
   lang, style, seed)` -> (1-D float32 samples, rate). The speech is never edited: a line is generated whole, then only resampled and
-  laid end to end with silence.
+  laid end to end with silence. The one deliberate edit is Step-Audio-EditX Edit, before a video is
+  generated on the speech (after that the stem must not change): it re-synthesises the selected
+  lines and rebuilds the timeline around them (everything else kept sample for sample, later lines
+  moved; every line keeps its line_id, speaker, lang and text, its start_s and end_s sample-exact).
 - The S2V audio gate (speaker masks times the inject scale, [batch, latents, token rows, token
   columns]) travels as the model cond `bcv_audio_gate` in a conditioning's `model_conds`, which
   core hands to the model as it is; `models/wan_s2v/patches.py` (`GATE`) takes it off the model
@@ -517,8 +535,9 @@ pack adds after that still turns the saving off for that prompt, with a console 
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
   holds), of `models/sam3_1_multiplex/loader.py`, of `models/silero_vad/vad.py`, of
   `models/asr/loader.py` (every ASR engine built), of `models/common/engine.py` (the TTS
-  engines' models) and of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models). A
-  loader that keeps a model between runs gets an `unload()` and is called from it.
+  engines' models), of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models) and of
+  `models/step_audio_editx/engine.py` (the Step-Audio-EditX worker, stopped; its weight files'
+  bytes). A loader that keeps a model between runs gets an `unload()` and is called from it.
 
 ## Closed decisions
 
@@ -583,4 +602,7 @@ in the Load Video, Save Video and Video Comparer previews).
   notice the licence's Section 3(d) requires and quotes the model licences' conditions (the
   HunyuanVideo-Foley territory and MAU terms, LTX-2.x's revenue threshold, the Foley LoRA's
   FoleyBench portion); a model with conditions of its own adds its section there.
+- Step-Audio-EditX's code (Apache-2.0) is not vendored: the user clones it and builds its
+  venv; `models/step_audio_editx/worker.py` is our own code calling its API. Its weights' licence
+  is not stated on Hugging Face: the owner confirms it with StepFun before commercial use.
 - The model weights keep their own licences, listed in the README.

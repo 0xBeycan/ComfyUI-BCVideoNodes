@@ -13,12 +13,15 @@ Chatterbox Voice ─ voice ─┤
 Qwen3-TTS Voice ─ voice ──┼─ Speech Router ─ speech (BCV_SPEECH), audio (AUDIO)
 VoxCPM2 Voice ─ voice ────┤
 BreezyVoice Voice ─ voice ┘
+
+Speech Router ─ speech ─ Step-Audio-EditX Edit (optional) ─ speech, audio
 ```
 
 The speech is never edited: a line is generated whole (never split at
 punctuation), never time-stretched, never normalised; the lines are only
 resampled to the master rate and laid end to end with digital silence
-between them.
+between them. Step-Audio-EditX Edit is the one deliberate edit pass, before
+the speech stem is locked (below).
 
 ## Script Parse
 
@@ -172,6 +175,112 @@ with the script's pauses; `start_s` and `end_s` are sample-exact at
 `sample_rate`. The speech's `lang` is the language the line was spoken in (the
 voice's `language` when it has one).
 
+## Step-Audio-EditX Edit
+
+- in: `speech` (BCV_SPEECH)
+- widgets, the edit: `lines` `all`, `edit` `emotion: happy`, `target_text`
+  (multiline, empty), `iterations` 1
+- widgets, the worker: `repo_dir`, `python`, `model_dir`, `tokenizer_dir`
+  (empty: the defaults below), `gpu_memory_utilization` 0.5, `max_model_len`
+  3072, `enforce_eager` off, `cosyvoice_dtype` bfloat16,
+  `cosyvoice_cuda_graph` on (tts_infer.py's defaults), `keep_loaded` off,
+  `timeout_s` 600
+- out: `speech` (BCV_SPEECH), `audio` (its AUDIO)
+
+Step-Audio-EditX (StepFun; Mandarin, English, Sichuanese, Cantonese,
+Japanese, Korean) re-synthesises a line from its own audio and its words.
+`edit` is one list of `type: info` entries (`emotion: happy`, `style: whisper`,
+`speed: faster`) and the three types that take no info, so a type and an info
+that do not go together cannot be picked:
+
+| `edit` | what it does |
+|--------|--------------|
+| `emotion:` happy, angry, sad, humour, confusion, disgusted, empathy, embarrass, fear, surprised, excited, depressed, coldness, admiration, remove | more of that emotion (remove: none) |
+| `style:` serious, arrogant, child, older, girl, pure, sister, sweet, ethereal, whisper, gentle, recite, generous, act_coy, warm, shy, comfort, authority, chat, radio, soulful, story, vivid, program, news, advertising, roar, murmur, shout, deeply, loudly, remove, exaggerated | more of that speaking style |
+| `speed:` faster, slower, more faster, more slower | the pace |
+| `paralinguistic` | the non-verbal sounds `target_text` places: [Breathing] [Laughter] [Surprise-oh] [Confirmation-en] [Uhm] [Surprise-ah] [Surprise-wa] [Sigh] [Question-ei] [Dissatisfaction-hnn] |
+| `denoise` | the noise taken out |
+| `vad` | the silences inside the line taken out |
+
+- `lines`: `all`, or the line_ids to edit (`0, 2, 5`); the other lines are
+  kept as they are.
+- Each selected line's span of the speech (its channels averaged) is edited
+  with the line's own text as the audio's words (emotion, style, speed and
+  paralinguistic need it: a line without text, such as Speech Segments'
+  lines, raises), `iterations` times, each round on the previous round's
+  output, as the official app's EDIT button stacks its edits (the README:
+  whisper needs more than one round, the effect grows over about three).
+- `target_text`, paralinguistic only: each selected line's new text with
+  its tags, one per line, `line_id: text`
+  (`2: Great[Laughter], the weather is so nice today.`). The line keeps its
+  `text` (the tags are sounds, not words; Speech QA compares the words).
+- The result (24 kHz) is resampled to the speech's rate and the speech is
+  rebuilt: what precedes the first line, every pause and what follows the
+  last line are kept sample for sample, the other lines too; an edited line
+  takes its place in every channel, and the lines after it move by its
+  change in length. `start_s` and `end_s` stay sample-exact.
+- Edit before the video: the video is generated on the speech, so once it
+  is, the speech stem must not change. The node is an edit layer between the
+  Speech Router and the audio-video nodes.
+- The README advises under 30 s of audio per call (a longer line logs a
+  warning); a generation that reaches `max_model_len` (the line's audio
+  tokens and the edit's together; 3072 is about 30 s) raises instead of
+  coming out cut.
+
+### The worker
+
+Step-Audio-EditX needs Python 3.12 or later, transformers 4.57, vLLM 0.14
+(a release-candidate wheel), numpy 2.2.6 or later and its own torch: none of
+it can go into ComfyUI's environment. It runs in a worker process of its own,
+under the Python of a venv built for it, with its checkout first on that
+process's own path; ComfyUI's process imports none of it and its `sys.path`
+is never touched. The worker is started on the node's first run (ComfyUI first
+frees `gpu_memory_utilization` of the GPU, which vLLM checks is free), loads
+the model once, and is spoken to in JSON lines over its stdin and stdout;
+the clips go through WAV files in ComfyUI's temp folder. Its console output
+appears in ComfyUI's console.
+
+- `keep_loaded` off (the default): the worker is stopped when the node is
+  done, its VRAM given back, so the video model that runs next has it.
+  On: the worker and its model stay in VRAM between runs, so the next edit
+  starts at once (for editing the speech alone); ComfyUI does not see that
+  memory as a model it can evict, and ComfyUI-BCNodes' full clear stops the
+  worker.
+- Other worker settings stop the running worker and start another; a
+  worker that exited is started again on the next run, with its exit code
+  in the console.
+- `timeout_s`: how long the start and load, and each edit, may take; past it
+  the worker is stopped and the node raises, with the worker's last lines.
+- Memory (the README): about 12 to 15 GB with the defaults; about 6 to 8 GB
+  with the AWQ 4-bit model in `model_dir`, `gpu_memory_utilization` 0.1,
+  `enforce_eager` on, `cosyvoice_cuda_graph` off.
+
+Setup (Linux x86_64 with an NVIDIA GPU: the vLLM wheel the checkout pins is
+built for it). These commands are read from the official README and
+`pyproject.toml`; they have not been run here.
+
+```
+git clone https://github.com/stepfun-ai/Step-Audio-EditX /path/to/Step-Audio-EditX
+cd /path/to/Step-Audio-EditX
+git checkout a652e87052c109e26f616d60971376ff47a829d4   # the code the worker was written against
+uv sync --refresh                                       # makes .venv (Python 3.12+, its own torch and vLLM)
+
+git lfs install
+git clone https://huggingface.co/stepfun-ai/Step-Audio-EditX /path/to/ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX
+git clone https://huggingface.co/stepfun-ai/Step-Audio-Tokenizer /path/to/ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer
+# optional, the 4-bit model: git clone https://huggingface.co/stepfun-ai/Step-Audio-EditX-AWQ-4bit /path/to/weights
+```
+
+Then set `repo_dir` to the checkout; `python` empty takes its
+`.venv/bin/python`, and `model_dir` and `tokenizer_dir` empty take the two
+folders above (any other folder can be typed in). The node downloads nothing.
+
+Licence: Step-Audio-EditX's code is Apache-2.0 (it is not shipped with this
+package: the user clones it). Its weights' licence is not stated on Hugging
+Face (no licence field, no LICENSE file in the model repository): confirm it
+with StepFun before commercial use. Step-Audio-Tokenizer's model card says
+Apache-2.0.
+
 ## Installing the engines
 
 The engines are optional: the pack imports none of them until a voice node
@@ -203,6 +312,8 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-<model>` | the model, its tokenizer and `speech_tokenizer/` | `models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | `model.safetensors`, `audiovae.pth`, config and tokenizer | `models/tts/voxcpm2/openbmb--VoxCPM2/` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | Apache-2.0 |
+| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`) | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | not stated (code Apache-2.0) |
+| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
 
 Chatterbox's Chinese tokenizer fetches `Cangjie5_TC.json` itself on first use
 (into the Chatterbox folder). Silero VAD (Chatterbox's `reference_vad`) ships
