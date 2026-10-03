@@ -43,10 +43,11 @@ comfy.* is imported inside the functions that use it.
 import gc
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from ..libs import log
 from ..libs.av_timing import frames_to_cover
+from ..libs.config_widgets import number
 from ..libs.resize import LANCZOS, PAD, STRETCH, fit
 from ..libs.video import requantized
 from ..models.common.core_nodes import call_node
@@ -67,8 +68,8 @@ MOTION_GREY = 0.5
 @dataclass
 class CoInteractConfig:
     """The CoInteract conditioning widgets, the same on the conditioning node and the sampler."""
-    chunk_latents: int = field(default=20, metadata={"min": 1, "max": 21, "tooltip": "Target latents per chunk: 4 x this frames (20: the official 80 frames, 3.2 s at 25 fps). Each chunk's audio window is 4 x this + 1 buckets, started 4 x this apart. Above 21 core moves the reference's RoPE position off CoInteract's 30 / 31."})
-    audio_offset_frames: int = field(default=3, metadata={"min": -32, "max": 32, "step": 1, "tooltip": "Frame d is driven by the audio of frame d + this, at 25 fps. 3 (default): the official pairing (its audio encoder ends latent i at bucket 4i + 3, core's at 4i, with the chunk decoded behind the person latent). Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio."})
+    chunk_latents: int = number(20, 1, 21, 1, "Target latents per chunk: 4 x this frames (20: the official 80 frames, 3.2 s at 25 fps). Each chunk's audio window is 4 x this + 1 buckets, started 4 x this apart. Above 21 core moves the reference's RoPE position off CoInteract's 30 / 31.")
+    audio_offset_frames: int = number(3, -32, 32, 1, "Frame d is driven by the audio of frame d + this, at 25 fps. 3 (default): the official pairing (its audio encoder ends latent i at bucket 4i + 3, core's at 4i, with the chunk decoded behind the person latent). Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio.")
 
 
 # --- the images --------------------------------------------------------------------------------------

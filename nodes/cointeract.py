@@ -132,12 +132,9 @@ class BCVCoInteractConditioning:
 class BCVCoInteractLongVideoSampler:
     @classmethod
     def INPUT_TYPES(cls):
-        import comfy.samplers
+        from ..pipelines.sampling import sampler_choices
 
-        from ..libs.sigmas import WAN_BETA, WAN_DPMPP
-
-        samplers = list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP]
-        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [WAN_BETA]
+        samplers, schedulers = sampler_choices()
         required, optional = _conditioning_inputs()
         return {
             "required": {
