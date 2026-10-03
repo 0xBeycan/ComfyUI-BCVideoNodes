@@ -190,6 +190,25 @@ def test_the_cuda_graphs_runtime_is_rebuilt_once_some_of_its_weights_moved(fake)
     assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 2 and tts._loaded[key] is not first
 
 
+def test_an_evicted_cuda_graphs_runtime_is_dropped_at_once(fake):
+    # its CUDA graphs and static cache stay on the GPU outside the weights, which ComfyUI does not count
+    voice = tts.make_voice("qwen3_tts", config(runtime="cuda_graphs", model="1.7B-VoiceDesign", instruct="x"))
+    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs", "bfloat16", "sdpa")
+    first = tts._loaded[key]
+    first.patcher.detach(unpatch_all=True)  # ComfyUI evicts it for another model
+    assert key not in tts._loaded
+    speak(voice)
+    second = tts._loaded[key]
+    assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 2 and second is not first
+    second.patcher.detach(unpatch_all=False)  # only let go of: the weights stay
+    first.patcher.detach(unpatch_all=True)  # an older model evicted later leaves the newer one
+    assert tts._loaded[key] is second
+    tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="x"))
+    transformers = ("qwen3_tts", "1.7B-VoiceDesign", "transformers", "bfloat16", "sdpa")
+    tts._loaded[transformers].patcher.detach(unpatch_all=True)
+    assert transformers in tts._loaded  # nothing of its own on the device: ComfyUI brings it back
+
+
 def test_the_transformers_runtime_is_not_rebuilt_when_its_weights_move(fake):
     import torch
 

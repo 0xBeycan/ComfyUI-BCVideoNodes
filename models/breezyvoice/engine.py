@@ -10,6 +10,12 @@ frontend.py; the frontend, the model and their files are the repository's own.
 What runs, as its single_inference.py runs it: the model built from cosyvoice.yaml (hyperpyyaml)
 with llm.pt, flow.pt and hift.pt; the reference at 16 kHz with its transcript, both texts normalised
 and (`bopomofo` rare) annotated; CosyVoiceFrontEnd.frontend_zero_shot and CosyVoiceModel.inference.
+The script calls frontend_zero_shot for every piece of text; here the voice node calls it once, for
+the reference's model inputs (its transcript's tokens, mel features, speech tokens and speaker
+embedding: the same for every line), and a line adds its own text tokens (the frontend's
+_extract_text_token, what frontend_zero_shot runs on it). The frontend builds its speech tokenizer
+(speech_tokenizer_v1.onnx, 522 MB) on the GPU, outside ComfyUI's model management, where it would
+stay while Wan samples: the engine replaces it with a CPU session, which runs once per voice.
 One departure: the script splits the text at sentence ends and speaks each piece apart; a line is
 spoken whole here (the speech is never split), so a line is one inference call.
 """
@@ -44,6 +50,7 @@ def _imports():
     `cosyvoice` is missing or is not BreezyVoice's."""
     try:
         import cosyvoice
+        import onnxruntime
         from cosyvoice.cli.frontend import CosyVoiceFrontEnd
         from cosyvoice.cli.model import CosyVoiceModel
         from cosyvoice.utils import frontend_utils
@@ -55,7 +62,8 @@ def _imports():
         raise ImportError(f"The cosyvoice package Python imports ({root}) is not BreezyVoice's checkout (no "
                           f"utils/word_utils.py there); {INSTALL}.")
     return {"CosyVoiceFrontEnd": CosyVoiceFrontEnd, "CosyVoiceModel": CosyVoiceModel,
-            "frontend_utils": frontend_utils, "load_hyperpyyaml": load_hyperpyyaml, "root": root}
+            "frontend_utils": frontend_utils, "load_hyperpyyaml": load_hyperpyyaml, "onnxruntime": onnxruntime,
+            "root": root}
 
 
 def _build():
@@ -64,10 +72,15 @@ def _build():
     engine.make_room(engine.files_bytes(folder, FILES))
     with open(os.path.join(folder, "cosyvoice.yaml"), encoding="utf-8") as f:
         configs = lib["load_hyperpyyaml"](f)
+    speech_tokenizer = os.path.join(folder, "speech_tokenizer_v1.onnx")
     frontend = lib["CosyVoiceFrontEnd"](configs["get_tokenizer"], configs["feat_extractor"], folder,
-                                        os.path.join(folder, "campplus.onnx"),
-                                        os.path.join(folder, "speech_tokenizer_v1.onnx"),
+                                        os.path.join(folder, "campplus.onnx"), speech_tokenizer,
                                         os.path.join(folder, "spk2info.pt"), False, configs["allowed_special"])
+    ort = lib["onnxruntime"]
+    options = ort.SessionOptions()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL  # as the frontend's; every thread
+    frontend.speech_tokenizer_session = ort.InferenceSession(speech_tokenizer, sess_options=options,
+                                                             providers=["CPUExecutionProvider"])
     model = lib["CosyVoiceModel"](configs["llm"], configs["flow"], configs["hift"])
     model.load(os.path.join(folder, "llm.pt"), os.path.join(folder, "flow.pt"), os.path.join(folder, "hift.pt"))
     return engine.EngineModel(MODEL, model, {"llm": model.llm, "flow": model.flow, "hift": model.hift},
@@ -102,8 +115,8 @@ class BreezyVoiceEngine:
     MODELS = (MODEL,)
 
     def make_voice(self, settings, reference):
-        """The voice of `settings` (pipelines/tts.BreezyVoiceVoiceConfig's fields): the reference at
-        16 kHz and its transcript as the frontend reads it, kept for every line."""
+        """The voice of `settings` (pipelines/tts.BreezyVoiceVoiceConfig's fields): the model inputs of the
+        reference at 16 kHz and of its transcript as the frontend reads it, kept for every line."""
         bopomofo, ref_text = settings["bopomofo"], settings["reference_text"].strip()
         if bopomofo not in BOPOMOFO:
             raise ValueError(f"unknown bopomofo {bopomofo!r}; expected one of {', '.join(BOPOMOFO)}.")
@@ -117,7 +130,8 @@ class BreezyVoiceEngine:
                              f"is {rate} Hz.")
         speech = resample_samples(torch.from_numpy(samples), rate, PROMPT_RATE)[None]
         loaded, _ = _model()
-        prompt = {"speech_16k": speech, "text": _text(loaded, ref_text, bopomofo)}
+        prompt = loaded.extras["frontend"].frontend_zero_shot("", _text(loaded, ref_text, bopomofo), speech)
+        del prompt["text"], prompt["text_len"]  # a line's own
         return {"engine": ENGINE, "model": MODEL, "load": {}, "lang": "", "params": {"bopomofo": bopomofo},
                 "seed": settings["seed"], "prompt": prompt}
 
@@ -135,9 +149,7 @@ class BreezyVoiceEngine:
         if style:
             log.warning(f"BreezyVoice takes no style; the line's style {style!r} is not used")
         loaded, model = _model()
-        prompt = voice["prompt"]
-        text = _text(loaded, text, voice["params"]["bopomofo"])
+        tokens, length = loaded.extras["frontend"]._extract_text_token(_text(loaded, text, voice["params"]["bopomofo"]))
         engine.seed_everything(seed)
-        inputs = loaded.extras["frontend"].frontend_zero_shot(text, prompt["text"], prompt["speech_16k"])
-        speech = model.inference(**inputs)["tts_speech"]
+        speech = model.inference(text=tokens, text_len=length, **voice["prompt"])["tts_speech"]
         return engine.output_samples(speech), loaded.extras["sample_rate"]

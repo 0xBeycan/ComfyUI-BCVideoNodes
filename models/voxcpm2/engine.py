@@ -15,8 +15,14 @@ line (generate_with_prompt_cache). The text is cleaned as VoxCPM.generate cleans
 and runs of white space become one space, and the package's text normaliser runs when `normalize`
 is on. The released package (INSTALL) takes no seed: the generators are seeded before each line, as
 for the other engines, and a retried line draws on from there.
+
+The model's two static KV caches (8192 tokens each, about 300 MB in bfloat16) are plain tensors,
+which neither ComfyUI nor Module.to moves: when ComfyUI evicts the model their memory is freed with
+the weights, and they are allocated again when it is loaded back (every generate refills them).
 """
 import re
+
+import torch
 
 from ...libs import log
 from ...libs.optional import missing_package
@@ -49,12 +55,30 @@ def _build(load):
     # warning and runs uncompiled); ComfyUI's CUDA device is always the current one, which "cuda" names
     name = "cuda" if device.type == "cuda" else str(device)
     vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"], device=name)
-    return engine.EngineModel(f"VoxCPM2 (optimize {load['optimize']})", vox, {"model": vox.tts_model})
+    loaded = engine.EngineModel(f"VoxCPM2 (optimize {load['optimize']})", vox, {"model": vox.tts_model})
+    model = vox.tts_model
+    loaded.on_evict(lambda: _free_kv_caches(model))
+    return loaded
+
+
+def _kv_caches(model):
+    """The model's static KV caches (minicpm4 StaticKVCache, the tensor in its `kv_cache`)."""
+    return model.base_lm.kv_cache, model.residual_lm.kv_cache
+
+
+def _free_kv_caches(model):
+    """Frees the caches' memory (ComfyUI evicted the model), keeping their shape and dtype (meta)."""
+    for cache in _kv_caches(model):
+        cache.kv_cache = cache.kv_cache.to("meta")
 
 
 def _model(load):
     loaded = engine.loaded(_key(load), f"VoxCPM2 (optimize {load['optimize']})", lambda: _build(load))
-    return loaded, loaded.load()
+    vox = loaded.load()
+    for cache in _kv_caches(vox.tts_model):
+        if cache.kv_cache.is_meta:
+            cache.kv_cache = torch.zeros_like(cache.kv_cache, device=vox.tts_model.device)
+    return loaded, vox
 
 
 def clean_text(text):

@@ -53,6 +53,23 @@ def test_retry_badcase_max_times_counts_attempts_from_one():
     assert options["min"] == 1 and options["default"] == 3
 
 
+def test_the_kv_caches_leave_the_device_with_the_weights(fake):
+    # minicpm4's StaticKVCache is a plain tensor: neither ComfyUI nor Module.to moves it, so an evicted model kept
+    # about 300 MB on the GPU that ComfyUI does not count
+    voice = tts.make_voice("voxcpm2", config(mode="design", control="calm"))
+    loaded = tts._loaded[("voxcpm2", "VoxCPM2", True)]
+    model = loaded.runtime.tts_model
+    caches = (model.base_lm.kv_cache, model.residual_lm.kv_cache)
+    shapes = [c.kv_cache.shape for c in caches]
+    loaded.patcher.detach(unpatch_all=True)  # ComfyUI evicts it for another model
+    assert all(c.kv_cache.is_meta for c in caches)
+    speak(voice)  # loaded back: the caches with it, empty (every generate refills them)
+    assert [c.kv_cache.shape for c in caches] == shapes and not any(c.kv_cache.is_meta for c in caches)
+    assert all(c.kv_cache.dtype == torch.bfloat16 and not c.kv_cache.any() for c in caches)
+    loaded.patcher.detach(unpatch_all=False)  # only let go of: the weights stay, so do the caches
+    assert not any(c.kv_cache.is_meta for c in caches)
+
+
 def test_design_writes_the_description_before_each_line(fake):
     voice = tts.make_voice("voxcpm2", config(mode="design", control="a young woman, gentle voice"))
     samples, rate = speak(voice, "Hello,\n  welcome   here.", style="cheerful")

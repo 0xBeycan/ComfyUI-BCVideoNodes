@@ -12,9 +12,10 @@ faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-grap
   line that reaches it raises instead of coming out cut. The faster runtime also stops, silently,
   where its static cache ends (its max_seq_len, 2048 tokens with the prompt); a line that reaches
   that end raises too.
-- The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on;
-  once ComfyUI has moved any of them (evicted the model, or some of its modules, smallest first, for
-  another model) the runtime is built again.
+- The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on.
+  A model ComfyUI evicts is dropped at once, with its graphs and its static cache, which ComfyUI
+  neither counts nor moves; one ComfyUI evicted in part (some modules, smallest first, moved out
+  and back) is found at its next line by the weights' addresses. Either is built again.
 """
 import itertools
 import math
@@ -101,6 +102,8 @@ def _build(model, load):
     loaded = engine.EngineModel(_label(model, load), runtime,
                                 {"talker": talker, "codec": talker.speech_tokenizer.model}, qwen=qwen)
     loaded.extras["placed"] = _placed(loaded)
+    if load["runtime"] == CUDA_GRAPHS:
+        engine.drop_when_evicted(_key(model, load), loaded)
     return loaded
 
 

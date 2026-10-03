@@ -11,13 +11,16 @@ vad.py).
 - A loaded model is an EngineModel: the library's object (`runtime`) and the nn.Modules holding its
   weights, under one ModelPatcher, so ComfyUI's model management loads them to the GPU (load) and
   evicts them when another model, Wan, needs the room, as it does any model. A TTS engine builds its
-  model straight on the compute device after make_room has freed what the files take.
+  model straight on the compute device after make_room has freed what the files take. What a
+  runtime keeps on the device besides its weights (static caches, CUDA graphs) is neither counted
+  nor moved by ComfyUI: the engine frees it when ComfyUI evicts the model (on_evict).
 - What the engines build is kept in one cache with a slot per key (engine, model, load options), so a
   graph that alternates two models never reloads either; every kept object names what it holds
   (held(): {name: bytes of its weights}), and the full clear drops them all (unload).
 """
 import os
 import random
+import weakref
 from contextlib import contextmanager
 
 import numpy as np
@@ -130,6 +133,18 @@ class EngineModel:
     def held(self):
         return {self.label: module_bytes(self.weights)}
 
+    def on_evict(self, callback):
+        """Calls `callback()` each time ComfyUI evicts this model: moves all of its weights off the compute
+        device for another model (a partial eviction, a few modules moved out, calls nothing). For the
+        device memory a runtime keeps outside its weights, which ComfyUI neither counts nor moves."""
+        from comfy.patcher_extension import CallbacksMP
+
+        def detached(patcher, unpatch_all):
+            if unpatch_all:  # False: the patcher is only let go of, its weights stay where they are
+                callback()
+
+        self.patcher.add_callback(CallbacksMP.ON_DETACH, detached)
+
 
 def managed(label, model):
     """The nn.Module `model` (a transformers model, a native net) under ComfyUI's model management as
@@ -150,6 +165,18 @@ def loaded(key, label, build):
 def drop(key):
     """Forgets the model kept under `key` (the next `loaded` builds it again)."""
     _loaded.pop(key, None)
+
+
+def drop_when_evicted(key, kept):
+    """Forgets `kept`, the EngineModel kept under `key`, as soon as ComfyUI evicts it, with all it holds:
+    for a runtime that cannot follow its weights (the next `loaded` builds it again)."""
+    ref = weakref.ref(kept)  # the patcher's callback must not keep the model alive
+
+    def evicted():
+        if key in _loaded and _loaded[key] is ref():  # not a newer model kept under the same key
+            del _loaded[key]
+
+    kept.on_evict(evicted)
 
 
 def unload():

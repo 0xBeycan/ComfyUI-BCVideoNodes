@@ -66,7 +66,11 @@ voice clone prompt, VoxCPM2's prompt cache), so every line reuses it.
   use it.
 
 The models go through ComfyUI's model management: loading Wan evicts them
-like any other model, and they come back on their next line. They stay
+like any other model, and they come back on their next line. What an engine
+keeps on the GPU besides its weights leaves with them: VoxCPM2's KV caches are
+freed and allocated again, Qwen3-TTS's `cuda_graphs` runtime is dropped (with
+its graphs and static cache) and built again, and BreezyVoice's speech
+tokenizer runs on the CPU (once per voice). They stay
 loaded between runs, one slot per model and load setting, so a graph with
 two engines never reloads either; ComfyUI-BCNodes' full clear drops them.
 Their weights are downloaded from the engines' official Hugging Face
@@ -113,8 +117,8 @@ Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz.
   (with an optional `instruct`, 1.7B only). Base takes no instruction.
 - `runtime`: `transformers` (qwen_tts's generate) or `cuda_graphs`
   (faster-qwen3-tts: the same model with CUDA-graph decoding; CUDA only; it
-  is built again after ComfyUI has moved its weights, since its graphs hold
-  their addresses)
+  is built again after ComfyUI has moved any of its weights, since its graphs
+  hold their addresses)
 - `dtype` bfloat16, `attention` sdpa
 - `temperature` 0.9, `top_k` 50, `top_p` 1.0, `repetition_penalty` 1.05: the
   models' generation_config
