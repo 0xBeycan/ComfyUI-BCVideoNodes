@@ -622,6 +622,11 @@ in the Load Video, Save Video and Video Comparer previews).
   `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
   The Mel-Band-RoFormer from ZFTurbo/Music-Source-Separation-Training (84b1eac0) is MIT
   (`models/mel_roformer/LICENSE`): `models/mel_roformer/net.py`. Each file says what was changed.
+- `models/wan_s2v/in_context.py` is derived from core ComfyUI's `comfy/ldm/wan/model.py`
+  `WanModel_S2V.forward_orig` (commit 79be670e) and is GPL-3.0, as ComfyUI is: its header names the
+  source, the licence and what was changed; `models/wan_s2v/LICENSE-comfyui` is the licence text.
+  Keeping the copy or replacing it with extension points (a DIFFUSION_MODEL wrapper and a dit
+  replace patch) is the owner's licence decision.
 - `models/hunyuan_foley/` is ported from Tencent HunyuanVideo-Foley and stays under the Tencent
   Hunyuan Community License (`models/hunyuan_foley/LICENSE`): every file's header names its source,
   the licence and what was changed (the licence's Section 3(b)); the parts taken from Synchformer

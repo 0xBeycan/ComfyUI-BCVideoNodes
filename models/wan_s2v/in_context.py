@@ -1,3 +1,11 @@
+# Derived from ComfyUI (https://github.com/Comfy-Org/ComfyUI, commit 79be670e2d9be63e238785af307369d2b9039ed1):
+# forward_with_context is comfy/ldm/wan/model.py WanModel_S2V.forward_orig written out, its block loop,
+# block patches, audio injector call, head and unpatchify ComfyUI's lines. ComfyUI is licensed under the
+# GNU General Public License v3.0 (GPL-3.0; LICENSE-comfyui in this directory), and so is this file. Changed
+# by ComfyUI-BCVideoNodes: Bernini's context latents embedded and joined to the token sequence after the
+# reference and motion tokens, their rope blocks joined to the video's, the timesteps laid out per token
+# (timestep_entries), the latents' channels checked against the trunk (check_embedded). The pack's other
+# files are MIT (LICENSE at the repository root) unless their own header says otherwise.
 """Bernini's in-context tokens in core's Wan S2V forward: BerniniConditioning's context latents (a
 source video, a reference video, reference images) joined to the S2V model's token sequence as core's
 WanModel joins them for a non-S2V model (comfy/ldm/wan/model.py WanModel._forward and forward_orig:
