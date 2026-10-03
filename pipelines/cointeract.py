@@ -18,12 +18,13 @@ diffsynth/models/wav2vec.py):
   latent (below), target latent i shows the chunk's frames 4i..4i+3, so the official pairing is
   core's with the window started 3 buckets later: audio_offset_frames 3 (latent 0's history,
   replicated audio before the window, differs);
-- the reference: the person image stretched to width x height (PIL resize) and the product image
-  (Product Pad Image: scaled to fit / 1.25, centred on black, then stretched to the size, a no-op
-  at the same size), each encoded as one frame, joined along time into one reference latent: core
-  keeps only the last of reference_latents (comfy/model_base.py WAN22_S2V.extra_conds), and its
-  RoPE puts a 2-frame reference at temporal positions 30 and 31, CoInteract's person and product
-  positions, for chunks up to 21 latents (t_start = max(30, latents + 9));
+- the reference: the person image stretched to width x height (PIL resize, its default bicubic) and
+  the product image (Product Pad Image: scaled to fit / 1.25, centred on black, then stretched to the
+  size the same way, a no-op at the same size), each encoded as one frame, joined along time into one
+  reference latent: core keeps only the last of reference_latents (comfy/model_base.py
+  WAN22_S2V.extra_conds), and its RoPE puts a 2-frame reference at temporal positions 30 and 31,
+  CoInteract's person and product positions, for chunks up to 21 latents (t_start = max(30, latents
+  + 9));
 - the motion: none for the first chunk (the official drops its motion tokens); for chunk r >= 1 the
   last 73 frames generated so far, encoded (19 latents: a fresh causal encode, the first latent one
   frame), core's FramePack input;
@@ -48,7 +49,7 @@ from dataclasses import dataclass
 from ..libs import log
 from ..libs.av_timing import frames_to_cover
 from ..libs.config_widgets import number
-from ..libs.resize import LANCZOS, PAD, STRETCH, fit
+from ..libs.resize import LANCZOS, PAD, PIL_BICUBIC, STRETCH, fit
 from ..libs.video import requantized
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import s2v_patched
@@ -76,17 +77,20 @@ class CoInteractConfig:
 
 def _images(images, width, height, how, scale=1.0, fill=0.0):
     """Every frame of `images` (an IMAGE) fitted to width x height by libs/resize.fit, float32 on the
-    CPU: `how` STRETCH (lanczos, PIL's antialiased filter), or PAD at `scale` with `fill` bars, lanczos
-    when the frame shrinks and bilinear when it grows (torchvision's resize of a PIL image, as the
-    official preprocessing runs it)."""
+    CPU: `how` STRETCH (PIL's default bicubic: the official Image.resize((width, height)) with no
+    filter), or PAD at `scale` with `fill` bars, lanczos when the frame shrinks and bilinear when it
+    grows (torchvision's resize of a PIL image, as the official preprocessing runs it)."""
     import torch
 
     out = torch.empty((images.shape[0], height, width, 3))
     for index in range(images.shape[0]):
         frame = requantized(images[index, :, :, :3])
-        method = LANCZOS
-        if how == PAD and min(width / frame.shape[1], height / frame.shape[0]) * scale >= 1:
+        if how == STRETCH:
+            method = PIL_BICUBIC
+        elif min(width / frame.shape[1], height / frame.shape[0]) * scale >= 1:
             method = "bilinear"
+        else:
+            method = LANCZOS
         fit(frame, out[index], how, method, scale=scale, fill=fill)
     return out
 
@@ -102,7 +106,8 @@ def product_pad(images, width, height, scale=PRODUCT_SCALE):
 
 def stretched(image, width, height):
     """The first frame of `image` resized to width x height whatever its aspect (the official person
-    image: PIL resize((width, height))), [1, height, width, 3]."""
+    image, and ProductImageEmbedder's product image: PIL resize((width, height)), its default
+    bicubic), [1, height, width, 3]."""
     return _images(image[:1], width, height, STRETCH)
 
 
