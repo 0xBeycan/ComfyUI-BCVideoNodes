@@ -2,7 +2,7 @@
 CosyVoice 1 (300M) adaptation with bopomofo control (`好[:ㄏㄠ3]`), 22.05 kHz out.
 
 BreezyVoice is no pip package: the engine runs the `cosyvoice` package of its repository checkout
-(pinned at COMMIT, made importable with a .pth file, docs/audio-nodes.md), because the model
+(pinned at COMMIT, made importable with a .pth file, docs/speech-nodes.md), because the model
 repository's cosyvoice.yaml builds its modules by their `cosyvoice.*` and `matcha.*` import paths.
 The ~70 lines of the repository's script that turn text into what the frontend reads are ported in
 frontend.py; the frontend, the model and their files are the repository's own.
@@ -120,11 +120,17 @@ class BreezyVoiceEngine:
         return {"engine": ENGINE, "model": MODEL, "load": {}, "lang": "", "params": {"bopomofo": bopomofo},
                 "seed": settings["seed"], "prompt": prompt}
 
-    def speak(self, voice, text, lang, style, seed):
-        """(the speech of `text`, a 1-D float32 tensor; the model's rate, 22.05 kHz)."""
-        if primary_language(lang) not in LANGUAGES:
+    def language(self, voice, lang):
+        """The primary language of a `lang` line; raises unless BreezyVoice speaks it."""
+        code = primary_language(lang)
+        if code not in LANGUAGES:
             raise ValueError(f"BreezyVoice speaks Taiwanese Mandarin (with English), got a {lang!r} line; route it "
                              f"to another voice.")
+        return code
+
+    def speak(self, voice, text, lang, style, seed):
+        """(the speech of `text`, a 1-D float32 tensor; the model's rate, 22.05 kHz)."""
+        self.language(voice, lang)
         if style:
             log.warning(f"BreezyVoice takes no style; the line's style {style!r} is not used")
         loaded, model = _model()

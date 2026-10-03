@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all twenty-two nodes, both without
+`tests/test_package.py` the node contract of all twenty-eight nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -25,3 +25,10 @@ Wan latent grid, S2V chunks and audio buckets, the mask rows, the FramePack posi
 interpolation and resampling counts, the stems' lengths) against core ComfyUI called directly
 and the official formulas written out; `tests/libs/test_audio.py` the audio helpers against
 core's resampler and audio encoder input. No model runs.
+The speech tests (`tests/libs/test_script.py`, `tests/models/test_tts_*.py`,
+`tests/pipelines/test_speech_router.py`, `tests/nodes/test_tts_nodes.py`) run the TTS engines
+against fake engine libraries (`tests/tts_fakes.py`, put in `sys.modules`: chatterbox, qwen_tts,
+faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice and their helpers), with the signatures of the
+sources the engines were written from; they state the API calls each engine makes, and compare the
+Chatterbox V3 Space's reference preparation and BreezyVoice's text functions with the originals
+written out in the tests. No engine is installed and no model runs.

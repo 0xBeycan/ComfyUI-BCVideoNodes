@@ -103,6 +103,10 @@ class VoxCPM2Engine:
         return {"engine": ENGINE, "model": MODEL, "load": load, "lang": "", "params": params,
                 "seed": settings["seed"], "prompt": prompt}
 
+    def language(self, voice, lang):
+        """VoxCPM2 reads the language from the text: it takes every line's code as it is."""
+        return lang
+
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text`, a 1-D float32 tensor; the model's rate, 48 kHz). VoxCPM2 reads the
         language from the text, so `lang` is not passed on."""

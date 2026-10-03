@@ -13,9 +13,15 @@ from .tts import tts_engine
 SLOTS = 4
 
 
+def spoken_language(line, voice):
+    """The language `voice` speaks `line` in: the voice's own when it has one, else the line's."""
+    return voice["lang"] or line["lang"]
+
+
 def plan(script, voices, routes):
-    """[(line, slot)] for the lines of `script`, by the routing table `routes` (text); raises when a
-    line goes to a slot of `voices` ({slot: voice}) with nothing connected."""
+    """[(line, slot)] for the lines of `script`, by the routing table `routes` (text); raises before
+    anything is spoken when a line goes to a slot of `voices` ({slot: voice}) with nothing
+    connected, or to a voice that cannot speak its language."""
     rules = parse_routes(routes, SLOTS)
     planned = []
     for line in script["lines"]:
@@ -23,13 +29,14 @@ def plan(script, voices, routes):
         if slot not in voices:
             raise ValueError(f"Line {line['line_id']} ({line['speaker']}|{line['lang']}) goes to voice_{slot}, which "
                              f"is not connected; connect a voice there or change the routing table.")
+        voice = voices[slot]
+        try:
+            tts_engine(voice["engine"]).language(voice, spoken_language(line, voice))
+        except ValueError as error:
+            raise ValueError(f"Line {line['line_id']} ({line['speaker']}|{line['lang']}), voice_{slot}: "
+                             f"{error}") from error
         planned.append((line, slot))
     return planned
-
-
-def spoken_language(line, voice):
-    """The language `voice` speaks `line` in: the voice's own when it has one, else the line's."""
-    return voice["lang"] or line["lang"]
 
 
 def speak_line(line, voice, sample_rate):
@@ -47,8 +54,8 @@ def speak(script, voices, routes, sample_rate):
     for line, slot in planned:
         voice = voices[slot]
         result = {}
-        with log.step(f"speech line {line['line_id']} ({line['speaker']}|{spoken_language(line, voice)}) by voice_{slot} "
-                      f"({voice['engine']} {voice['model']})", result):
+        with log.step(f"speech line {line['line_id']} ({line['speaker']}|{spoken_language(line, voice)}) by "
+                      f"voice_{slot} ({voice['engine']} {voice['model']})", result):
             samples = speak_line(line, voice, sample_rate)
             result["seconds"] = f"{samples.numel() / sample_rate:.2f}"
         spoken.append(samples)
@@ -58,7 +65,8 @@ def speak(script, voices, routes, sample_rate):
     lines, at = [], 0
     for (line, slot), samples, gap in zip(planned, spoken, gaps):
         waveform[0, 0, at:at + samples.numel()] = samples
-        lines.append({"line_id": line["line_id"], "speaker": line["speaker"], "lang": spoken_language(line, voices[slot]),
-                      "text": line["text"], "start_s": at / sample_rate, "end_s": (at + samples.numel()) / sample_rate})
+        lines.append({"line_id": line["line_id"], "speaker": line["speaker"],
+                      "lang": spoken_language(line, voices[slot]), "text": line["text"],
+                      "start_s": at / sample_rate, "end_s": (at + samples.numel()) / sample_rate})
         at += samples.numel() + gap
     return {"audio": audio_dict(waveform, sample_rate), "lines": lines}

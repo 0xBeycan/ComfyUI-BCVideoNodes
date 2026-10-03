@@ -32,6 +32,12 @@ it, save the result, compare two videos in the node.
 | [**Save Video**](docs/video-nodes.md#save-video) | `BCVSaveVideo` | `BCVideoNodes/Video` |
 | [**Video Comparer**](docs/video-nodes.md#video-comparer) | `BCVVideoComparer` | `BCVideoNodes/Video` |
 | [**AV Clock**](docs/video-nodes.md#av-clock) | `BCVAVClock` | `BCVideoNodes/Video` |
+| [**Script Parse**](docs/speech-nodes.md#script-parse) | `BCVScriptParse` | `BCVideoNodes/Audio` |
+| [**Chatterbox Voice**](docs/speech-nodes.md#chatterbox-voice) | `BCVChatterboxVoice` | `BCVideoNodes/Audio` |
+| [**Qwen3-TTS Voice**](docs/speech-nodes.md#qwen3-tts-voice) | `BCVQwen3TTSVoice` | `BCVideoNodes/Audio` |
+| [**VoxCPM2 Voice**](docs/speech-nodes.md#voxcpm2-voice) | `BCVVoxCPM2Voice` | `BCVideoNodes/Audio` |
+| [**BreezyVoice Voice**](docs/speech-nodes.md#breezyvoice-voice) | `BCVBreezyVoiceVoice` | `BCVideoNodes/Audio` |
+| [**Speech Router**](docs/speech-nodes.md#speech-router) | `BCVSpeechRouter` | `BCVideoNodes/Audio` |
 
 ## Install
 
@@ -47,7 +53,9 @@ scipy, safetensors, tqdm and PyAV (`av`, the video nodes' decoder and encoder)
 come with ComfyUI, so the video nodes add no requirement. The previews are
 plain JavaScript in `web/js/`, which ComfyUI serves; nothing to build. `onnx` and `huggingface_hub`
 are needed only for the offline conversion and upload scripts
-(`pip install .[dev]`).
+(`pip install .[dev]`). The TTS engines of the speech nodes are optional and
+installed one by one ([Installing the engines](docs/speech-nodes.md#installing-the-engines));
+the pack imports none of them until a voice node runs.
 
 ## Documentation
 
@@ -56,6 +64,12 @@ are needed only for the offline conversion and upload scripts
 - [Video nodes](docs/video-nodes.md): Load Video, Get Video Info, Load Reference Image, Conform
   Video, Save Video, Video Comparer, and the player in the node; AV Clock, the timing of an
   audio-video generation.
+
+### Speech nodes
+
+- [Speech nodes](docs/speech-nodes.md): Script Parse, the Chatterbox, Qwen3-TTS, VoxCPM2 and
+  BreezyVoice voices, the Speech Router; installing the TTS engines (optional, each with
+  `--no-deps`).
 
 ### Preprocess nodes
 
@@ -115,6 +129,12 @@ header (`libs/pose_utils/LICENSE`):
 - `models/yolo/wrapper.py`
 - `models/vitpose/decode.py`
 
+`models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's
+`single_inference.py`, Apache-2.0, with its header and `models/breezyvoice/LICENSE`.
+The TTS engines are not shipped: each is installed separately under its own
+licence (Chatterbox MIT, qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT,
+BreezyVoice Apache-2.0; Resemble AI's Perth watermarker MIT).
+
 The model weights keep their own licences:
 
 | Model | File | Licence |
@@ -123,6 +143,10 @@ The model weights keep their own licences:
 | YOLOv10x | `yolov10x_fp32.safetensors` | AGPL-3.0 |
 | SAM 3.1 | `sam3.1_multiplex_fp16.safetensors` | Meta's SAM License |
 | Sapiens2 pose | `sapiens2_pose_*.safetensors` | Sapiens2 License (Meta) |
+| Chatterbox Multilingual V3, pt-BR pack | `ResembleAI/chatterbox`, `ResembleAI/Chatterbox-Multilingual-pt-br` | MIT |
+| Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
+| VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
+| BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted

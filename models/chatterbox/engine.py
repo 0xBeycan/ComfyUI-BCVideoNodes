@@ -65,7 +65,9 @@ def _imports():
         # perth's __init__ sets it to None when its own imports fail
         raise ImportError("resemble-perth is installed but its watermarker failed to import; reinstall it with "
                           "pip install --no-deps resemble-perth==1.0.1 and check its dependencies.")
-    return locals()
+    return {"perth": perth, "S3Gen": S3Gen, "T3": T3, "T3Config": T3Config, "MTLTokenizer": MTLTokenizer,
+            "VoiceEncoder": VoiceEncoder, "ChatterboxMultilingualTTS": ChatterboxMultilingualTTS,
+            "Conditionals": Conditionals, "load_file": load_file}
 
 
 def _build(model):
@@ -169,10 +171,14 @@ class ChatterboxEngine:
         return {"engine": ENGINE, "model": model, "load": {}, "lang": lang, "params": params,
                 "seed": settings["seed"], "prompt": prompt}
 
+    def language(self, voice, lang):
+        """The language id `voice` speaks a `lang` line with; raises when it cannot speak it."""
+        return language_id(voice["model"], lang)
+
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text` in `lang`, a 1-D float32 tensor; SAMPLE_RATE)."""
         model, p = voice["model"], voice["params"]
-        lang_id = language_id(model, lang)
+        lang_id = self.language(voice, lang)
         if style:
             log.warning(f"Chatterbox takes no style; the line's style {style!r} is not used")
         loaded = _model(model)
@@ -186,6 +192,7 @@ class ChatterboxEngine:
                            top_p=p["top_p"])
         samples = engine.output_samples(wav)
         if samples.numel() >= (MAX_NEW_TOKENS - 2) * (SAMPLE_RATE // TOKEN_RATE):
-            raise ValueError(f"Chatterbox stopped at its {MAX_NEW_TOKENS // TOKEN_RATE} s cap on the line {text[:40]!r}, "
+            raise ValueError(f"Chatterbox stopped at its {MAX_NEW_TOKENS // TOKEN_RATE} s cap on the line "
+                             f"{text[:40]!r}, "
                              f"so its end is cut; split the line in two in the script.")
         return samples, SAMPLE_RATE

@@ -17,3 +17,8 @@ Everything is downloaded on first use; nothing has to be fetched by hand.
   (`sapiens2_pose_<size>_<bf16|int8_convrot>.safetensors`).
   `scripts/convert_sapiens2.py` writes the bf16 file from the transformers
   checkpoint; the int8 ConvRot file is made from it with convert_to_quant.
+- The TTS engines' weights: from each engine's official Hugging Face repository
+  into `ComfyUI/models/tts/<engine>/<owner>--<repository>/`, file by file, the
+  first time a voice node needs them (the files of the chosen model only); a
+  file already there is not fetched again. The repositories and files are in
+  [Speech nodes](speech-nodes.md#models).

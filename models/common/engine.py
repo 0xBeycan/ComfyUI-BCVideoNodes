@@ -36,7 +36,7 @@ def missing_engine(name, install, error):
     """The ImportError a node raises when the engine library `name` is not installed: the install
     command `install` and the import that failed (`error`)."""
     return ImportError(f"{name} is not installed in ComfyUI's Python ({error}). Install it with: {install} "
-                       f"(docs/audio-nodes.md lists every engine's packages; engines go in with --no-deps, their "
+                       f"(docs/speech-nodes.md lists every engine's packages; engines go in with --no-deps, their "
                        f"torch pins would replace ComfyUI's torch).")
 
 

@@ -13,8 +13,14 @@ from tts_fakes import tts
 
 
 class Recorder:
-    """A TTS engine that speaks a ramp of `len(text) * 100` samples at its voice's rate."""
+    """A TTS engine that speaks a ramp of `len(text) * 100` samples at its voice's rate, in any
+    language but "xx"."""
     calls = []
+
+    def language(self, voice, lang):
+        if lang == "xx":
+            raise ValueError("cannot speak 'xx'")
+        return lang
 
     def speak(self, voice, text, lang, style, seed):
         Recorder.calls.append((voice["model"], text, lang, style, seed))
@@ -81,6 +87,16 @@ def test_a_line_routed_to_an_empty_slot_raises_before_anything_is_spoken(recorde
     assert recorder.calls == []
 
 
+def test_a_language_a_voice_cannot_speak_raises_before_anything_is_spoken(recorder):
+    script = tts.parse_script("[A|en] one\n[A|xx] two")
+    with pytest.raises(ValueError, match=r"Line 1 \(A\|xx\), voice_1: cannot speak 'xx'"):
+        tts.speak(script, {1: voice("one", 24000)}, "*|* = 1", 48000)
+    assert recorder.calls == []
+    # the voice's own language is the one checked
+    tts.speak(script, {1: voice("one", 24000, lang="en")}, "*|* = 1", 48000)
+    assert [call[2] for call in recorder.calls] == ["en", "en"]
+
+
 def test_a_bad_routing_table_raises(recorder):
     with pytest.raises(ValueError, match="1 to 4"):
         tts.plan(tts.parse_script(SCRIPT), {1: voice("one", 24000)}, "*|* = 5")
@@ -102,3 +118,16 @@ def test_two_real_engines_through_their_libraries(monkeypatch, tmp_path):
     assert speech["lines"][1]["start_s"] == (first + round(0.2 * 48000)) / 48000
     # VoxCPM2 speaks at 48 kHz: its line is not resampled (the fake speaks 2000 samples per character)
     assert speech["audio"]["waveform"].shape[-1] == first + 9600 + len("(a calm voice)你好。") * 2000
+
+
+def test_a_real_engine_refuses_a_language_before_anything_is_spoken(monkeypatch, tmp_path):
+    fake = tts_fakes.install(monkeypatch, tmp_path)
+    qwen = tts.make_voice("qwen3_tts", tts.Qwen3TTSVoiceConfig(model="1.7B-VoiceDesign", instruct="a calm voice"))
+    breezy = tts.make_voice("breezyvoice", tts.BreezyVoiceVoiceConfig(reference_text="好", bopomofo="off"),
+                            tts_fakes.reference())
+    script = tts.parse_script("[A|zh-TW] 你好。\n[B|tr] Merhaba.")
+    with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_1: Qwen3-TTS does not speak 'tr'"):
+        tts.speak(script, {1: qwen}, "*|* = 1", 48000)
+    with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_2: BreezyVoice speaks Taiwanese Mandarin"):
+        tts.speak(script, {1: qwen, 2: breezy}, "A|* = 1\nB|* = 2", 48000)
+    assert not fake.named("generate_voice_design") and not fake.named("frontend_zero_shot")

@@ -47,6 +47,13 @@ def read_word_tables(path):
     return WordTables(values["word_to_dataset_frequency"], values["char2phn"], set(values["always_augment_chars"]))
 
 
+def _text_normalizer(frontend, model):
+    """The frontend's normaliser: ttsfrd when the repository found it, else WeTextProcessing's `model`."""
+    if frontend.use_ttsfrd:
+        return lambda text: frontend.frd.get_frd_extra_info(text, "input")
+    return model.normalize
+
+
 def _normalize_segment(frontend, text, is_last, utils):
     """One segment between annotations, normalised as the original's text_normalize_no_split."""
     text = text.strip()
@@ -54,7 +61,7 @@ def _normalize_segment(frontend, text, is_last, utils):
         return text
     terminated = text[-1] == "。"
     if utils.contains_chinese(text):
-        text = frontend.frd.get_frd_extra_info(text, "input") if frontend.use_ttsfrd else frontend.zh_tn_model.normalize(text)
+        text = _text_normalizer(frontend, frontend.zh_tn_model)(text)
         if not terminated and not is_last:
             text = text[:-1]
         text = text.replace("\n", "")
@@ -65,7 +72,7 @@ def _normalize_segment(frontend, text, is_last, utils):
         text = utils.remove_bracket(text)
         text = re.sub(r"[，,]+$", "。", text)
     else:
-        text = frontend.frd.get_frd_extra_info(text, "input") if frontend.use_ttsfrd else frontend.en_tn_model.normalize(text)
+        text = _text_normalizer(frontend, frontend.en_tn_model)(text)
         text = utils.spell_out_number(text, frontend.inflect_parser)
     return text
 

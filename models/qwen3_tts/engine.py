@@ -175,10 +175,14 @@ class Qwen3TTSEngine:
         return {"engine": ENGINE, "model": model, "load": load, "lang": lang, "params": params,
                 "seed": settings["seed"], "prompt": prompt}
 
+    def language(self, voice, lang):
+        """The Qwen3-TTS language `voice` speaks a `lang` line in; raises when it cannot speak it."""
+        return language(lang)
+
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text` in `lang`, a 1-D float32 tensor; its sample rate)."""
         p = voice["params"]
-        name = language(lang)
+        name = self.language(voice, lang)
         cap = max_new_tokens(text, p["chars_per_second"])
         kwargs = dict(max_new_tokens=cap, do_sample=True, temperature=p["temperature"], top_k=p["top_k"],
                       top_p=p["top_p"], repetition_penalty=p["repetition_penalty"])
