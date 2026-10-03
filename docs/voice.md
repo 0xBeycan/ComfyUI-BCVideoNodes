@@ -35,7 +35,8 @@ ContentVec runs through `transformers`, which comes with ComfyUI.
 
 Loads any RVC voice: v1 (256-dim) or v2 (768-dim) features, with or without pitch, 32, 40 or 48 kHz.
 The weights stay in the loader's cache under ComfyUI's model management (Wan evicts them when it
-needs the room; ComfyUI-BCNodes' full clear drops them).
+needs the room; ComfyUI-BCNodes' full clear drops them). An index is read once and shared by every
+checkpoint loaded with it, so trying a voice's checkpoints one after another holds its index once.
 
 ## RVC Convert
 
@@ -123,7 +124,8 @@ experiment folder) let a stopped run resume. Interrupting the queue stops traini
 step. Pick the checkpoint by listening and speaker similarity, not by the loss.
 
 The training loop is upstream's (AdamW 1e-4, betas 0.8 / 0.99, lr decay 0.999875 per epoch, mel loss
-x 45, KL x 1, the v2 multi-period discriminator, length buckets of 1-9 s), in one process on one GPU.
+x 45, KL x 1, the v2 multi-period discriminator, length buckets of 0.75-6.75 s: a shorter or longer
+piece is left out), in one process on one GPU.
 
 ## Separate Speech
 

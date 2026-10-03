@@ -1,6 +1,9 @@
 """pipelines/separation.py: the chunked overlap-add (ZFTurbo's demix, its batch fade bug fixed) and the
 stems' contract (rate, channels and exact length kept; speech + background = input). The separators
 themselves are fakes here; tests/models/test_mel_roformer.py checks the network."""
+import sys
+import types
+
 import pytest
 
 from voice_fakes import voice
@@ -75,3 +78,39 @@ def test_separation_guards(half_separator):
         voice.separate_speech(voice.audio_dict(torch.zeros(1, 3, 100), 44100), "htdemucs_ft", 2)
     with pytest.raises(ValueError, match="unknown separator"):
         voice.separate_speech(voice.audio_dict(torch.zeros(1, 1, 100), 44100), "spleeter", 2)
+
+
+@pytest.fixture
+def identity_demucs(monkeypatch):
+    """htdemucs_ft as _htdemucs runs it: a loaded model whose apply_model hands every source the input
+    it gets (recorded), on the CPU, ComfyUI's loading a no-op."""
+    import comfy.model_management as mm
+
+    seen = []
+
+    def apply_model(model, mix, device, shifts, split, overlap, progress):
+        seen.append(mix.clone())
+        return mix[:, None].expand(-1, len(model.sources), -1, -1).clone()
+
+    model = types.SimpleNamespace(sources=["drums", "bass", "other", "vocals"])
+    monkeypatch.setitem(voice.demucs_loaded, "model", model)
+    monkeypatch.setitem(voice.demucs_loaded, "patcher", types.SimpleNamespace(load_device=torch.device("cpu")))
+    monkeypatch.setitem(sys.modules, "demucs.apply", types.SimpleNamespace(apply_model=apply_model))
+    monkeypatch.setattr(mm, "load_models_gpu", lambda patchers, force_full_load=False: None)
+    return seen
+
+
+def test_htdemucs_normalises_as_demucs(identity_demucs):
+    # demucs/api.py: (wav - ref.mean()) / (ref.std() + 1e-8) in, * (std + 1e-8) + mean out, ref the mono mix
+    mix = torch.randn(2, 44100) * 0.3 + 0.01
+    vocals = voice._htdemucs(mix)
+    ref = mix.mean(0)
+    torch.testing.assert_close(identity_demucs[0][0], (mix - ref.mean()) / (ref.std() + 1e-8))
+    torch.testing.assert_close(vocals, mix)
+
+
+def test_htdemucs_keeps_a_silent_input_silent(identity_demucs):
+    # an empty soundtrack: std 0, no NaN stems
+    speech, background = voice.separate_speech(voice.audio_dict(torch.zeros(1, 2, 44100), 44100), "htdemucs_ft", 2)
+    assert torch.equal(speech["waveform"], torch.zeros(1, 2, 44100))
+    assert torch.equal(background["waveform"], torch.zeros(1, 2, 44100))

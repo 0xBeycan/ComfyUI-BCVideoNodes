@@ -27,7 +27,7 @@ v2a = Names("v2a", {
     "hvf_loaded": Ref("models.hunyuan_foley.loader", "_loaded"),
     **seams("models.hunyuan_foley.loader", "load"),
     **refs("models.ltx_foley.adapter", "frozen_video", "conditioning", "guided_model", "guider", "generate",
-           "audio_rate", "AUDIO_CFG", "VIDEO_CFG", "STG_SCALE", "STG_BLOCKS", "MODALITY_SCALE", "STEPS", "MODEL_FPS",
+           "audio_rate", "decoded_seconds", "AUDIO_CFG", "VIDEO_CFG", "STG_SCALE", "STG_BLOCKS", "MODALITY_SCALE", "STEPS", "MODEL_FPS",
            "PROMPT_SUFFIX", "NEGATIVE_PROMPT", "MAX_SECONDS", "LONG_SIDE"),
     "ltx_call_node": Ref("models.ltx_foley.adapter", "call_node"),
     **seams("models.ltx_foley.adapter", "call_node"),
@@ -85,13 +85,16 @@ class FakeHunyuanFoley:
 
 class FakeCore:
     """call_node for models/ltx_foley/adapter.py: each core node the adapter runs, recorded with its
-    inputs, returning stand-ins; LTXVAudioVAEDecode decodes `levels[i]` (window i) stereo for the audio
-    latent's frames at `rate`, as long as the padded frames last."""
+    inputs, returning stand-ins; LTXVEmptyLatentAudio and LTXVAudioVAEDecode size the audio by core's own
+    rules on the audio VAE (fake_audio_vae): the latents for the frames, 4 L - 3 mel frames decoded of L
+    latents, `levels[i]` (window i) in every sample, stereo at the VAE's output rate, `short` samples
+    fewer when asked, on the GPU (on_gpu) as under --gpu-only."""
 
-    def __init__(self, rate=48000, levels=(1.0,)):
+    def __init__(self, levels=(1.0,), short=0, on_gpu=False):
         self.calls = []
-        self.rate = rate
         self.levels = list(levels)
+        self.short = short
+        self.on_gpu = on_gpu
 
     def __call__(self, node_id, **inputs):
         import torch
@@ -112,8 +115,10 @@ class FakeCore:
             frames = inputs["pixels"].shape[0]
             return ({"samples": torch.zeros(1, 4, (frames - 1) // 8 + 1, 2, 2)},)
         if node_id == "LTXVEmptyLatentAudio":
-            return ({"samples": torch.zeros(1, 8, round(inputs["frames_number"] / inputs["frame_rate"] * 25), 16),
-                     "type": "audio", "frames": inputs["frames_number"], "frame_rate": inputs["frame_rate"]},)
+            vae = inputs["audio_vae"].first_stage_model
+            latents = vae.num_of_latents_from_frames(inputs["frames_number"], inputs["frame_rate"])
+            return ({"samples": torch.zeros(1, vae.latent_channels, latents, vae.latent_frequency_bins),
+                     "type": "audio"},)
         if node_id == "LTXVConcatAVLatent":
             return ({"video": inputs["video_latent"], "audio": inputs["audio_latent"], "samples": inputs["video_latent"]["samples"]},)
         if node_id == "LTXVScheduler":
@@ -125,15 +130,52 @@ class FakeCore:
         if node_id == "LTXVSeparateAVLatent":
             return (inputs["av_latent"]["video"], inputs["av_latent"]["audio"])
         if node_id == "LTXVAudioVAEDecode":
-            latent = inputs["samples"]
-            samples = round(latent["frames"] / latent["frame_rate"] * self.rate)
+            vae = inputs["audio_vae"].first_stage_model
+            mel_frames = vae.target_shape_from_latents(inputs["samples"]["samples"].shape)[2]
+            samples = mel_frames * vae.mel_hop_length * vae.output_sample_rate // vae.sample_rate - self.short
             level = self.levels[len(self.of("LTXVAudioVAEDecode")) - 1]
-            return ({"waveform": torch.full((1, 2, samples), level), "sample_rate": self.rate},)
+            waveform = torch.full((1, 2, samples), level)
+            return ({"waveform": on_gpu(waveform) if self.on_gpu else waveform, "sample_rate": vae.output_sample_rate},)
         raise AssertionError(f"the adapter called an unexpected core node {node_id}")
 
     def of(self, node_id):
         return [inputs for name, inputs in self.calls if name == node_id]
 
 
-def fake_audio_vae(rate=48000):
-    return types.SimpleNamespace(first_stage_model=types.SimpleNamespace(output_sample_rate=rate))
+def on_gpu(waveform):
+    """`waveform` as LTXVAudioVAEDecode returns it under --gpu-only (on the latent's device, the GPU): torch
+    refuses arithmetic between it and a CPU tensor, so this one allows only reading its shape, slicing it and
+    .cpu(), which gives a plain CPU tensor."""
+    import torch
+
+    class OnGpu(torch.Tensor):
+        @classmethod
+        def __torch_function__(cls, func, types_, args=(), kwargs=None):
+            name = getattr(func, "__name__", "")
+            if name == "cpu":
+                with torch._C.DisableTorchFunctionSubclass():
+                    return args[0].as_subclass(torch.Tensor)
+            if name in ("__getitem__", "__get__", "size", "dim"):
+                return super().__torch_function__(func, types_, args, kwargs)
+            raise RuntimeError(f"{name} on the GPU waveform: the pack computes with it before moving it to the CPU "
+                               f"(torch: expected all tensors to be on the same device)")
+
+    return waveform.as_subclass(OnGpu)
+
+
+def fake_audio_vae():
+    """The LTX-2.3 audio VAE as core's nodes read it, without weights: core's own AudioVAE class (its length
+    rules: num_of_latents_from_frames, target_shape_from_latents, latents_per_second, output_sample_rate) on
+    LTX-2.3's settings: 16 kHz, a 160-sample mel hop, 64 mel bins, 8 latent channels, stereo, causal, the
+    vocoder's bandwidth extension to 48 kHz (comfy/ldm/lightricks/vae/causal_audio_autoencoder.py defaults)."""
+    import torch
+    from comfy.ldm.lightricks.vae.audio_vae import AudioVAE
+    from comfy.ldm.lightricks.vae.causal_audio_autoencoder import CausalityAxis
+
+    vae = AudioVAE.__new__(AudioVAE)
+    torch.nn.Module.__init__(vae)
+    vae.autoencoder = types.SimpleNamespace(sampling_rate=16000, mel_hop_length=160, mel_bins=64,
+                                            causality_axis=CausalityAxis.HEIGHT,
+                                            decoder=types.SimpleNamespace(out_ch=2, z_channels=8))
+    vae.vocoder = types.SimpleNamespace(output_sample_rate=48000)
+    return types.SimpleNamespace(first_stage_model=vae)

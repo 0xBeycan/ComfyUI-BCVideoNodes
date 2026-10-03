@@ -9,6 +9,7 @@ from fractions import Fraction
 import pytest
 import torch
 
+import v2a_fakes
 from v2a_fakes import FakeCore, FakeHunyuanFoley, fake_audio_vae, v2a
 
 
@@ -270,19 +271,51 @@ def test_ltx_freezes_the_video_and_pads_to_1_plus_8k(monkeypatch):
     core, audio = run_ltx(monkeypatch, images)
     (encode,) = core.of("VAEEncode")
     pixels = encode["pixels"]
-    # 5.367 s at 24 fps: 129 frames (1 + 8 * 16), the frame on screen at each k / 24 s
-    assert pixels.shape[0] == 129 == v2a.ltx_padded_frames(math.ceil(161 / 30 * 24))
-    shown = [math.floor(Fraction(k, 24) * 30) for k in range(129)]
+    # 5.367 s at 24 fps shows 129 frames (1 + 8 * 16), but their 134 audio latents decode 4 * 134 - 3 = 533 mel
+    # frames, 5.33 s: 8 frames more, 137 (143 latents, 5.69 s); the frame on screen at each k / 24 s, the last
+    # frame held past the clip's end
+    assert v2a.ltx_padded_frames(math.ceil(161 / 30 * 24)) == 129 and pixels.shape[0] == 137
+    shown = [min(160, math.floor(Fraction(k, 24) * 30)) for k in range(137)]
     assert torch.equal(torch.round(pixels[:, 0, 0, 0] * 255), torch.tensor(shown, dtype=torch.float32))
     (empty,) = core.of("LTXVEmptyLatentAudio")
-    assert (empty["frames_number"], empty["frame_rate"]) == (129, 24.0)
+    assert (empty["frames_number"], empty["frame_rate"]) == (137, 24.0)
     (concat,) = core.of("LTXVConcatAVLatent")
     mask = concat["video_latent"]["noise_mask"]
     assert torch.equal(mask, torch.zeros_like(concat["video_latent"]["samples"]))
     assert "noise_mask" not in concat["audio_latent"]  # core gives the audio a mask of ones
-    # the audio decoded for 129 frames (5.375 s) is cut to the clip's 5.367 s: no tail gap
+    # the audio decoded for 137 frames is cut to the clip's 5.367 s: no silent tail
     assert audio["waveform"].shape == (1, 2, 257600) and audio["sample_rate"] == 48000
     assert torch.equal(audio["waveform"], torch.ones(1, 2, 257600))
+
+
+def test_ltx_decoded_seconds_is_the_causal_audio_vae_s():
+    # core: L = round(frames / fps * 25) latents decode to 4 L - 3 mel frames of 10 ms (16 kHz, hop 160)
+    vae = v2a_fakes.fake_audio_vae()
+    for frames in (1, 9, 129, 137, 161):
+        assert v2a.decoded_seconds(vae, frames, 24.0) == Fraction(4 * round(frames / 24 * 25) - 3, 100)
+    assert v2a.decoded_seconds(vae, 129, 24.0) == Fraction(533, 100) < Fraction(161, 30)
+
+
+@pytest.mark.parametrize("frames, fps, read", [(161, 30.0, 137), (11, 30.0, 17), (1, 30.0, 9), (9, 24.0, 17),
+                                               (6, 16.0, 17), (150, 30.0, 121)])
+def test_ltx_audio_covers_the_whole_window(monkeypatch, frames, fps, read):
+    # the frames that show the clip at 24 fps, padded to 1 + 8k, decode up to 45 ms short for these lengths
+    # (161 and 11 at 30 fps, 9 at 24, 6 at 16): 8 more frames are read, and no sample of the audio is silence;
+    # 150 frames at 30 fps (121 read) decode long enough as they are
+    core, audio = run_ltx(monkeypatch, clip(frames, 64, 96), fps=fps)
+    assert core.of("VAEEncode")[0]["pixels"].shape[0] == read
+    total = round(frames * 48000 / fps)
+    assert torch.equal(audio["waveform"], torch.ones(1, 2, total))
+
+
+def test_ltx_a_decode_shorter_than_its_window_raises(monkeypatch):
+    # 160 frames at 30 fps (256000 samples) read 137 frames, which core decodes to 569 mel frames, 273120
+    # samples; a decode 17121 samples shorter is one short of the window: an error, never a silent tail
+    core = FakeCore(short=273120 - 256000 + 1)
+    monkeypatch.setattr(v2a, "call_node", core)
+    with pytest.raises(RuntimeError, match="window 1 decoded 255999 samples for its 256000"):
+        v2a.ltx_foley("model", "clip", "vae", v2a_fakes.fake_audio_vae(), clip(160, 64, 96), 30.0, "rain",
+                      ltx_config(long_side=0), 0)
 
 
 def test_ltx_pads_a_short_window_with_the_last_frame(monkeypatch):
@@ -306,6 +339,17 @@ def test_ltx_windows_are_seeded_and_crossfaded(monkeypatch):
     end = plan[0][0] + plan[0][1]
     assert torch.equal(audio["waveform"][..., :plan[1][0]], torch.ones(1, 2, plan[1][0]))
     assert torch.equal(audio["waveform"][..., end:], torch.full((1, 2, 576000 - end), 3.0))
+
+
+def test_ltx_collects_each_window_s_audio_on_the_cpu(monkeypatch):
+    # under --gpu-only the decoded audio comes back on the GPU; the second window's crossfade into the CPU output
+    # would mix devices, so each window's audio is moved to the CPU where it is collected
+    core = FakeCore(levels=(1.0, 3.0), on_gpu=True)
+    monkeypatch.setattr(v2a, "call_node", core)
+    audio = v2a.ltx_foley("model", "clip", "vae", fake_audio_vae(), clip(360, 64, 96), 30.0, "rain",
+                          ltx_config(long_side=0), 5)
+    _, expected = run_ltx(monkeypatch, clip(360, 64, 96), levels=(1.0, 3.0), seed=5)
+    assert type(audio["waveform"]) is torch.Tensor and torch.equal(audio["waveform"], expected["waveform"])
 
 
 def test_ltx_conditioning_size():

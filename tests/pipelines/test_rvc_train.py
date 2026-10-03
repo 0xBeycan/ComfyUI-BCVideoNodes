@@ -83,6 +83,17 @@ def test_buckets():
     assert voice.bucket_batches(lengths, 2, epoch=3) == voice.bucket_batches(lengths, 2, epoch=3)
 
 
+@pytest.mark.parametrize("seconds, length, bucket", [(0.74, 98, -1), (0.8, 106, 0), (0.9, 120, 0), (1.0, 133, 0),
+                                                     (3.7, 493, 3), (6.75, 900, 7), (7.0, 933, -1)])
+def test_bucket_length_is_upstreams_file_size_rule(tmp_path, seconds, length, bucket):
+    # data_utils' _filter: getsize(0_gt_wav) // (3 * hop) on the float32 wav preprocess writes (scipy: a 58-byte
+    # header, 4 bytes a sample), so (4 * samples + 58) // 1200 at 40k: 0.75 s < kept <= 6.75 s
+    path = str(tmp_path / "piece.wav")
+    voice.write_wav(path, tone(seconds), RATE)
+    assert voice.bucket_length(path, voice.CONFIGS["40k"]["data"]["hop_length"]) == length
+    assert voice.bucket_of(length) == bucket
+
+
 def test_ivf_lists():
     # train_index: n_ivf = min(int(16 * sqrt(n)), n // 39), at least 1
     assert [voice.ivf_lists(n) for n in (10, 100, 1000, 120000)] == [1, 2, 25, 3076]

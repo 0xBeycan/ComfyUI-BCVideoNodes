@@ -210,6 +210,8 @@ venv; `models/step_audio_editx/worker.py` is this package's own code.
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
 (`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
 its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
+RVC took RMVPE's network, log-mel input and salience decoding from Dream-High/RMVPE, Apache-2.0:
+`models/rvc/rmvpe.py` names it in its header too, with `models/rvc/LICENSE-rmvpe`.
 The Mel-Band-RoFormer vendored from ZFTurbo/Music-Source-Separation-Training is MIT
 (`models/mel_roformer/LICENSE`, Copyright (c) 2024 Roman Solovyev (ZFTurbo)):
 `models/mel_roformer/net.py`.

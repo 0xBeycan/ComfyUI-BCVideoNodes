@@ -25,8 +25,9 @@ VOICE_EXTENSION = ".pth"
 INDEX_EXTENSION = ".index"
 SOURCE = "https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main"
 
-# voice path -> Voice; "hubert" and "rmvpe": the shared models, None until loaded
-_loaded = {"voices": {}, "hubert": None, "rmvpe": None}
+# (voice path, index path) -> Voice; index path -> (faiss index, its vectors), shared by the voices that
+# use it; "hubert" and "rmvpe": the shared models, None until loaded
+_loaded = {"voices": {}, "indexes": {}, "hubert": None, "rmvpe": None}
 
 
 class Voice:
@@ -140,19 +141,24 @@ def build_synthesizer(checkpoint):
 
 
 def read_index(path, version):
-    """(faiss index, its vectors) of the retrieval index `path`, checked against the voice's feature
-    size."""
-    try:
-        import faiss
-    except ImportError as error:
-        raise missing_package("faiss-cpu (an RVC retrieval index)", "python -m pip install faiss-cpu", error) from error
-    index = faiss.read_index(path)
+    """(faiss index, its vectors) of the retrieval index `path`, read once and kept: the checkpoints of
+    one voice share it. Checked against the voice's feature size."""
     name = os.path.basename(path)
+    if path not in _loaded["indexes"]:
+        try:
+            import faiss
+        except ImportError as error:
+            raise missing_package("faiss-cpu (an RVC retrieval index)", "python -m pip install faiss-cpu",
+                                  error) from error
+        index = faiss.read_index(path)
+        if index.ntotal == 0:
+            raise ValueError(f"{name} holds no vectors: it is a trained_ index; pick the added_ index of the same "
+                             f"voice.")
+        _loaded["indexes"][path] = (index, index.reconstruct_n(0, index.ntotal))
+    index, vectors = _loaded["indexes"][path]
     if index.d != FEATURE_DIMS[version]:
         raise ValueError(f"{name} holds {index.d}-dim features, the {version} voice {FEATURE_DIMS[version]}-dim ones.")
-    if index.ntotal == 0:
-        raise ValueError(f"{name} holds no vectors: it is a trained_ index; pick the added_ index of the same voice.")
-    return index, index.reconstruct_n(0, index.ntotal)
+    return index, vectors
 
 
 def load_voice(path, index_path=None):
@@ -222,15 +228,19 @@ def prepare(voice, rmvpe=False):
 
 
 def unload():
-    """Drops every voice, ContentVec and RMVPE (the next use loads them again): {name: bytes of their
-    weights}, {} when none was loaded. The full clear calls it (nodes/full_clear.py)."""
+    """Drops every voice, index, ContentVec and RMVPE (the next use loads them again): {name: bytes of their
+    weights; an index: of its vectors, faiss' own copy not counted}, {} when none was loaded. The full clear
+    calls it (nodes/full_clear.py)."""
     held = {}
     for (path, _), voice in _loaded["voices"].items():
         held[os.path.basename(path)] = module_bytes(voice.net)
+    for path, (_, vectors) in _loaded["indexes"].items():
+        held[os.path.basename(path)] = int(vectors.nbytes)
     if _loaded["hubert"] is not None:
         held[HUBERT_DIR] = module_bytes(_loaded["hubert"][0])
     if _loaded["rmvpe"] is not None:
         held[RMVPE_FILE] = module_bytes(_loaded["rmvpe"][0])
     _loaded["voices"].clear()
+    _loaded["indexes"].clear()
     _loaded["hubert"] = _loaded["rmvpe"] = None
     return held

@@ -1,11 +1,12 @@
 """HunyuanVideo-Foley's files in ComfyUI's models/foley folder, loaded once and kept (unload() drops them).
 
-The files are never downloaded: the weights are gated behind Tencent's licence, which the user accepts on
-Hugging Face. models/foley holds the diffusion transformer (tencent/HunyuanVideo-Foley's
-hunyuanvideo_foley.pth or hunyuanvideo_foley_xl.pth, or a safetensors conversion of either, fp8 ones
-included), the DAC VAE (vae_128d_48k.pth or a conversion), Synchformer (synchformer_state_dict.pth or a
-conversion), and two folders with the Hugging Face repositories google/siglip2-base-patch16-512 and
-laion/larger_clap_general (their config, weights and, for CLAP, tokenizer files)."""
+The files are never downloaded: the user puts them into models/foley (tencent/HunyuanVideo-Foley is not
+gated on Hugging Face; its weights are under the Tencent Hunyuan Community License). models/foley holds
+the diffusion transformer (tencent/HunyuanVideo-Foley's hunyuanvideo_foley.pth or hunyuanvideo_foley_xl.pth,
+or a safetensors conversion of either, fp8 ones included), the DAC VAE (vae_128d_48k.pth or a conversion),
+Synchformer (synchformer_state_dict.pth or a conversion), and two folders with the Hugging Face
+repositories google/siglip2-base-patch16-512 and laion/larger_clap_general (their config, weights and, for
+CLAP, tokenizer files)."""
 import os
 
 import torch

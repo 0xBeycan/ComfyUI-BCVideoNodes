@@ -4,6 +4,9 @@ The conversion runs on fakes (voice_fakes: a ContentVec with HuBERT's frame coun
 each frame's RMS, a synthesizer that holds each frame for one output hop), so the length arithmetic
 and the timing are upstream's model-free parts: upstream's own crop is computed beside ours from its
 formula (infer/vc/pipeline.py: p_len = min(len // 160, 2 * HuBERT frames), [t_pad_tgt : -t_pad_tgt])."""
+import sys
+import types
+
 import numpy as np
 import pytest
 
@@ -90,6 +93,21 @@ def test_rmvpe_network_frames():
     assert f0.shape == (16000 // 160 + 1,)  # centred frames every 10 ms
     keys = network.state_dict()
     assert "unet.encoder.bn.weight" in keys and "fc.0.gru.weight_ih_l0" in keys and "fc.1.weight" in keys
+
+
+def test_rmvpe_audio_reaches_the_device_as_float32(monkeypatch):
+    # the high-passed 16 kHz input is float64 numpy; MPS refuses float64, so it is cast before the move
+    # (upstream rmvpe: audio.float().to(device))
+    seen = []
+
+    def infer(network, mel, audio, dtype):
+        seen.append(audio.dtype)
+        return np.zeros(audio.shape[0] // 160 + 1)
+
+    monkeypatch.setattr(voice, "infer_from_audio", infer)
+    f0 = voice.pitch_hz(np.zeros(1600, dtype=np.float64), 10, "rmvpe", ("network", "mel", torch.device("cpu"),
+                                                                       torch.float32))
+    assert seen == [torch.float32] and f0.shape == (10,)
 
 
 # --- retrieval and protection --------------------------------------------------------------------
@@ -290,6 +308,31 @@ def test_voice_file_round_trip(tmp_path):
     assert not hasattr(built, "enc_q")
     for k, v in built.state_dict().items():
         assert torch.equal(v, net.state_dict()[k].half().float())
+
+
+def test_the_checkpoints_of_a_voice_share_its_index(tmp_path, monkeypatch):
+    # picking a checkpoint by listening loads several against one index: it is read and held once, and the
+    # full clear names it with its vectors' bytes
+    config = tiny_config("40k")
+    paths = []
+    for epoch in (25, 50):
+        path = tmp_path / f"voice_e{epoch}.pth"
+        torch.save(voice.voice_checkpoint(voice.build_generator(config, 40000).state_dict(), config, "40k", epoch), path)
+        paths.append(str(path))
+    index_path = str(tmp_path / "added_voice.index")
+    vectors = np.ones((6, 768), dtype=np.float32)
+    index = types.SimpleNamespace(d=768, ntotal=6, reconstruct_n=lambda first, count: vectors[first:first + count].copy())
+    reads = []
+    monkeypatch.setitem(sys.modules, "faiss", types.SimpleNamespace(read_index=lambda path: reads.append(path) or index))
+    monkeypatch.setitem(voice.rvc_loaded, "voices", {})
+    monkeypatch.setitem(voice.rvc_loaded, "indexes", {})
+    first, second = (voice.load_voice(path, index_path) for path in paths)
+    assert first.net is not second.net and reads == [index_path]
+    assert first.index is second.index is index and first.vectors is second.vectors
+    held = voice.unload()
+    assert held["added_voice.index"] == vectors.nbytes and set(held) == {"voice_e25.pth", "voice_e50.pth",
+                                                                         "added_voice.index"}
+    assert voice.rvc_loaded["voices"] == {} and voice.rvc_loaded["indexes"] == {}
 
 
 def test_read_voice_rejects_training_checkpoints(tmp_path):

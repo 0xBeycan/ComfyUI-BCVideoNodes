@@ -87,11 +87,11 @@ def test_input_forms_and_guards(fake_rvc):
     with pytest.raises(ValueError, match="speaker_id 1"):
         voice.convert_speech(MODEL, voice.RVCConvertConfig(speaker_id=1), speech=speech)
     overlapping = speech_of(48000, [(0.1, 0.5), (0.4, 0.8)], 1.0)
-    with pytest.raises(ValueError, match="overlaps"):
+    with pytest.raises(ValueError, match="speech line 1 spans 0.400 to 0.800 s: a speech's lines must be in order"):
         voice.convert_speech(MODEL, config, speech=overlapping)
     outside = speech_of(48000, [(0.1, 0.5)], 1.0)
     outside["lines"][0]["end_s"] = 1.2
-    with pytest.raises(ValueError, match="outside"):
+    with pytest.raises(ValueError, match=r"apart and inside its audio \(1.000 s\)"):
         voice.convert_speech(MODEL, config, speech=outside)
 
 
@@ -106,9 +106,7 @@ def test_rmvpe_loaded_only_for_pitch_guided_rmvpe(fake_rvc, monkeypatch):
     assert fake_rvc.prepared == [False, True, False]
 
 
-def test_line_spans_and_peak_guard():
-    lines = [{"line_id": 0, "start_s": 0.0, "end_s": 0.5}, {"line_id": 1, "start_s": 0.5, "end_s": 1.0}]
-    assert voice.line_spans(lines, 48000, 48000) == [(0, 24000), (24000, 48000)]
+def test_peak_guard():
     loud = torch.tensor([0.5, -2.0, 1.0])
     assert voice.peak_guard(loud).tolist() == pytest.approx([0.2475, -0.99, 0.495])
     quiet = torch.tensor([0.5, -0.9])

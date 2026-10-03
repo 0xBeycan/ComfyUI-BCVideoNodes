@@ -57,12 +57,12 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
   (`Kijai/WanVideo_comfy`, `LoRAs/Stand-In/`), or the official
   `Stand-In_wan2.2_T2V_A14B_high.ckpt` / `_low.ckpt` (`BowenXue/Stand-In`, fp32),
   which load when torch's weights-only reader accepts them.
-- HunyuanVideo-Foley: nothing is downloaded (the weights are gated behind Tencent's licence). Put
-  into `ComfyUI/models/foley/` the diffusion transformer (`hunyuanvideo_foley.pth` or
-  `hunyuanvideo_foley_xl.pth` from `tencent/HunyuanVideo-Foley`, or a bf16 / fp8 safetensors
-  conversion from `phazei/HunyuanVideo-Foley`), `vae_128d_48k.pth`, `synchformer_state_dict.pth`
-  (or their conversions), and the folders `siglip2-base-patch16-512/` and `larger_clap_general/`
-  with the files of `google/siglip2-base-patch16-512` and `laion/larger_clap_general`
+- HunyuanVideo-Foley: nothing is downloaded (the repository is not gated; the weights are under the
+  Tencent Hunyuan Community License). Put into `ComfyUI/models/foley/` the diffusion transformer
+  (`hunyuanvideo_foley.pth` or `hunyuanvideo_foley_xl.pth` from `tencent/HunyuanVideo-Foley`, or a
+  bf16 / fp8 safetensors conversion from `phazei/HunyuanVideo-Foley`), `vae_128d_48k.pth`,
+  `synchformer_state_dict.pth` (or their conversions), and the folders `siglip2-base-patch16-512/` and
+  `larger_clap_general/` with the files of `google/siglip2-base-patch16-512` and `laion/larger_clap_general`
   ([Video to audio](v2a.md#hunyuanvideo-foley-loader)).
 - LTX Foley downloads nothing: it takes the LTX-2.x model (with the Foley LoRA applied by a LoRA
   loader), text encoder, video VAE and audio VAE that ComfyUI's own loaders load.

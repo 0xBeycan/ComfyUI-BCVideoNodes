@@ -158,8 +158,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      selection, audio), video_encode (the codec table, the writer), video_compare (the
                      Video Comparer's side by side), av_types (the AV contract's TypedDicts and type names),
                      av_timing (the AV timing math: the clock, the Wan latent grid, S2V chunks and audio
-                     buckets, the mask rows, interpolation and resampling counts, the stems' lengths;
-                     resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
+                     buckets, the mask rows, interpolation and resampling counts, the stems' lengths, a
+                     speech's line spans; resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
                      one clip, mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
                      silence, a 1-D clip resampled), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
                      script (the script format, the routing table, the voice handle TtsVoice),
@@ -620,6 +620,9 @@ in the Load Video, Save Video and Video Comparer previews).
 - The files vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8) are MIT
   (`models/rvc/LICENSE`) and keep its copyright lines (liujing04, 源文雨, Ftps) as their header:
   `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
+  RMVPE's code in `models/rvc/rmvpe.py` (the network, its log-mel input, the salience decoding) comes
+  from Dream-High/RMVPE through RVC and is Apache-2.0 as well (`models/rvc/LICENSE-rmvpe`): its header
+  names both.
   The Mel-Band-RoFormer from ZFTurbo/Music-Source-Separation-Training (84b1eac0) is MIT
   (`models/mel_roformer/LICENSE`): `models/mel_roformer/net.py`. Each file says what was changed.
 - `models/wan_s2v/in_context.py` is derived from core ComfyUI's `comfy/ldm/wan/model.py`

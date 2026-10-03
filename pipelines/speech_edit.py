@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from ..libs import log
 from ..libs.audio import audio_dict, check_clip, resample_samples
+from ..libs.av_timing import line_spans
 from ..libs.config_widgets import choice, number, widget
 from ..models.step_audio_editx import engine as editx
 
@@ -112,22 +113,6 @@ def target_texts(text, lines, positions):
     return {chosen[line_id]: body for line_id, body in rows.items()}
 
 
-def line_spans(speech):
-    """[(first sample, end sample)] of the speech's lines at its rate; raises unless the lines are in
-    order, apart and inside the audio."""
-    rate, total = speech["audio"]["sample_rate"], speech["audio"]["waveform"].shape[-1]
-    spans, previous = [], 0
-    for line in speech["lines"]:
-        start, end = round(line["start_s"] * rate), round(line["end_s"] * rate)
-        if not previous <= start <= end <= total:
-            raise ValueError(f"speech line {line['line_id']} spans {line['start_s']:.3f} to {line['end_s']:.3f} s: "
-                             f"a speech's lines must be in order, apart and inside its audio "
-                             f"({total / rate:.3f} s).")
-        spans.append((start, end))
-        previous = end
-    return spans
-
-
 def rebuild(speech, spans, edited):
     """`speech` with the lines at the positions of `edited` ({position: 1-D samples at the speech's
     rate}) replaced by their samples, in every channel; everything else kept sample for sample, and
@@ -159,7 +144,7 @@ def edit_speech(speech, config):
     audio = speech["audio"]
     check_clip(audio, "the speech's audio")
     lines, rate = speech["lines"], audio["sample_rate"]
-    spans = line_spans(speech)
+    spans = line_spans(lines, audio["waveform"].shape[-1], rate)
     positions = selected(config.lines, lines)
     edit_type, edit_info = editx.split_edit(config.edit)
     targets = target_texts(config.target_text, lines, positions) if edit_type == editx.PARALINGUISTIC else {}

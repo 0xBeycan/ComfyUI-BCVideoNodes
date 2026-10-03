@@ -450,6 +450,26 @@ def test_resampled_length(count, rate_in, rate_out, expected):
     assert av.resampled_length(count, rate_in, rate_out) == expected
 
 
+def speech_lines(spans, rate):
+    return [{"line_id": i, "start_s": start / rate, "end_s": end / rate} for i, (start, end) in enumerate(spans)]
+
+
+def test_line_spans_on_the_speech_sample_grid():
+    # round(start_s * rate), round(end_s * rate); lines may touch, an empty line is a span of its own
+    assert av.line_spans(speech_lines([(2, 5), (5, 8), (12, 12)], 10), 20, 10) == [(2, 5), (5, 8), (12, 12)]
+    assert av.line_spans(speech_lines([(0, 24000), (24000, 48000)], 48000), 48000, 48000) == [(0, 24000),
+                                                                                                (24000, 48000)]
+    assert av.line_spans([{"line_id": 0, "start_s": 0.1, "end_s": 0.30001}], 48000, 44100) == [(4410, 13230)]
+    assert av.line_spans([], 0, 16000) == []
+
+
+@pytest.mark.parametrize("spans", [[(2, 5), (4, 8)], [(8, 12), (2, 5)], [(2, 21)], [(5, 2)]])
+def test_line_spans_must_be_in_order_apart_and_inside_the_audio(spans):
+    with pytest.raises(ValueError, match=r"speech line \d spans .*: a speech's lines must be in order, apart and "
+                                         r"inside its audio .2.000 s."):
+        av.line_spans(speech_lines(spans, 10), 20, 10)
+
+
 def test_clip_duration():
     assert av.clip_duration(161, 30.0) == pytest.approx(161 / 30)
     assert av.clip_duration(150, 30) == 5.0

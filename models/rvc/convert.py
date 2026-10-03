@@ -114,7 +114,8 @@ def pitch_hz(audio, frames, method, rmvpe_model=None):
     rmvpe_model: (network, mel extractor, device, dtype) for "rmvpe"."""
     if method == "rmvpe":
         network, mel, device, dtype = rmvpe_model
-        f0 = rmvpe.infer_from_audio(network, mel, torch.from_numpy(audio).to(device), dtype)
+        # float32 before the move, as upstream's rmvpe does: MPS has no float64
+        f0 = rmvpe.infer_from_audio(network, mel, torch.from_numpy(audio).float().to(device), dtype)
     elif method == "harvest":
         try:
             import pyworld

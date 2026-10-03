@@ -1,7 +1,8 @@
 """The timing math the audio-video nodes share: the clock, the Wan latent grid, the S2V chunk and
-audio-bucket geometry, interpolation and resampling counts, the conditioning masks' rows, and the
-length rules of the audio stems. Each function cites the code it follows: core ComfyUI (the local
-checkout, 79be670e) by file and line, an official repository by file.
+audio-bucket geometry, interpolation and resampling counts, the conditioning masks' rows, the
+length rules of the audio stems, and a speech's lines on its sample grid. Each function cites the
+code it follows: core ComfyUI (the local checkout, 79be670e) by file and line, an official
+repository by file.
 
 Pure Python, standard library only: no torch, no ComfyUI. Counts and positions are exact (integer
 or Fraction arithmetic) wherever a rate can be fractional.
@@ -256,6 +257,21 @@ def resampled_length(count, rate_in, rate_out):
     upstream RVC infer/vc/pipeline.py returns up to 25 ms less), the samples a resampled stem has,
     and the audio samples `count` video frames at rate_in fps last (Save Video's cut)."""
     return round(count * rate_out / rate_in)
+
+
+def line_spans(lines, samples, rate):
+    """[(first sample, end sample)] of a speech's `lines` on its sample grid at `rate` (round(start_s *
+    rate), round(end_s * rate)); raises unless the lines are in order, apart and inside its `samples`."""
+    spans, previous = [], 0
+    for line in lines:
+        start, end = round(line["start_s"] * rate), round(line["end_s"] * rate)
+        if not previous <= start <= end <= samples:
+            raise ValueError(f"speech line {line['line_id']} spans {line['start_s']:.3f} to {line['end_s']:.3f} s: "
+                             f"a speech's lines must be in order, apart and inside its audio "
+                             f"({samples / rate:.3f} s).")
+        spans.append((start, end))
+        previous = end
+    return spans
 
 
 def clip_duration(frames, fps):

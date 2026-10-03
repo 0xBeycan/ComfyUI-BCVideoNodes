@@ -17,7 +17,7 @@ import torch
 
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, fit_length, mono, resample
-from ..libs.av_timing import resampled_length
+from ..libs.av_timing import line_spans, resampled_length
 from ..libs.config_widgets import choice, number
 from ..models.rvc.convert import F0_METHODS, INTERPOLATE, UNVOICED
 
@@ -38,20 +38,6 @@ class RVCConvertConfig:
     speaker_id: int = number(0, 0, 1023, 1, "The speaker of a multi-speaker voice model; 0 for a one-speaker model.")
     unvoiced_f0: str = choice(INTERPOLATE, UNVOICED, "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07) trains and converts; protect has no effect. zero: left at 0, as RVC up to 2.2, the pretrained_v2 base and most shared voice models were trained; protect works. Use the setting the voice was trained with.")
     seed: int = number(0, 0, 0xFFFFFFFFFFFFFFFF, 1, "The synthesizer samples noise; the same seed gives the same output.")
-
-
-def line_spans(lines, samples, rate):
-    """The [start, end) samples of each line at `rate`, checked: inside the audio, in order, not
-    overlapping."""
-    spans, previous = [], 0
-    for line in lines:
-        start, end = round(line["start_s"] * rate), round(line["end_s"] * rate)
-        if not previous <= start <= end <= samples:
-            raise ValueError(f"line {line['line_id']} ({line['start_s']} - {line['end_s']} s) is outside the "
-                             f"speech's {samples / rate:.3f} s or overlaps the line before it.")
-        spans.append((start, end))
-        previous = end
-    return spans
 
 
 def mapped(sample, rate_in, rate_out):

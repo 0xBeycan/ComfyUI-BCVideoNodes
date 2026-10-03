@@ -51,6 +51,16 @@ The encoders HunyuanVideo-Foley runs: google/siglip2-base-patch16-512 (Apache-2.
 laion/larger_clap_general (Apache-2.0).
 
 
+RMVPE (models/rvc/rmvpe.py, the rmvpe f0 method of the RVC nodes)
+-----------------------------------------------------------------
+
+models/rvc/rmvpe.py is vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (MIT,
+models/rvc/LICENSE), which took RMVPE's network (src/deepunet.py, src/seq.py), its log-mel input
+(src/spec.py) and its salience decoding with the cents mapping (src/utils.py) from Dream-High/RMVPE
+(https://github.com/Dream-High/RMVPE), licensed under the Apache License, Version 2.0
+(models/rvc/LICENSE-rmvpe). The file names the source and what was changed in its header.
+
+
 LTX-2.x and the Foley V2A LoRA (the LTX Foley node)
 ---------------------------------------------------
 

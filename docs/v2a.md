@@ -20,7 +20,8 @@ The node names, keys and widgets are provisional until the owner confirms them.
   equal-power fade keeps their level through the join). Each window is read at
   its own times, from its start.
 - Each window is read up to its end, the clip's last frame held for its own
-  display time, and the generated audio is cut back to the window.
+  display time, and the generated audio is cut back to the window (a decode
+  shorter than the window is an error, never padded with silence).
 
 ## HunyuanVideo-Foley Loader
 
@@ -33,8 +34,10 @@ The node names, keys and widgets are provisional until the owner confirms them.
   `siglip2` and `clap` (folders holding the Hugging Face repositories)
 - out: `hunyuan_foley`
 
-Everything lives in `ComfyUI/models/foley/` and nothing is downloaded: the
-weights are gated behind Tencent's licence, which you accept on Hugging Face.
+Everything lives in `ComfyUI/models/foley/` and nothing is downloaded: put the
+files there yourself. The Hugging Face repository is not gated; the weights
+and their output are under the Tencent Hunyuan Community License (Licences
+below).
 
 | File or folder | From |
 |----------------|------|
@@ -100,7 +103,7 @@ test decides whether it is needed.
   `images`, `fps`, `prompt`; optional `clock`
 - widgets: `prompt_suffix` "No speech is present. No music is present."
   (appended to the prompt), `negative_prompt` (the card's), `steps` 30,
-  `audio_cfg` 6, `video_cfg` 1, `stg_scale` 1, `stg_blocks` "29",
+  `audio_cfg` 6, `stg_scale` 1, `stg_blocks` "29",
   `modality_scale` 3, `model_fps` 24, `long_side` 960, `window_seconds` 7 (at
   most 7), `crossfade_seconds` 1, `seed` (window i samples with seed + i)
 - out: `audio` at the audio VAE's rate (48 kHz stereo for LTX-2.3)
@@ -111,18 +114,25 @@ noise mask 0, so its latent is kept at every step), the audio latent denoised
 terminal 0.1), euler. The guidance is the card's multimodal guidance: a CFG
 for the audio (6) and one for the video (1), spatio-temporal guidance (the
 self-attention of block 29 passed through, both modalities) and modality
-guidance (a pass with the audio-video cross-attention cut). The workflow's
-ComfyUI-LTXVideo nodes are not needed: core's LTXV Dual CFG Guider, STG and
-Modality Guidance nodes compose the same sum, as per-model patches.
+guidance (a pass with the audio-video cross-attention cut). The video's CFG is
+fixed at the card's 1, not a widget: it applies to the video half of the output
+only, which the frozen video replaces at every step, so no value of it changes
+the audio. The workflow's ComfyUI-LTXVideo nodes are not needed: core's LTXV
+Dual CFG Guider, STG and Modality Guidance nodes compose the same sum, as
+per-model patches.
 
 How it reads the clip: frames at `model_fps` (24, the LoRA's rate), each the
 frame on screen at that time, `long_side` 960 with the aspect kept (both sides
 multiples of 32; 0 keeps the clip's size), padded to the 1 + 8k frames LTX's
 video latent takes with the frames that follow (the last frame held past the
-clip's end); the audio generated for the padded frames is cut back to the
-window. The card's workflow cuts the clip down to 1 + 8k frames instead, so
-its audio ends up to 7 frames (0.29 s) early: a 5.367 s clip got 5.042 s of
-audio.
+clip's end), and 8 frames more while the audio decoded for them would be
+shorter than the window: the causal audio VAE decodes 4 L - 3 mel frames for
+L audio latents, up to 45 ms less than the frames last (a 161-frame clip at
+30 fps reads 129 frames, which decode 5.33 s of its 5.367 s, so it reads 137).
+The audio generated for the padded frames is cut back to the window; a decode
+shorter than its window is an error, never padded with silence. The card's
+workflow cuts the clip down to 1 + 8k frames instead, so its audio ends up to 7
+frames (0.29 s) early: a 5.367 s clip got 5.042 s of audio.
 
 The conditioning carries `model_fps` as the frame rate (core's LTXV
 Conditioning): LTX places the video frames in time by it, against the audio.
