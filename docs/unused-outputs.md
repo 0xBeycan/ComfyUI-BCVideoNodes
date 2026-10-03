@@ -8,8 +8,9 @@ the step does not run at all. That covers Pose Detection `pose_images` (not draw
 connected; no final mask unless `final_mask` or `bg_images` is; no painting unless `bg_images`
 is), SCAIL-2 Colored Mask `pose_video_mask` (not
 rendered), SCAIL-2 Preprocess `pose_video` and `pose_video_mask` (not computed) and `mask`
-(computed, since the colored masks are cut by it, then dropped), and Load Video's and the
-samplers' `images` (dropped). Connecting such an output later runs the node again.
+(computed, since the colored masks are cut by it, then dropped), Load Video's and the
+samplers' `images` (dropped), and Wan Long Video Sampler's `images` (the chunks are sampled, the
+decode is skipped). Connecting such an output later runs the node again.
 
 When a prompt is queued, the pack writes which of these outputs are connected into the node's
 inputs (`bcv_linked_heavy`), which makes the link state part of ComfyUI's cache key.

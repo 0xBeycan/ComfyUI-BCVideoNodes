@@ -32,6 +32,12 @@ it, save the result, compare two videos in the node.
 | [**Save Video**](docs/video-nodes.md#save-video) | `BCVSaveVideo` | `BCVideoNodes/Video` |
 | [**Video Comparer**](docs/video-nodes.md#video-comparer) | `BCVVideoComparer` | `BCVideoNodes/Video` |
 | [**AV Clock**](docs/video-nodes.md#av-clock) | `BCVAVClock` | `BCVideoNodes/Video` |
+| [**Frame Interpolate**](docs/video-nodes.md#frame-interpolate) | `BCVFrameInterpolate` | `BCVideoNodes/Video` |
+| [**Frame Resample**](docs/video-nodes.md#frame-resample) | `BCVFrameResample` | `BCVideoNodes/Video` |
+| [**Segment Color Match**](docs/video-nodes.md#segment-color-match) | `BCVSegmentColorMatch` | `BCVideoNodes/Video` |
+| [**Wan Image To Video**](docs/wan.md#wan-image-to-video) | `BCVWanImageToVideo` | `BCVideoNodes/Wan` |
+| [**Wan SVI Pro Conditioning**](docs/wan.md#wan-svi-pro-conditioning) | `BCVWanSVIProConditioning` | `BCVideoNodes/Wan` |
+| [**Wan Long Video Sampler**](docs/wan.md#wan-long-video-sampler) | `BCVWanLongVideoSampler` | `BCVideoNodes/Wan` |
 
 ## Install
 
@@ -55,7 +61,10 @@ are needed only for the offline conversion and upload scripts
 
 - [Video nodes](docs/video-nodes.md): Load Video, Get Video Info, Load Reference Image, Conform
   Video, Save Video, Video Comparer, and the player in the node; AV Clock, the timing of an
-  audio-video generation.
+  audio-video generation; Frame Interpolate and Frame Resample, which retime the generated frames
+  on it; Segment Color Match.
+- [Wan video](docs/wan.md): Wan Image To Video, Wan SVI Pro Conditioning, Wan Long Video Sampler
+  (SVI 2.0 Pro chunks chained in latent space).
 
 ### Preprocess nodes
 

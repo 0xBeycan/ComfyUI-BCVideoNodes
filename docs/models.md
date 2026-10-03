@@ -17,3 +17,6 @@ Everything is downloaded on first use; nothing has to be fetched by hand.
   (`sapiens2_pose_<size>_<bf16|int8_convrot>.safetensors`).
   `scripts/convert_sapiens2.py` writes the bf16 file from the transformers
   checkpoint; the int8 ConvRot file is made from it with convert_to_quant.
+- The Wan video nodes and Frame Interpolate / Frame Resample download nothing: they take the
+  models ComfyUI's own loaders load (the Wan 2.2 experts, LoRAs and VAE; the frame interpolation
+  model from `ComfyUI/models/frame_interpolation/`, e.g. Comfy-Org's `rife_v4.25.safetensors`).
