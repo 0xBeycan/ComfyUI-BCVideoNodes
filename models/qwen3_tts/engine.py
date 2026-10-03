@@ -135,40 +135,41 @@ class Qwen3TTSEngine:
     MODELS = tuple(MODELS)
 
     def make_voice(self, settings, reference):
-        """The voice of `settings` (pipelines/tts.Qwen3TTSVoiceConfig's fields); a Base model's voice
-        clone prompt is computed from `reference` (AUDIO) here."""
+        """The voice of `settings` (pipelines/tts.Qwen3TTSVoiceConfig's fields), its model loaded; a
+        Base model's voice clone prompt is computed from `reference` (AUDIO) here."""
         model, mode, load = _check(settings)
         lang = settings["language"].strip()
         if lang:
             language(lang)
         instruct, speaker = settings["instruct"].strip(), settings["speaker"].strip()
-        prompt = None
+        ref_text = settings["reference_text"].strip()
         if mode == "clone":
             if reference is None:
                 raise ValueError(f"Qwen3-TTS {model} clones a voice: connect reference_audio.")
-            ref_text = settings["reference_text"].strip()
             if not ref_text and not settings["x_vector_only"]:
                 raise ValueError("Qwen3-TTS clones in context from the reference and its transcript: write the "
                                  "reference's words in reference_text, or turn x_vector_only on.")
             if instruct:
                 raise ValueError(f"Qwen3-TTS {model} takes no instruct (Base has no instruction control); clear it.")
-            loaded, _ = _model(model, load)
-            samples, rate = engine.mono_samples(reference)
-            prompt = loaded.extras["qwen"].create_voice_clone_prompt(
-                ref_audio=(samples, rate), ref_text=ref_text or None, x_vector_only_mode=settings["x_vector_only"])
         elif reference is not None:
             raise ValueError(f"Qwen3-TTS {model} takes no reference_audio (only the Base models clone); disconnect it.")
-        if mode == "custom_voice":
-            loaded, _ = _model(model, load)
-            speakers = loaded.extras["qwen"].get_supported_speakers() or []
-            if speaker.lower() not in speakers:
-                raise ValueError(f"Qwen3-TTS {model} has no speaker {speaker!r}; its speakers: {', '.join(speakers)}.")
-            if instruct and model.startswith("0.6B"):
-                raise ValueError("The 0.6B CustomVoice model takes no instruct; clear it or use 1.7B-CustomVoice.")
-        elif speaker:
+        if mode != "custom_voice" and speaker:
             raise ValueError(f"speaker names a built-in voice of the CustomVoice models; {model} has none, clear it.")
+        if mode == "custom_voice" and instruct and model.startswith("0.6B"):
+            raise ValueError("The 0.6B CustomVoice model takes no instruct; clear it or use 1.7B-CustomVoice.")
         if mode == "design" and not instruct:
             raise ValueError("Qwen3-TTS VoiceDesign speaks the voice described in instruct; describe one.")
+        loaded, _ = _model(model, load)
+        qwen = loaded.extras["qwen"]
+        prompt = None
+        if mode == "clone":
+            samples, rate = engine.mono_samples(reference)
+            prompt = qwen.create_voice_clone_prompt(ref_audio=(samples, rate), ref_text=ref_text or None,
+                                                    x_vector_only_mode=settings["x_vector_only"])
+        elif mode == "custom_voice":
+            speakers = qwen.get_supported_speakers() or []
+            if speaker.lower() not in speakers:
+                raise ValueError(f"Qwen3-TTS {model} has no speaker {speaker!r}; its speakers: {', '.join(speakers)}.")
         params = {k: settings[k] for k in ("temperature", "top_k", "top_p", "repetition_penalty", "chars_per_second")}
         params.update(mode=mode, instruct=instruct, speaker=speaker)
         return {"engine": ENGINE, "model": model, "load": load, "lang": lang, "params": params,

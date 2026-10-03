@@ -2,7 +2,8 @@
 # (CustomCosyVoiceFrontEnd.text_normalize_new, get_bopomofo_rare), Apache License 2.0: see LICENSE in this
 # folder. Changed: rewritten as functions over the repository's own frontend; the text's segments
 # around [...] annotations keep their places (the original drops empty segments, which moves an
-# annotation that opens the text and loses one of two adjacent ones); the frequency and reading
+# annotation that opens the text, or follows another, after the next segment); a G2PW reading count
+# that differs from the text's raises instead of dropping text; the frequency and reading
 # tables are read from utils/word_utils.py as data (ast) instead of imported.
 """BreezyVoice's text side, as its single_inference.py runs it before a zero-shot call: the text
 normalised around the bracketed bopomofo annotations (`好[:ㄏㄠ3]`), which are kept as written, and

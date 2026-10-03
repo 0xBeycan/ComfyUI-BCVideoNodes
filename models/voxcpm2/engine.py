@@ -57,7 +57,7 @@ def _join(*parts):
 
 def clean_text(text):
     """VoxCPM.generate's cleaning: line breaks and runs of white space become one space."""
-    return re.sub(r"\s+", " ", text.replace("\n", " ")).strip()
+    return re.sub(r"\s+", " ", text.replace("\n", " "))
 
 
 class VoxCPM2Engine:
@@ -65,8 +65,8 @@ class VoxCPM2Engine:
     MODELS = (MODEL,)
 
     def make_voice(self, settings, reference):
-        """The voice of `settings` (pipelines/tts.VoxCPM2VoiceConfig's fields); the reference of the
-        clone modes is encoded here into the prompt cache."""
+        """The voice of `settings` (pipelines/tts.VoxCPM2VoiceConfig's fields), its model loaded; the
+        reference of the clone modes is encoded here into the prompt cache."""
         mode = settings["mode"]
         if mode not in MODES:
             raise ValueError(f"unknown VoxCPM2 mode {mode!r}; expected one of {', '.join(MODES)}.")
@@ -87,7 +87,8 @@ class VoxCPM2Engine:
             if mode == ULTIMATE_CLONE and control:
                 raise ValueError("VoxCPM2 ultimate_clone takes no control text (it continues the reference as it "
                                  "is); clear control or use controlled_clone.")
-            loaded, vox = _model(load)
+        _, vox = _model(load)
+        if mode != DESIGN:
             samples, rate = engine.mono_samples(reference)
             with engine.wav_file(samples, rate) as path:
                 if mode == CONTROLLED_CLONE:
@@ -112,9 +113,9 @@ class VoxCPM2Engine:
             control = ""
         else:
             control = _join(p["control"], style)
-        text = clean_text(f"({control}){text}" if control else text)
-        if not text:
+        if not text.strip():
             raise ValueError("VoxCPM2 got an empty line to speak.")
+        text = clean_text(f"({control}){text}" if control else text)
         loaded, vox = _model(voice["load"])
         if p["normalize"]:
             if "normalizer" not in loaded.extras:
