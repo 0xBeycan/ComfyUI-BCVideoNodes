@@ -70,6 +70,11 @@ AV = {
     "BCVStandInPreprocess": ("Stand-In Preprocess", "BCVideoNodes/Wan/Stand-In", ("reference",)),
     "BCVStandInApply": ("Stand-In Apply", "BCVideoNodes/Wan/Stand-In", ("model",)),
     "BCVPromptRelay": ("Prompt Relay", "BCVideoNodes/Wan", ("model", "positive")),
+    "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
+    "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
+    "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
+    "BCVSeparateSpeech": ("Separate Speech", "BCVideoNodes/Audio", ("speech", "background")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

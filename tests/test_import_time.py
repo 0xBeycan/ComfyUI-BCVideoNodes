@@ -56,6 +56,8 @@ HEAVY = [
     # the optional TTS engines (models/{chatterbox,qwen3_tts,voxcpm2,breezyvoice}) and their libraries
     "chatterbox", "perth", "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm",
     "cosyvoice", "matcha", "hyperpyyaml", "g2pw", "whisper", "onnxruntime",
+    # the voice nodes' optional engines (RVC retrieval, pitch, separation, index clustering)
+    "faiss", "pyworld", "parselmouth", "demucs", "sklearn",
 ]
 NODE_KEYS = [
     "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVPoseDetection", "BCVPoseConfig",
@@ -71,6 +73,7 @@ NODE_KEYS = [
     "BCVSpeechRouter",
     "BCVWanS2VModelLoader", "BCVWanAudioConditioning", "BCVWanSegmentPlanner", "BCVWanS2VLongVideoSampler",
     "BCVStandInPreprocess", "BCVStandInApply", "BCVPromptRelay",
+    "BCVRVCLoader", "BCVRVCConvert", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -202,6 +205,29 @@ CHECK3_MODULES = [
     "models.prompt_relay.relay",
     "models.prompt_relay.patch",
     "pipelines.prompt_relay",
+    "libs.mel",
+    "libs.optional",
+    "libs.voice_types",
+    "models.common.folders",
+    "models.rvc",
+    "models.rvc.commons",
+    "models.rvc.modules",
+    "models.rvc.attentions",
+    "models.rvc.synthesizer",
+    "models.rvc.rmvpe",
+    "models.rvc.hubert",
+    "models.rvc.slicer",
+    "models.rvc.convert",
+    "models.rvc.loader",
+    "models.rvc.training",
+    "models.mel_roformer",
+    "models.mel_roformer.net",
+    "models.mel_roformer.loader",
+    "models.demucs",
+    "models.demucs.loader",
+    "pipelines.rvc",
+    "pipelines.rvc_train",
+    "pipelines.separation",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).
@@ -217,7 +243,8 @@ ALLOWED = {
 # test-scripts the guard and the three SAM 3.1 Multiplex helpers, scripts/convert_models.py
 # libs.bbox, the offline draw-rule evaluation the draw rule; the AV contract (types, timing, audio
 # helpers: core's resampler is imported inside the function), the QA's error rates and the script parser are
-# ComfyUI-free.
+# ComfyUI-free; so are the voice types, the mel banks and the vendored voice networks (an offline
+# conversion script can build them).
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -237,6 +264,14 @@ CHECK4_MODULES = [
     "libs.audio",
     "libs.error_rate",
     "libs.script",
+    "libs.mel",
+    "libs.optional",
+    "libs.voice_types",
+    "models.rvc.synthesizer",
+    "models.rvc.rmvpe",
+    "models.rvc.convert",
+    "models.rvc.training",
+    "models.mel_roformer.net",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")
 
