@@ -17,19 +17,19 @@ audio = Names("audio", {
     **seams("pipelines.mix", "TRUE_PEAK_BLOCK"),
     **refs("pipelines.speech_qa", "AUTO", "AUTO_ENGINES", "DEFAULT_ENGINE", "ENGINE_CHOICES", "SegmentsConfig",
            "speech_segments", "engine_for", "speech_qa"),
-    "vad": Ref("models.silero_vad.vad"),
-    "VAD_INSTALL": Ref("models.silero_vad.vad", "INSTALL"),
-    "VAD_MODEL_NAME": Ref("models.silero_vad.vad", "MODEL_NAME"),
-    "vad_loaded": Ref("models.silero_vad.vad", "_loaded"),
+    "vad": Ref("models.common.vad"),
+    "VAD_MODEL_NAME": Ref("models.common.vad", "MODEL_NAME"),
+    # the engines' cache: Silero VAD and the ASR engines are kept there
+    "engines": Ref("models.common.engine"),
     "asr_loader": Ref("models.asr.loader"),
     **refs("models.asr.loader", "ENGINES"),
     **seams("models.asr.loader", "load_engine"),
-    "asr_loaded": Ref("models.asr.loader", "_loaded"),
-    **refs("models.asr.engine", "SAMPLE_RATE", "FOLDER", "Held", "Managed", "weights_dir", "primary", "compute_dtype"),
-    # the names the engine modules import from engine.py and models/common/wrapper.py, patched where they are read
+    **refs("models.asr.engine", "SAMPLE_RATE", "FOLDER", "managed", "weights_dir", "primary", "compute_dtype"),
+    # the names the engine modules import from engine.py, patched where they are read, and the GPU load
+    # every EngineModel.load goes through
     "engine_weights_dir": Seam(Ref("models.asr.qwen3_asr", "weights_dir"), Ref("models.asr.whisper", "weights_dir")),
-    "engine_load_models": Seam(Ref("models.asr.qwen3_asr", "load_models"), Ref("models.asr.whisper", "load_models")),
-    "engine_managed": Seam(Ref("models.asr.qwen3_asr", "Managed"), Ref("models.asr.whisper", "Managed")),
+    "engine_load_models": Seam(Ref("models.common.wrapper", "load_models")),
+    "engine_managed": Seam(Ref("models.asr.qwen3_asr", "managed"), Ref("models.asr.whisper", "managed")),
     **refs("models.asr.qwen3_asr", "Qwen3Asr", "ALIGNED", "aligned", "MAX_NEW_TOKENS", "BATCH"),
     **refs("models.asr.whisper", "WhisperAsr", "BreezeAsr"),
     "WHISPER_PATTERNS": Ref("models.asr.whisper", "PATTERNS"),

@@ -5,7 +5,7 @@ between them. The speech is never stretched, split, normalised or mixed; the tim
 import torch
 
 from ..libs import log
-from ..libs.audio import audio_dict, resample
+from ..libs.audio import audio_dict, resample_samples
 from ..libs.script import parse_routes, route
 from .tts import tts_engine
 
@@ -49,7 +49,7 @@ def speak_native(line, voice):
 def speak_line(line, voice, sample_rate):
     """The speech of `line` by `voice`, at `sample_rate`: a 1-D float32 tensor."""
     samples, rate = speak_native(line, voice)
-    return resample(audio_dict(samples[None, None], rate), sample_rate)["waveform"][0, 0]
+    return resample_samples(samples, rate, sample_rate)
 
 
 def speak(script, voices, routes, sample_rate):

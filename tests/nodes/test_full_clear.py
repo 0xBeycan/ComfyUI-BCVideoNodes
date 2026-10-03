@@ -45,13 +45,14 @@ def test_the_hook_drops_both_loaders(monkeypatch):
     assert full_clear.drop_cached_models() == {}
 
 
-def test_the_hook_drops_silero_vad_and_the_asr_engines(monkeypatch):
+def test_the_hook_drops_the_engines_cache(monkeypatch):
     monkeypatch.setattr(full_clear, "_loaded", {})
     monkeypatch.setitem(full_clear.sam3_loaded, "model", None)
-    monkeypatch.setitem(full_clear.vad_loaded, "model", torch.nn.Linear(4, 1, bias=False))
+    vad = types.SimpleNamespace(held=lambda: {"silero_vad.jit": 16})
     engine = types.SimpleNamespace(held=lambda: {"Qwen/Qwen3-ASR-1.7B-hf": 100, "Qwen/Qwen3-ForcedAligner-0.6B-hf": 50})
-    monkeypatch.setitem(full_clear.asr_loaded, "qwen3-asr", engine)
+    monkeypatch.setitem(full_clear.engine_loaded, ("silero_vad",), vad)
+    monkeypatch.setitem(full_clear.engine_loaded, ("asr", "qwen3-asr"), engine)
     assert full_clear.drop_cached_models() == {"silero_vad.jit": 16, "Qwen/Qwen3-ASR-1.7B-hf": 100,
                                                "Qwen/Qwen3-ForcedAligner-0.6B-hf": 50}
     assert full_clear.drop_cached_models() == {}
-    assert not full_clear.vad_loaded and not full_clear.asr_loaded
+    assert not full_clear.engine_loaded

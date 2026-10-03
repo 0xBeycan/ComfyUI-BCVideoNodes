@@ -10,8 +10,9 @@ single-language pack on the same code.
   on; off, the package's raw prefixes condition the model.
 - Sampling: the Space's T3 defaults (top_p 0.95, min_p 0.05, repetition_penalty 1.2); the package's
   generate passes top_p 1.0.
-- The Perth watermark: the package applies it to every output; `watermark` off swaps the model's
-  watermarker for Perth's DummyWatermarker for that call (it only rounds to 5 decimals).
+- The Perth watermark: the package applies it to every output; `watermark` off puts NoWatermark in
+  its place for that call, which hands the samples back untouched (Perth's own DummyWatermarker
+  rounds them to 5 decimals).
 - One generate call speaks at most MAX_NEW_TOKENS speech tokens (40 s): a line that reaches it was
   cut, and raises.
 """
@@ -22,7 +23,7 @@ import torch
 
 from ...libs import log
 from ...libs.script import primary_language
-from ..common import engine
+from ..common import engine, vad
 from .reference import prepare_reference, speech_intervals
 
 ENGINE = "chatterbox"
@@ -43,7 +44,6 @@ MODELS = {
 LANGUAGES = ("ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl", "no", "pl",
              "pt", "ru", "sv", "sw", "tr", "zh")
 SAMPLE_RATE = 24000  # S3GEN_SR: the output's rate, and the rate the reference is read at
-VAD_RATE = 16000  # the rate the Space runs Silero VAD at
 TOKEN_RATE = 25  # S3_TOKEN_RATE: speech tokens per second
 MAX_NEW_TOKENS = 1000  # mtl_tts.generate's own cap
 
@@ -65,7 +65,7 @@ def _imports():
         # perth's __init__ sets it to None when its own imports fail
         raise ImportError("resemble-perth is installed but its watermarker failed to import; reinstall it with "
                           "pip install --no-deps resemble-perth==1.0.1 and check its dependencies.")
-    return {"perth": perth, "S3Gen": S3Gen, "T3": T3, "T3Config": T3Config, "MTLTokenizer": MTLTokenizer,
+    return {"S3Gen": S3Gen, "T3": T3, "T3Config": T3Config, "MTLTokenizer": MTLTokenizer,
             "VoiceEncoder": VoiceEncoder, "ChatterboxMultilingualTTS": ChatterboxMultilingualTTS,
             "Conditionals": Conditionals, "load_file": load_file}
 
@@ -97,9 +97,16 @@ def _build(model):
     tokenizer = lib["MTLTokenizer"](os.path.join(base, TOKENIZER))
     builtin = lib["Conditionals"].load(os.path.join(base, "conds.pt"), map_location="cpu").to(str(device))
     tts = lib["ChatterboxMultilingualTTS"](t3, s3gen, ve, tokenizer, str(device), conds=builtin)
-    perth = lib["perth"]
     return engine.EngineModel(f"Chatterbox {model}", tts, {"t3": t3, "s3gen": s3gen, "ve": ve}, builtin=builtin,
-                              watermarkers={True: tts.watermarker, False: perth.DummyWatermarker()})
+                              watermarkers={True: tts.watermarker, False: NoWatermark()})
+
+
+class NoWatermark:
+    """The watermarker `watermark` off puts in the model's place: generate's apply_watermark call
+    hands the samples back as they are."""
+
+    def apply_watermark(self, wav, sample_rate):
+        return wav
 
 
 def _check(model):
@@ -123,19 +130,13 @@ def language_id(model, lang):
     return code
 
 
-def _speech(wav, extras):
-    """The Silero VAD speech timestamps of `wav` (at SAMPLE_RATE) at VAD_RATE, as the Space finds them."""
+def _speech(wav):
+    """The Silero VAD speech timestamps of `wav` (at SAMPLE_RATE) at vad.SAMPLE_RATE, as the Space finds
+    them (16 kHz, no padding)."""
     import librosa
 
-    try:
-        from silero_vad import get_speech_timestamps, load_silero_vad
-    except ImportError as error:
-        raise engine.missing_engine("silero-vad (Chatterbox's reference_vad)", "pip install --no-deps silero-vad",
-                                    error) from error
-    if "vad" not in extras:
-        extras["vad"] = load_silero_vad()
-    vad_wav = librosa.resample(wav, orig_sr=SAMPLE_RATE, target_sr=VAD_RATE)
-    return get_speech_timestamps(torch.from_numpy(vad_wav), extras["vad"], sampling_rate=VAD_RATE, speech_pad_ms=0)
+    vad_wav = librosa.resample(wav, orig_sr=SAMPLE_RATE, target_sr=vad.SAMPLE_RATE)
+    return vad.speech_timestamps(torch.from_numpy(vad_wav), speech_pad_ms=0)
 
 
 class ChatterboxEngine:
@@ -158,7 +159,7 @@ class ChatterboxEngine:
             samples, rate = engine.mono_samples(reference)
             wav = samples if rate == SAMPLE_RATE else librosa.resample(samples, orig_sr=rate, target_sr=SAMPLE_RATE)
             if settings["reference_vad"]:
-                intervals = speech_intervals(_speech(wav, loaded.extras), VAD_RATE, SAMPLE_RATE, len(wav))
+                intervals = speech_intervals(_speech(wav), vad.SAMPLE_RATE, SAMPLE_RATE, len(wav))
                 if not intervals:
                     log.warning("Chatterbox: no speech found in the reference; its first "
                                 f"{settings['reference_seconds']} s condition the voice, as the Space does")

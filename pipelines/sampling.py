@@ -46,6 +46,14 @@ class _StepLogger:
         return self._sampler.sample(model_wrap, sigmas, extra_args, logged, noise, latent_image, denoise_mask, disable_pbar)
 
 
+def sampler_choices():
+    """(the sampler names, the scheduler names) sampling_stack takes, the samplers' combos: ComfyUI's,
+    plus wan_dpmpp and wan_beta."""
+    import comfy.samplers
+
+    return list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP], list(comfy.samplers.SCHEDULER_NAMES) + [WAN_BETA]
+
+
 def sampling_stack(model, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix):
     """(sigmas, sampler) a sampler node samples every chunk with. `model` is the model the schedule
     is read from, already shifted (ModelSamplingSD3 at `shift`) and patched; wan_beta builds its

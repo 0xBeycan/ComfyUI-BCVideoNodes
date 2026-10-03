@@ -166,13 +166,18 @@ def test_a_line_is_generated_with_the_space_sampling_and_the_watermark(fake):
     assert call["conds"] is not prompt and call["conds"].gen is prompt.gen and prompt.t3 is t3
 
 
-def test_the_watermark_off_swaps_in_the_dummy_watermarker(fake):
-    voice = tts.make_voice("chatterbox", tts.ChatterboxVoiceConfig(watermark=False))
-    tts.tts_engine("chatterbox").speak(voice, "Hello.", "en", "", 0)
+def test_the_watermark_off_leaves_the_samples_untouched(fake):
+    # the fake model's output for the line; not on the 5-decimal grid Perth's DummyWatermarker rounds to
+    made = np.linspace(-0.5, 0.5, len("Hello.") * 960, dtype=np.float32)
+    assert not np.array_equal(made, made.round(5))
+    off = tts.make_voice("chatterbox", tts.ChatterboxVoiceConfig(watermark=False))
+    samples, _ = tts.tts_engine("chatterbox").speak(off, "Hello.", "en", "", 0)
+    assert not fake.named("perth.apply_watermark")
+    np.testing.assert_array_equal(samples.numpy(), made)
     on = tts.make_voice("chatterbox", tts.ChatterboxVoiceConfig())
-    tts.tts_engine("chatterbox").speak(on, "Hello.", "en", "", 0)
-    assert [c["watermarker"] for c in fake.named("chatterbox.generate")] == ["DummyWatermarker",
-                                                                           "PerthImplicitWatermarker"]
+    marked, _ = tts.tts_engine("chatterbox").speak(on, "Hello.", "en", "", 0)
+    assert fake.named("perth.apply_watermark") == [{"sample_rate": 24000}]
+    np.testing.assert_array_equal(marked.numpy(), made + np.float32(0.25))
 
 
 @pytest.mark.parametrize("lang, lang_id", [("zh-TW", "zh"), ("pt-BR", "pt"), ("tr", "tr"), ("en", "en")])

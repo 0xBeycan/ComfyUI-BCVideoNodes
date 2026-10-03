@@ -1,8 +1,8 @@
-"""models/common/engine.py: the weights fetched file by file into ComfyUI's models/tts/<engine>/ and
-never fetched twice, the loaded models under ComfyUI's model management (a ModelPatcher over all of
-an engine's modules) in one cache with a slot per key, the full clear dropping them with their bytes,
-the reference helpers and the missing-engine message. ComfyUI's model management and the downloads
-are fakes (tests/tts_fakes.py)."""
+"""models/common/engine.py: the TTS weights fetched into ComfyUI's models/tts/<engine>/, only the
+missing files (the ASR side of the same download: tests/models/test_asr_engines.py), the loaded models
+under ComfyUI's model management (a ModelPatcher over all of an engine's modules) in one cache with a
+slot per key, the full clear dropping them with their bytes, the reference helpers and the
+missing-engine message. ComfyUI's model management and the downloads are fakes (tests/tts_fakes.py)."""
 import os
 
 import numpy as np
@@ -24,7 +24,7 @@ def test_fetch_downloads_only_the_missing_files_into_the_engine_folder(fake, tmp
     assert folder == tts.weights_dir("qwen3_tts", "Qwen/Some-Model")
     assert fake.downloads == [("Qwen/Some-Model", "config.json"), ("Qwen/Some-Model", "speech_tokenizer/model.safetensors")]
     assert os.path.isfile(os.path.join(folder, "speech_tokenizer", "model.safetensors"))
-    assert fake.named("hf_hub_download")[0]["local_dir"] == folder
+    assert fake.named("snapshot_download")[0]["local_dir"] == folder
     tts.fetch("qwen3_tts", "Qwen/Some-Model", ["config.json", "speech_tokenizer/model.safetensors", "vocab.json"])
     assert fake.downloads[2:] == [("Qwen/Some-Model", "vocab.json")]
     assert tts.files_bytes(folder, ["config.json", "vocab.json"]) == 4
@@ -41,8 +41,8 @@ def test_an_engine_model_is_one_patcher_over_its_modules(fake):
     m = model("x", 10)
     assert isinstance(m.patcher, ModelPatcher) and m.patcher.model is m.weights
     assert list(m.weights) == ["a", "b"] and m.extras == {"note": "x"}
-    assert m.load() == "runtime x" and fake.loads == ["x"]
-    assert m.nbytes() == 120
+    assert m.load() == "runtime x" and fake.loads == ["x"] and m.device == m.patcher.load_device
+    assert m.held() == {"x": 120}
 
 
 def test_the_cache_keeps_a_slot_per_key_until_the_full_clear(fake):

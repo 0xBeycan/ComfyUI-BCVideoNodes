@@ -9,7 +9,7 @@ WanAnimate2ToVideo and BCVSCAIL2LongVideoSampler wraps WanSCAILToVideo
 # comfy.* is imported inside the functions that use it, so this
 # module (and the package __init__) imports without a ComfyUI install.
 from ..libs.chunking import FIT, FULL, LAST_CHUNK
-from ..libs.sigmas import WAN_BETA, WAN_DPMPP
+from ..libs.sigmas import WAN_BETA
 from ..libs.video import LAST_FRAME, TAIL_PADDING
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
@@ -60,11 +60,11 @@ class _LongVideoSampler:
 
     @classmethod
     def INPUT_TYPES(cls):
-        import comfy.samplers
         import nodes as comfy_nodes
 
-        samplers = list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP]
-        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [WAN_BETA]
+        from ..pipelines.sampling import sampler_choices
+
+        samplers, schedulers = sampler_choices()
         max_res = comfy_nodes.MAX_RESOLUTION
         required, optional = cls._animate_inputs(max_res)
         return {

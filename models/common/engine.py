@@ -1,18 +1,20 @@
 """The optional engines: speech libraries the pack drives but does not ship (the TTS engines of
-models/{chatterbox,qwen3_tts,voxcpm2,breezyvoice}/).
+models/{chatterbox,qwen3_tts,voxcpm2,breezyvoice}/, the ASR engines of models/asr/, Silero VAD in
+vad.py).
 
 - An engine library is imported inside the function that uses it, never at module level, so a
   missing engine never breaks the pack's import; it raises missing_engine's ImportError, which names
   the install command, when a node needs it.
-- Its weights come from the engine's official Hugging Face repository, file by file, into
-  ComfyUI's models/tts/<engine>/<owner>--<repo>/ on first use (fetch); a file already there is not
-  fetched again, so a run without network works once the files are in place.
+- Its weights come from the engine's official Hugging Face repository into a folder of ComfyUI's
+  models/<folder>/ on first use (repo_folder): only the files the engine reads, and a folder that
+  already holds them is used as it is, so a run without network works once the files are in place.
 - A loaded model is an EngineModel: the library's object (`runtime`) and the nn.Modules holding its
   weights, under one ModelPatcher, so ComfyUI's model management loads them to the GPU (load) and
-  evicts them when another model, Wan, needs the room, as it does any model. The engine builds its
+  evicts them when another model, Wan, needs the room, as it does any model. A TTS engine builds its
   model straight on the compute device after make_room has freed what the files take.
-- The loaded models are kept in one cache with a slot per key (engine, model, load options), so a
-  graph that alternates two models never reloads either; the full clear drops them all (unload).
+- What the engines build is kept in one cache with a slot per key (engine, model, load options), so a
+  graph that alternates two models never reloads either; every kept object names what it holds
+  (held(): {name: bytes of its weights}), and the full clear drops them all (unload).
 """
 import os
 import random
@@ -22,11 +24,11 @@ import numpy as np
 import torch
 
 from ...libs import log
-from ...libs.audio import check_audio, mono
+from ...libs.audio import check_clip, mono
 from ...libs.tensor_bytes import module_bytes
 from . import wrapper
 
-# the models subfolder the engines' weights go into: ComfyUI/models/tts/<engine>/
+# the models folder the TTS engines' weights go into: ComfyUI/models/tts/<engine>/<owner>--<name>/
 TTS_FOLDER = "tts"
 
 _loaded = {}
@@ -36,30 +38,45 @@ def missing_engine(name, install, error):
     """The ImportError a node raises when the engine library `name` is not installed: the install
     command `install` and the import that failed (`error`)."""
     return ImportError(f"{name} is not installed in ComfyUI's Python ({error}). Install it with: {install} "
-                       f"(docs/speech-nodes.md lists every engine's packages; engines go in with --no-deps, their "
-                       f"torch pins would replace ComfyUI's torch).")
+                       f"(docs/speech-nodes.md and docs/audio-mix-and-qa.md list every engine's packages; engines go "
+                       f"in with --no-deps, their torch pins would replace ComfyUI's torch).")
 
 
-def weights_dir(engine, repo):
-    """ComfyUI/models/tts/<engine>/<owner>--<name>/, where the files of the Hugging Face repository
-    `repo` ("owner/name") go."""
+def repo_folder(folder, path, repo, files, patterns=None):
+    """The local copy of the Hugging Face repository `repo`: `path` inside any of ComfyUI's `folder`
+    model folders (models/<folder>/ and the extra model paths) that holds every file of `files` (paths
+    inside the repository); otherwise the files of `repo` matching `patterns` (None: the missing ones
+    of `files`) are downloaded into `path` of the first such folder (huggingface_hub, resumed where a
+    previous run stopped), and every file of `files` must be there after."""
     import folder_paths
 
-    return os.path.join(folder_paths.models_dir, TTS_FOLDER, engine, repo.replace("/", "--"))
+    folder_paths.add_model_folder_path(folder, os.path.join(folder_paths.models_dir, folder))
+    roots = folder_paths.get_folder_paths(folder)
+    for root in roots:
+        local = os.path.join(root, path)
+        if all(os.path.isfile(os.path.join(local, name)) for name in files):
+            return local
+    local = os.path.join(roots[0], path)
+    wanted = list(patterns) if patterns is not None else \
+        [name for name in files if not os.path.isfile(os.path.join(local, name))]
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError as error:
+        raise missing_engine("huggingface_hub", f"pip install --no-deps huggingface_hub, or put {repo}'s files into "
+                                                f"{local} by hand", error) from error
+    with log.step(f"downloading {', '.join(wanted)} of {repo} into {local}"):
+        snapshot_download(repo_id=repo, local_dir=local, allow_patterns=wanted)
+    missing = [name for name in files if not os.path.isfile(os.path.join(local, name))]
+    if missing:
+        raise RuntimeError(f"{repo} was downloaded into {local} but {', '.join(missing)} is missing; download the "
+                           f"repository's files there by hand.")
+    return local
 
 
 def fetch(engine, repo, files):
-    """The folder holding `files` (paths inside the repository) of the Hugging Face repository
-    `repo`; the ones not there yet are downloaded into it first."""
-    folder = weights_dir(engine, repo)
-    wanted = [name for name in files if not os.path.isfile(os.path.join(folder, name))]
-    if wanted:
-        from huggingface_hub import hf_hub_download
-
-        with log.step(f"downloading {', '.join(wanted)} of {repo} into {folder}"):
-            for name in wanted:
-                hf_hub_download(repo_id=repo, filename=name, local_dir=folder)
-    return folder
+    """The folder holding `files` of the Hugging Face repository `repo` for the TTS engine `engine`:
+    <owner>--<name> in its models/tts/<engine>/ (repo_folder)."""
+    return repo_folder(TTS_FOLDER, os.path.join(engine, repo.replace("/", "--")), repo, files)
 
 
 def files_bytes(folder, files):
@@ -95,17 +112,23 @@ class EngineModel:
         self.patcher = ModelPatcher(self.weights, load_device=mm.get_torch_device(),
                                     offload_device=mm.unet_offload_device())
 
+    @property
+    def device(self):
+        """The compute device, where the inputs go."""
+        return self.patcher.load_device
+
     def load(self):
         """The runtime, its weights on the compute device (brought back when ComfyUI evicted them)."""
         wrapper.load_models(self)
         return self.runtime
 
-    def nbytes(self):
-        return module_bytes(self.weights)
+    def held(self):
+        return {self.label: module_bytes(self.weights)}
 
 
 def loaded(key, label, build):
-    """The model kept under `key`, built by `build()` (an EngineModel) the first time."""
+    """The object kept under `key`, built by `build()` the first time (an EngineModel, an ASR engine,
+    Silero VAD: anything with held())."""
     if key not in _loaded:
         with log.step(f"loading {label}"):
             _loaded[key] = build()
@@ -118,9 +141,11 @@ def drop(key):
 
 
 def unload():
-    """Drops every kept model: {label: bytes of its weights}, {} when none was loaded. The full
+    """Drops everything kept: {model name: bytes of its weights}, {} when nothing was built. The full
     clear calls it (nodes/full_clear.py)."""
-    held = {model.label: model.nbytes() for model in _loaded.values()}
+    held = {}
+    for kept in _loaded.values():
+        held.update(kept.held())
     _loaded.clear()
     return held
 
@@ -128,9 +153,7 @@ def unload():
 def mono_samples(audio, what="reference_audio"):
     """(the samples of the one clip in the AUDIO `audio`, its channels averaged, as a float32 numpy
     array; its sample rate)."""
-    check_audio(audio, what)
-    if audio["waveform"].shape[0] != 1:
-        raise ValueError(f"{what} must be one clip, got a batch of {audio['waveform'].shape[0]}.")
+    check_clip(audio, what)
     return mono(audio)["waveform"][0, 0].float().cpu().numpy(), audio["sample_rate"]
 
 

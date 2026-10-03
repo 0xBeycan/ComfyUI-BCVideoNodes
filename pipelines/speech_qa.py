@@ -11,15 +11,16 @@ readable report and a JSON record, and optionally the words' times in the speech
 picked per line language (auto) or forced for every line.
 """
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from ..libs import error_rate, log
 from ..libs.audio import check_clip, mono, resample
+from ..libs.config_widgets import number, widget
 from ..libs.av_timing import resampled_length
 from ..libs.av_types import Speech, SpeechLine
 from ..models.asr import loader as asr
 from ..models.asr.engine import SAMPLE_RATE
-from ..models.silero_vad import vad
+from ..models.common import vad
 
 AUTO = "auto"
 # auto: the engine of a line's language, matched from its longest code prefix: Taiwan Mandarin
@@ -31,19 +32,15 @@ DEFAULT_ENGINE = "qwen3-asr"
 ENGINE_CHOICES = (AUTO, *asr.ENGINES)
 
 
-def _widget(default, low, high, step, tooltip):
-    return field(default=default, metadata={"min": low, "max": high, "step": step, "tooltip": tooltip})
-
-
 @dataclass
 class SegmentsConfig:
     """Silero VAD's settings (get_speech_timestamps' own defaults) and what the lines are labelled with."""
-    threshold: float = _widget(0.5, 0.01, 0.99, 0.01, "Speech probability at or above which a 32 ms window is speech (Silero's default 0.5; higher in noise).")
-    min_silence_ms: int = _widget(100, 0, 10000, 10, "A silence shorter than this, in ms, does not split a line: raise it to keep a sentence's pauses inside one line.")
-    min_speech_ms: int = _widget(250, 0, 10000, 10, "Speech shorter than this, in ms, is dropped.")
-    speech_pad_ms: int = _widget(30, 0, 1000, 5, "Each line is widened by this many ms on both sides (half the silence between two lines that would overlap).")
-    speaker: str = field(default="", metadata={"tooltip": "The speaker every line is labelled with (one recording, one speaker)."})
-    lang: str = field(default="", metadata={"tooltip": "The language every line is labelled with, a BCP-47 code (zh-TW, pt-BR, tr, en). Speech QA's auto engine picks by it; empty: the engine detects the language."})
+    threshold: float = number(0.5, 0.01, 0.99, 0.01, "Speech probability at or above which a 32 ms window is speech (Silero's default 0.5; higher in noise).")
+    min_silence_ms: int = number(100, 0, 10000, 10, "A silence shorter than this, in ms, does not split a line: raise it to keep a sentence's pauses inside one line.")
+    min_speech_ms: int = number(250, 0, 10000, 10, "Speech shorter than this, in ms, is dropped.")
+    speech_pad_ms: int = number(30, 0, 1000, 5, "Each line is widened by this many ms on both sides (half the silence between two lines that would overlap).")
+    speaker: str = widget("", "The speaker every line is labelled with (one recording, one speaker).")
+    lang: str = widget("", "The language every line is labelled with, a BCP-47 code (zh-TW, pt-BR, tr, en). Speech QA's auto engine picks by it; empty: the engine detects the language.")
 
 
 def _mono_16k(audio):
@@ -58,12 +55,13 @@ def speech_segments(audio, config):
     end_s on the audio's own sample grid."""
     check_clip(audio, "audio")
     rate, total = audio["sample_rate"], audio["waveform"].shape[-1]
-    found = vad.speech_segments(_mono_16k(audio), config.threshold, config.min_silence_ms, config.min_speech_ms,
-                                config.speech_pad_ms)
+    found = vad.speech_timestamps(_mono_16k(audio), threshold=config.threshold,
+                                  min_speech_duration_ms=config.min_speech_ms,
+                                  min_silence_duration_ms=config.min_silence_ms, speech_pad_ms=config.speech_pad_ms)
     lines = []
-    for line_id, (start, end) in enumerate(found):
-        first = min(total, resampled_length(start, vad.SAMPLE_RATE, rate))
-        last = min(total, resampled_length(end, vad.SAMPLE_RATE, rate))
+    for line_id, segment in enumerate(found):
+        first = min(total, resampled_length(int(segment["start"]), vad.SAMPLE_RATE, rate))
+        last = min(total, resampled_length(int(segment["end"]), vad.SAMPLE_RATE, rate))
         lines.append(SpeechLine(line_id=line_id, speaker=config.speaker, lang=config.lang, text="",
                                 start_s=first / rate, end_s=last / rate))
     speech_s = sum(line["end_s"] - line["start_s"] for line in lines)

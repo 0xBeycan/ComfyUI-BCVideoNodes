@@ -64,6 +64,12 @@ def resample(audio, sample_rate):
     return fit_length(audio_dict(waveform, sample_rate), resampled_length(samples, audio["sample_rate"], sample_rate))
 
 
+def resample_samples(samples, rate, sample_rate):
+    """The 1-D float tensor `samples` at `rate`, at `sample_rate`: resample's (core's resampler, the
+    exact length)."""
+    return resample(audio_dict(samples[None, None], rate), sample_rate)["waveform"][0, 0]
+
+
 def s2v_copy(audio):
     """The S2V audio encoder's input from `audio`: mono at 16 kHz."""
     return resample(mono(audio), S2V_SAMPLE_RATE)

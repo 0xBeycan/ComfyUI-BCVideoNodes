@@ -73,8 +73,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
                      speech_edit (Step-Audio-EditX Edit)
-pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
-                     and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
+pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, their combos, step logger,
+                     chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
                      frame_resample (Frame Interpolate and Frame Resample on the clock), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
@@ -99,17 +99,18 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      paralinguistic edit's texts, the timeline rebuilt around the edited lines)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
-                     core_nodes, animate, engine: the optional engines' weights, their models under ComfyUI's
-                     model management, the multi-slot cache and its unload; attention: an attention override
-                     scoped to one module's forward, installed by object patch; folders: model folders a loader
-                     registers on first use), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
+                     core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
+                     download), their models under ComfyUI's model management (EngineModel), the missing-engine
+                     error, the multi-slot cache of everything they build and its unload; vad: Silero VAD, an
+                     optional engine on the CPU, for Speech Segments and Chatterbox's reference; attention: an
+                     attention override scoped to one module's forward, installed by object patch; folders: model
+                     folders a loader registers on first use), vitpose/, yolo/, sapiens2/ (net, wrapper, decode,
+                     keypoints),
                      sam3_1_multiplex/ (adapter, loader,
-                     postprocess), wan_animate/, wan_animate2/, scail2/, silero_vad/ (vad: Silero VAD, an
-                     optional engine, on the CPU), asr/ (engine: the ASR interface, Transcript, the Held
-                     holder and Managed patcher of a library's model, weights_dir; qwen3_asr; whisper:
-                     Whisper large-v3 and Breeze-ASR-25 on one code path; loader: ENGINES, load_engine,
-                     unload); neither is registered: the
-                     speech_qa pipeline imports them; the TTS engines (the `tts_engine` family):
+                     postprocess), wan_animate/, wan_animate2/, scail2/, asr/ (engine: the ASR interface,
+                     Transcript, managed: a transformers model as an EngineModel, weights_dir; qwen3_asr; whisper:
+                     Whisper large-v3 and Breeze-ASR-25 on one code path; loader: ENGINES, load_engine); it is
+                     not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
                      chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
                      voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
                      (loader: the S2V module attached to a trunk, core's loading; patches: the per-model
@@ -135,7 +136,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
                      Load Video's precision values; requantized and HalfFrames, a half clip read as float32),
                      color (the Lab mean / std and Monge-Kantorovich transfers, the segment match),
-                     config_widgets, tensor_bytes (module_bytes: the bytes of a model's weights),
+                     config_widgets (config_inputs, and the fields that carry a widget's range and
+                     tooltip: number, choice, widget), tensor_bytes (module_bytes: the bytes of a model's weights),
                      pose_data, draw_rules (the Pose Config draw rules: parts left out of the pose images),
                      video_sizes (the model table: sizes, frame rule, grid, NO_MODEL; the orientation rule; the Conform
                      Video ladder), video_info (the VideoInfo TypedDict, its audio an Audio), resize (the one
@@ -148,7 +150,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      buckets, the mask rows, interpolation and resampling counts, the stems' lengths;
                      resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
                      one clip, mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
-                     silence), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
+                     silence, a 1-D clip resampled), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
                      script (the script format, the routing table, the voice handle TtsVoice),
                      voice_types (BCV_RVC_MODEL, BCV_RVC_DATASET), mel (librosa's mel banks written out),
                      optional (the error of a missing optional engine),
@@ -397,7 +399,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   hyperpyyaml, g2pw; huggingface_hub for their weights) are imported inside the function that runs
   them, never at module level; their top-level names are in the gate's `HEAVY`; a missing one
   raises at run time with its install command (`pip install --no-deps ...`: their other
-  dependencies come with ComfyUI; the TTS engines through `models/common/engine.missing_engine`)
+  dependencies come with ComfyUI; through `models/common/engine.missing_engine`)
   and never breaks the pack's import. Their tests put fake modules into `sys.modules`, never
   `importorskip`.
 - Step-Audio-EditX is never imported into ComfyUI's process: its dependencies cannot share ComfyUI's
@@ -533,9 +535,10 @@ pack adds after that still turns the saving off for that prompt, with a console 
   nothing was loaded); idempotent, and the next node call loads the model again. Ours is
   `drop_cached_models` (`nodes/full_clear.py`, registered by the root `__init__` when a PromptServer
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
-  holds), of `models/sam3_1_multiplex/loader.py`, of `models/silero_vad/vad.py`, of
-  `models/asr/loader.py` (every ASR engine built), of `models/common/engine.py` (the TTS
-  engines' models), of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models) and of
+  holds), of `models/sam3_1_multiplex/loader.py`, of `models/common/engine.py` (what the optional
+  engines built: the TTS and ASR engines' models, Silero VAD), of `models/rvc/loader.py`,
+  `models/mel_roformer/loader.py` and `models/demucs/loader.py` (the RVC models and the speech
+  separators), of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models) and of
   `models/step_audio_editx/engine.py` (the Step-Audio-EditX worker, stopped; its weight files'
   bytes). A loader that keeps a model between runs gets an `unload()` and is called from it.
 

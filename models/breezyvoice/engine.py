@@ -18,7 +18,7 @@ import os
 import torch
 
 from ...libs import log
-from ...libs.audio import audio_dict, resample
+from ...libs.audio import resample_samples
 from ...libs.script import primary_language
 from ..common import engine
 from .frontend import annotate_rare, normalize, read_word_tables
@@ -114,7 +114,7 @@ class BreezyVoiceEngine:
         if rate < PROMPT_RATE:
             raise ValueError(f"BreezyVoice reads the reference at {PROMPT_RATE} Hz and never upsamples it; this one "
                              f"is {rate} Hz.")
-        speech = resample(audio_dict(torch.from_numpy(samples)[None, None], rate), PROMPT_RATE)["waveform"][0]
+        speech = resample_samples(torch.from_numpy(samples), rate, PROMPT_RATE)[None]
         loaded, _ = _model()
         prompt = {"speech_16k": speech, "text": _text(loaded, ref_text, bopomofo)}
         return {"engine": ENGINE, "model": MODEL, "load": {}, "lang": "", "params": {"bopomofo": bopomofo},

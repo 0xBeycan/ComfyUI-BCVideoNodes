@@ -89,8 +89,8 @@ Chatterbox Multilingual V3 (Resemble AI): 23 languages, 24 kHz.
   the package's raw first 10 s (S3Gen) and 6 s (T3). The pt-BR pack's own
   Space uses the raw prefix.
 - `watermark` on: Resemble AI's Perth watermark in every line, as the package
-  applies it; off swaps in Perth's DummyWatermarker (it rounds the samples to
-  5 decimals).
+  applies it; off: no watermark, the samples as the model makes them (Perth is
+  not called; its DummyWatermarker would round them to 5 decimals).
 - No reference: the model's built-in voice.
 - A generate call stops at 1000 speech tokens (40 s); a line that reaches it
   raises: split it in the script.
