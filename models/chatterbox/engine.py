@@ -15,9 +15,15 @@ single-language pack on the same code.
   rounds them to 5 decimals).
 - One generate call speaks at most MAX_NEW_TOKENS speech tokens (40 s): a line that reaches it was
   cut, and raises.
+- The package is installed from the commit the engine is written against (SOURCE, git master: T3
+  without an alignment analyzer, the last token's ~40 ms of noise dropped, as the V3 Space
+  generates). The PyPI wheel, also versioned 0.1.7, is older code: its analyzer ends a line early
+  whenever two speech tokens repeat and adds forward hooks to the cached T3 on every line, and it
+  keeps the last token's noise; the engine refuses it.
 """
 import copy
 import os
+import sys
 
 import torch
 
@@ -28,8 +34,11 @@ from ..common import engine, vad
 from .reference import prepare_reference, speech_intervals
 
 ENGINE = "chatterbox"
-INSTALL = ("pip install --no-deps chatterbox-tts==0.1.7 resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 "
-           "spacy-pkuseg pykakasi==2.3.0 librosa soundfile silero-vad")
+SOURCE = "git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2"
+INSTALL = (f"pip install --no-deps {SOURCE} resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg "
+           "pykakasi==2.3.0 librosa soundfile silero-vad")
+# imported with T3 by the PyPI 0.1.7 wheel only
+ANALYZER = "chatterbox.models.t3.inference.alignment_stream_analyzer"
 BASE_REPO = "ResembleAI/chatterbox"
 PT_BR_REPO = "ResembleAI/Chatterbox-Multilingual-pt-br"
 TOKENIZER = "grapheme_mtl_merged_expanded_v1.json"
@@ -62,6 +71,11 @@ def _imports():
         from safetensors.torch import load_file
     except ImportError as error:
         raise missing_package("Chatterbox", INSTALL, error) from error
+    if ANALYZER in sys.modules:
+        raise ImportError("The installed chatterbox-tts is the PyPI 0.1.7 wheel: its T3 ends a line as soon as two "
+                          "speech tokens repeat and keeps the last token's noise. The engine runs the package's commit "
+                          f"5de7a54; replace it with: pip install --no-deps --force-reinstall {SOURCE}, then restart "
+                          f"ComfyUI.")
     if perth.PerthImplicitWatermarker is None:
         # perth's __init__ sets it to None when its own imports fail
         raise ImportError("resemble-perth is installed but its watermarker failed to import; reinstall it with "

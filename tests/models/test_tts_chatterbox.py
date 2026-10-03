@@ -221,8 +221,21 @@ def test_one_model_serves_every_voice(fake):
 
 def test_a_missing_chatterbox_names_the_install(fake, monkeypatch):
     tts_fakes.remove(monkeypatch, "chatterbox.mtl_tts")
-    with pytest.raises(ImportError, match="pip install --no-deps chatterbox-tts==0.1.7"):
+    with pytest.raises(ImportError, match="pip install --no-deps git\\+https://github.com/resemble-ai/chatterbox@"
+                                          "5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth"):
         tts.make_voice("chatterbox", tts.ChatterboxVoiceConfig())
+
+
+def test_the_pypi_wheel_is_refused(fake, monkeypatch):
+    # chatterbox-tts 0.1.7 on PyPI imports its alignment analyzer with T3 (forced early EOS on two equal tokens, no
+    # trim of the last token); git master 5de7a54, the engine's source, has none. Both call themselves 0.1.7.
+    import sys
+
+    monkeypatch.setitem(sys.modules, tts.chatterbox.ANALYZER, tts_fakes.module(tts.chatterbox.ANALYZER))
+    with pytest.raises(ImportError, match="pip install --no-deps --force-reinstall git\\+https://github.com/"
+                                          "resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2"):
+        tts.make_voice("chatterbox", tts.ChatterboxVoiceConfig())
+    assert not fake.downloads
 
 
 def test_a_broken_perth_says_so(fake):
