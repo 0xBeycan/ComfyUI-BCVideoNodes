@@ -9,6 +9,8 @@ from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2Pr
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
 from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
 from .nodes.av import BCVAVClock
+from .nodes.tts import (BCVBreezyVoiceVoice, BCVChatterboxVoice, BCVQwen3TTSVoice, BCVScriptParse, BCVSpeechRouter,
+                        BCVVoxCPM2Voice)
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -35,6 +37,12 @@ NODE_CLASS_MAPPINGS = {
     "BCVSaveVideo": BCVSaveVideo,
     "BCVVideoComparer": BCVVideoComparer,
     "BCVAVClock": BCVAVClock,
+    "BCVScriptParse": BCVScriptParse,
+    "BCVChatterboxVoice": BCVChatterboxVoice,
+    "BCVQwen3TTSVoice": BCVQwen3TTSVoice,
+    "BCVVoxCPM2Voice": BCVVoxCPM2Voice,
+    "BCVBreezyVoiceVoice": BCVBreezyVoiceVoice,
+    "BCVSpeechRouter": BCVSpeechRouter,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -60,6 +68,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVSaveVideo": "Save Video",
     "BCVVideoComparer": "Video Comparer",
     "BCVAVClock": "AV Clock",
+    "BCVScriptParse": "Script Parse",
+    "BCVChatterboxVoice": "Chatterbox Voice",
+    "BCVQwen3TTSVoice": "Qwen3-TTS Voice",
+    "BCVVoxCPM2Voice": "VoxCPM2 Voice",
+    "BCVBreezyVoiceVoice": "BreezyVoice Voice",
+    "BCVSpeechRouter": "Speech Router",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

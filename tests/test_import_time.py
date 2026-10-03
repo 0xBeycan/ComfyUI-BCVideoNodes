@@ -51,6 +51,9 @@ HEAVY = [
     "yaml", "postfx", "caption_audit",
     # ComfyUI (a bare `nodes` is its nodes.py), its progress bar, onnx
     "comfy", "comfy_extras", "tqdm", "onnx", "nodes",
+    # the optional TTS engines (models/{chatterbox,qwen3_tts,voxcpm2,breezyvoice}) and their libraries
+    "chatterbox", "perth", "silero_vad", "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm",
+    "cosyvoice", "matcha", "hyperpyyaml", "g2pw", "whisper", "onnxruntime",
 ]
 NODE_KEYS = [
     "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVPoseDetection", "BCVPoseConfig",
@@ -59,6 +62,8 @@ NODE_KEYS = [
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
     "BCVSaveVideo", "BCVVideoComparer", "BCVAVClock",
+    "BCVScriptParse", "BCVChatterboxVoice", "BCVQwen3TTSVoice", "BCVVoxCPM2Voice", "BCVBreezyVoiceVoice",
+    "BCVSpeechRouter",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -147,6 +152,20 @@ CHECK3_MODULES = [
     "libs.av_types",
     "libs.av_timing",
     "libs.audio",
+    "libs.script",
+    "models.common.engine",
+    "models.chatterbox",
+    "models.chatterbox.engine",
+    "models.chatterbox.reference",
+    "models.qwen3_tts",
+    "models.qwen3_tts.engine",
+    "models.voxcpm2",
+    "models.voxcpm2.engine",
+    "models.breezyvoice",
+    "models.breezyvoice.engine",
+    "models.breezyvoice.frontend",
+    "pipelines.tts",
+    "pipelines.speech_router",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).
@@ -161,7 +180,7 @@ ALLOWED = {
 # check 4: the modules that import without ComfyUI. scripts/ needs the first six,
 # test-scripts the guard and the three SAM 3.1 Multiplex helpers, scripts/convert_models.py
 # libs.bbox, the offline draw-rule evaluation the draw rule; the AV contract (types, timing, audio
-# helpers: core's resampler is imported inside the function) is ComfyUI-free.
+# helpers: core's resampler is imported inside the function) and the script parser are ComfyUI-free.
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -179,6 +198,7 @@ CHECK4_MODULES = [
     "libs.av_types",
     "libs.av_timing",
     "libs.audio",
+    "libs.script",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")
 

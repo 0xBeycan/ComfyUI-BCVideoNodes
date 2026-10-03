@@ -1,0 +1,113 @@
+"""models/common/engine.py: the weights fetched file by file into ComfyUI's models/tts/<engine>/ and
+never fetched twice, the loaded models under ComfyUI's model management (a ModelPatcher over all of
+an engine's modules) in one cache with a slot per key, the full clear dropping them with their bytes,
+the reference helpers and the missing-engine message. ComfyUI's model management and the downloads
+are fakes (tests/tts_fakes.py)."""
+import os
+
+import numpy as np
+import pytest
+import torch
+
+import tts_fakes
+from tts_fakes import tts
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    return tts_fakes.install(monkeypatch, tmp_path)
+
+
+def test_fetch_downloads_only_the_missing_files_into_the_engine_folder(fake, tmp_path):
+    folder = tts.fetch("qwen3_tts", "Qwen/Some-Model", ["config.json", "speech_tokenizer/model.safetensors"])
+    assert folder == os.path.join(str(tmp_path / "models"), "tts", "qwen3_tts", "Qwen--Some-Model")
+    assert folder == tts.weights_dir("qwen3_tts", "Qwen/Some-Model")
+    assert fake.downloads == [("Qwen/Some-Model", "config.json"), ("Qwen/Some-Model", "speech_tokenizer/model.safetensors")]
+    assert os.path.isfile(os.path.join(folder, "speech_tokenizer", "model.safetensors"))
+    assert fake.named("hf_hub_download")[0]["local_dir"] == folder
+    tts.fetch("qwen3_tts", "Qwen/Some-Model", ["config.json", "speech_tokenizer/model.safetensors", "vocab.json"])
+    assert fake.downloads[2:] == [("Qwen/Some-Model", "vocab.json")]
+    assert tts.files_bytes(folder, ["config.json", "vocab.json"]) == 4
+
+
+def model(label, n):
+    return tts.EngineModel(label, f"runtime {label}", {"a": torch.nn.Linear(n, 1, bias=False),
+                                                       "b": torch.nn.Linear(n, 2, bias=False)}, note=label)
+
+
+def test_an_engine_model_is_one_patcher_over_its_modules(fake):
+    from comfy.model_patcher import ModelPatcher
+
+    m = model("x", 10)
+    assert isinstance(m.patcher, ModelPatcher) and m.patcher.model is m.weights
+    assert list(m.weights) == ["a", "b"] and m.extras == {"note": "x"}
+    assert m.load() == "runtime x" and fake.loads == ["x"]
+    assert m.nbytes() == 120
+
+
+def test_the_cache_keeps_a_slot_per_key_until_the_full_clear(fake):
+    built = []
+
+    def build(label, n):
+        def make():
+            built.append(label)
+            return model(label, n)
+        return make
+
+    first = tts.loaded(("e", "m1"), "m1", build("m1", 10))
+    second = tts.loaded(("e", "m2"), "m2", build("m2", 5))
+    assert tts.loaded(("e", "m1"), "m1", build("m1", 10)) is first  # alternating never rebuilds
+    assert tts.loaded(("e", "m2"), "m2", build("m2", 5)) is second
+    assert built == ["m1", "m2"]
+    assert tts.drop_cached_models() == {"m1": 120, "m2": 60}
+    assert tts._loaded == {} and tts.unload() == {}
+    tts.loaded(("e", "m1"), "m1", build("m1", 10))
+    tts.drop(("e", "m1"))
+    tts.drop(("e", "m1"))
+    assert tts._loaded == {} and built == ["m1", "m2", "m1"]
+
+
+def test_make_room_frees_the_files_and_the_inference_reserve(monkeypatch):
+    from comfy import model_management as mm
+
+    freed = []
+    monkeypatch.setattr(mm, "free_memory", lambda nbytes, device: freed.append((nbytes, device)))
+    device = tts.make_room(1000)
+    assert device == mm.get_torch_device() and freed == [(1000 + mm.minimum_inference_memory(), device)]
+
+
+def test_mono_samples_and_the_wav_file(fake):
+    audio = tts_fakes.reference(seconds=0.5, rate=22050, channels=2)
+    samples, rate = tts.mono_samples(audio)
+    assert rate == 22050 and samples.dtype == np.float32
+    np.testing.assert_allclose(samples, audio["waveform"][0].mean(0).numpy())
+    with tts.wav_file(samples, rate) as path:
+        assert fake.named("soundfile.write") == [{"path": path, "samplerate": 22050, "subtype": "FLOAT"}]
+        np.testing.assert_array_equal(fake.wavs[path][0], samples)
+        assert os.path.isfile(path)
+    assert not os.path.exists(path)
+    with pytest.raises(ValueError, match="one clip"):
+        tts.mono_samples({"waveform": torch.zeros(2, 1, 10), "sample_rate": 16000})
+
+
+def test_output_samples():
+    assert tts.output_samples(torch.ones(1, 5, dtype=torch.float64)).dtype == torch.float32
+    assert tts.output_samples(np.ones(4)).shape == (4,)
+    with pytest.raises(ValueError, match="one mono waveform"):
+        tts.output_samples(torch.ones(2, 5))
+
+
+def test_seed_everything_seeds_torch_numpy_and_random():
+    import random
+
+    tts.seed_everything(2**32 + 5)
+    a = (torch.rand(1).item(), np.random.rand(), random.random())
+    tts.seed_everything(2**32 + 5)
+    assert (torch.rand(1).item(), np.random.rand(), random.random()) == a
+
+
+def test_the_missing_engine_message():
+    error = tts.missing_engine("Thing", "pip install --no-deps thing==1", ModuleNotFoundError("No module named 'thing'"))
+    assert isinstance(error, ImportError)
+    assert "pip install --no-deps thing==1" in str(error) and "No module named 'thing'" in str(error)
+    assert "docs/audio-nodes.md" in str(error)
