@@ -26,9 +26,8 @@ def multimodal(pos, neg, perturbed, modality, cfg, stg, modality_scale):
     return pos + (cfg - 1) * (pos - neg) + stg * (pos - perturbed) + (modality_scale - 1) * (pos - modality)
 
 
-@pytest.mark.parametrize("video_cfg, audio_cfg, stg, modality_scale", [(1.0, 6.0, 1.0, 3.0), (2.0, 7.0, 0.5, 1.0),
-                                                                       (1.0, 6.0, 0.0, 3.0)])
-def test_core_guidance_is_the_multimodal_guider(monkeypatch, video_cfg, audio_cfg, stg, modality_scale):
+@pytest.mark.parametrize("audio_cfg, stg, modality_scale", [(6.0, 1.0, 3.0), (7.0, 0.5, 1.0), (6.0, 0.0, 3.0)])
+def test_core_guidance_is_the_multimodal_guider(monkeypatch, audio_cfg, stg, modality_scale):
     import comfy.model_patcher
     import comfy.samplers
 
@@ -57,14 +56,14 @@ def test_core_guidance_is_the_multimodal_guider(monkeypatch, video_cfg, audio_cf
     core_nodes(monkeypatch, "LTXVSpatioTemporalGuidance", "LTXVModalityGuidance", "LTXVDualCFGGuider")
     guided = v2a.guided_model(model, stg, v2a.STG_BLOCKS, modality_scale)
     conds = [[torch.zeros(1, 2, 4), {}]]
-    guider = v2a.guider(guided, conds, conds, video_cfg, audio_cfg)
+    guider = v2a.guider(guided, conds, conds, audio_cfg)
     guider.inner_model = object()
     guider.conds = {"positive": guider.original_conds["positive"], "negative": guider.original_conds["negative"]}
     guider._v_numel = video_numel
     x = torch.zeros(1, 1, video_numel + audio_numel)
     out = guider.predict_noise(x, torch.full((1,), 0.5), model_options=guider.model_options)
 
-    video = multimodal(pos, neg, perturbed, modality, video_cfg, stg, modality_scale)[..., :video_numel]
+    video = multimodal(pos, neg, perturbed, modality, v2a.VIDEO_CFG, stg, modality_scale)[..., :video_numel]
     audio = multimodal(pos, neg, perturbed, modality, audio_cfg, stg, modality_scale)[..., video_numel:]
     assert torch.allclose(out, torch.cat((video, audio), dim=-1), atol=1e-6)
     assert passes == ["cond+uncond"] + (["stg"] if stg else []) + (["modality"] if modality_scale != 1.0 else [])
@@ -75,8 +74,9 @@ def test_the_cards_recipe():
         6.0, 1.0, 1.0, "29", 3.0, 30)
     assert v2a.MODEL_FPS == 24.0 and v2a.PROMPT_SUFFIX == "No speech is present. No music is present."
     config = v2a.LTXFoleyConfig()
-    assert (config.audio_cfg, config.video_cfg, config.stg_scale, config.stg_blocks, config.modality_scale,
-            config.steps, config.model_fps, config.window_seconds) == (6.0, 1.0, 1.0, "29", 3.0, 30, 24.0, 7.0)
+    assert (config.audio_cfg, config.stg_scale, config.stg_blocks, config.modality_scale, config.steps,
+            config.model_fps, config.window_seconds) == (6.0, 1.0, "29", 3.0, 30, 24.0, 7.0)
+    assert not hasattr(config, "video_cfg")  # fixed at the card's VIDEO_CFG: it cannot change the audio
 
 
 def test_the_frozen_video_keeps_its_latent():

@@ -36,15 +36,15 @@ def test_hunyuan_foley_widgets():
 def test_ltx_foley_widgets():
     required = spec("BCVLTXFoley")["required"]
     assert list(required) == ["model", "clip", "vae", "audio_vae", "images", "fps", "prompt", "prompt_suffix",
-                              "negative_prompt", "steps", "audio_cfg", "video_cfg", "stg_scale", "stg_blocks",
+                              "negative_prompt", "steps", "audio_cfg", "stg_scale", "stg_blocks",
                               "modality_scale", "model_fps", "long_side", "window_seconds", "crossfade_seconds", "seed"]
     assert [required[name][0] for name in ("model", "clip", "vae", "audio_vae")] == ["MODEL", "CLIP", "VAE", "VAE"]
     assert list(spec("BCVLTXFoley")["optional"]) == ["clock"]
     values = defaults("BCVLTXFoley")
-    assert {key: values[key] for key in ("prompt_suffix", "steps", "audio_cfg", "video_cfg", "stg_scale", "stg_blocks",
+    assert {key: values[key] for key in ("prompt_suffix", "steps", "audio_cfg", "stg_scale", "stg_blocks",
                                          "modality_scale", "model_fps", "long_side", "window_seconds")} == {
         "prompt_suffix": "No speech is present. No music is present.", "steps": 30, "audio_cfg": 6.0,
-        "video_cfg": 1.0, "stg_scale": 1.0, "stg_blocks": "29", "modality_scale": 3.0, "model_fps": 24.0,
+        "stg_scale": 1.0, "stg_blocks": "29", "modality_scale": 3.0, "model_fps": 24.0,
         "long_side": 960, "window_seconds": 7.0}
     assert values["negative_prompt"].startswith("music, melody") and required["window_seconds"][1]["max"] == 7.0
     assert {key: required["steps"][1][key] for key in ("min", "max", "step")} == {"min": 1, "max": 200, "step": 1}

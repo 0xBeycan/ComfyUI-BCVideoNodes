@@ -61,10 +61,13 @@ def guided_model(model, stg_scale, stg_blocks, modality_scale):
     return call_node("LTXVModalityGuidance", model=model, modality_scale=modality_scale)[0]
 
 
-def guider(model, positive, negative, video_cfg, audio_cfg):
-    """Core's dual-CFG guider: a cfg for the video and one for the audio of the AV latent."""
+def guider(model, positive, negative, audio_cfg):
+    """Core's dual-CFG guider: `audio_cfg` for the audio of the AV latent, the card's VIDEO_CFG for the video.
+    The video's cfg cannot change the audio: the guider applies it to the video half of the output only
+    (nodes_lt.py dual_cfg), and with the video frozen core's KSamplerX0Inpaint replaces that half, and the
+    video the model reads, by the encoded latent at every step (samplers.py; LTXAV.scale_latent_inpaint)."""
     return call_node("LTXVDualCFGGuider", model=model, positive=positive, negative=negative,
-                     video_cfg=video_cfg, audio_cfg=audio_cfg)[0]
+                     video_cfg=VIDEO_CFG, audio_cfg=audio_cfg)[0]
 
 
 def sampler():

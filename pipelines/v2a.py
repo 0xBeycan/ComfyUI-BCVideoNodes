@@ -61,7 +61,6 @@ class LTXFoleyConfig:
     negative_prompt: str = widget(ltx.NEGATIVE_PROMPT, "The card's negative prompt.")
     steps: int = number(ltx.STEPS, 1, 200, 1, "Steps of core's LTXVScheduler (the card: 30), euler.")
     audio_cfg: float = number(ltx.AUDIO_CFG, 1.0, 30.0, 0.1, "CFG of the audio (the card: 6; prefer 6-8, around 4 often collapses to near silence).")
-    video_cfg: float = number(ltx.VIDEO_CFG, 1.0, 30.0, 0.1, "CFG of the video (the card's workflow: 1). The video is frozen, so this only changes what the model computes on the way.")
     stg_scale: float = number(ltx.STG_SCALE, 0.0, 10.0, 0.05, "Spatio-temporal guidance: the self-attention of the stg_blocks passed through, both modalities (the card: 1). 0: off, no extra pass.")
     stg_blocks: str = widget(ltx.STG_BLOCKS, "Transformer blocks STG perturbs, comma-separated (the card: 29).")
     modality_scale: float = number(ltx.MODALITY_SCALE, 1.0, 10.0, 0.1, "Audio-video coupling guidance: away from a pass with the audio-video cross-attention cut (the card's workflow: 3). 1: off, no extra pass.")
@@ -317,7 +316,7 @@ def ltx_foley(model, clip, vae, audio_vae, images, fps, prompt, config, seed):
     text = " ".join(part for part in (prompt.strip(), config.prompt_suffix.strip()) if part)
     positive, negative = ltx.conditioning(clip, text, config.negative_prompt, config.model_fps)
     guided = ltx.guided_model(model, config.stg_scale, config.stg_blocks, config.modality_scale)
-    guider = ltx.guider(guided, positive, negative, config.video_cfg, config.audio_cfg)
+    guider = ltx.guider(guided, positive, negative, config.audio_cfg)
     sampler = _StepLogger(ltx.sampler(), "[BCVideoNodes] LTX Foley")
     width, height = conditioning_size(images.shape[2], images.shape[1], config.long_side)
 

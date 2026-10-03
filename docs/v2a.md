@@ -100,7 +100,7 @@ test decides whether it is needed.
   `images`, `fps`, `prompt`; optional `clock`
 - widgets: `prompt_suffix` "No speech is present. No music is present."
   (appended to the prompt), `negative_prompt` (the card's), `steps` 30,
-  `audio_cfg` 6, `video_cfg` 1, `stg_scale` 1, `stg_blocks` "29",
+  `audio_cfg` 6, `stg_scale` 1, `stg_blocks` "29",
   `modality_scale` 3, `model_fps` 24, `long_side` 960, `window_seconds` 7 (at
   most 7), `crossfade_seconds` 1, `seed` (window i samples with seed + i)
 - out: `audio` at the audio VAE's rate (48 kHz stereo for LTX-2.3)
@@ -111,7 +111,10 @@ noise mask 0, so its latent is kept at every step), the audio latent denoised
 terminal 0.1), euler. The guidance is the card's multimodal guidance: a CFG
 for the audio (6) and one for the video (1), spatio-temporal guidance (the
 self-attention of block 29 passed through, both modalities) and modality
-guidance (a pass with the audio-video cross-attention cut). The workflow's
+guidance (a pass with the audio-video cross-attention cut). The video's CFG is
+fixed at the card's 1, not a widget: it applies to the video half of the output
+only, which the frozen video replaces at every step, so no value of it changes
+the audio. The workflow's
 ComfyUI-LTXVideo nodes are not needed: core's LTXV Dual CFG Guider, STG and
 Modality Guidance nodes compose the same sum, as per-model patches.
 
