@@ -1,0 +1,166 @@
+"""pipelines/rvc_train.py and models/rvc/training.py: the pure parts of RVC training against upstream's
+code (train/preprocess.py slicing and norm_write, webui.py's file list, train_index's IVF size,
+data_utils' buckets and collate, process_ckpt's voice file) and one training step on a tiny generator.
+Training itself is written, not run against the real weights."""
+import os
+
+import numpy as np
+import pytest
+
+from voice_fakes import tiny_config, voice
+
+torch = pytest.importorskip("torch")
+
+RATE = 40000
+
+
+def tone(seconds, rate=RATE, freq=300.0):
+    t = np.arange(round(seconds * rate)) / rate
+    return 0.5 * np.sin(2 * np.pi * freq * t)
+
+
+def test_pieces_of_one_chunk():
+    pieces = voice.slice_pieces(tone(9.0), RATE, 3.7)
+    # starts every 3.4 s; a rest of at most 3.7 + 0.3 s is the last piece
+    assert [round(len(p) / RATE, 3) for p in pieces] == [3.7, 3.7, 2.2]
+
+
+def test_every_chunks_tail_is_kept():
+    audio = np.concatenate([tone(2.0), np.zeros(RATE), tone(2.0), np.zeros(RATE), tone(1.6)])
+    pieces = voice.slice_pieces(audio, RATE, 3.7)
+    # one piece per chunk: upstream main writes only the last chunk's tail
+    assert len(pieces) == 3
+    assert all(np.abs(p).max() > 0.4 for p in pieces)
+
+
+def test_normalise_piece():
+    piece = np.array([0.5, -1.0, 0.25])
+    assert voice.normalise_piece(piece) == pytest.approx(piece * (0.9 * 0.75) + 0.25 * piece)
+    assert voice.normalise_piece(np.zeros(4)) is None
+    assert voice.normalise_piece(np.array([0.1, 3.0])) is None
+    assert voice.normalise_piece(np.array([0.1, np.nan])) is None
+
+
+def test_filelist_and_complete_pieces(tmp_path):
+    folder = str(tmp_path)
+    for d in voice.DIRS:
+        os.makedirs(os.path.join(folder, d))
+    for name in ("a_0", "a_1"):
+        open(os.path.join(folder, "0_gt_wavs", name + ".wav"), "w").close()
+        open(os.path.join(folder, "3_feature768", name + ".npy"), "w").close()
+        open(os.path.join(folder, "2a_f0", name + ".wav.npy"), "w").close()
+    open(os.path.join(folder, "2b-f0nsf", "a_1.wav.npy"), "w").close()
+    assert voice.complete_pieces(folder) == ["a_1"]
+    line = voice.filelist_lines(folder, ["a_1"])[0]
+    assert line == (f"{folder}/0_gt_wavs/a_1.wav|{folder}/3_feature768/a_1.npy|{folder}/2a_f0/a_1.wav.npy|"
+                    f"{folder}/2b-f0nsf/a_1.wav.npy|0")
+
+
+def test_clip_sources():
+    audio = voice.audio_dict(torch.zeros(2, 1, 100), 16000)
+    speech = {"audio": voice.audio_dict(torch.arange(48000.0).view(1, 1, -1), 48000),
+              "lines": [{"line_id": 3, "start_s": 0.1, "end_s": 0.2}, {"line_id": 4, "start_s": 0.5, "end_s": 0.5}]}
+    sources = voice.clip_sources(audio, speech)
+    assert [key for key, _ in sources] == ["a0", "a1", "s3b0"]
+    assert sources[2][1]["waveform"][0, 0, 0] == 4800 and sources[2][1]["waveform"].shape[-1] == 4800
+
+
+def test_safe_name():
+    assert voice.safe_name(" my_voice ") == "my_voice"
+    for bad in ("", "a/b", "..", ".hidden", "c:d"):
+        with pytest.raises(ValueError):
+            voice.safe_name(bad)
+
+
+def test_buckets():
+    assert [voice.bucket_of(n) for n in (100, 101, 200, 201, 900, 901)] == [-1, 0, 0, 1, 7, -1]
+    lengths = [50, 150, 150, 150, 250, 950]
+    batches = voice.bucket_batches(lengths, 2, epoch=3)
+    assert len(batches) == 3 and all(len(b) == 2 for b in batches)
+    used = [i for b in batches for i in b]
+    assert set(used) == {1, 2, 3, 4} and used.count(4) == 2  # padded by repeating; 50 and 950 left out
+    assert sorted(map(sorted, batches)) == sorted(map(sorted, voice.bucket_batches(lengths, 2, epoch=3)))
+    assert voice.bucket_batches(lengths, 2, epoch=3) == voice.bucket_batches(lengths, 2, epoch=3)
+
+
+def test_ivf_lists():
+    # train_index: n_ivf = min(int(16 * sqrt(n)), n // 39), at least 1
+    assert [voice.ivf_lists(n) for n in (10, 100, 1000, 120000)] == [1, 2, 25, 3076]
+
+
+def test_configs_are_upstreams():
+    assert voice.RATE_TAGS == {32000: "32k", 40000: "40k", 48000: "48k"}
+    # v2 40k trains on configs/v1/40k.json: hop 400, 125 mels, upsampling 10 x 10 x 2 x 2
+    c40 = voice.CONFIGS["40k"]
+    assert (c40["data"]["hop_length"], c40["data"]["n_mel_channels"], c40["model"]["upsample_rates"]) == \
+        (400, 125, [10, 10, 2, 2])
+    for tag, config in voice.CONFIGS.items():
+        assert np.prod(config["model"]["upsample_rates"]) == config["data"]["hop_length"]
+    assert voice.segment_frames(voice.CONFIGS["48k"]) == 36
+
+
+def test_pretrained_generator_speaker_rows_resized():
+    config = tiny_config()
+    net = voice.build_generator(config, RATE)
+    state = {k: v.clone() for k, v in net.state_dict().items()}
+    state["emb_g.weight"] = torch.ones(109, 4)  # the pretrained base's 109 speakers
+    voice.load_generator_weights(net, state)
+    assert torch.equal(net.emb_g.weight, torch.ones(3, 4))
+
+
+def test_pretrained_must_exist(monkeypatch):
+    monkeypatch.setattr(voice, "find_in_folder", lambda name, *parts: None)
+    with pytest.raises(FileNotFoundError, match="f0G40k.pth"):
+        voice.pretrained_paths("40k")
+
+
+def write_item(folder, name, seconds, data):
+    from scipy.io import wavfile
+
+    samples = round(seconds * data["sampling_rate"])
+    wavfile.write(os.path.join(folder, name + ".wav"), data["sampling_rate"], (tone(seconds) * 0.5).astype(np.float32))
+    frames50 = samples // 800
+    np.save(os.path.join(folder, name + ".npy"), np.random.default_rng(0).standard_normal((frames50, 768)).astype(np.float32))
+    np.save(os.path.join(folder, name + ".f0.npy"), np.full(frames50 * 2 + 1, 100, dtype=np.int64))
+    np.save(os.path.join(folder, name + ".nsf.npy"), np.full(frames50 * 2 + 1, 220.0))
+    return "|".join(os.path.join(folder, name + ext) for ext in (".wav", ".npy", ".f0.npy", ".nsf.npy")) + "|0"
+
+
+def test_load_item_and_collate(tmp_path):
+    data = voice.CONFIGS["40k"]["data"]
+    items = [voice.load_item(write_item(str(tmp_path), f"x{i}", s, data), data) for i, s in enumerate((1.2, 0.9))]
+    spec, wav, phone, pitch, pitchf, speaker = items[0]
+    frames = spec.shape[1]
+    assert phone.shape == (frames, 768) and pitch.shape == pitchf.shape == (frames,) and wav.shape == (1, frames * 400)
+    assert frames == 120 and speaker == 0  # features repeated to 10 ms, cut to the shortest
+    phone_b, lengths, pitch_b, pitchf_b, spec_b, spec_lengths, wave_b, wave_lengths, sid = voice.collate(items[::-1])
+    assert spec_lengths.tolist() == [120, 90] and lengths.tolist() == [120, 90]  # longest first
+    assert spec_b.shape == (2, 1025, 120) and wave_b.shape == (2, 1, 48000)
+    assert float(spec_b[1, :, 90:].abs().max()) == 0
+
+
+class TinyDiscriminator(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.conv = torch.nn.Conv1d(1, 2, 9, stride=4)
+
+    def forward(self, y, y_hat):
+        r, g = self.conv(y), self.conv(y_hat)
+        return [r.flatten(1)], [g.flatten(1)], [[r]], [[g]]
+
+
+def test_one_training_step(tmp_path):
+    torch.manual_seed(0)
+    config = tiny_config()
+    data = config["data"]
+    items = [voice.load_item(write_item(str(tmp_path), f"x{i}", 1.0, data), data) for i in range(2)]
+    net_g = voice.build_generator(config, RATE).train()
+    net_d = TinyDiscriminator().train()
+    optim_g = torch.optim.AdamW(net_g.parameters(), 1e-4, betas=(0.8, 0.99), eps=1e-9)
+    optim_d = torch.optim.AdamW(net_d.parameters(), 1e-4, betas=(0.8, 0.99), eps=1e-9)
+    scaler = torch.amp.GradScaler("cuda", enabled=False)
+    before = net_g.enc_p.emb_phone.weight.detach().clone()
+    losses = voice.train_step(net_g, net_d, optim_g, optim_d, scaler, voice.collate(items), config,
+                              torch.device("cpu"), False)
+    assert set(losses) == {"disc", "gen", "fm", "mel", "kl"} and all(np.isfinite(v) for v in losses.values())
+    assert not torch.equal(before, net_g.enc_p.emb_phone.weight)

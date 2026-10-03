@@ -54,6 +54,12 @@ it, save the result, compare two videos in the node.
 | [**Stand-In Preprocess**](docs/stand-in.md#stand-in-preprocess) | `BCVStandInPreprocess` | `BCVideoNodes/Wan/Stand-In` |
 | [**Stand-In Apply**](docs/stand-in.md#stand-in-apply) | `BCVStandInApply` | `BCVideoNodes/Wan/Stand-In` |
 | [**Prompt Relay**](docs/prompt-relay.md#prompt-relay) | `BCVPromptRelay` | `BCVideoNodes/Wan` |
+| [**RVC Loader**](docs/voice.md#rvc-loader) | `BCVRVCLoader` | `BCVideoNodes/Audio` |
+| [**RVC Convert**](docs/voice.md#rvc-convert) | `BCVRVCConvert` | `BCVideoNodes/Audio` |
+| [**RVC Golden Pack**](docs/voice.md#rvc-golden-pack) | `BCVRVCGoldenPack` | `BCVideoNodes/Audio` |
+| [**RVC Dataset Prep**](docs/voice.md#rvc-dataset-prep) | `BCVRVCDatasetPrep` | `BCVideoNodes/Audio` |
+| [**RVC Train**](docs/voice.md#rvc-train) | `BCVRVCTrain` | `BCVideoNodes/Audio` |
+| [**Separate Speech**](docs/voice.md#separate-speech) | `BCVSeparateSpeech` | `BCVideoNodes/Audio` |
 
 ## Install
 
@@ -71,7 +77,10 @@ plain JavaScript in `web/js/`, which ComfyUI serves; nothing to build. `onnx` an
 are needed only for the offline conversion and upload scripts
 (`pip install .[dev]`). The TTS engines of the speech nodes are optional and
 installed one by one ([Installing the engines](docs/speech-nodes.md#installing-the-engines));
-the pack imports none of them until a voice node runs.
+the pack imports none of them until a voice node runs. The voice conversion and separation
+nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
+`pyworld`, `praat-parselmouth`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
+[Voice conversion and separation](docs/voice.md)).
 
 ## Documentation
 
@@ -99,6 +108,12 @@ the pack imports none of them until a voice node runs.
 - [Speech nodes](docs/speech-nodes.md): Script Parse, the Chatterbox, Qwen3-TTS, VoxCPM2 and
   BreezyVoice voices, the Speech Router; installing the TTS engines (optional, each with
   `--no-deps`).
+
+### Voice conversion and separation
+
+- [Voice conversion and separation](docs/voice.md): RVC Loader, RVC Convert (a speech converted on its own timeline),
+  RVC Golden Pack (a designed voice's multi-language corpus), RVC Dataset Prep and RVC Train, Separate Speech (speech and background stems that add up to
+  the input).
 
 ### Preprocess nodes
 
@@ -168,6 +183,12 @@ header (`libs/pose_utils/LICENSE`):
 The TTS engines are not shipped: each is installed separately under its own
 licence (Chatterbox MIT, qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT,
 BreezyVoice Apache-2.0; Resemble AI's Perth watermarker MIT).
+The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
+(`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
+its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
+The Mel-Band-RoFormer vendored from ZFTurbo/Music-Source-Separation-Training is MIT
+(`models/mel_roformer/LICENSE`, Copyright (c) 2024 Roman Solovyev (ZFTurbo)):
+`models/mel_roformer/net.py`.
 
 The model weights keep their own licences:
 
@@ -189,6 +210,11 @@ The model weights keep their own licences:
 
 The optional audio engines are the user's installs, not part of this package:
 silero-vad and pyloudnorm are MIT.
+| RVC pretrained_v2 (RVC Train) | `f0G*.pth`, `f0D*.pth` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
+| ContentVec (RVC's hubert_base) | `hubert_base/pytorch_model.bin` | MIT card (lj1995)*; ContentVec MIT |
+| RMVPE | `rmvpe.pt` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
+| Mel-Band-RoFormer (Kim) | `MelBandRoformer.ckpt` | MIT |
+| htdemucs_ft | `htdemucs_ft/*.th` | MIT |
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted
@@ -210,3 +236,9 @@ background from the mask it is given.
 The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose
 `LICENSE.md` carries it.
+
+The voice conversion and separation weights are not redistributed or downloaded by this
+package ([Models](docs/models.md#voice-conversion-and-separation)). *The lj1995/VoiceConversionWebUI repository's
+`LICENSE.txt` adds a research-use and full-responsibility clause above its MIT text; the
+RVC code's own LICENSE on GitHub is plain MIT. `pm` pitch uses praat-parselmouth
+(GPL-3.0), an optional package.

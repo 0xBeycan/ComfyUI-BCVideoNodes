@@ -39,11 +39,16 @@ def plan(script, voices, routes):
     return planned
 
 
+def speak_native(line, voice):
+    """The speech of `line` by `voice` as its engine returns it: (1-D float32 samples, the engine's rate),
+    with the voice's seed plus the line's id."""
+    return tts_engine(voice["engine"]).speak(voice, line["text"], spoken_language(line, voice), line["style"],
+                                             voice["seed"] + line["line_id"])
+
+
 def speak_line(line, voice, sample_rate):
     """The speech of `line` by `voice`, at `sample_rate`: a 1-D float32 tensor."""
-    lang = spoken_language(line, voice)
-    samples, rate = tts_engine(voice["engine"]).speak(voice, line["text"], lang, line["style"],
-                                                      voice["seed"] + line["line_id"])
+    samples, rate = speak_native(line, voice)
     return resample(audio_dict(samples[None, None], rate), sample_rate)["waveform"][0, 0]
 
 

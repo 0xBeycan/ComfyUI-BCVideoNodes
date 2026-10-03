@@ -1,0 +1,127 @@
+"""pipelines/rvc.py: a speech converted on its own timeline. The voice is a fake (voice_fakes), so
+what is checked is the length contract (resampled_length(n, rate in, rate out), asserted for every
+line and the whole), the lines' placement and timings, the silent gaps, the input forms and the
+guards."""
+import types
+
+import pytest
+
+from voice_fakes import FakeHubert, fake_voice, voice
+
+torch = pytest.importorskip("torch")
+
+
+@pytest.fixture
+def fake_rvc(monkeypatch):
+    state = types.SimpleNamespace(voice=fake_voice(), hubert=FakeHubert(), prepared=[])
+
+    monkeypatch.setattr(voice, "load_voice", lambda path, index=None: state.voice)
+
+    def prepare(v, rmvpe=False):
+        state.prepared.append(rmvpe)
+        return state.hubert, None
+
+    monkeypatch.setattr(voice, "prepare", prepare)
+    return state
+
+
+MODEL = {"name": "voice.pth", "path": "/x/voice.pth", "index": None, "index_path": None, "version": "v2", "f0": False,
+         "sample_rate": 40000, "speakers": 1}
+
+
+def tone(seconds, rate, start, end, amp=0.5):
+    t = torch.arange(round(seconds * rate)) / rate
+    on = (t >= start) & (t < end)
+    return torch.where(on, amp * torch.sin(2 * torch.pi * 700 * t), torch.zeros_like(t))
+
+
+def speech_of(rate, lines, seconds):
+    waveform = torch.zeros(round(seconds * rate))
+    for line_id, (start, end) in enumerate(lines):
+        waveform += tone(seconds, rate, start, end)
+    return {"audio": voice.audio_dict(waveform.view(1, 1, -1), rate),
+            "lines": [{"line_id": i, "speaker": "A", "lang": "zh-TW", "text": f"line {i}", "start_s": s, "end_s": e}
+                      for i, (s, e) in enumerate(lines)]}
+
+
+@pytest.mark.parametrize("rate_in, out_rate", [(48000, 0), (48000, 44100), (24000, 0), (44100, 48000)])
+def test_length_contract_and_timings(fake_rvc, rate_in, out_rate):
+    lines = [(0.30, 1.10), (1.55, 2.40), (2.40, 3.05)]
+    speech = speech_of(rate_in, lines, 3.5)
+    config = voice.RVCConvertConfig(rms_mix_rate=1.0, out_sample_rate=out_rate)
+    out_speech, out_audio = voice.convert_speech(MODEL, config, speech=speech)
+    rate_out = out_rate or rate_in
+    samples_in = speech["audio"]["waveform"].shape[-1]
+    assert out_audio["sample_rate"] == rate_out
+    assert out_audio["waveform"].shape == (1, 1, voice.resampled_length(samples_in, rate_in, rate_out))
+    assert out_speech["audio"] is out_audio
+    assert out_speech["lines"] == speech["lines"] and out_speech["lines"] is not speech["lines"]
+    # one call per line, the gaps never converted
+    assert len(fake_rvc.hubert.calls) == len(lines)
+    waveform = out_audio["waveform"][0, 0]
+    assert float(waveform[:voice.mapped(round(0.30 * rate_in), rate_in, rate_out)].abs().max()) == 0
+    gap = slice(voice.mapped(round(1.10 * rate_in), rate_in, rate_out),
+                voice.mapped(round(1.55 * rate_in), rate_in, rate_out))
+    assert float(waveform[gap].abs().max()) == 0
+    # each line's sound lands inside its own span, not shifted
+    for start, end in lines:
+        inside = waveform[round((start + 0.03) * rate_out):round((end - 0.03) * rate_out)]
+        assert float(inside.abs().min()) > 0.05
+
+
+def test_audio_converts_whole(fake_rvc):
+    audio = voice.audio_dict(tone(2.0, 32000, 0.2, 1.8).view(1, 1, -1).repeat(2, 2, 1), 32000)  # batch 2, stereo
+    out_speech, out_audio = voice.convert_speech(MODEL, voice.RVCConvertConfig(), audio=audio)
+    assert out_audio["waveform"].shape == (2, 1, 64000)  # mono, the batch kept
+    assert out_speech["lines"] == []
+    assert len(fake_rvc.hubert.calls) == 2
+
+
+def test_input_forms_and_guards(fake_rvc):
+    speech = speech_of(48000, [(0.1, 0.5)], 1.0)
+    config = voice.RVCConvertConfig()
+    with pytest.raises(ValueError, match="exactly one"):
+        voice.convert_speech(MODEL, config)
+    with pytest.raises(ValueError, match="exactly one"):
+        voice.convert_speech(MODEL, config, speech=speech, audio=speech["audio"])
+    with pytest.raises(ValueError, match="speaker_id 1"):
+        voice.convert_speech(MODEL, voice.RVCConvertConfig(speaker_id=1), speech=speech)
+    overlapping = speech_of(48000, [(0.1, 0.5), (0.4, 0.8)], 1.0)
+    with pytest.raises(ValueError, match="overlaps"):
+        voice.convert_speech(MODEL, config, speech=overlapping)
+    outside = speech_of(48000, [(0.1, 0.5)], 1.0)
+    outside["lines"][0]["end_s"] = 1.2
+    with pytest.raises(ValueError, match="outside"):
+        voice.convert_speech(MODEL, config, speech=outside)
+
+
+def test_rmvpe_loaded_only_for_pitch_guided_rmvpe(fake_rvc, monkeypatch):
+    speech = speech_of(48000, [(0.1, 0.5)], 1.0)
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="rmvpe"), speech=speech)
+    assert fake_rvc.prepared == [False]  # the fake voice has no pitch
+    fake_rvc.voice = fake_voice(f0=True)
+    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: torch.full((frames,), 120.0).numpy())
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="rmvpe"), speech=speech)
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="harvest"), speech=speech)
+    assert fake_rvc.prepared == [False, True, False]
+
+
+def test_line_spans_and_peak_guard():
+    lines = [{"line_id": 0, "start_s": 0.0, "end_s": 0.5}, {"line_id": 1, "start_s": 0.5, "end_s": 1.0}]
+    assert voice.line_spans(lines, 48000, 48000) == [(0, 24000), (24000, 48000)]
+    loud = torch.tensor([0.5, -2.0, 1.0])
+    assert voice.peak_guard(loud).tolist() == pytest.approx([0.2475, -0.99, 0.495])
+    quiet = torch.tensor([0.5, -0.9])
+    assert voice.peak_guard(quiet) is quiet
+
+
+def test_seed_makes_it_repeatable(fake_rvc):
+    noisy = fake_voice()
+    original = noisy.net.infer
+    noisy.net.infer = lambda *args: (original(*args)[0] + 0.01 * torch.randn(1),)
+    fake_rvc.voice = noisy
+    speech = speech_of(48000, [(0.1, 0.9)], 1.0)
+    first = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=5), speech=speech)[1]["waveform"]
+    second = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=5), speech=speech)[1]["waveform"]
+    other = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=6), speech=speech)[1]["waveform"]
+    assert torch.equal(first, second) and not torch.equal(first, other)

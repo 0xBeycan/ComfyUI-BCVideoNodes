@@ -1,7 +1,8 @@
 # Models
 
 Everything is downloaded on first use; nothing has to be fetched by hand, but
-the Stand-In weights (below).
+the Stand-In weights (below) and the voice conversion and separation files
+([Voice conversion and separation](#voice-conversion-and-separation)).
 
 - Detection and pose models: from
   [huggingface.co/beycanai/BCVideoNodes-models](https://huggingface.co/beycanai/BCVideoNodes-models)
@@ -49,3 +50,21 @@ the Stand-In weights (below).
   (`Kijai/WanVideo_comfy`, `LoRAs/Stand-In/`), or the official
   `Stand-In_wan2.2_T2V_A14B_high.ckpt` / `_low.ckpt` (`BowenXue/Stand-In`, fp32),
   which load when torch's weights-only reader accepts them.
+
+## Voice conversion and separation
+
+RVC and Separate Speech download nothing: put the files into ComfyUI's models folder by hand. A missing
+file stops the node with the file's name and where it comes from.
+
+| Folder | Files | From | Licence |
+|--------|-------|------|---------|
+| `models/rvc/` | voice models (`.pth`) and their indexes (`.index`), subfolders allowed; RVC Train writes `models/rvc/<name>/` | your own, or RVC Train | the voice's |
+| `models/rvc_base/hubert_base/` | `config.json`, `preprocessor_config.json`, `pytorch_model.bin` (ContentVec as a transformers HuBERT) | [lj1995/VoiceConversionWebUI](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main/hubert_base) | MIT (ContentVec) |
+| `models/rvc_base/` | `rmvpe.pt` (the `rmvpe` f0 method) | [lj1995/VoiceConversionWebUI](https://huggingface.co/lj1995/VoiceConversionWebUI/blob/main/rmvpe.pt) | MIT card; training data includes M4Singer-derived audio (CC BY-NC-SA 4.0) |
+| `models/rvc_base/pretrained_v2/` | `f0G32k.pth`, `f0D32k.pth`, `f0G40k.pth`, `f0D40k.pth`, `f0G48k.pth`, `f0D48k.pth` (RVC Train, the rate you train at) | [lj1995/VoiceConversionWebUI](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main/pretrained_v2) | MIT card; trained on VCTK (CC-BY-4.0) |
+| `models/separation/` | `MelBandRoformer.ckpt` (Kim's vocal model) | [KimberleyJSN/melbandroformer](https://huggingface.co/KimberleyJSN/melbandroformer) | MIT |
+| `models/separation/htdemucs_ft/` | `htdemucs_ft.yaml` and the four `.th` files it names | demucs' `remote/` (adefossez/demucs) | MIT |
+
+The weights of lj1995/VoiceConversionWebUI carry a `LICENSE.txt` that adds, above the MIT text, a
+research-use and full-responsibility clause ("本软件仅供研究使用..."); the GitHub code's LICENSE is
+plain MIT.
