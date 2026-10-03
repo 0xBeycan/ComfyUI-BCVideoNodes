@@ -65,9 +65,9 @@ def test_missing_pitch_engine_says_what_to_install(monkeypatch):
     monkeypatch.setitem(sys.modules, "parselmouth", None)
     from bcvideonodes.models.rvc import convert
 
-    with pytest.raises(RuntimeError, match="pip install pyworld"):
+    with pytest.raises(ImportError, match="pip install pyworld"):
         convert.pitch_hz(np.zeros(1600), 10, "harvest")
-    with pytest.raises(RuntimeError, match="pip install praat-parselmouth"):
+    with pytest.raises(ImportError, match="pip install praat-parselmouth"):
         convert.pitch_hz(np.zeros(1600), 10, "pm")
 
 

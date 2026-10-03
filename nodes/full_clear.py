@@ -14,24 +14,21 @@ FULL_CLEAR_HOOKS = "bc_full_clear_hooks"
 
 def drop_cached_models():
     """This pack's hook: drops the person detector and the pose models (models/common/loader.py),
-    SAM 3.1 Multiplex (models/sam3_1_multiplex/loader.py), Silero VAD (models/silero_vad/vad.py), the
-    ASR engines (models/asr/loader.py), the TTS engines' models (models/common/engine.py), the RVC
-    voices, ContentVec and RMVPE (models/rvc/loader.py), the speech separators (models/mel_roformer/loader.py,
+    SAM 3.1 Multiplex (models/sam3_1_multiplex/loader.py), what the optional engines built (the TTS and
+    ASR engines' models, Silero VAD: models/common/engine.py), the RVC voices, ContentVec and RMVPE
+    (models/rvc/loader.py), the speech separators (models/mel_roformer/loader.py,
     models/demucs/loader.py), HunyuanVideo-Foley (models/hunyuan_foley/loader.py) and the Step-Audio-EditX
     worker (models/step_audio_editx/engine.py, its process stopped); {model name: bytes of its weights}."""
-    from ..models.asr import loader as asr
     from ..models.common import engine, loader
     from ..models.demucs import loader as demucs
     from ..models.hunyuan_foley import loader as hunyuan_foley
     from ..models.mel_roformer import loader as mel_roformer
     from ..models.rvc import loader as rvc
     from ..models.sam3_1_multiplex import loader as sam3_1_multiplex
-    from ..models.silero_vad import vad
     from ..models.step_audio_editx import engine as step_audio_editx
 
-    return {**loader.unload(), **sam3_1_multiplex.unload(), **vad.unload(), **asr.unload(), **engine.unload(),
-            **rvc.unload(), **mel_roformer.unload(), **demucs.unload(),
-            **hunyuan_foley.unload(), **step_audio_editx.unload()}
+    return {**loader.unload(), **sam3_1_multiplex.unload(), **engine.unload(), **rvc.unload(), **mel_roformer.unload(),
+            **demucs.unload(), **hunyuan_foley.unload(), **step_audio_editx.unload()}
 
 
 def register_full_clear_hook():

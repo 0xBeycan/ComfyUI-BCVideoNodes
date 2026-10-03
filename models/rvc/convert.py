@@ -119,7 +119,7 @@ def pitch_hz(audio, frames, method, rmvpe_model=None):
         try:
             import pyworld
         except ImportError as error:
-            raise missing_package("pyworld", "the harvest f0 method") from error
+            raise missing_package("pyworld (the harvest f0 method)", "python -m pip install pyworld", error) from error
         from scipy import signal
 
         x = audio.astype(np.double)
@@ -129,7 +129,8 @@ def pitch_hz(audio, frames, method, rmvpe_model=None):
         try:
             import parselmouth
         except ImportError as error:
-            raise missing_package("praat-parselmouth", "the pm f0 method") from error
+            raise missing_package("praat-parselmouth (the pm f0 method)", "python -m pip install praat-parselmouth",
+                                  error) from error
         f0 = (parselmouth.Sound(audio, SAMPLE_RATE)
               .to_pitch_ac(time_step=WINDOW / SAMPLE_RATE, voicing_threshold=0.6, pitch_floor=F0_MIN,
                            pitch_ceiling=F0_MAX)

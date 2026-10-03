@@ -37,7 +37,8 @@ def load_htdemucs_ft():
         try:
             from demucs.pretrained import get_model
         except ImportError as error:
-            raise missing_package("demucs", "the htdemucs_ft separator") from error
+            raise missing_package("demucs (the htdemucs_ft separator)", "python -m pip install demucs",
+                                  error) from error
         folder = find_in_folder(FOLDER, NAME, NAME + ".yaml")
         if folder is None:
             raise FileNotFoundError(f"htdemucs_ft is missing: put {NAME}.yaml and its four .th files into ComfyUI's "

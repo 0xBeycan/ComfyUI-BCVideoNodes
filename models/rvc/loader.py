@@ -145,7 +145,7 @@ def read_index(path, version):
     try:
         import faiss
     except ImportError as error:
-        raise missing_package("faiss-cpu", "an RVC retrieval index") from error
+        raise missing_package("faiss-cpu (an RVC retrieval index)", "python -m pip install faiss-cpu", error) from error
     index = faiss.read_index(path)
     name = os.path.basename(path)
     if index.d != FEATURE_DIMS[version]:

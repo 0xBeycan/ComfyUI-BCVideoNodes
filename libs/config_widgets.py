@@ -1,5 +1,6 @@
 """The widgets of a config dataclass: one INPUT_TYPES entry per field, with its default, range and
-description, so a config node shows the dataclass's own fields."""
+description, so a config node shows the dataclass's own fields; and the fields that carry them."""
+from dataclasses import field
 
 WIDGET_TYPES = {bool: "BOOLEAN", int: "INT", float: "FLOAT", str: "STRING"}
 
@@ -41,3 +42,18 @@ def config_inputs(config_cls):
         else:
             inputs[f.name] = (WIDGET_TYPES[kind], options)
     return inputs
+
+
+def number(default, low, high, step, tooltip):
+    """A config field shown as a number widget: its default, range, step and tooltip."""
+    return field(default=default, metadata={"min": low, "max": high, "step": step, "tooltip": tooltip})
+
+
+def choice(default, choices, tooltip):
+    """A str config field shown as a combo of `choices`."""
+    return field(default=default, metadata={"choices": tuple(choices), "tooltip": tooltip})
+
+
+def widget(default, tooltip):
+    """A config field shown with only its default and tooltip (a toggle, a text box)."""
+    return field(default=default, metadata={"tooltip": tooltip})

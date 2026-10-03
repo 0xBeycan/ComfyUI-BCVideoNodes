@@ -27,7 +27,8 @@ separation files ([Voice conversion and separation](#voice-conversion-and-separa
   `MediaTek-Research/Breeze-ASR-25` (transformers' Whisper: `model.safetensors`
   and the config and tokenizer files; not the Flax, PyTorch-bin and fp32 copies,
   the optimizer state or the openai-whisper files). A folder that already
-  holds an engine's files is used as it is, without network.
+  holds an engine's files, in `models/asr/` or an `asr` path of ComfyUI's extra
+  model paths, is used as it is, without network.
 - Silero VAD (Speech Segments): inside the `silero-vad` package; nothing is
   downloaded.
 - The Wan video nodes and Frame Interpolate / Frame Resample download nothing: they take the
@@ -38,10 +39,11 @@ separation files ([Voice conversion and separation](#voice-conversion-and-separa
   `ComfyUI/models/tts/step_audio_editx/` (or anywhere, typed into the node), with its code and
   venv; see [Speech nodes](speech-nodes.md#the-worker).
 - The TTS engines' weights: from each engine's official Hugging Face repository
-  into `ComfyUI/models/tts/<engine>/<owner>--<repository>/`, file by file, the
-  first time a voice node needs them (the files of the chosen model only); a
-  file already there is not fetched again. The repositories and files are in
-  [Speech nodes](speech-nodes.md#models).
+  into `ComfyUI/models/tts/<engine>/<owner>--<repository>/` the first time a
+  voice node needs them (the files of the chosen model only, and only those not
+  there yet). A folder that already holds them, in `models/tts/` or a `tts`
+  path of ComfyUI's extra model paths, is used as it is, without network. The
+  repositories and files are in [Speech nodes](speech-nodes.md#models).
 - Wan S2V (the audio-driven nodes): nothing is downloaded. The trunk and the S2V module go into
   `ComfyUI/models/diffusion_models/` (e.g. a Wan 2.2 14B T2V / I2V or Bernini-R expert, int8
   convrot, and drozbay/Wan2.2-S2V-14B-module's bf16 module; or a full S2V file such as

@@ -9,8 +9,8 @@ one, detected when not) -> generate -> decode(return_format="parsed"); the align
 prepare_forced_aligner_inputs -> forward -> decode_forced_alignment. Written from source reading,
 not run against the weights.
 """
-from ..common.wrapper import load_models
-from .engine import AsrEngine, Managed, Transcript, Word, compute_dtype, primary, weights_dir
+from ..common.engine import managed
+from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
 # the files transformers reads from the -hf repositories
 PATTERNS = ("*.json", "*.jinja", "*.safetensors")
@@ -42,7 +42,7 @@ class Qwen3Asr(AsrEngine):
     ALIGNER_REPO = "Qwen/Qwen3-ForcedAligner-0.6B-hf"
 
     def __init__(self, processor, model):
-        """`model` a Managed Qwen3ASRForConditionalGeneration, `processor` its Qwen3ASRProcessor."""
+        """`model` a managed Qwen3ASRForConditionalGeneration, `processor` its Qwen3ASRProcessor."""
         self.processor = processor
         self.asr = model
         self.aligner = None
@@ -55,7 +55,7 @@ class Qwen3Asr(AsrEngine):
 
     @staticmethod
     def _build(repo, model_class):
-        """(processor, Managed model) of `repo`, its model the transformers class `model_class`."""
+        """(processor, managed model) of `repo`, its model the transformers class `model_class`."""
         path = weights_dir(repo, PATTERNS, REQUIRED)
         try:
             import transformers
@@ -66,7 +66,7 @@ class Qwen3Asr(AsrEngine):
             raise RuntimeError(TRANSFORMERS) from error
         processor = AutoProcessor.from_pretrained(path)
         model = cls.from_pretrained(path, dtype=compute_dtype()).eval()
-        return processor, Managed(repo, model)
+        return processor, managed(repo, model)
 
     def load_aligner(self):
         """The forced aligner, built on the first call that asks for word times."""
@@ -77,8 +77,7 @@ class Qwen3Asr(AsrEngine):
         return {**self.asr.held(), **(self.aligner.held() if self.aligner is not None else {})}
 
     def transcribe(self, clips, languages, word_timestamps):
-        load_models(self.asr)
-        model = self.asr.model
+        model = self.asr.load()
         forced = [primary(lang) or None for lang in languages]
         out = []
         for batch in _batches(list(range(len(clips)))):
@@ -107,8 +106,7 @@ class Qwen3Asr(AsrEngine):
         if not todo:
             return
         self.load_aligner()
-        load_models(self.aligner)
-        model = self.aligner.model
+        model = self.aligner.load()
         for batch in _batches(todo):
             inputs, word_lists = self.aligner_processor.prepare_forced_aligner_inputs(
                 audio=[clips[i] for i in batch], transcript=[transcripts[i]["text"] for i in batch],

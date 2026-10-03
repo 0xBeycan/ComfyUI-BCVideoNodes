@@ -18,6 +18,7 @@ import math
 import torch
 
 from ...libs import log
+from ...libs.optional import missing_package
 from ...libs.script import join_style, primary_language
 from ..common import engine
 
@@ -81,7 +82,7 @@ def _build(model, load):
         try:
             from faster_qwen3_tts import FasterQwen3TTS
         except ImportError as error:
-            raise engine.missing_engine("faster-qwen3-tts", INSTALL, error) from error
+            raise missing_package("faster-qwen3-tts", INSTALL, error) from error
         runtime = FasterQwen3TTS.from_pretrained(folder, device=str(device), dtype=dtype,
                                                  attn_implementation=load["attention"])
         qwen = runtime.model
@@ -89,7 +90,7 @@ def _build(model, load):
         try:
             from qwen_tts import Qwen3TTSModel
         except ImportError as error:
-            raise engine.missing_engine("Qwen3-TTS (qwen_tts)", INSTALL, error) from error
+            raise missing_package("Qwen3-TTS (qwen_tts)", INSTALL, error) from error
         runtime = qwen = Qwen3TTSModel.from_pretrained(folder, device_map=str(device), dtype=dtype,
                                                        attn_implementation=load["attention"])
     talker = qwen.model

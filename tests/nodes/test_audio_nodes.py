@@ -81,12 +81,13 @@ def test_the_segments_inputs():
 
 def test_the_segments_node(monkeypatch):
     calls = []
-    monkeypatch.setattr(audio.vad, "speech_segments", lambda *args: calls.append(args) or [(0, 8000)])
+    monkeypatch.setattr(audio.vad, "speech_timestamps",
+                        lambda waveform, **settings: calls.append(settings) or [{"start": 0, "end": 8000}])
     sound = {"waveform": torch.zeros(1, 1, 16000), "sample_rate": 16000}
     widgets = {**defaults(spec("BCVSpeechSegments")["required"]), "threshold": 0.7, "lang": "pt-BR"}
     del widgets["audio"]
     speech, = audio.BCVSpeechSegments().segments(sound, **widgets)
-    assert calls[0][1:] == (0.7, 100, 250, 30)
+    assert calls[0] == {"threshold": 0.7, "min_silence_duration_ms": 100, "min_speech_duration_ms": 250, "speech_pad_ms": 30}
     assert speech["lines"] == [{"line_id": 0, "speaker": "", "lang": "pt-BR", "text": "", "start_s": 0.0, "end_s": 0.5}]
     cls = audio.BCVSpeechSegments
     assert cls.RETURN_TYPES == (audio.SPEECH_TYPE,) and cls.RETURN_NAMES == ("speech",) and cls.CATEGORY == audio.AUDIO

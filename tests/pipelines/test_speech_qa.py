@@ -52,7 +52,7 @@ class FakeSilero:
 def silero(monkeypatch):
     fake = FakeSilero()
     monkeypatch.setitem(sys.modules, "silero_vad", fake.module())
-    monkeypatch.setattr(audio.vad, "_loaded", {})
+    monkeypatch.setattr(audio.engines, "_loaded", {})
     threads = torch.get_num_threads()
     torch.set_num_threads(3)
     yield fake
@@ -81,14 +81,14 @@ def test_silero_gets_the_16k_mono_copy_and_the_widgets(silero):
     assert waveform.dim() == 1 and torch.equal(waveform, mono_16k(sound))
     assert kwargs == {"threshold": 0.6, "sampling_rate": 16000, "min_speech_duration_ms": 120,
                       "min_silence_duration_ms": 400, "speech_pad_ms": 10}
-    assert model is audio.vad_loaded["model"]
+    assert [kept.model for kept in audio.engines._loaded.values()] == [model]
 
 
 def test_the_model_is_built_once_and_dropped_by_unload(silero):
     for _ in range(2):
         audio.speech_segments(tone(0.5, 16000), segments_config())
     assert silero.loads == 1
-    assert audio.vad.unload() == {audio.VAD_MODEL_NAME: 16} and audio.vad.unload() == {}
+    assert audio.engines.unload() == {audio.VAD_MODEL_NAME: 16} and audio.engines.unload() == {}
 
 
 def test_torchs_thread_count_is_kept(silero):
@@ -107,7 +107,7 @@ def test_the_real_import_side_effect_is_undone(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setitem(sys.modules, "silero_vad", None)
     del sys.modules["silero_vad"]
-    monkeypatch.setattr(audio.vad, "_loaded", {})
+    monkeypatch.setattr(audio.engines, "_loaded", {})
     threads = torch.get_num_threads()
     torch.set_num_threads(3)
     try:
@@ -119,8 +119,8 @@ def test_the_real_import_side_effect_is_undone(monkeypatch, tmp_path):
 
 def test_without_silero_the_error_names_the_install(monkeypatch):
     missing(monkeypatch, "silero_vad")
-    monkeypatch.setattr(audio.vad, "_loaded", {})
-    with pytest.raises(RuntimeError, match="pip install --no-deps silero-vad"):
+    monkeypatch.setattr(audio.engines, "_loaded", {})
+    with pytest.raises(ImportError, match="pip install --no-deps silero-vad"):
         audio.speech_segments(tone(0.5, 16000), segments_config())
 
 

@@ -11,13 +11,14 @@ down only when its peak would pass 0.99 (upstream's int16 guard, over the whole 
 line keeps its level against the others).
 """
 import dataclasses
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import torch
 
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, fit_length, mono, resample
 from ..libs.av_timing import resampled_length
+from ..libs.config_widgets import choice, number
 from ..models.rvc.convert import F0_METHODS, INTERPOLATE, UNVOICED
 
 # upstream's input guard (vc_single: peak / 0.95) and output guard (pipeline: peak / 0.99)
@@ -28,15 +29,15 @@ CONTENT_RATE = S2V_SAMPLE_RATE  # 16 kHz: the rate RVC reads its input at
 
 @dataclass
 class RVCConvertConfig:
-    pitch_shift: int = field(default=0, metadata={"min": -24, "max": 24, "step": 1, "tooltip": "Semitones the voice is moved up (positive) or down (negative). 12 is an octave; a female voice from a male model is usually +12, the reverse -12."})
-    f0_method: str = field(default="rmvpe", metadata={"choices": F0_METHODS, "tooltip": "How the pitch of the input is measured. rmvpe: RVC's default network (models/rvc_base/rmvpe.pt). harvest: pyworld's HARVEST with a 3-point median filter (needs pyworld). pm: Praat's autocorrelation (needs praat-parselmouth, GPL-3.0). Used by pitch-guided voices only."})
-    index_rate: float = field(default=0.75, metadata={"min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "How much of each frame's content features is replaced by the mean of its 8 nearest training-set frames from the voice's index (weights 1 / distance^2). Higher sounds more like the training voice and keeps less of the input's articulation; 0 or no index: off."})
-    protect: float = field(default=0.33, metadata={"min": 0.0, "max": 0.5, "step": 0.01, "tooltip": "Unvoiced frames (consonants, breaths) keep this share of the retrieved features and take the rest from the input's own, against index tearing. 0.5: off. Works only with unvoiced_f0 zero: interpolate leaves no unvoiced frame."})
-    rms_mix_rate: float = field(default=0.25, metadata={"min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "The loudness envelope of the output: 0 follows the input's (0.5 s frames), 1 keeps the converted voice's own; between mixes them. RVC WebUI's default 0.25."})
-    out_sample_rate: int = field(default=0, metadata={"min": 0, "max": 192000, "step": 1, "tooltip": "The output's sample rate. 0: the input's, so the speech keeps its master rate. The voice synthesizes at its own rate (32, 40 or 48 kHz) and is resampled to this one."})
-    speaker_id: int = field(default=0, metadata={"min": 0, "max": 1023, "step": 1, "tooltip": "The speaker of a multi-speaker voice model; 0 for a one-speaker model."})
-    unvoiced_f0: str = field(default=INTERPOLATE, metadata={"choices": UNVOICED, "tooltip": "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07) trains and converts; protect has no effect. zero: left at 0, as RVC up to 2.2, the pretrained_v2 base and most shared voice models were trained; protect works. Use the setting the voice was trained with."})
-    seed: int = field(default=0, metadata={"min": 0, "max": 0xFFFFFFFFFFFFFFFF, "step": 1, "tooltip": "The synthesizer samples noise; the same seed gives the same output."})
+    pitch_shift: int = number(0, -24, 24, 1, "Semitones the voice is moved up (positive) or down (negative). 12 is an octave; a female voice from a male model is usually +12, the reverse -12.")
+    f0_method: str = choice("rmvpe", F0_METHODS, "How the pitch of the input is measured. rmvpe: RVC's default network (models/rvc_base/rmvpe.pt). harvest: pyworld's HARVEST with a 3-point median filter (needs pyworld). pm: Praat's autocorrelation (needs praat-parselmouth, GPL-3.0). Used by pitch-guided voices only.")
+    index_rate: float = number(0.75, 0.0, 1.0, 0.01, "How much of each frame's content features is replaced by the mean of its 8 nearest training-set frames from the voice's index (weights 1 / distance^2). Higher sounds more like the training voice and keeps less of the input's articulation; 0 or no index: off.")
+    protect: float = number(0.33, 0.0, 0.5, 0.01, "Unvoiced frames (consonants, breaths) keep this share of the retrieved features and take the rest from the input's own, against index tearing. 0.5: off. Works only with unvoiced_f0 zero: interpolate leaves no unvoiced frame.")
+    rms_mix_rate: float = number(0.25, 0.0, 1.0, 0.01, "The loudness envelope of the output: 0 follows the input's (0.5 s frames), 1 keeps the converted voice's own; between mixes them. RVC WebUI's default 0.25.")
+    out_sample_rate: int = number(0, 0, 192000, 1, "The output's sample rate. 0: the input's, so the speech keeps its master rate. The voice synthesizes at its own rate (32, 40 or 48 kHz) and is resampled to this one.")
+    speaker_id: int = number(0, 0, 1023, 1, "The speaker of a multi-speaker voice model; 0 for a one-speaker model.")
+    unvoiced_f0: str = choice(INTERPOLATE, UNVOICED, "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07) trains and converts; protect has no effect. zero: left at 0, as RVC up to 2.2, the pretrained_v2 base and most shared voice models were trained; protect works. Use the setting the voice was trained with.")
+    seed: int = number(0, 0, 0xFFFFFFFFFFFFFFFF, 1, "The synthesizer samples noise; the same seed gives the same output.")
 
 
 def line_spans(lines, samples, rate):

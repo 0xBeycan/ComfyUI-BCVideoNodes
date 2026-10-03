@@ -137,7 +137,7 @@ def test_the_loudness_target_is_one_gain(meter):
 
 def test_the_loudness_target_without_pyloudnorm_names_the_install(monkeypatch):
     missing(monkeypatch, "pyloudnorm")
-    with pytest.raises(RuntimeError, match="pip install --no-deps pyloudnorm"):
+    with pytest.raises(ImportError, match="pip install --no-deps pyloudnorm"):
         audio.mix(tone(1.0), no_stems(), config(normalize_loudness=True))
     out, _ = audio.mix(tone(1.0), no_stems(), config())  # off: not needed
     assert out["waveform"].shape == (1, 1, RATE)

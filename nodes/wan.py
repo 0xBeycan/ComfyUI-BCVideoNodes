@@ -4,7 +4,6 @@ image as padding), Wan SVI Pro Conditioning (SVI 2.0 Pro's latent conditioning) 
 Sampler (SVI Pro chunks chained in latent space, decoded once). The conditioning is
 pipelines/wan_conditioning.py, the loop pipelines/wan_chunk_loop.py."""
 
-from ..libs.sigmas import WAN_BETA, WAN_DPMPP
 from .common import WAN
 from .unused_outputs import LINK_INPUTS, heavy_wanted, wants, drop_unwanted
 
@@ -93,10 +92,9 @@ class BCVWanSVIProConditioning:
 class BCVWanLongVideoSampler:
     @classmethod
     def INPUT_TYPES(cls):
-        import comfy.samplers
+        from ..pipelines.sampling import sampler_choices
 
-        samplers = list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP]
-        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [WAN_BETA]
+        samplers, schedulers = sampler_choices()
         return {
             "required": {
                 "high_model": ("MODEL", {"tooltip": "Wan 2.2 I2V A14B high-noise expert, with the SVI 2.0 Pro high LoRA (and a lightx2v LoRA for few steps). Samples steps 0 to split_step of every chunk after a T2V first one, and of every chunk otherwise."}),

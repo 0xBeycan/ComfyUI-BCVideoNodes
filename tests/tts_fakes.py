@@ -4,7 +4,7 @@ libraries.
 `install(monkeypatch, tmp_path)` puts stand-ins for every library the TTS engines import into
 sys.modules: chatterbox, perth, silero_vad, librosa, soundfile, safetensors.torch, qwen_tts,
 faster_qwen3_tts, voxcpm, the BreezyVoice checkout's cosyvoice (with its utils/word_utils.py on disk),
-hyperpyyaml, g2pw, and huggingface_hub.hf_hub_download; ComfyUI's models folder is moved under tmp_path,
+hyperpyyaml, g2pw, and huggingface_hub.snapshot_download; ComfyUI's models folder is moved under tmp_path,
 the VRAM make_room and the GPU load are recorded instead of run. Each fake records the calls it gets
 in `fake.calls` as (name, kwargs) with the arguments by name, so a test states which API calls an
 engine makes, with which values. The fakes have the signatures of the sources the engines were
@@ -23,9 +23,9 @@ tts = Names("tts", {
            "join_style", "primary_language"),
     **refs("libs.av_types", "Script", "ScriptLine", "Speech", "SpeechLine", "SCRIPT_TYPE", "SPEECH_TYPE"),
     **refs("libs.audio", "audio_dict", "resample", "silence"),
-    **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "missing_engine", "weights_dir", "fetch",
-           "files_bytes", "loaded", "drop", "unload", "mono_samples", "wav_file", "output_samples",
-           "seed_everything"),
+    **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "weights_dir", "fetch", "files_bytes", "loaded", "drop",
+           "unload", "mono_samples", "wav_file", "output_samples", "seed_everything"),
+    "missing_engine": Ref("libs.optional", "missing_package"),
     **seams("models.common.engine", "make_room", "_loaded"),
     "load_models": Seam(Ref("models.common.wrapper", "load_models")),
     "registry": Ref("models.common.registry"),
@@ -95,24 +95,27 @@ def install(monkeypatch, tmp_path):
 
     # --- ComfyUI's models folder, the downloads, the VRAM and the GPU load -------------------------
     monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path / "models"))
+    monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
 
-    def hf_hub_download(repo_id, filename, local_dir):
+    def snapshot_download(repo_id, local_dir, allow_patterns):
+        """The files the patterns name (the engines name every file exactly), written into local_dir."""
         import os
 
-        record("hf_hub_download", repo_id=repo_id, filename=filename, local_dir=local_dir)
-        fake.downloads.append((repo_id, filename))
-        path = os.path.join(local_dir, filename)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        if filename.endswith(".pt") or filename.endswith(".pth"):
-            torch.save({"weight": torch.zeros(4)}, path)
-        else:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("{}")
-        return path
+        record("snapshot_download", repo_id=repo_id, local_dir=local_dir, allow_patterns=allow_patterns)
+        for filename in allow_patterns:
+            fake.downloads.append((repo_id, filename))
+            path = os.path.join(local_dir, filename)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if filename.endswith(".pt") or filename.endswith(".pth"):
+                torch.save({"weight": torch.zeros(4)}, path)
+            else:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("{}")
+        return local_dir
 
     import huggingface_hub
 
-    monkeypatch.setattr(huggingface_hub, "hf_hub_download", hf_hub_download)
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
 
     def make_room(nbytes):
         fake.rooms.append(nbytes)
@@ -171,10 +174,11 @@ def install(monkeypatch, tmp_path):
             return self
 
     class PerthImplicitWatermarker:
-        pass
+        """apply_watermark adds a mark the output keeps (the real one runs PerthNet on the CPU)."""
 
-    class DummyWatermarker:
-        pass
+        def apply_watermark(self, wav, sample_rate):
+            record("perth.apply_watermark", sample_rate=sample_rate)
+            return wav + np.float32(0.25)
 
     class ChatterboxMultilingualTTS:
         def __init__(self, t3, s3gen, ve, tokenizer, device, conds=None):
@@ -196,7 +200,7 @@ def install(monkeypatch, tmp_path):
                    watermarker=type(self.watermarker).__name__, seed=torch.initial_seed())
             self.conds.t3 = ("replaced", exaggeration)  # as generate does when the exaggeration differs
             wav, _ = samples(text, 24000, 960)
-            return torch.from_numpy(wav).unsqueeze(0)
+            return torch.from_numpy(self.watermarker.apply_watermark(wav, sample_rate=self.sr)).unsqueeze(0)
 
     def mtl_tokenizer(path):
         record("MTLTokenizer", path=path)
@@ -213,7 +217,7 @@ def install(monkeypatch, tmp_path):
         "chatterbox.models.voice_encoder": module("chatterbox.models.voice_encoder", VoiceEncoder=lambda: Weights("ve")),
         "chatterbox.mtl_tts": module("chatterbox.mtl_tts", ChatterboxMultilingualTTS=ChatterboxMultilingualTTS,
                                      Conditionals=Conditionals),
-        "perth": module("perth", PerthImplicitWatermarker=PerthImplicitWatermarker, DummyWatermarker=DummyWatermarker),
+        "perth": module("perth", PerthImplicitWatermarker=PerthImplicitWatermarker),
     }
 
     def get_speech_timestamps(audio, model, sampling_rate, speech_pad_ms):

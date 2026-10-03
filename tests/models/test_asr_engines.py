@@ -1,7 +1,7 @@
 """models/asr: the three ASR engines on fake libraries (the transformers objects of Qwen3-ASR and
-Whisper: whisper-large-v3 and Breeze-ASR-25), the weights folder, the holder ComfyUI's
-ModelPatcher moves, the engine cache and its unload. The calls each engine makes are the ones its
-library's source and model card give; nothing here loads a real model."""
+Whisper: whisper-large-v3 and Breeze-ASR-25), the weights folder, a transformers model under the
+ModelPatcher ComfyUI moves, the engines kept in the engines' cache and its unload. The calls each
+engine makes are the ones its library's source and model card give; nothing here loads a real model."""
 import os
 import sys
 import types
@@ -23,9 +23,12 @@ class Batch(dict):
 
 
 def managed(model, name="repo/model"):
-    """A stand-in for engine.Managed: the model, its compute device, its held bytes."""
-    return types.SimpleNamespace(model=model, device=torch.device("cpu"), name=name, patcher=object(),
+    """A stand-in for engine.managed's EngineModel: the model (runtime), its compute device, its held
+    bytes; load() brings it to the device through models/common/wrapper.load_models, as EngineModel.load."""
+    held = types.SimpleNamespace(runtime=model, device=torch.device("cpu"), label=name, patcher=object(),
                                  held=lambda: {name: 123})
+    held.load = lambda: (audio.engine_load_models(held), model)[1]
+    return held
 
 
 @pytest.fixture
@@ -108,7 +111,7 @@ def test_qwen3_forces_each_lines_language_or_detects_it(loaded):
     assert [len(c) for c in clips] == [1600, 3200] and languages == ["pt", None]
     assert out == [{"text": "heard 0", "language": "pt-BR", "words": None},
                    {"text": "heard 1", "language": "English", "words": None}]
-    assert engine.asr.model.generate_calls == [audio.MAX_NEW_TOKENS] and loaded == [(engine.asr,)]
+    assert engine.asr.runtime.generate_calls == [audio.MAX_NEW_TOKENS] and loaded == [(engine.asr,)]
 
 
 def test_qwen3_runs_in_batches(loaded):
@@ -126,7 +129,7 @@ def test_qwen3_word_times_from_the_aligner(loaded):
     assert len(aligned_clips) == 2 and texts == ["heard 0", "heard 2"] and languages == ["Chinese", "English"]
     assert out[0]["words"] == [{"word": "heard", "start_s": 0.0, "end_s": 0.125}, {"word": "0", "start_s": 0.25, "end_s": 0.375}]
     assert out[1]["words"] is None and out[2]["words"][1]["word"] == "2"
-    assert [models[0].name for models in loaded] == ["repo/model", "aligner"]
+    assert [models[0].label for models in loaded] == ["repo/model", "aligner"]
 
 
 def test_qwen3_without_word_times_never_builds_the_aligner(loaded):
@@ -174,7 +177,7 @@ def test_qwen3_load_reads_the_hf_checkpoint(monkeypatch, tmp_path):
     assert built == [("processor", "/weights/Qwen/Qwen3-ASR-1.7B-hf"),
                      ("model", "/weights/Qwen/Qwen3-ASR-1.7B-hf", audio.compute_dtype())]
     engine.load_aligner()
-    assert built[-1][:2] == ("model", "/weights/Qwen/Qwen3-ForcedAligner-0.6B-hf") and engine.aligner.name.endswith("0.6B-hf")
+    assert built[-1][:2] == ("model", "/weights/Qwen/Qwen3-ForcedAligner-0.6B-hf") and engine.aligner.label.endswith("0.6B-hf")
 
 
 def test_qwen3_without_native_transformers_support_says_so(monkeypatch):
@@ -294,15 +297,15 @@ def test_held_lets_the_patcher_set_device_on_a_transformers_model():
     model = ReadOnlyDevice()
     with pytest.raises(AttributeError):
         model.device = torch.device("cpu")  # what ModelPatcher.load does to the module it manages
-    held = audio.Held(model=model)
+    held = audio.managed("repo/x", model).patcher.model
     held.device = torch.device("cpu")
     assert held.model is model and list(held.parameters()) == [model.weight]
 
 
 def test_managed_is_a_model_patcher_over_the_holder():
     model = torch.nn.Linear(4, 2, bias=False)
-    managed_model = audio.Managed("repo/x", model)
-    assert managed_model.patcher.model.model is model and managed_model.model is model
+    managed_model = audio.managed("repo/x", model)
+    assert managed_model.patcher.model.model is model and managed_model.runtime is model
     assert managed_model.held() == {"repo/x": 32}
 
 
@@ -360,11 +363,11 @@ def test_load_engine_builds_once_and_unload_drops_all(monkeypatch):
             return types.SimpleNamespace(held=lambda: {"Qwen/Qwen3-ASR-1.7B-hf": 10, "aligner": 5})
 
     monkeypatch.setitem(audio.ENGINES, "qwen3-asr", Engine)
-    monkeypatch.setattr(audio.asr_loader, "_loaded", {})
+    monkeypatch.setattr(audio.engines, "_loaded", {})
     load_engine = audio.asr_loader.load_engine
     assert load_engine("qwen3-asr") is load_engine("qwen3-asr") and builds == ["qwen3-asr"]
-    assert audio.asr_loader.unload() == {"Qwen/Qwen3-ASR-1.7B-hf": 10, "aligner": 5}
-    assert audio.asr_loader.unload() == {}
+    assert audio.engines.unload() == {"Qwen/Qwen3-ASR-1.7B-hf": 10, "aligner": 5}
+    assert audio.engines.unload() == {}
     with pytest.raises(ValueError, match="unknown ASR engine 'whisperx'"):
         load_engine("whisperx")
 

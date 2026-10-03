@@ -8,12 +8,12 @@ AutomaticSpeechRecognitionPipeline), two engines on one code path:
 
 Both run as Breeze-ASR-25's model card runs it, with return_timestamps=True (long-form decoding past
 30 s needs it) or "word" for the word times (both generation_configs carry Whisper's alignment heads),
-under ComfyUI's model management (engine.Managed). Only the files transformers reads are downloaded:
+under ComfyUI's model management (models/common/engine.managed). Only the files transformers reads are downloaded:
 the repositories also hold Flax, PyTorch-bin and fp32 copies, an optimizer state and openai-whisper
 files. Written from source reading, not run against the weights.
 """
-from ..common.wrapper import load_models
-from .engine import AsrEngine, Managed, Transcript, Word, compute_dtype, primary, weights_dir
+from ..common.engine import managed
+from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
 PATTERNS = ("config.json", "generation_config.json", "preprocessor_config.json", "tokenizer*.json",
             "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt",
@@ -27,7 +27,7 @@ class WhisperAsr(AsrEngine):
     REPO = "openai/whisper-large-v3"
 
     def __init__(self, processor, model):
-        """`model` a Managed WhisperForConditionalGeneration, `processor` its WhisperProcessor."""
+        """`model` a managed WhisperForConditionalGeneration, `processor` its WhisperProcessor."""
         self.processor = processor
         self.whisper = model
 
@@ -38,7 +38,7 @@ class WhisperAsr(AsrEngine):
 
         processor = WhisperProcessor.from_pretrained(path)
         model = WhisperForConditionalGeneration.from_pretrained(path, dtype=compute_dtype()).eval()
-        return cls(processor, Managed(cls.REPO, model))
+        return cls(processor, managed(cls.REPO, model))
 
     def held(self):
         return self.whisper.held()
@@ -46,8 +46,7 @@ class WhisperAsr(AsrEngine):
     def transcribe(self, clips, languages, word_timestamps):
         from transformers import AutomaticSpeechRecognitionPipeline
 
-        load_models(self.whisper)
-        pipe = AutomaticSpeechRecognitionPipeline(model=self.whisper.model, tokenizer=self.processor.tokenizer,
+        pipe = AutomaticSpeechRecognitionPipeline(model=self.whisper.load(), tokenizer=self.processor.tokenizer,
                                                   feature_extractor=self.processor.feature_extractor,
                                                   device=self.whisper.device)
         out = []

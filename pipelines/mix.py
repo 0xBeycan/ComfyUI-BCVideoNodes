@@ -12,12 +12,14 @@ it); a stem is cut at the mix's end or ends in silence. A mono input is spread o
 channels, which are the most any input has.
 """
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import torch
 
 from ..libs import log
-from ..libs.audio import check_clip, resample
+from ..libs.audio import audio_dict, check_clip, resample
+from ..libs.config_widgets import choice, number, widget
+from ..libs.optional import missing_package
 
 # the other stems a mix takes, besides the speech
 STEMS = 4
@@ -38,31 +40,27 @@ LOUDNESS_BLOCK_S = 0.4
 PYLOUDNORM_INSTALL = "pip install --no-deps pyloudnorm"
 
 
-def _widget(default, low, high, step, tooltip):
-    return field(default=default, metadata={"min": low, "max": high, "step": step, "tooltip": tooltip})
-
-
 @dataclass
 class StemConfig:
     """One other stem's settings: its gain, how far it goes down under the speech, its fades."""
-    gain_db: float = _widget(0.0, -60.0, 24.0, 0.1, "The stem's level in the mix, in dB (0: as it is).")
-    duck_db: float = _widget(0.0, -60.0, 0.0, 0.5, "How far the stem goes down while the speech sounds, in dB (0: no ducking; -12: a music bed under dialogue). The speech's level, read every 10 ms, against duck_threshold_db says when; duck_attack_ms and duck_release_ms how fast.")
-    fade_in_s: float = _widget(0.0, 0.0, 600.0, 0.01, "Seconds the stem fades in over from its start (linear, from silence).")
-    fade_out_s: float = _widget(0.0, 0.0, 600.0, 0.01, "Seconds the stem fades out over before it ends in the mix (its own end, or the mix's when it is longer and cut).")
+    gain_db: float = number(0.0, -60.0, 24.0, 0.1, "The stem's level in the mix, in dB (0: as it is).")
+    duck_db: float = number(0.0, -60.0, 0.0, 0.5, "How far the stem goes down while the speech sounds, in dB (0: no ducking; -12: a music bed under dialogue). The speech's level, read every 10 ms, against duck_threshold_db says when; duck_attack_ms and duck_release_ms how fast.")
+    fade_in_s: float = number(0.0, 0.0, 600.0, 0.01, "Seconds the stem fades in over from its start (linear, from silence).")
+    fade_out_s: float = number(0.0, 0.0, 600.0, 0.01, "Seconds the stem fades out over before it ends in the mix (its own end, or the mix's when it is longer and cut).")
 
 
 @dataclass
 class MixConfig:
     """The mix's own settings: its rate and length, the ducking detector, the uniform gain."""
-    sample_rate: int = _widget(48000, 8000, 192000, 1, "The master rate: every input is resampled to it (core's sinc resampler, each to its exact length).")
-    length_s: float = _widget(0.0, 0.0, 86400.0, 0.001, "The mix's length in seconds. 0: the speech's length. Longer: the speech ends in silence (set it to the video's frames / fps to cover the whole video). Shorter than the speech: an error, the mix never cuts speech.")
-    duck_threshold_db: float = _widget(-40.0, -90.0, 0.0, 0.5, "The speech level (RMS of a 10 ms frame, dBFS) above which the speech counts as sounding and the stems with a duck_db go down.")
-    duck_attack_ms: float = _widget(20.0, 0.0, 5000.0, 1.0, "How fast the stems go down when the speech starts: the time constant of the gain's move, in ms (0: at once).")
-    duck_release_ms: float = _widget(300.0, 0.0, 10000.0, 1.0, "How fast the stems come back when the speech stops: the time constant of the gain's move, in ms (0: at once). Long enough to bridge the pauses between words.")
-    normalize_loudness: bool = field(default=False, metadata={"tooltip": f"Bring the whole mix to target_lufs (integrated loudness, ITU-R BS.1770, measured with pyloudnorm: {PYLOUDNORM_INSTALL}). One gain for the whole mix: the levels between the speech and the stems stay as set. Off: the mix keeps its level, only the ceiling can lower it."})
-    target_lufs: float = _widget(-14.0, -40.0, 0.0, 0.5, "The integrated loudness normalize_loudness brings the mix to, in LUFS (-14: the social and streaming platforms' norm; -16: podcasts and some web video; -23: EBU R128 broadcast).")
-    ceiling_db: float = _widget(-1.0, -20.0, 0.0, 0.1, "The highest peak the mix may reach, in dBFS (dBTP with ceiling true_peak). A mix above it is lowered as a whole, after the loudness target: the speech is never limited on its own.")
-    ceiling: str = field(default=TRUE_PEAK, metadata={"choices": CEILINGS, "tooltip": "How the peak is measured. true_peak: the peak between the samples too, the signal oversampled 4 times (ITU-R BS.1770-4 Annex 2), the peak a converter or a lossy encoder reaches. sample_peak: the highest sample."})
+    sample_rate: int = number(48000, 8000, 192000, 1, "The master rate: every input is resampled to it (core's sinc resampler, each to its exact length).")
+    length_s: float = number(0.0, 0.0, 86400.0, 0.001, "The mix's length in seconds. 0: the speech's length. Longer: the speech ends in silence (set it to the video's frames / fps to cover the whole video). Shorter than the speech: an error, the mix never cuts speech.")
+    duck_threshold_db: float = number(-40.0, -90.0, 0.0, 0.5, "The speech level (RMS of a 10 ms frame, dBFS) above which the speech counts as sounding and the stems with a duck_db go down.")
+    duck_attack_ms: float = number(20.0, 0.0, 5000.0, 1.0, "How fast the stems go down when the speech starts: the time constant of the gain's move, in ms (0: at once).")
+    duck_release_ms: float = number(300.0, 0.0, 10000.0, 1.0, "How fast the stems come back when the speech stops: the time constant of the gain's move, in ms (0: at once). Long enough to bridge the pauses between words.")
+    normalize_loudness: bool = widget(False, f"Bring the whole mix to target_lufs (integrated loudness, ITU-R BS.1770, measured with pyloudnorm: {PYLOUDNORM_INSTALL}). One gain for the whole mix: the levels between the speech and the stems stay as set. Off: the mix keeps its level, only the ceiling can lower it.")
+    target_lufs: float = number(-14.0, -40.0, 0.0, 0.5, "The integrated loudness normalize_loudness brings the mix to, in LUFS (-14: the social and streaming platforms' norm; -16: podcasts and some web video; -23: EBU R128 broadcast).")
+    ceiling_db: float = number(-1.0, -20.0, 0.0, 0.1, "The highest peak the mix may reach, in dBFS (dBTP with ceiling true_peak). A mix above it is lowered as a whole, after the loudness target: the speech is never limited on its own.")
+    ceiling: str = choice(TRUE_PEAK, CEILINGS, "How the peak is measured. true_peak: the peak between the samples too, the signal oversampled 4 times (ITU-R BS.1770-4 Annex 2), the peak a converter or a lossy encoder reaches. sample_peak: the highest sample.")
 
 
 def _channels(inputs):
@@ -164,8 +162,8 @@ def integrated_loudness(waveform, rate):
     try:
         import pyloudnorm
     except ImportError as error:
-        raise RuntimeError(f"Audio Mix's normalize_loudness needs pyloudnorm (ITU-R BS.1770). Install it into "
-                           f"ComfyUI's Python ({PYLOUDNORM_INSTALL}) or turn normalize_loudness off.") from error
+        raise missing_package("pyloudnorm (Audio Mix's normalize_loudness, ITU-R BS.1770)",
+                              f"{PYLOUDNORM_INSTALL}, or turn normalize_loudness off", error) from error
     if waveform.shape[-1] < LOUDNESS_BLOCK_S * rate:
         raise ValueError(f"The mix is {waveform.shape[-1] / rate:.3f} s long: its loudness needs at least "
                          f"{LOUDNESS_BLOCK_S} s. Turn normalize_loudness off.")
@@ -230,4 +228,4 @@ def mix(speech, stems, config):
              + (f" (loudness {lufs:.1f} -> {config.target_lufs:.1f} LUFS)" if lufs is not None else "")
              + f", peak {info['peak_db'] + info['gain_db']:.2f} dB ({config.ceiling})"
              + (", lowered to the ceiling" if info["ceiling_hit"] else ""))
-    return {"waveform": out[None], "sample_rate": rate}, info
+    return audio_dict(out[None], rate), info

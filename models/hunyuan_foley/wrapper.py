@@ -14,7 +14,7 @@ negative prompt and the learned "no video" features) and the decode (the DAC VAE
 import torch
 
 from ...libs import log
-from ..common.engine import EngineModel
+from ..common.engine import managed
 from . import features
 from .synchformer import segments
 
@@ -47,13 +47,16 @@ class HunyuanFoley:
 
     def __init__(self, dit, dac, synchformer, siglip, clap, tokenizer, dtype, names):
         self.dit, self.dac, self.synchformer, self.siglip, self.clap = (
-            EngineModel(name, module, {"model": module}) for name, module in zip(names, (dit, dac, synchformer, siglip, clap)))
+            managed(name, module) for name, module in zip(names, (dit, dac, synchformer, siglip, clap)))
         self.tokenizer = tokenizer
         self.dtype = dtype
 
     def held(self):
         """{model name: bytes of its weights} of the five models."""
-        return {model.label: model.nbytes() for model in (self.dit, self.dac, self.synchformer, self.siglip, self.clap)}
+        held = {}
+        for model in (self.dit, self.dac, self.synchformer, self.siglip, self.clap):
+            held.update(model.held())
+        return held
 
     @torch.inference_mode()
     def encode_text(self, prompt, negative):
