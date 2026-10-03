@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all fifty-four nodes, both without
+`tests/test_package.py` the node contract of all fifty-nine nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -81,3 +81,11 @@ script in a real subprocess, under the test's own Python, on a fake Step-Audio-E
 (`tests/step_audio_editx_fakes.py`: its `tts.py`, `tokenizer.py` and `model_loader.py` with the
 official signatures): the protocol, the pipes, the timeouts, the restarts, the crash and hang paths
 and the full clear are the real ones; the timeline rebuild is stated by hand.
+The CoInteract tests (`tests/models/test_cointeract_model.py`, `tests/pipelines/test_cointeract.py`,
+`tests/nodes/test_cointeract_nodes.py`) apply a synthetic checkpoint in the official layout to the
+tiny S2V model through core's own LoRA loader and patches, compare the MoE's forward with the
+official formula written out (on the target tokens only, off at and above timestep 900, alike for
+every row of a batch), and state the chunk geometry (the 25 Hz windows 4L apart, the +3 phase, the
+pose's doubled first frame, the decode behind the person or motion latents) by hand;
+`tests/pipelines/test_humo.py` compares HuMo Conditioning with core's WanHuMoImageToVideo called
+directly. No model runs.

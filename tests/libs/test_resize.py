@@ -129,9 +129,32 @@ def test_cut_is_the_centred_region_without_resampling(frame_size, out_size, x, y
     assert video.CUT not in video.FITS  # not one of Conform Video's fits
 
 
+def test_pad_at_a_scale_with_white_bars():
+    """CoInteract's product pad: the contain size / 1.25 (64x64 into 64x64: 51x51, rounded), centred
+    ((64 - 51) // 2 = 6), white bars for HuMo's references."""
+    pixels = random_pixels(64, 64, seed=6)
+    out = torch.empty((64, 64, 3))
+    video.fit(pixels, out, video.PAD, scale=1 / 1.25, fill=1.0)
+    x, y, w, h = video.contain_box(64, 64, 64, 64, 1 / 1.25)
+    assert (x, y, w, h) == (6, 6, 51, 51)
+    bars = torch.ones_like(out, dtype=torch.bool)
+    bars[y:y + h, x:x + w] = False
+    assert torch.all(out[bars] == 1.0)
+    assert torch.equal(out[y:y + h, x:x + w], comfy_lanczos(pixels, w, h))
+
+
+def test_stretch_resizes_to_the_target_without_keeping_the_aspect():
+    frame = torch.rand((48, 30, 3), generator=torch.Generator().manual_seed(7))
+    out = torch.empty((20, 40, 3))
+    video.fit(frame, out, video.STRETCH, "bilinear")
+    expected = comfy_utils().common_upscale(frame.movedim(-1, 0)[None], 40, 20, "bilinear", "disabled")[0].movedim(0, -1)
+    assert torch.equal(out, expected)
+    assert video.STRETCH not in video.FITS  # not one of Conform Video's fits
+
+
 def test_unknown_fit_and_method_raise():
-    with pytest.raises(ValueError, match="fit 'stretch' is not one of crop, pad, cut"):
-        video.fit(random_pixels(8, 8), torch.empty((4, 4, 3)), "stretch")
+    with pytest.raises(ValueError, match="fit 'squash' is not one of crop, pad, cut, stretch"):
+        video.fit(random_pixels(8, 8), torch.empty((4, 4, 3)), "squash")
     with pytest.raises(ValueError, match="method 'cubic' is not one of"):
         video.fit(random_pixels(8, 8), torch.empty((4, 4, 3)), video.CROP, "cubic")
 

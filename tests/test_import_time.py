@@ -78,6 +78,8 @@ NODE_KEYS = [
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech",
     "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley",
     "BCVStepAudioEdit",
+    "BCVCoInteractApply", "BCVProductPadImage", "BCVCoInteractConditioning", "BCVCoInteractLongVideoSampler",
+    "BCVHuMoConditioning",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -247,6 +249,11 @@ CHECK3_MODULES = [
     "models.step_audio_editx.session",
     "models.step_audio_editx.engine",
     "pipelines.speech_edit",
+    "models.cointeract",
+    "models.cointeract.checkpoint",
+    "models.cointeract.patch",
+    "pipelines.cointeract",
+    "pipelines.humo",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).

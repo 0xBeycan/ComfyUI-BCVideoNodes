@@ -2,7 +2,9 @@
 pack's per-model patches), Wan Audio Conditioning (one chunk's conditioning on the clip's clock and
 plan), Wan Segment Planner (the chunks that cover a speech, seams in its pauses), Wan S2V Long
 Video Sampler (every chunk of a plan, decoded in one pass). The model code is models/wan_s2v/, the
-flows pipelines/audio_video.py, pipelines/segment_planner.py and pipelines/s2v_long_video.py."""
+flows pipelines/audio_video.py, pipelines/segment_planner.py and pipelines/s2v_long_video.py.
+Also HuMo Conditioning (HuMo, Wan 2.1 based: several reference images and the whisper audio on the
+clip's clock), pipelines/humo.py."""
 
 from ..libs.av_types import AV_PLAN_TYPE, CLOCK_TYPE, SPEECH_TYPE
 from .common import WAN_AUDIO, _config
@@ -210,3 +212,46 @@ class BCVWanS2VLongVideoSampler:
                                                  shift, sampler_name, scheduler, steps, denoise, cfg, seed, seed_mode,
                                                  sigmas_override, decode=wants(wanted, "images"))
         return drop_unwanted(type(self), (images, latent), wanted)
+
+
+class BCVHuMoConditioning:
+    @classmethod
+    def INPUT_TYPES(cls):
+        size = {"min": 16, "max": 4096, "step": 16}
+        return {
+            "required": {
+                "positive": ("CONDITIONING",),
+                "negative": ("CONDITIONING",),
+                "vae": ("VAE", {"tooltip": "The Wan 2.1 VAE (HuMo is Wan 2.1 based)."}),
+                "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "whisper-large-v3 (core's Load Audio Encoder: Comfy-Org's whisper_large_v3_fp16)."}),
+                "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): HuMo is trained at 25 fps, gen_fps 25, retime resample (Frame Resample takes it to out_fps)."}),
+                "width": ("INT", dict(size, default=832, tooltip="Official: 1280 x 720 or 832 x 480.")),
+                "height": ("INT", dict(size, default=480)),
+                "length": ("INT", {"default": 97, "min": 1, "max": 4096, "step": 4, "tooltip": "Frames, rounded down to 4k + 1 (official 97: 3.88 s at 25 fps, its training length). The audio is read from its start."}),
+            },
+            "optional": {
+                "speech": (SPEECH_TYPE, {"tooltip": "The speech. Connect this or audio."}),
+                "audio": ("AUDIO", {"tooltip": "The speech as a plain AUDIO. Connect this or speech."}),
+                "ref_image": ("IMAGE", {"tooltip": "The person (every frame of the batch is a reference): fitted to width x height with its aspect, centred on white, as the official code does."}),
+                "ref_image_2": ("IMAGE", {"tooltip": "A further reference, e.g. a product (every frame), after ref_image."}),
+                "ref_image_3": ("IMAGE", {"tooltip": "A further reference (every frame), after ref_image_2."}),
+            },
+        }
+
+    RETURN_TYPES = ("CONDITIONING", "CONDITIONING", "LATENT")
+    RETURN_NAMES = ("positive", "negative", "latent")
+    FUNCTION = "condition"
+    CATEGORY = WAN_AUDIO
+    DESCRIPTION = ("HuMo's conditioning on core's own HuMo model (Wan 2.1 based; core samples it as its own), with every reference "
+                   "image: the person and the products, each fitted on white and encoded alone, joined into one reference latent "
+                   "(core's WanHuMoImageToVideo takes the first image only); the whisper audio (the official layer groups) "
+                   "mapped at the clock's audio_map_fps (HuMo: 25), padded with real silence to the clip's end; the "
+                   "negative's audio and references zeros, as core's.")
+
+    def condition(self, positive, negative, vae, audio_encoder, clock, width, height, length, speech=None, audio=None,
+                  ref_image=None, ref_image_2=None, ref_image_3=None):
+        from ..pipelines import audio_video, humo
+
+        speech_audio, _ = audio_video.speech_audio(speech, audio)
+        return humo.humo_conditioning(positive, negative, vae, audio_encoder, clock, speech_audio, width, height, length,
+                                      (ref_image, ref_image_2, ref_image_3))

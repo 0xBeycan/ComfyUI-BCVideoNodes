@@ -85,3 +85,25 @@ its weights, and models/step_audio_editx/worker.py (the pack's own code) runs th
   field on the model card, no LICENSE file in the repository). Confirm the terms with StepFun before
   commercial use. Step-Audio-Tokenizer (https://huggingface.co/stepfun-ai/Step-Audio-Tokenizer), which
   it runs with, is apache-2.0 on its model card.
+
+
+CoInteract and HuMo (the CoInteract nodes, HuMo Conditioning)
+-------------------------------------------------------------
+
+No CoInteract or HuMo code or weights are in the pack: models/cointeract/, pipelines/cointeract.py
+and pipelines/humo.py are the pack's own code, written from the logic of luoxyhappy/CoInteract and
+Phantom-video/HuMo; the user fetches the weights.
+
+- CoInteract (https://github.com/luoxyhappy/CoInteract, https://huggingface.co/georgexin/cointeract):
+  the code's LICENSE is Apache-2.0 ("Copyright 2025 Xiangyang Luo and the CoInteract Authors."); the
+  weights' model card states "license: apache-2.0", and the Hugging Face repository holds no licence
+  file. Its README: "Note that the underlying base models (e.g., Wan2.2-S2V-14B and
+  jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn) are governed by their own licenses".
+- Its audio encoder, jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn, is apache-2.0 on its model
+  card; it was fine-tuned on Common Voice 6.1, CSS10 and ST-CMDS, and the ST-CMDS page
+  (https://www.openslr.org/38/) states "License: Creative Common BY-NC-ND 4.0
+  (Attribution-NonCommercial-NoDerivatives 4.0 International)". Whether that binds the fine-tuned
+  weights is a legal question that no licence file answers.
+- HuMo (https://github.com/Phantom-video/HuMo, https://huggingface.co/bytedance-research/HuMo):
+  Apache-2.0 (the model card's "license: apache-2.0" and the LICENSE file in both repositories). Its
+  audio encoder, openai/whisper-large-v3, is apache-2.0 on its model card.

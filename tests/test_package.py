@@ -80,6 +80,11 @@ AV = {
     "BCVHunyuanFoley": ("HunyuanVideo-Foley", "BCVideoNodes/Audio", ("audio",)),
     "BCVLTXFoley": ("LTX Foley", "BCVideoNodes/Audio", ("audio",)),
     "BCVStepAudioEdit": ("Step-Audio-EditX Edit", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVCoInteractApply": ("CoInteract Apply", "BCVideoNodes/Wan/Audio", ("model",)),
+    "BCVProductPadImage": ("Product Pad Image", "BCVideoNodes/Wan/Audio", ("image",)),
+    "BCVCoInteractConditioning": ("CoInteract Conditioning", "BCVideoNodes/Wan/Audio", ("positive", "negative", "latent", "prefix")),
+    "BCVCoInteractLongVideoSampler": ("CoInteract Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images",)),
+    "BCVHuMoConditioning": ("HuMo Conditioning", "BCVideoNodes/Wan/Audio", ("positive", "negative", "latent")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

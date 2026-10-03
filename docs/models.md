@@ -1,8 +1,8 @@
 # Models
 
 Everything is downloaded on first use; nothing has to be fetched by hand, but
-the Stand-In weights, HunyuanVideo-Foley's files and Step-Audio-EditX (below) and the voice conversion and
-separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
+the Stand-In weights, HunyuanVideo-Foley's files, Step-Audio-EditX and the CoInteract and HuMo
+files (below) and the voice conversion and separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
 
 - Detection and pose models: from
   [huggingface.co/beycanai/BCVideoNodes-models](https://huggingface.co/beycanai/BCVideoNodes-models)
@@ -65,6 +65,16 @@ separation files ([Voice conversion and separation](#voice-conversion-and-separa
   ([Video to audio](v2a.md#hunyuanvideo-foley-loader)).
 - LTX Foley downloads nothing: it takes the LTX-2.x model (with the Foley LoRA applied by a LoRA
   loader), text encoder, video VAE and audio VAE that ComfyUI's own loaders load.
+- CoInteract (CoInteract Apply): not downloaded; `georgexin/cointeract`'s
+  `checkpoint.safetensors` (or `checkpoint_pose.safetensors`) into
+  `ComfyUI/models/loras/`, on Wan 2.2 S2V 14B as Wan S2V Model Loader loads it; its audio encoder,
+  `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted once to fp16 safetensors into
+  `ComfyUI/models/audio_encoders/` ([the steps](cointeract.md#models)), loaded by core's Load Audio
+  Encoder.
+- HuMo (HuMo Conditioning): core's own HuMo model: Comfy-Org/HuMo_ComfyUI's
+  `humo_17B_fp16` (or `fp8_e4m3fn`) into `ComfyUI/models/diffusion_models/`,
+  `whisper_large_v3_fp16` into `ComfyUI/models/audio_encoders/`, the Wan 2.1 VAE and umt5 text
+  encoder, loaded by core's loaders.
 
 ## Voice conversion and separation
 
