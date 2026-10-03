@@ -2,11 +2,17 @@
 cross-attention gets the penalty of relay.py on the cond pass (the reference code penalizes the
 positive prompt only; the negative prompt's pass is untouched).
 
-The penalty is built for each sampling window from its own latent frames (transformer_options
-grid_sizes), so it applies per chunk: every chunk is a window of its own. The video queries are
-the first frames * height * width query tokens; any after them (the reference and motion tokens
-some trunks append) get no penalty. Only the text attention is penalized: an I2V trunk's CLIP image
-attention, the other attention call inside the same cross-attention, is told apart by its key count.
+The penalty is built for each sampling window from its own latent frames, so it applies per chunk:
+every chunk is a window of its own. The latent grid is taken from the model's input by a
+DIFFUSION_MODEL wrapper on the same clone (latent_grid: the grid core's WanModel._forward
+patchifies), since only some of core's Wan forwards publish theirs (transformer_options grid_sizes:
+not S2V, HuMo, Animate or Camera). The video queries are the first frames * height * width query
+tokens; any after them (the reference and motion tokens some trunks append) get no penalty. Only
+the text attention is penalized: an I2V cross-attention (core's WanI2VCrossAttention, which has
+image keys) attends to the context's first context_img_len tokens, the CLIP image tokens, in a call
+of its own, told apart by its key count; a text-only cross-attention's keys are the whole context,
+whatever context_img_len its block passes (S2V's blocks pass none, so core's block default, 257,
+reaches it).
 
 The penalized calls run on core's SDPA (attention_pytorch), since sage and flash attention take no
 additive mask; a batch that holds cond and uncond rows runs them apart, the uncond rows on the
@@ -15,6 +21,27 @@ import torch
 
 from ..common.attention import call_next, patch_blocks
 from . import relay
+
+# the DIFFUSION_MODEL wrapper's key, and the transformer_options key it hands the latent grid over in
+KEY = "bcv_prompt_relay"
+GRID = "bcv_prompt_relay_grid"
+
+
+def latent_grid(x, time_dim_concat, patch_size):
+    """(frames, rows, columns) of the tokens core's WanModel._forward patchifies the latent `x`
+    [batch, channels, frames, height, width] to: padded to whole patches, the time_dim_concat
+    frames after it (comfy/ldm/wan/model.py)."""
+    frames = -(-x.shape[2] // patch_size[0])
+    if time_dim_concat is not None:
+        frames += -(-time_dim_concat.shape[2] // patch_size[0])
+    return frames, -(-x.shape[3] // patch_size[1]), -(-x.shape[4] // patch_size[2])
+
+
+def _grid_wrapper(executor, x, timestep, context, clip_fea=None, time_dim_concat=None, transformer_options={}, **kwargs):
+    """The DIFFUSION_MODEL wrapper: the call's latent grid into its transformer_options, which the
+    blocks hand to the cross-attention (core writes its grid_sizes there the same way)."""
+    transformer_options[GRID] = latent_grid(x, time_dim_concat, executor.class_obj.patch_size)
+    return executor(x, timestep, context, clip_fea, time_dim_concat, transformer_options, **kwargs)
 
 
 class PromptRelay:
@@ -40,13 +67,13 @@ class PromptRelay:
         mask[:frames * tokens_per_frame] = -cost.repeat_interleave(tokens_per_frame, dim=0)
         return mask
 
-    def attention(self, index):
-        """Every block's cross-attention override factory (models/common/attention.scoped), called with
-        the cross-attention's own arguments: its text keys are the context after the CLIP image
-        tokens, if any."""
+    def attention(self, image_keys):
+        """A block's cross-attention override factory (models/common/attention.scoped), called with the
+        cross-attention's own arguments: its text keys are the context after the CLIP image tokens
+        when the cross-attention has image keys (`image_keys`), else the whole context."""
 
         def override_for(x, context, context_img_len=None, **kwargs):
-            return self.penalized(context.shape[1] - (context_img_len or 0))
+            return self.penalized(context.shape[1] - (context_img_len or 0) if image_keys else context.shape[1])
 
         return override_for
 
@@ -60,7 +87,10 @@ class PromptRelay:
                 return call_next(func, inner, q, k, v, *args, **kwargs)
             from comfy.ldm.modules.attention import attention_pytorch
 
-            mask = self.mask(q.shape[1], k.shape[1], options["grid_sizes"], q.dtype, q.device)
+            if GRID not in options:
+                raise RuntimeError("Prompt Relay: the latent grid was not set before the blocks ran; the model's forward "
+                                   "did not go through core's WanModel.forward and its wrappers")
+            mask = self.mask(q.shape[1], k.shape[1], options[GRID], q.dtype, q.device)
             if all(flag == 0 for flag in flags):
                 return attention_pytorch(q, k, v, *args, mask=mask, **kwargs)
             rows = q.shape[0] // len(flags)
@@ -77,10 +107,16 @@ class PromptRelay:
 
 
 def apply(patcher, spans, lengths, sigma):
-    """A clone of `patcher` (any Wan trunk) with Prompt Relay on every block's text cross-attention."""
+    """A clone of `patcher` (any Wan trunk) with Prompt Relay on every block's text cross-attention and
+    the wrapper that hands it the latent grid."""
+    import comfy.patcher_extension
+
     model = patcher.get_model_object("diffusion_model")
     if not hasattr(model, "blocks") or not all(hasattr(block, "cross_attn") for block in model.blocks):
         raise ValueError(f"Prompt Relay needs a Wan model; this one is {type(model).__name__}")
+    image_keys = [hasattr(block.cross_attn, "k_img") for block in model.blocks]
+    prompt_relay = PromptRelay(spans, lengths, sigma)
     patched = patcher.clone()
-    patch_blocks(patched, "cross_attn", PromptRelay(spans, lengths, sigma).attention)
+    patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY, _grid_wrapper)
+    patch_blocks(patched, "cross_attn", lambda index: prompt_relay.attention(image_keys[index]))
     return patched

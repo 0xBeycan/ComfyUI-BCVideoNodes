@@ -25,7 +25,7 @@ stand_in = Names("stand_in", {
 relay = Names("relay", {
     **refs("models.prompt_relay.relay", "sigma", "local_prompts", "full_prompt", "token_spans", "latent_lengths",
            "segments", "frame_costs"),
-    **refs("models.prompt_relay.patch", "PromptRelay", "apply"),
+    **refs("models.prompt_relay.patch", "KEY", "GRID", "latent_grid", "PromptRelay", "apply"),
     **refs("pipelines.prompt_relay", "text_tokens", "prompt_relay"),
     **refs("nodes.prompt_relay", "BCVPromptRelay"),
     **refs("nodes.common", "WAN"),
@@ -36,8 +36,9 @@ relay = Names("relay", {
 LAYERS, DIM, HEADS, TEXT, TEXT_DIM = 2, 24, 2, 8, 8
 
 
-def tiny_wan(seed=0, in_dim=16, layers=LAYERS):
-    """A ModelPatcher over core's WanModel at toy size, with seeded random weights."""
+def tiny_wan(seed=0, in_dim=16, layers=LAYERS, model_class=None, **options):
+    """A ModelPatcher over core's WanModel (or the Wan trunk `model_class`, with its own `options`) at toy
+    size, with seeded random weights."""
     torch = pytest.importorskip("torch")
     import comfy.latent_formats
     import comfy.model_patcher
@@ -45,9 +46,10 @@ def tiny_wan(seed=0, in_dim=16, layers=LAYERS):
     from comfy.ldm.wan.model import WanModel
 
     generator = torch.Generator().manual_seed(seed)
-    model = WanModel(model_type="t2v", patch_size=(1, 2, 2), text_len=TEXT, in_dim=in_dim, dim=DIM, ffn_dim=32,
-                     freq_dim=16, text_dim=TEXT_DIM, out_dim=16, num_heads=HEADS, num_layers=layers, device="cpu",
-                     dtype=torch.float32, operations=comfy.ops.disable_weight_init)
+    model = (model_class or WanModel)(model_type="t2v", patch_size=(1, 2, 2), text_len=TEXT, in_dim=in_dim, dim=DIM,
+                                      ffn_dim=32, freq_dim=16, text_dim=TEXT_DIM, out_dim=16, num_heads=HEADS,
+                                      num_layers=layers, device="cpu", dtype=torch.float32,
+                                      operations=comfy.ops.disable_weight_init, **options)
     with torch.no_grad():
         for parameter in model.parameters():
             parameter.copy_(torch.randn(parameter.shape, generator=generator) * 0.2)

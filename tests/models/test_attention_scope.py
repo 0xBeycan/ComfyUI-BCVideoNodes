@@ -25,7 +25,7 @@ def test_an_object_patch_made_before_runs_inside_with_the_override():
     x, context = torch.randn(1, 18, 24), torch.randn(1, TEXT, 24)
     with torch.inference_mode(), patched_in(patched) as model:
         model.blocks[0].cross_attn(x, context, context_img_len=None,
-                                   transformer_options={"cond_or_uncond": [0], "grid_sizes": (3, 2, 3)})
+                                   transformer_options={"cond_or_uncond": [0], relay.GRID: (3, 2, 3)})
     assert seen == [True]
 
 

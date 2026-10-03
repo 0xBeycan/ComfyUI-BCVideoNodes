@@ -125,7 +125,8 @@ models/              __init__ (imports the model packages in registration order)
                      tokens; in_context: core's S2V forward with those tokens, the timestep layout; not registered:
                      the S2V nodes and pipelines import it); stand_in/ (weights, patch: the reference stream,
                      its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
-                     patch: the cond-only cross-attention mask), not registered either: their pipelines
+                     patch: the cond-only cross-attention mask, the latent grid from the model's input), not
+                     registered either: their pipelines
                      import them; the voice packages, not registered either: rvc/ (vendored RVC:
                      synthesizer, rmvpe, hubert, slicer, convert, training; loader), mel_roformer/ (vendored
                      Mel-Band-RoFormer; loader), demucs/ (loader of the optional demucs package);
