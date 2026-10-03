@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all forty-one nodes, both without
+`tests/test_package.py` the node contract of all forty-four nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -51,3 +51,10 @@ The S2V tests (`tests/models/test_wan_s2v.py`, `tests/pipelines/test_audio_video
 a tiny Wan S2V model with core's own classes (width 128, 2 blocks, random weights), load it
 through core's detection and loading, and compare its forward, the conditioning and the bucket
 math with core's; the audio encoder and the VAE are stand-ins. No real model runs.
+`tests/models/test_stand_in.py` states Stand-In against the official code written out on core's Wan
+model at toy size (the reference's RoPE positions and rotations, the whole forward as one joint
+sequence under the restricted attention mask, the keys computed once per run), and its weights'
+two layouts; `tests/pipelines/test_stand_in_*.py` the reference image against the official
+preprocessor's geometry and the Apply flow; `tests/models/test_prompt_relay.py` Prompt Relay's
+penalty, segments and windows against the reference code written out, its token ranges, and the
+patch's cond-only masking on the toy model.

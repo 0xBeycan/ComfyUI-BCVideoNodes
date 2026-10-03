@@ -67,6 +67,9 @@ AV = {
     "BCVWanAudioConditioning": ("Wan Audio Conditioning", "BCVideoNodes/Wan/Audio", ("positive", "negative", "latent")),
     "BCVWanSegmentPlanner": ("Wan Segment Planner", "BCVideoNodes/Wan/Audio", ("plan",)),
     "BCVWanS2VLongVideoSampler": ("Wan S2V Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images", "latent")),
+    "BCVStandInPreprocess": ("Stand-In Preprocess", "BCVideoNodes/Wan/Stand-In", ("reference",)),
+    "BCVStandInApply": ("Stand-In Apply", "BCVideoNodes/Wan/Stand-In", ("model",)),
+    "BCVPromptRelay": ("Prompt Relay", "BCVideoNodes/Wan", ("model", "positive")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

@@ -70,6 +70,7 @@ NODE_KEYS = [
     "BCVScriptParse", "BCVChatterboxVoice", "BCVQwen3TTSVoice", "BCVVoxCPM2Voice", "BCVBreezyVoiceVoice",
     "BCVSpeechRouter",
     "BCVWanS2VModelLoader", "BCVWanAudioConditioning", "BCVWanSegmentPlanner", "BCVWanS2VLongVideoSampler",
+    "BCVStandInPreprocess", "BCVStandInApply", "BCVPromptRelay",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -192,6 +193,15 @@ CHECK3_MODULES = [
     "pipelines.audio_video",
     "pipelines.segment_planner",
     "pipelines.s2v_long_video",
+    "models.common.attention",
+    "models.stand_in",
+    "models.stand_in.weights",
+    "models.stand_in.patch",
+    "pipelines.stand_in",
+    "models.prompt_relay",
+    "models.prompt_relay.relay",
+    "models.prompt_relay.patch",
+    "pipelines.prompt_relay",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).

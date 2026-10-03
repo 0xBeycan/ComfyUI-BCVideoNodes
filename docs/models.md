@@ -1,6 +1,7 @@
 # Models
 
-Everything is downloaded on first use; nothing has to be fetched by hand.
+Everything is downloaded on first use; nothing has to be fetched by hand, but
+the Stand-In weights (below).
 
 - Detection and pose models: from
   [huggingface.co/beycanai/BCVideoNodes-models](https://huggingface.co/beycanai/BCVideoNodes-models)
@@ -42,3 +43,9 @@ Everything is downloaded on first use; nothing has to be fetched by hand.
   noctrex/Wan2.2-S2V-14B-int8_convrot), the wav2vec2 audio encoder into
   `ComfyUI/models/audio_encoders/` (Comfy-Org's `wav2vec2_large_english_fp16`), loaded by core's
   Load Audio Encoder.
+- Stand-In (Stand-In Apply): not downloaded; put one file per Wan 2.2 T2V A14B
+  expert into `ComfyUI/models/loras/`: Kijai's
+  `Stand-In_wan2.2_T2V_A14B_HIGH_fp16.safetensors` and `..._LOW_fp16.safetensors`
+  (`Kijai/WanVideo_comfy`, `LoRAs/Stand-In/`), or the official
+  `Stand-In_wan2.2_T2V_A14B_high.ckpt` / `_low.ckpt` (`BowenXue/Stand-In`, fp32),
+  which load when torch's weights-only reader accepts them.

@@ -19,8 +19,10 @@ Video, Wan SVI Pro Conditioning, Wan Long Video Sampler, Frame Interpolate, Fram
 Color Match, keys 26 to 31), the speech nodes (keys 32 to 37): Script Parse, a voice node per
 TTS engine (Chatterbox, Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the
 audio-driven Wan (S2V) nodes (keys 38 to 41): Wan S2V Model Loader, Wan Audio Conditioning, Wan
-Segment Planner and Wan S2V Long Video Sampler. The AV nodes are pre-release: their keys, display
-names and widgets are provisional until the owner confirms them.
+Segment Planner and Wan S2V Long Video Sampler, and Stand-In Preprocess, Stand-In Apply and Prompt
+Relay (`BCVStandInPreprocess`, `BCVStandInApply`, `BCVPromptRelay`, keys 42 to 44). The AV nodes
+are pre-release: their keys, display names and widgets are provisional until the owner confirms
+them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -43,7 +45,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 41 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 44 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -62,7 +64,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      Wan Long Video Sampler), interpolation (Frame Interpolate, Frame Resample), color
                      (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan Audio Conditioning, Wan Segment
-                     Planner, Wan S2V Long Video Sampler)
+                     Planner, Wan S2V Long Video Sampler),
+                     stand_in (Stand-In Preprocess, Stand-In Apply), prompt_relay (Prompt Relay)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
                      and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
@@ -77,11 +80,14 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join),
                      audio_video (the S2V conditioning: the audio buckets of a whole plan, the speaker
                      gate, a chunk's conditioning at its place in the clip), segment_planner (the S2V
-                     chunks, seams in the speech's pauses), s2v_long_video (the S2V chunk loop)
+                     chunks, seams in the speech's pauses), s2v_long_video (the S2V chunk loop),
+                     stand_in (the Stand-In reference image; the model patched with it), prompt_relay
+                     (the one encode, the local prompts' token spans, the patched model)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights, their models under ComfyUI's
-                     model management, the multi-slot cache and its unload), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
+                     model management, the multi-slot cache and its unload; attention: an attention override
+                     scoped to one module's forward, installed by object patch), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
                      postprocess), wan_animate/, wan_animate2/, scail2/, silero_vad/ (vad: Silero VAD, an
                      optional engine, on the CPU), asr/ (engine: the ASR interface, Transcript, the Held
@@ -93,7 +99,10 @@ models/              __init__ (imports the model packages in registration order)
                      voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
                      (loader: the S2V module attached to a trunk, core's loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix; not registered:
-                     the S2V nodes and pipelines import it)
+                     the S2V nodes and pipelines import it); stand_in/ (weights, patch: the reference stream,
+                     its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
+                     patch: the cond-only cross-attention mask), not registered either: their pipelines
+                     import them
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -364,7 +373,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `importorskip`.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 41 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 44 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -538,4 +547,7 @@ in the Load Video, Save Video and Video Comparer previews).
 - `models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's `single_inference.py`
   (Apache-2.0): its header names the source and the changes, `models/breezyvoice/LICENSE` is the
   licence. The TTS engines themselves are not vendored: they are installed separately.
+- Stand-In (models/stand_in/, pipelines/stand_in.py) and Prompt Relay (models/prompt_relay/) port the
+  logic of WeChatCV/Stand-In and of the GordonChen19/Wan2.2 fork (both Apache-2.0); no code is
+  vendored, so they are MIT like the rest.
 - The model weights keep their own licences, listed in the README.

@@ -51,6 +51,9 @@ it, save the result, compare two videos in the node.
 | [**Wan Segment Planner**](docs/wan-audio.md#wan-segment-planner) | `BCVWanSegmentPlanner` | `BCVideoNodes/Wan/Audio` |
 | [**Wan Audio Conditioning**](docs/wan-audio.md#wan-audio-conditioning) | `BCVWanAudioConditioning` | `BCVideoNodes/Wan/Audio` |
 | [**Wan S2V Long Video Sampler**](docs/wan-audio.md#wan-s2v-long-video-sampler) | `BCVWanS2VLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
+| [**Stand-In Preprocess**](docs/stand-in.md#stand-in-preprocess) | `BCVStandInPreprocess` | `BCVideoNodes/Wan/Stand-In` |
+| [**Stand-In Apply**](docs/stand-in.md#stand-in-apply) | `BCVStandInApply` | `BCVideoNodes/Wan/Stand-In` |
+| [**Prompt Relay**](docs/prompt-relay.md#prompt-relay) | `BCVPromptRelay` | `BCVideoNodes/Wan` |
 
 ## Install
 
@@ -80,6 +83,9 @@ the pack imports none of them until a voice node runs.
   on it; Segment Color Match.
 - [Wan video](docs/wan.md): Wan Image To Video, Wan SVI Pro Conditioning, Wan Long Video Sampler
   (SVI 2.0 Pro chunks chained in latent space).
+- [Stand-In](docs/stand-in.md): Stand-In Preprocess and Stand-In Apply, one person's identity from a
+  reference face on Wan 2.2 T2V.
+- [Prompt Relay](docs/prompt-relay.md): local prompts that each hold a stretch of the window's frames.
 
 ### Audio nodes
 
@@ -175,13 +181,14 @@ The model weights keep their own licences:
 | Qwen3-ASR-1.7B, Qwen3-ForcedAligner-0.6B | `Qwen/Qwen3-ASR-1.7B-hf`, `Qwen/Qwen3-ForcedAligner-0.6B-hf` | Apache-2.0 |
 | Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
-
-The optional audio engines are the user's installs, not part of this package:
-silero-vad and pyloudnorm are MIT.
 | Chatterbox Multilingual V3, pt-BR pack | `ResembleAI/chatterbox`, `ResembleAI/Chatterbox-Multilingual-pt-br` | MIT |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |
+| Stand-In (Wan 2.2 T2V A14B) | `Stand-In_wan2.2_T2V_A14B_{HIGH,LOW}_fp16.safetensors` (or the official `.ckpt`) | Apache-2.0 (model card) |
+
+The optional audio engines are the user's installs, not part of this package:
+silero-vad and pyloudnorm are MIT.
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted
@@ -192,6 +199,13 @@ detector.
 
 SAM 3.1 is fetched by ComfyUI from `Comfy-Org/sam3.1` under Meta's SAM
 License; this package does not redistribute it.
+
+The Stand-In weights are fetched by hand into `models/loras/` (Kijai's
+conversion or `BowenXue/Stand-In`); their model card states Apache-2.0, and the
+repository holds no licence file. Stand-In Preprocess uses neither the official
+preprocessors' face models (insightface antelopev2 and BiSeNet: research-only
+terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
+background from the mask it is given.
 
 The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose
