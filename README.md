@@ -41,6 +41,12 @@ it, save the result, compare two videos in the node.
 | [**Wan Image To Video**](docs/wan.md#wan-image-to-video) | `BCVWanImageToVideo` | `BCVideoNodes/Wan` |
 | [**Wan SVI Pro Conditioning**](docs/wan.md#wan-svi-pro-conditioning) | `BCVWanSVIProConditioning` | `BCVideoNodes/Wan` |
 | [**Wan Long Video Sampler**](docs/wan.md#wan-long-video-sampler) | `BCVWanLongVideoSampler` | `BCVideoNodes/Wan` |
+| [**Script Parse**](docs/speech-nodes.md#script-parse) | `BCVScriptParse` | `BCVideoNodes/Audio` |
+| [**Chatterbox Voice**](docs/speech-nodes.md#chatterbox-voice) | `BCVChatterboxVoice` | `BCVideoNodes/Audio` |
+| [**Qwen3-TTS Voice**](docs/speech-nodes.md#qwen3-tts-voice) | `BCVQwen3TTSVoice` | `BCVideoNodes/Audio` |
+| [**VoxCPM2 Voice**](docs/speech-nodes.md#voxcpm2-voice) | `BCVVoxCPM2Voice` | `BCVideoNodes/Audio` |
+| [**BreezyVoice Voice**](docs/speech-nodes.md#breezyvoice-voice) | `BCVBreezyVoiceVoice` | `BCVideoNodes/Audio` |
+| [**Speech Router**](docs/speech-nodes.md#speech-router) | `BCVSpeechRouter` | `BCVideoNodes/Audio` |
 
 ## Install
 
@@ -56,7 +62,9 @@ scipy, safetensors, tqdm and PyAV (`av`, the video nodes' decoder and encoder)
 come with ComfyUI, so the video nodes add no requirement. The previews are
 plain JavaScript in `web/js/`, which ComfyUI serves; nothing to build. `onnx` and `huggingface_hub`
 are needed only for the offline conversion and upload scripts
-(`pip install .[dev]`).
+(`pip install .[dev]`). The TTS engines of the speech nodes are optional and
+installed one by one ([Installing the engines](docs/speech-nodes.md#installing-the-engines));
+the pack imports none of them until a voice node runs.
 
 ## Documentation
 
@@ -75,6 +83,12 @@ are needed only for the offline conversion and upload scripts
   ducking, loudness, peak ceiling; the speech never changed on its own), the speech segments of a
   recording (Silero VAD), and the ASR check of each line (CER, WER, word times). Their engines are
   optional installs.
+
+### Speech nodes
+
+- [Speech nodes](docs/speech-nodes.md): Script Parse, the Chatterbox, Qwen3-TTS, VoxCPM2 and
+  BreezyVoice voices, the Speech Router; installing the TTS engines (optional, each with
+  `--no-deps`).
 
 ### Preprocess nodes
 
@@ -134,6 +148,12 @@ header (`libs/pose_utils/LICENSE`):
 - `models/yolo/wrapper.py`
 - `models/vitpose/decode.py`
 
+`models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's
+`single_inference.py`, Apache-2.0, with its header and `models/breezyvoice/LICENSE`.
+The TTS engines are not shipped: each is installed separately under its own
+licence (Chatterbox MIT, qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT,
+BreezyVoice Apache-2.0; Resemble AI's Perth watermarker MIT).
+
 The model weights keep their own licences:
 
 | Model | File | Licence |
@@ -149,6 +169,10 @@ The model weights keep their own licences:
 
 The optional audio engines are the user's installs, not part of this package:
 silero-vad and pyloudnorm are MIT.
+| Chatterbox Multilingual V3, pt-BR pack | `ResembleAI/chatterbox`, `ResembleAI/Chatterbox-Multilingual-pt-br` | MIT |
+| Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
+| VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
+| BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted

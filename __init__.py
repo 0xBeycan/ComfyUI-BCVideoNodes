@@ -13,6 +13,8 @@ from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.wan import BCVWanImageToVideo, BCVWanLongVideoSampler, BCVWanSVIProConditioning
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.color import BCVSegmentColorMatch
+from .nodes.tts import (BCVBreezyVoiceVoice, BCVChatterboxVoice, BCVQwen3TTSVoice, BCVScriptParse, BCVSpeechRouter,
+                        BCVVoxCPM2Voice)
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -48,6 +50,12 @@ NODE_CLASS_MAPPINGS = {
     "BCVFrameInterpolate": BCVFrameInterpolate,
     "BCVFrameResample": BCVFrameResample,
     "BCVSegmentColorMatch": BCVSegmentColorMatch,
+    "BCVScriptParse": BCVScriptParse,
+    "BCVChatterboxVoice": BCVChatterboxVoice,
+    "BCVQwen3TTSVoice": BCVQwen3TTSVoice,
+    "BCVVoxCPM2Voice": BCVVoxCPM2Voice,
+    "BCVBreezyVoiceVoice": BCVBreezyVoiceVoice,
+    "BCVSpeechRouter": BCVSpeechRouter,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -82,6 +90,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVFrameInterpolate": "Frame Interpolate",
     "BCVFrameResample": "Frame Resample",
     "BCVSegmentColorMatch": "Segment Color Match",
+    "BCVScriptParse": "Script Parse",
+    "BCVChatterboxVoice": "Chatterbox Voice",
+    "BCVQwen3TTSVoice": "Qwen3-TTS Voice",
+    "BCVVoxCPM2Voice": "VoxCPM2 Voice",
+    "BCVBreezyVoiceVoice": "BreezyVoice Voice",
+    "BCVSpeechRouter": "Speech Router",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

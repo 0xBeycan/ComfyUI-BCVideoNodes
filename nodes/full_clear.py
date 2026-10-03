@@ -14,14 +14,15 @@ FULL_CLEAR_HOOKS = "bc_full_clear_hooks"
 
 def drop_cached_models():
     """This pack's hook: drops the person detector and the pose models (models/common/loader.py),
-    SAM 3.1 Multiplex (models/sam3_1_multiplex/loader.py), Silero VAD (models/silero_vad/vad.py) and
-    the ASR engines (models/asr/loader.py); {model name: bytes of its weights}."""
+    SAM 3.1 Multiplex (models/sam3_1_multiplex/loader.py), Silero VAD (models/silero_vad/vad.py), the
+    ASR engines (models/asr/loader.py) and the TTS engines' models (models/common/engine.py); {model
+    name: bytes of its weights}."""
     from ..models.asr import loader as asr
-    from ..models.common import loader
+    from ..models.common import engine, loader
     from ..models.sam3_1_multiplex import loader as sam3_1_multiplex
     from ..models.silero_vad import vad
 
-    return {**loader.unload(), **sam3_1_multiplex.unload(), **vad.unload(), **asr.unload()}
+    return {**loader.unload(), **sam3_1_multiplex.unload(), **vad.unload(), **asr.unload(), **engine.unload()}
 
 
 def register_full_clear_hook():

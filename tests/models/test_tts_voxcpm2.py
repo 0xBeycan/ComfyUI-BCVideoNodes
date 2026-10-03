@@ -1,0 +1,119 @@
+"""models/voxcpm2: what the VoxCPM2 engine calls in voxcpm (a fake of OpenBMB/VoxCPM f0c787f core.py and
+VoxCPM2Model): the files, the load without the denoiser, the three modes as the README writes them
+(the "(...)" control text, the reference cache built once from a file at the clip's own rate), the
+text cleaning of VoxCPM.generate, the generation settings and the seed, 48 kHz out. Nothing runs a
+model."""
+import numpy as np
+import pytest
+import torch
+
+import tts_fakes
+from tts_fakes import tts
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    return tts_fakes.install(monkeypatch, tmp_path)
+
+
+def config(**changes):
+    return tts.VoxCPM2VoiceConfig(**changes)
+
+
+def speak(voice, text="Hello there.", style="", seed=3):
+    return tts.tts_engine("voxcpm2").speak(voice, text, "en", style, seed)
+
+
+def test_the_files_and_the_load(fake):
+    voice = tts.make_voice("voxcpm2", config(mode="design", control="a young woman, gentle voice", optimize=False))
+    assert sorted(fake.downloads) == sorted(("openbmb/VoxCPM2", f) for f in (
+        "config.json", "model.safetensors", "audiovae.pth", "special_tokens_map.json", "tokenization_voxcpm2.py",
+        "tokenizer.json", "tokenizer_config.json"))
+    assert fake.named("VoxCPM.from_pretrained") == [{"hf_model_id": tts.weights_dir("voxcpm2", "openbmb/VoxCPM2"),
+                                                     "load_denoiser": False, "optimize": False, "device": "cpu"}]
+    assert list(tts._loaded[("voxcpm2", "VoxCPM2", False)].weights) == ["model"]
+    assert voice["prompt"] is None and voice["lang"] == "" and voice["load"] == {"optimize": False}
+
+
+def test_design_writes_the_description_before_each_line(fake):
+    voice = tts.make_voice("voxcpm2", config(mode="design", control="a young woman, gentle voice"))
+    samples, rate = speak(voice, "Hello,\n  welcome   here.", style="cheerful")
+    call = fake.named("generate_with_prompt_cache")[0]
+    assert call["target_text"] == "(a young woman, gentle voice, cheerful)Hello, welcome here."
+    assert call["prompt_cache"] is None and call["seed"] == 3
+    assert {k: call[k] for k in ("min_len", "max_len", "inference_timesteps", "cfg_value", "retry_badcase",
+                                 "retry_badcase_max_times", "retry_badcase_ratio_threshold")} == {
+        "min_len": 2, "max_len": 4096, "inference_timesteps": 10, "cfg_value": 2.0, "retry_badcase": True,
+        "retry_badcase_max_times": 3, "retry_badcase_ratio_threshold": 6.0}
+    assert rate == 48000 and samples.dtype == torch.float32 and samples.dim() == 1
+
+
+def test_controlled_clone_caches_the_reference_once(fake):
+    reference = tts_fakes.reference(seconds=1.5, rate=44100)
+    voice = tts.make_voice("voxcpm2", config(control="slightly faster"), reference)
+    cache = fake.named("build_prompt_cache")
+    assert len(cache) == 1 and cache[0]["prompt_text"] is None and cache[0]["prompt_wav"] is None
+    wav, rate = cache[0]["reference_wav"]
+    assert rate == 44100  # the clip's own rate: the package resamples it to 16 kHz itself
+    np.testing.assert_allclose(wav, reference["waveform"][0].mean(0).numpy())
+    speak(voice, "One.")
+    speak(voice, "Two.", style="whispering")
+    assert len(fake.named("build_prompt_cache")) == 1
+    calls = fake.named("generate_with_prompt_cache")
+    assert [c["target_text"] for c in calls] == ["(slightly faster)One.", "(slightly faster, whispering)Two."]
+    assert all(c["prompt_cache"] is voice["prompt"] for c in calls)
+
+
+def test_a_controlled_clone_without_control_has_no_parentheses(fake):
+    voice = tts.make_voice("voxcpm2", config(), tts_fakes.reference())
+    speak(voice, "Plain.")
+    assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "Plain."
+
+
+def test_ultimate_clone_continues_from_the_reference_and_its_words(fake, caplog):
+    voice = tts.make_voice("voxcpm2", config(mode="ultimate_clone", reference_text="The reference's words."),
+                           tts_fakes.reference())
+    cache = fake.named("build_prompt_cache")[0]
+    assert cache["prompt_text"] == "The reference's words." and cache["same_file"]
+    assert cache["prompt_wav"] is not None and cache["reference_wav"] is not None
+    with caplog.at_level("WARNING"):
+        speak(voice, "Next.", style="angry")
+    assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "Next."
+    assert "style 'angry' is not used" in caplog.text
+    tts.make_voice("voxcpm2", config(mode="ultimate_clone", reference_text="x", ultimate_reference=False),
+                   tts_fakes.reference())
+    assert fake.named("build_prompt_cache")[1]["reference_wav"] is None
+
+
+def test_normalize_runs_the_package_normaliser_on_the_whole_text(fake):
+    voice = tts.make_voice("voxcpm2", config(mode="design", control="calm", normalize=True))
+    speak(voice, "Room 2.")
+    assert fake.named("TextNormalizer.normalize") == [{"text": "(calm)Room 2."}]
+    assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "(CALM)ROOM 2."
+
+
+@pytest.mark.parametrize("changes, reference, match", [
+    ({"mode": "design"}, False, "describe one"),
+    ({"mode": "design", "control": "x"}, True, "takes no reference_audio"),
+    ({}, False, "connect reference_audio"),
+    ({"mode": "ultimate_clone"}, True, "reference_text"),
+    ({"mode": "ultimate_clone", "reference_text": "x", "control": "y"}, True, "takes no control"),
+    ({"mode": "clone"}, True, "unknown VoxCPM2 mode"),
+])
+def test_what_a_voice_refuses(fake, changes, reference, match):
+    with pytest.raises(ValueError, match=match):
+        tts.make_voice("voxcpm2", config(**changes), tts_fakes.reference() if reference else None)
+    assert not fake.downloads
+
+
+def test_a_missing_voxcpm_names_the_install(fake, monkeypatch):
+    tts_fakes.remove(monkeypatch, "voxcpm")
+    with pytest.raises(ImportError, match="pip install --no-deps voxcpm==2.0.3"):
+        tts.make_voice("voxcpm2", config(mode="design", control="x"))
+
+
+def test_the_text_cleaning_is_voxcpm_generates():
+    import re
+
+    text = " a\nb \t c\n\n"
+    assert tts.voxcpm2.clean_text(text) == re.sub(r"\s+", " ", text.replace("\n", " ")) == " a b c "

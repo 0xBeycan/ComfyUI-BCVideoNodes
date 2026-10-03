@@ -14,10 +14,11 @@ the owner. `tests/test_package.py` and the gate's
 The audio-video (AV) layer is being added on top: the AV contract (the types and timing every AV
 node shares, Contracts below), its first node, AV Clock (`BCVAVClock`, the 22nd key), the audio
 nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
-`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), and the silent Wan video path (Wan Image To
+`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), the silent Wan video path (Wan Image To
 Video, Wan SVI Pro Conditioning, Wan Long Video Sampler, Frame Interpolate, Frame Resample, Segment
-Color Match, keys 26 to 31). The AV nodes are pre-release: their keys,
-display names and widgets are provisional until the owner confirms them.
+Color Match, keys 26 to 31) and the speech nodes (keys 32 to 37): Script Parse, a voice node per
+TTS engine (Chatterbox, Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router. The AV nodes are
+pre-release: their keys, display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -40,7 +41,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 31 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 37 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -57,7 +58,7 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock), audio (Audio
                      Mix, Speech Segments, Speech QA), wan (Wan Image To Video, Wan SVI Pro Conditioning,
                      Wan Long Video Sampler), interpolation (Frame Interpolate, Frame Resample), color
-                     (Segment Color Match)
+                     (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, step logger, chunk seed
                      and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
@@ -68,17 +69,21 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      the node calls), video_input (Load Video, Load Reference Image, Conform Video), mix
                      (Audio Mix: MixConfig, StemConfig, the ducking depth, the stems' gain, the true peak, the
                      loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
-                     SegmentsConfig, the auto engine table, the per-line clips, the report and metrics)
+                     SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
+                     (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
-                     core_nodes, animate), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
+                     core_nodes, animate, engine: the optional engines' weights, their models under ComfyUI's
+                     model management, the multi-slot cache and its unload), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
                      postprocess), wan_animate/, wan_animate2/, scail2/, silero_vad/ (vad: Silero VAD, an
                      optional engine, on the CPU), asr/ (engine: the ASR interface, Transcript, the Held
                      holder and Managed patcher of a library's model, weights_dir; qwen3_asr; whisper:
                      Whisper large-v3 and Breeze-ASR-25 on one code path; loader: ENGINES, load_engine,
                      unload); neither is registered: the
-                     speech_qa pipeline imports them
+                     speech_qa pipeline imports them; the TTS engines (the `tts_engine` family):
+                     chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
+                     voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported)
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -98,6 +103,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
                      one clip, mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
                      silence), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
+                     script (the script format, the routing table, the voice handle TtsVoice),
                      pose_utils/ (vendored, with its LICENSE)
 web/js/              player.js (the player the previews share), load_video.js, save_video.js, video_comparer.js,
                      get_video_info.js (the output groups' colours and dividers)
@@ -337,14 +343,17 @@ pack adds after that still turns the saving off for that prompt, with a console 
     tracker, before the detection folder is registered.
   - `pipelines/sam3_1_multiplex/__init__.py` and `models/sam3_1_multiplex/__init__.py` stay empty,
     so importing either package triggers neither E1 nor E3.
-- The optional engines (Silero VAD, pyloudnorm; the transformers models) are imported inside the
-  function that runs them, never at module level; their top-level
-  names are in the gate's `HEAVY`; a missing one raises at run time with its install command
-  (`pip install --no-deps ...`: their other dependencies come with ComfyUI) and never breaks the
-  pack's import. Their tests put fake modules into `sys.modules`, never `importorskip`.
+- The optional engines (Silero VAD, pyloudnorm; the transformers ASR models; the TTS libraries:
+  chatterbox, perth, librosa, soundfile, qwen_tts, faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice,
+  hyperpyyaml, g2pw; huggingface_hub for their weights) are imported inside the function that runs
+  them, never at module level; their top-level names are in the gate's `HEAVY`; a missing one
+  raises at run time with its install command (`pip install --no-deps ...`: their other
+  dependencies come with ComfyUI; the TTS engines through `models/common/engine.missing_engine`)
+  and never breaks the pack's import. Their tests put fake modules into `sys.modules`, never
+  `importorskip`.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 31 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 37 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -406,6 +415,14 @@ pack adds after that still turns the saving off for that prompt, with a console 
   other stem sounds the mix is the speech times that gain (`tests/pipelines/test_mix.py` states
   it). A mix length shorter than the speech is an error. Speech Segments' lines are on the
   recording's own sample grid.
+- BCV_TTS_VOICE, a voice node's output, is a plain dict at runtime: `libs/script.TtsVoice` is its
+  annotation (engine, model, load, lang, params, seed, prompt). `engine` is the voice's
+  `tts_engine` registry name; the Speech Router reaches the engine through the registry, and the
+  engine alone reads `params`, `load` and `prompt` (the speaker prompt it computed). Every engine
+  has `make_voice(settings, reference)`, `language(voice, lang)` (raises when the voice cannot
+  speak `lang`; the router asks it for every line before speaking any) and `speak(voice, text,
+  lang, style, seed)` -> (1-D float32 samples, rate). The speech is never edited: a line is generated whole, then only resampled and
+  laid end to end with silence.
 - BCV_VIDEO_INFO is a plain dict at runtime too: `libs/video_info.VideoInfo` is its annotation
   and fixes its key order, which is Get Video Info's output order. Its first key, `audio`, is Load
   Video's audio output itself (core's AUDIO dict or None, never a copy): Save Video and the Video
@@ -452,9 +469,10 @@ pack adds after that still turns the saving off for that prompt, with a console 
   nothing was loaded); idempotent, and the next node call loads the model again. Ours is
   `drop_cached_models` (`nodes/full_clear.py`, registered by the root `__init__` when a PromptServer
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
-  holds), of `models/sam3_1_multiplex/loader.py`, of `models/silero_vad/vad.py` and of
-  `models/asr/loader.py` (every ASR engine built). A loader that keeps a model between runs gets
-  an `unload()` and is called from it.
+  holds), of `models/sam3_1_multiplex/loader.py`, of `models/silero_vad/vad.py`, of
+  `models/asr/loader.py` (every ASR engine built) and of `models/common/engine.py` (the TTS
+  engines' models). A loader that keeps a model between runs gets an `unload()` and is called
+  from it.
 
 ## Closed decisions
 
@@ -500,4 +518,7 @@ in the Load Video, Save Video and Video Comparer previews).
   rights reserved.` as their first line: `libs/pose_utils/pose2d_utils.py`,
   `libs/pose_utils/human_visualization.py`, `pipelines/face.py`, `models/common/wrapper.py`,
   `models/{vitpose,yolo}/wrapper.py`, `models/vitpose/decode.py`.
+- `models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's `single_inference.py`
+  (Apache-2.0): its header names the source and the changes, `models/breezyvoice/LICENSE` is the
+  licence. The TTS engines themselves are not vendored: they are installed separately.
 - The model weights keep their own licences, listed in the README.

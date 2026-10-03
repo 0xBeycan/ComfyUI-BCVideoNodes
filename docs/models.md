@@ -31,3 +31,8 @@ Everything is downloaded on first use; nothing has to be fetched by hand.
 - The Wan video nodes and Frame Interpolate / Frame Resample download nothing: they take the
   models ComfyUI's own loaders load (the Wan 2.2 experts, LoRAs and VAE; the frame interpolation
   model from `ComfyUI/models/frame_interpolation/`, e.g. Comfy-Org's `rife_v4.25.safetensors`).
+- The TTS engines' weights: from each engine's official Hugging Face repository
+  into `ComfyUI/models/tts/<engine>/<owner>--<repository>/`, file by file, the
+  first time a voice node needs them (the files of the chosen model only); a
+  file already there is not fetched again. The repositories and files are in
+  [Speech nodes](speech-nodes.md#models).

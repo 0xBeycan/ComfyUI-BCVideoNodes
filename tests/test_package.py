@@ -57,6 +57,12 @@ AV = {
     "BCVFrameInterpolate": ("Frame Interpolate", "BCVideoNodes/Video", ("images",)),
     "BCVFrameResample": ("Frame Resample", "BCVideoNodes/Video", ("images",)),
     "BCVSegmentColorMatch": ("Segment Color Match", "BCVideoNodes/Video", ("images",)),
+    "BCVScriptParse": ("Script Parse", "BCVideoNodes/Audio", ("script",)),
+    "BCVChatterboxVoice": ("Chatterbox Voice", "BCVideoNodes/Audio", ("voice",)),
+    "BCVQwen3TTSVoice": ("Qwen3-TTS Voice", "BCVideoNodes/Audio", ("voice",)),
+    "BCVVoxCPM2Voice": ("VoxCPM2 Voice", "BCVideoNodes/Audio", ("voice",)),
+    "BCVBreezyVoiceVoice": ("BreezyVoice Voice", "BCVideoNodes/Audio", ("voice",)),
+    "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

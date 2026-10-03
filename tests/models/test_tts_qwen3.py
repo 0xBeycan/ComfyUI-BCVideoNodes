@@ -1,0 +1,191 @@
+"""models/qwen3_tts: what the Qwen3-TTS engine calls in qwen_tts (a fake of QwenLM/Qwen3-TTS 022e286
+qwen3_tts_model.py) and in faster-qwen3-tts (0.5.3): the model files, the three modes, the voice clone
+prompt computed once, the languages, max_new_tokens from the line's length at 12.5 tokens per second,
+the cap that raises, and the CUDA-graph runtime rebuilt once ComfyUI moved its weights. Nothing runs a
+model."""
+import math
+
+import numpy as np
+import pytest
+
+import tts_fakes
+from tts_fakes import tts
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    return tts_fakes.install(monkeypatch, tmp_path)
+
+
+def config(**changes):
+    return tts.Qwen3TTSVoiceConfig(**changes)
+
+
+def speak(voice, text="Hello there.", lang="en", style="", seed=7):
+    return tts.tts_engine("qwen3_tts").speak(voice, text, lang, style, seed)
+
+
+def test_the_files_and_the_load(fake):
+    voice = tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="a calm low voice"))
+    repo = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+    assert [r for r, _ in fake.downloads] == [repo] * 11
+    assert {f for _, f in fake.downloads} == {
+        "config.json", "generation_config.json", "merges.txt", "model.safetensors", "preprocessor_config.json",
+        "tokenizer_config.json", "vocab.json", "speech_tokenizer/config.json", "speech_tokenizer/configuration.json",
+        "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json"}
+    import torch
+
+    load = fake.named("Qwen3TTSModel.from_pretrained")
+    assert load == [{"path": tts.weights_dir("qwen3_tts", repo), "device_map": "cpu", "dtype": torch.bfloat16,
+                     "attn_implementation": "sdpa"}]
+    loaded = tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers", "bfloat16", "sdpa")]
+    assert list(loaded.weights) == ["talker", "codec"]
+    assert voice["load"] == {"runtime": "transformers", "dtype": "bfloat16", "attention": "sdpa"}
+    assert voice["prompt"] is None and voice["params"]["mode"] == "design"
+
+
+def test_base_clones_with_the_prompt_computed_once(fake):
+    reference = tts_fakes.reference(seconds=2.0, rate=24000)
+    voice = tts.make_voice("qwen3_tts", config(reference_text="Words of the reference."), reference)
+    prompt_call = fake.named("create_voice_clone_prompt")
+    assert len(prompt_call) == 1 and prompt_call[0]["rate"] == 24000
+    assert prompt_call[0]["ref_text"] == "Words of the reference." and prompt_call[0]["x_vector_only_mode"] is False
+    np.testing.assert_allclose(prompt_call[0]["wav"], reference["waveform"][0].mean(0).numpy())
+    speak(voice, "First line.")
+    speak(voice, "Second line.", "pt-BR", seed=8)
+    assert len(fake.named("create_voice_clone_prompt")) == 1
+    calls = fake.named("generate_voice_clone")
+    assert [(c["text"], c["language"], c["seed"]) for c in calls] == [("First line.", "English", 7),
+                                                                      ("Second line.", "Portuguese", 8)]
+    assert calls[0]["voice_clone_prompt"] is voice["prompt"] and calls[0]["ref_text"] == "Words of the reference."
+    assert {k: calls[0][k] for k in ("do_sample", "temperature", "top_k", "top_p", "repetition_penalty")} == {
+        "do_sample": True, "temperature": 0.9, "top_k": 50, "top_p": 1.0, "repetition_penalty": 1.05}
+    assert calls[0]["runtime"] == "Qwen3TTSModel"
+
+
+def test_x_vector_only_needs_no_transcript(fake):
+    voice = tts.make_voice("qwen3_tts", config(x_vector_only=True), tts_fakes.reference())
+    assert fake.named("create_voice_clone_prompt")[0]["ref_text"] is None
+    speak(voice)
+    assert fake.named("generate_voice_clone")[0]["ref_text"] == ""
+
+
+def test_design_and_custom_voice_add_the_line_style_to_instruct(fake):
+    design = tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="a warm voice"))
+    speak(design, style="excited")
+    speak(design)
+    assert [c["instruct"] for c in fake.named("generate_voice_design")] == ["a warm voice, excited", "a warm voice"]
+    custom = tts.make_voice("qwen3_tts", config(model="1.7B-CustomVoice", speaker="Ryan"))
+    speak(custom, style="sad")
+    speak(custom)
+    calls = fake.named("generate_custom_voice")
+    assert [(c["speaker"], c["instruct"]) for c in calls] == [("Ryan", "sad"), ("Ryan", None)]
+
+
+@pytest.mark.parametrize("changes, reference, match", [
+    ({}, False, "connect reference_audio"),
+    ({}, True, "reference_text"),
+    ({"reference_text": "x", "instruct": "calm"}, True, "takes no instruct"),
+    ({"model": "1.7B-VoiceDesign"}, False, "describe one"),
+    ({"model": "1.7B-VoiceDesign", "instruct": "x"}, True, "takes no reference_audio"),
+    ({"model": "1.7B-CustomVoice", "speaker": "nobody"}, False, "no speaker 'nobody'.*ryan, vivian"),
+    ({"model": "0.6B-CustomVoice", "speaker": "ryan", "instruct": "calm"}, False, "0.6B CustomVoice"),
+    ({"model": "1.7B-VoiceDesign", "instruct": "x", "speaker": "ryan"}, False, "clear it"),
+    ({"model": "1.7B-VoiceDesign", "instruct": "x", "language": "tr"}, False, "does not speak 'tr'"),
+    ({"model": "2B-Base"}, False, "unknown Qwen3-TTS model"),
+    ({"model": "1.7B-VoiceDesign", "instruct": "x", "runtime": "vllm"}, False, "unknown Qwen3-TTS runtime"),
+])
+def test_what_a_voice_refuses(fake, changes, reference, match):
+    with pytest.raises(ValueError, match=match):
+        tts.make_voice("qwen3_tts", config(**changes), tts_fakes.reference() if reference else None)
+
+
+@pytest.mark.parametrize("lang, name", [("zh-TW", "Chinese"), ("pt-BR", "Portuguese"), ("en", "English"),
+                                        ("auto", "Auto"), ("ja", "Japanese")])
+def test_languages(lang, name):
+    assert tts.qwen3.language(lang) == name
+
+
+def test_turkish_raises():
+    with pytest.raises(ValueError, match="does not speak 'tr'"):
+        tts.qwen3.language("tr")
+
+
+def test_max_new_tokens_is_the_line_at_the_slowest_rate():
+    # speech_tokenizer: 24000 Hz out, 1920 samples per codec frame -> 12.5 tokens per second
+    assert tts.qwen3.TOKEN_RATE == 12.5
+    assert tts.qwen3.max_new_tokens("x" * 30, 2.0) == math.ceil(30 / 2.0 * 12.5) == 188
+    assert tts.qwen3.max_new_tokens("hi", 2.0) == math.ceil(2.0 * 12.5)  # at least 2 s
+    assert tts.qwen3.max_new_tokens("x" * 4000, 2.0) == 25000  # past the official 2048 (163.84 s)
+
+
+def test_the_cap_reaches_generate_and_a_line_at_it_raises(fake):
+    voice = tts.make_voice("qwen3_tts", config(x_vector_only=True, chars_per_second=4.0), tts_fakes.reference())
+    text = "x" * 40  # 10 s at 4 characters per second: 125 tokens
+    fake.lengths[text] = 123 * 1920
+    speak(voice, text)
+    assert fake.named("generate_voice_clone")[0]["max_new_tokens"] == 125
+    fake.lengths[text] = 124 * 1920
+    with pytest.raises(ValueError, match="125-token cap"):
+        speak(voice, text)
+
+
+def test_the_cuda_graphs_runtime(fake):
+    import torch
+
+    voice = tts.make_voice("qwen3_tts", config(runtime="cuda_graphs", dtype="float16", attention="flash_attention_2",
+                                               reference_text="ref words"), tts_fakes.reference())
+    assert fake.named("FasterQwen3TTS.from_pretrained") == [{
+        "path": tts.weights_dir("qwen3_tts", "Qwen/Qwen3-TTS-12Hz-1.7B-Base"), "device": "cpu",
+        "dtype": torch.float16, "attn_implementation": "flash_attention_2"}]
+    assert not fake.named("Qwen3TTSModel.from_pretrained")
+    speak(voice)
+    call = fake.named("generate_voice_clone")[0]
+    assert call["runtime"] == "FasterQwen3TTS" and call["ref_text"] == "ref words"
+    assert len(fake.named("create_voice_clone_prompt")) == 1  # on the runtime's own qwen_tts model
+
+
+def test_the_cuda_graphs_runtime_is_rebuilt_once_its_weights_moved(fake):
+    import torch
+
+    voice = tts.make_voice("qwen3_tts", config(runtime="cuda_graphs", model="1.7B-VoiceDesign", instruct="x"))
+    speak(voice)
+    assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 1
+    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs", "bfloat16", "sdpa")
+    first = tts._loaded[key]
+    with torch.no_grad():  # as ComfyUI's eviction and reload give the weights new storage
+        for p in first.weights.parameters():
+            p.data = p.data.clone()
+    speak(voice)
+    assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 2 and tts._loaded[key] is not first
+    speak(voice)
+    assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 2
+
+
+def test_the_transformers_runtime_is_not_rebuilt_when_its_weights_move(fake):
+    import torch
+
+    voice = tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="x"))
+    for p in tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers", "bfloat16", "sdpa")].weights.parameters():
+        with torch.no_grad():
+            p.data = p.data.clone()
+    speak(voice)
+    assert len(fake.named("Qwen3TTSModel.from_pretrained")) == 1
+
+
+def test_styles_a_model_cannot_take_are_logged(fake, caplog):
+    base = tts.make_voice("qwen3_tts", config(x_vector_only=True), tts_fakes.reference())
+    small = tts.make_voice("qwen3_tts", config(model="0.6B-CustomVoice", speaker="vivian"))
+    with caplog.at_level("WARNING"):
+        speak(base, style="happy")
+        speak(small, style="sad")
+    assert "style 'happy' is not used" in caplog.text and "style 'sad' is not used" in caplog.text
+
+
+def test_a_missing_library_names_the_install(fake, monkeypatch):
+    tts_fakes.remove(monkeypatch, "qwen_tts")
+    with pytest.raises(ImportError, match="qwen-tts-hf"):
+        tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="x"))
+    tts_fakes.remove(monkeypatch, "faster_qwen3_tts")
+    with pytest.raises(ImportError, match="faster-qwen3-tts"):
+        tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="x", runtime="cuda_graphs"))
