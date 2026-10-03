@@ -501,7 +501,8 @@ def train_voice(dataset, config):
     from comfy import model_management as mm
     from comfy.utils import ProgressBar
 
-    from ..models.rvc.training import build_discriminator, build_generator, bucket_batches, load_generator_weights
+    from ..models.rvc.training import (build_discriminator, build_generator, bucket_batches, bucket_length,
+                                       load_generator_weights)
 
     rate = dataset["sample_rate"]
     tag = RATE_TAGS[rate]
@@ -517,7 +518,7 @@ def train_voice(dataset, config):
         lines = [line for line in f.read().splitlines() if line.strip()]
     with log.step(f"RVC train {name}: loading {len(lines)} items"):
         items = [load_item(line, data) for line in lines]
-    lengths = [item[0].shape[1] for item in items]
+    lengths = [bucket_length(line.split("|")[0], data["hop_length"]) for line in lines]
 
     mm.unload_all_models()
     mm.soft_empty_cache()
@@ -552,7 +553,7 @@ def train_voice(dataset, config):
 
     steps_per_epoch = len(bucket_batches(lengths, config.batch_size, 0))
     if steps_per_epoch == 0:
-        raise ValueError("no training piece is between 1 and 9 s long.")
+        raise ValueError("no training piece is between 0.75 and 6.75 s long (upstream's length buckets).")
     bar = ProgressBar(steps_per_epoch * max(0, config.epochs - first_epoch + 1))
     step = (first_epoch - 1) * steps_per_epoch
     net_g.train()

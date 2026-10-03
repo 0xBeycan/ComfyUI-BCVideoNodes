@@ -7,10 +7,11 @@ RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8): the configs (conf
 configs/v2/32k.json, 48k.json: upstream trains a v2 40k voice on the v1 40k config), the
 spectrogram and mel loss input (train/mel_processing.py; librosa's mel bank from libs/mel.py), the
 losses (train/losses.py), the length buckets (train/data_utils.py DistributedBucketSampler, one
-process), the pretrained generator load (train/train.py, the speaker embedding resized), the voice
+process, on _filter's length of an item), the pretrained generator load (train/train.py, the speaker embedding resized), the voice
 file a checkpoint is saved as (train/process_ckpt.py savee), and the index size
 (train/train_index.py)."""
 import math
+import os
 
 import numpy as np
 import torch
@@ -55,9 +56,17 @@ CONFIGS = {
     },
 }
 RATE_TAGS = {config["data"]["sampling_rate"]: tag for tag, config in CONFIGS.items()}
-# the length buckets in spectrogram frames (train/train.py); items outside 100 < frames <= 900 are left out
+# the length buckets (train/train.py) of bucket_length; items outside 100 < length <= 900, 0.75 to 6.75 s
+# at every rate, are left out
 BUCKETS = (100, 200, 300, 400, 500, 600, 700, 800, 900)
 MAX_FRAMES = 900  # data_utils' cut of the feature frames
+
+
+def bucket_length(wav_path, hop_length):
+    """The length an item is bucketed by, upstream's (train/data_utils.py _filter): the size in bytes of its
+    0_gt_wavs file (float32, as preprocess writes it) // (3 * hop_length), about 4/3 of its spectrogram
+    frames, 133 a second at every rate."""
+    return os.path.getsize(wav_path) // (3 * hop_length)
 
 
 def segment_frames(config):

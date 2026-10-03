@@ -123,7 +123,8 @@ experiment folder) let a stopped run resume. Interrupting the queue stops traini
 step. Pick the checkpoint by listening and speaker similarity, not by the loss.
 
 The training loop is upstream's (AdamW 1e-4, betas 0.8 / 0.99, lr decay 0.999875 per epoch, mel loss
-x 45, KL x 1, the v2 multi-period discriminator, length buckets of 1-9 s), in one process on one GPU.
+x 45, KL x 1, the v2 multi-period discriminator, length buckets of 0.75-6.75 s: a shorter or longer
+piece is left out), in one process on one GPU.
 
 ## Separate Speech
 
