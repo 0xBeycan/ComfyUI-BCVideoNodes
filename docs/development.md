@@ -30,5 +30,5 @@ mix (the speech times one uniform gain wherever no other stem sounds, the duckin
 hand, the true peak against core's oversampling) with a fake pyloudnorm meter;
 `tests/pipelines/test_speech_qa.py`, `tests/models/test_asr_engines.py` and
 `tests/nodes/test_audio_nodes.py` run Speech Segments and Speech QA on fake engine modules (Silero
-VAD, faster-whisper, the transformers objects of Qwen3-ASR and Breeze-ASR-25) put into
+VAD, the transformers objects of Qwen3-ASR and Whisper) put into
 `sys.modules`: no engine is installed or downloaded for the tests.

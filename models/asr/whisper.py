@@ -1,22 +1,30 @@
-"""Breeze-ASR-25 (MediaTek Research, Apache-2.0; Whisper large-v2 fine-tuned for Taiwanese Mandarin and
-Mandarin-English code-switching, Traditional characters out): the zh-TW engine, through transformers'
-Whisper (WhisperForConditionalGeneration, WhisperProcessor, AutomaticSpeechRecognitionPipeline), as its
-model card runs it, with return_timestamps=True (long-form decoding past 30 s needs it) or "word" for
-the word times (its generation_config carries Whisper's alignment heads). Only the files transformers
-reads are downloaded: the repository also holds an optimizer state and openai-whisper copies. Written
-from source reading, not run against the weights.
+"""Whisper through transformers (WhisperForConditionalGeneration, WhisperProcessor,
+AutomaticSpeechRecognitionPipeline), two engines on one code path:
+
+- whisper-large-v3: OpenAI's Whisper large-v3 (openai/whisper-large-v3, Apache-2.0 on its model card),
+  the Turkish engine (the Qwen3 aligner has no Turkish);
+- breeze-asr-25: Breeze-ASR-25 (MediaTek Research, Apache-2.0; Whisper large-v2 fine-tuned for
+  Taiwanese Mandarin and Mandarin-English code-switching, Traditional characters out), the zh-TW engine.
+
+Both run as Breeze-ASR-25's model card runs it, with return_timestamps=True (long-form decoding past
+30 s needs it) or "word" for the word times (both generation_configs carry Whisper's alignment heads),
+under ComfyUI's model management (engine.Managed). Only the files transformers reads are downloaded:
+the repositories also hold Flax, PyTorch-bin and fp32 copies, an optimizer state and openai-whisper
+files. Written from source reading, not run against the weights.
 """
 from ..common.wrapper import load_models
 from .engine import AsrEngine, Managed, Transcript, Word, compute_dtype, primary, weights_dir
 
-PATTERNS = ("*.json", "*.txt", "model.safetensors")
+PATTERNS = ("config.json", "generation_config.json", "preprocessor_config.json", "tokenizer*.json",
+            "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt",
+            "model.safetensors")
 REQUIRED = ("config.json", "generation_config.json", "model.safetensors", "preprocessor_config.json",
             "tokenizer_config.json", "vocab.json", "merges.txt")
 
 
-class BreezeAsr(AsrEngine):
-    name = "breeze-asr-25"
-    REPO = "MediaTek-Research/Breeze-ASR-25"
+class WhisperAsr(AsrEngine):
+    name = "whisper-large-v3"
+    REPO = "openai/whisper-large-v3"
 
     def __init__(self, processor, model):
         """`model` a Managed WhisperForConditionalGeneration, `processor` its WhisperProcessor."""
@@ -54,3 +62,8 @@ class BreezeAsr(AsrEngine):
                          for chunk in result.get("chunks", []) if chunk["text"].strip()]
             out.append(Transcript(text=result["text"].strip(), language=lang, words=words))
         return out
+
+
+class BreezeAsr(WhisperAsr):
+    name = "breeze-asr-25"
+    REPO = "MediaTek-Research/Breeze-ASR-25"

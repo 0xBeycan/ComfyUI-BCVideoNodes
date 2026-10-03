@@ -135,11 +135,11 @@ The model weights keep their own licences:
 | Sapiens2 pose | `sapiens2_pose_*.safetensors` | Sapiens2 License (Meta) |
 | Silero VAD | inside the `silero-vad` package | MIT |
 | Qwen3-ASR-1.7B, Qwen3-ForcedAligner-0.6B | `Qwen/Qwen3-ASR-1.7B-hf`, `Qwen/Qwen3-ForcedAligner-0.6B-hf` | Apache-2.0 |
-| Whisper large-v3 (CTranslate2) | `Systran/faster-whisper-large-v3` | MIT |
+| Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
 
 The optional audio engines are the user's installs, not part of this package:
-silero-vad, faster-whisper, CTranslate2 and pyloudnorm are MIT.
+silero-vad and pyloudnorm are MIT.
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted

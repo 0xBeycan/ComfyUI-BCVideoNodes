@@ -1,5 +1,5 @@
 """models/asr: the three ASR engines on fake libraries (the transformers objects of Qwen3-ASR and
-Breeze-ASR-25, faster-whisper and its CTranslate2 model), the weights folder, the holder ComfyUI's
+Whisper: whisper-large-v3 and Breeze-ASR-25), the weights folder, the holder ComfyUI's
 ModelPatcher moves, the engine cache and its unload. The calls each engine makes are the ones its
 library's source and model card give; nothing here loads a real model."""
 import os
@@ -184,107 +184,7 @@ def test_qwen3_without_native_transformers_support_says_so(monkeypatch):
         audio.Qwen3Asr.load()
 
 
-# --- faster-whisper --------------------------------------------------------------------------------------
-
-class CT2:
-    """ctranslate2.models.Whisper: loaded on its device, unload_model / load_model."""
-
-    def __init__(self):
-        self.model_is_loaded = True
-        self.calls = []
-
-    def unload_model(self, to_cpu=False):
-        self.calls.append(("unload", to_cpu))
-        self.model_is_loaded = False
-
-    def load_model(self, keep_cache=False):
-        self.calls.append(("load", keep_cache))
-        self.model_is_loaded = True
-
-
-class WhisperModel:
-    """faster_whisper.WhisperModel: records its arguments; transcribe returns a segment generator."""
-    instances = []
-
-    def __init__(self, path, **kwargs):
-        self.path, self.kwargs = path, kwargs
-        self.model = CT2()
-        self.transcribe_calls = []
-        WhisperModel.instances.append(self)
-
-    def transcribe(self, clip, **kwargs):
-        self.transcribe_calls.append((clip, kwargs))
-        word = types.SimpleNamespace
-        segments = [types.SimpleNamespace(text=" Merhaba", words=[word(word=" Merhaba", start=0.0, end=0.4)]),
-                    types.SimpleNamespace(text=" dünya.", words=[word(word=" dünya.", start=0.5, end=0.9)])]
-        return (s for s in segments), types.SimpleNamespace(language="tr")
-
-
-@pytest.fixture
-def whisper(monkeypatch, tmp_path):
-    WhisperModel.instances = []
-    monkeypatch.setitem(sys.modules, "faster_whisper", fake_module("faster_whisper", WhisperModel=WhisperModel))
-    (tmp_path / "model.bin").write_bytes(b"\0" * 1000)
-    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, patterns, required: str(tmp_path))
-    return tmp_path
-
-
-@pytest.fixture
-def cuda(monkeypatch):
-    """ComfyUI on a CUDA device: get_torch_device and the freed memory."""
-    from comfy import model_management as mm
-
-    freed = []
-    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cuda", 1))
-    monkeypatch.setattr(mm, "free_memory", lambda memory, device, **kwargs: freed.append((memory, device)))
-    return freed
-
-
-def test_faster_whisper_loads_on_cuda_after_freeing_room(whisper, cuda):
-    engine = audio.FasterWhisper.load()
-    model, = WhisperModel.instances
-    assert model.path == str(whisper)
-    assert model.kwargs == {"device": "cuda", "device_index": 1, "compute_type": "default"}
-    assert cuda == [(1000 + audio.WORKSPACE_BYTES, torch.device("cuda", 1))]
-    assert engine.held() == {"Systran/faster-whisper-large-v3": 1000}
-
-
-def test_faster_whisper_leaves_vram_after_each_run(whisper, cuda):
-    engine = audio.FasterWhisper.load()
-    engine.transcribe([clip(1600)], ["tr"], False)
-    assert engine.model.model.calls == [("unload", True)]
-    engine.transcribe([clip(1600)], ["tr"], False)
-    assert engine.model.model.calls == [("unload", True), ("load", True), ("unload", True)]
-    assert len(cuda) == 2  # the load, then the second run
-
-
-def test_faster_whisper_transcribes_with_word_times(whisper, monkeypatch):
-    from comfy import model_management as mm
-
-    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"))
-    engine = audio.FasterWhisper.load()
-    assert WhisperModel.instances[0].kwargs["device"] == "cpu"
-    out = engine.transcribe([clip(1600), clip(800)], ["tr-TR", ""], True)
-    (first, kwargs), (_, second) = engine.model.transcribe_calls
-    assert len(first) == 1600 and kwargs == {"language": "tr", "beam_size": audio.BEAM_SIZE, "word_timestamps": True,
-                                             "condition_on_previous_text": False, "vad_filter": False}
-    assert second["language"] is None
-    assert out[0] == {"text": "Merhaba dünya.", "language": "tr-TR",
-                      "words": [{"word": "Merhaba", "start_s": 0.0, "end_s": 0.4}, {"word": "dünya.", "start_s": 0.5, "end_s": 0.9}]}
-    assert out[1]["language"] == "tr"  # detected
-    assert engine.model.model.calls == []  # on the CPU nothing moves
-    assert engine.transcribe([clip(160)], ["tr"], False)[0]["words"] is None
-
-
-def test_without_faster_whisper_the_error_names_the_install(monkeypatch, tmp_path):
-    missing(monkeypatch, "faster_whisper")
-    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, patterns, required: str(tmp_path))
-    with pytest.raises(RuntimeError, match="pip install --no-deps faster-whisper ctranslate2"):
-        audio.FasterWhisper.load()
-    assert audio.fw_install == "pip install --no-deps faster-whisper ctranslate2"
-
-
-# --- Breeze-ASR-25 ---------------------------------------------------------------------------------------
+# --- Whisper: whisper-large-v3 and breeze-asr-25 ----------------------------------------------------------
 
 class Pipeline:
     """transformers.AutomaticSpeechRecognitionPipeline: records its arguments, answers with word chunks."""
@@ -301,32 +201,36 @@ class Pipeline:
                                             {"text": "好", "timestamp": (0.2, None)}]}
 
 
-@pytest.fixture
-def breeze(monkeypatch):
+@pytest.fixture(params=["WhisperAsr", "BreezeAsr"])
+def whisper(monkeypatch, request):
+    """Each Whisper engine on a fake pipeline: they share one code path."""
     Pipeline.instances = []
     monkeypatch.setitem(sys.modules, "transformers", fake_module("transformers", AutomaticSpeechRecognitionPipeline=Pipeline))
     processor = types.SimpleNamespace(tokenizer="tokenizer", feature_extractor=types.SimpleNamespace(sampling_rate=16000))
-    return audio.BreezeAsr(processor, managed("whisper"))
+    return getattr(audio, request.param)(processor, managed("whisper"))
 
 
-def test_breeze_runs_the_pipeline_as_its_card(breeze, loaded):
-    out = breeze.transcribe([clip(8000), clip(4000)], ["zh-TW", ""], False)
+def test_whisper_runs_the_pipeline_as_the_card(whisper, loaded):
+    out = whisper.transcribe([clip(8000), clip(4000)], ["tr-TR", ""], False)
     pipe, = Pipeline.instances
-    assert pipe.kwargs == {"model": "whisper", "tokenizer": "tokenizer", "feature_extractor": breeze.processor.feature_extractor,
+    assert pipe.kwargs == {"model": "whisper", "tokenizer": "tokenizer", "feature_extractor": whisper.processor.feature_extractor,
                            "device": torch.device("cpu")}
     (_, stamps, generate), (_, _, detected) = pipe.calls
-    assert stamps is True and generate == {"task": "transcribe", "language": "zh"} and detected == {"task": "transcribe"}
-    assert out[0] == {"text": "你好", "language": "zh-TW", "words": None} and loaded == [(breeze.whisper,)]
+    assert stamps is True and generate == {"task": "transcribe", "language": "tr"} and detected == {"task": "transcribe"}
+    assert out[0] == {"text": "你好", "language": "tr-TR", "words": None} and loaded == [(whisper.whisper,)]
 
 
-def test_breeze_word_times(breeze, loaded):
-    out = breeze.transcribe([clip(8000)], ["zh-TW"], True)
-    assert Pipeline.instances[0].calls[0][1] == "word"
+def test_whisper_word_times(whisper, loaded):
+    out = whisper.transcribe([clip(8000)], ["zh-TW"], True)
+    call, = Pipeline.instances[0].calls
+    assert call[1] == "word" and call[2]["language"] == "zh"
     # an open last chunk ends at the clip's end (8000 / 16000 s); blank chunks are dropped
     assert out[0]["words"] == [{"word": "你", "start_s": 0.0, "end_s": 0.2}, {"word": "好", "start_s": 0.2, "end_s": 0.5}]
 
 
-def test_breeze_load_reads_only_what_transformers_needs(monkeypatch):
+@pytest.mark.parametrize("engine, repo", [("WhisperAsr", "openai/whisper-large-v3"),
+                                          ("BreezeAsr", "MediaTek-Research/Breeze-ASR-25")])
+def test_whisper_load(monkeypatch, engine, repo):
     built, asked = [], []
 
     class Processor:
@@ -345,11 +249,32 @@ def test_breeze_load_reads_only_what_transformers_needs(monkeypatch):
         "transformers", WhisperProcessor=Processor, WhisperForConditionalGeneration=Model))
     monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, patterns, required: asked.append((repo, patterns)) or "/w")
     monkeypatch.setattr(audio, "engine_managed", lambda name, model: managed(model, name))
-    engine = audio.BreezeAsr.load()
-    (repo, patterns), = asked
-    assert repo == "MediaTek-Research/Breeze-ASR-25" and "model.safetensors" in patterns
-    assert not any(p.endswith((".bin", ".pt", ".pkl")) or p == "*" for p in patterns)  # no optimizer state, no .pt copies
-    assert built == [("processor", "/w"), ("model", "/w", audio.compute_dtype())] and engine.held() == {repo: 123}
+    loaded_engine = getattr(audio, engine).load()
+    assert asked == [(repo, audio.WHISPER_PATTERNS)]
+    assert built == [("processor", "/w"), ("model", "/w", audio.compute_dtype())] and loaded_engine.held() == {repo: 123}
+
+
+def test_whisper_downloads_only_what_transformers_reads():
+    import fnmatch
+
+    # the files of both repositories (Hugging Face listings, 2026-10)
+    wanted = ["config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json",
+              "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt", "model.safetensors"]
+    unwanted = ["flax_model.msgpack", "pytorch_model.bin", "pytorch_model.fp32-00001-of-00002.bin",
+                "model.fp32-00001-of-00002.safetensors", "model.safetensors.index.fp32.json",
+                "pytorch_model.bin.index.fp32.json", "optimizer.bin", "scheduler.bin", "random_states_0.pkl",
+                "whisper-github/45df/breeze-asr-25.pt", "README.md", "BreezeASR25.png"]
+
+    def matched(name):
+        return any(fnmatch.fnmatch(name, pattern) for pattern in audio.WHISPER_PATTERNS)
+
+    assert all(matched(name) for name in wanted) and not any(matched(name) for name in unwanted)
+
+
+def test_the_whisper_engines():
+    assert (audio.WhisperAsr.name, audio.WhisperAsr.REPO) == ("whisper-large-v3", "openai/whisper-large-v3")
+    assert (audio.BreezeAsr.name, audio.BreezeAsr.REPO) == ("breeze-asr-25", "MediaTek-Research/Breeze-ASR-25")
+    assert issubclass(audio.BreezeAsr, audio.WhisperAsr)
 
 
 # --- what the engines share ------------------------------------------------------------------------------
@@ -414,9 +339,9 @@ def test_weights_dir_downloads_the_matching_files(monkeypatch, asr_folders):
                 f.write("x")
 
     monkeypatch.setitem(sys.modules, "huggingface_hub", fake_module("huggingface_hub", snapshot_download=snapshot_download))
-    path = audio.weights_dir("Systran/faster-whisper-large-v3", ("*.json", "model.bin"), ("config.json", "model.bin"))
-    assert path == str(asr_folders / "asr" / "faster-whisper-large-v3")
-    assert calls == [("Systran/faster-whisper-large-v3", path, ["*.json", "model.bin"])]
+    path = audio.weights_dir("openai/whisper-large-v3", ("*.json", "model.bin"), ("config.json", "model.bin"))
+    assert path == str(asr_folders / "asr" / "whisper-large-v3")
+    assert calls == [("openai/whisper-large-v3", path, ["*.json", "model.bin"])]
     with pytest.raises(RuntimeError, match="tokenizer.json is missing"):
         audio.weights_dir("Systran/other", ("*",), ("config.json", "tokenizer.json"))
 
@@ -445,5 +370,5 @@ def test_load_engine_builds_once_and_unload_drops_all(monkeypatch):
 
 
 def test_the_engines_and_their_order():
-    assert list(audio.ENGINES) == ["qwen3-asr", "faster-whisper", "breeze-asr-25"]
+    assert list(audio.ENGINES) == ["qwen3-asr", "whisper-large-v3", "breeze-asr-25"]
     assert all(cls.name == name for name, cls in audio.ENGINES.items())

@@ -60,7 +60,7 @@ class MixConfig:
     duck_attack_ms: float = _widget(20.0, 0.0, 5000.0, 1.0, "How fast the stems go down when the speech starts: the time constant of the gain's move, in ms (0: at once).")
     duck_release_ms: float = _widget(300.0, 0.0, 10000.0, 1.0, "How fast the stems come back when the speech stops: the time constant of the gain's move, in ms (0: at once). Long enough to bridge the pauses between words.")
     normalize_loudness: bool = field(default=False, metadata={"tooltip": f"Bring the whole mix to target_lufs (integrated loudness, ITU-R BS.1770, measured with pyloudnorm: {PYLOUDNORM_INSTALL}). One gain for the whole mix: the levels between the speech and the stems stay as set. Off: the mix keeps its level, only the ceiling can lower it."})
-    target_lufs: float = _widget(-16.0, -40.0, 0.0, 0.5, "The integrated loudness normalize_loudness brings the mix to, in LUFS (-16: web and mobile video; -23: EBU R128 broadcast; -14: some streaming platforms).")
+    target_lufs: float = _widget(-14.0, -40.0, 0.0, 0.5, "The integrated loudness normalize_loudness brings the mix to, in LUFS (-14: the social and streaming platforms' norm; -16: podcasts and some web video; -23: EBU R128 broadcast).")
     ceiling_db: float = _widget(-1.0, -20.0, 0.0, 0.1, "The highest peak the mix may reach, in dBFS (dBTP with ceiling true_peak). A mix above it is lowered as a whole, after the loudness target: the speech is never limited on its own.")
     ceiling: str = field(default=TRUE_PEAK, metadata={"choices": CEILINGS, "tooltip": "How the peak is measured. true_peak: the peak between the samples too, the signal oversampled 4 times (ITU-R BS.1770-4 Annex 2), the peak a converter or a lossy encoder reaches. sample_peak: the highest sample."})
 

@@ -51,8 +51,8 @@ HEAVY = [
     "yaml", "postfx", "caption_audit",
     # ComfyUI (a bare `nodes` is its nodes.py), its progress bar, onnx
     "comfy", "comfy_extras", "tqdm", "onnx", "nodes",
-    # the optional audio engines: VAD, ASR, loudness (imported inside the functions that run them)
-    "silero_vad", "faster_whisper", "ctranslate2", "pyloudnorm",
+    # the optional audio engines: VAD, loudness (imported inside the functions that run them)
+    "silero_vad", "pyloudnorm",
 ]
 NODE_KEYS = [
     "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVPoseDetection", "BCVPoseConfig",
@@ -158,8 +158,7 @@ CHECK3_MODULES = [
     "models.asr",
     "models.asr.engine",
     "models.asr.qwen3_asr",
-    "models.asr.faster_whisper",
-    "models.asr.breeze_asr",
+    "models.asr.whisper",
     "models.asr.loader",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.

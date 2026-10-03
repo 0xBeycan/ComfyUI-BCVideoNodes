@@ -71,8 +71,8 @@ class BCVSpeechQA:
 
         return {"required": {
                     "speech": (SPEECH_TYPE, {"tooltip": "The speech to check: its audio and its lines' times (Speech Router, Speech Segments)."}),
-                    "engine": (list(speech_qa.ENGINE_CHOICES), {"default": speech_qa.AUTO, "tooltip": "The ASR engine. auto: by each line's language: zh-TW breeze-asr-25 (Taiwanese Mandarin, Traditional characters), Turkish faster-whisper (Whisper large-v3), every other qwen3-asr (Qwen3-ASR-1.7B, 30 languages, the language detected when the line has none). Or one engine for every line. Weights are downloaded into models/asr on first use."}),
-                    "word_timestamps": ("BOOLEAN", {"default": False, "tooltip": "Also time each word in the speech (in the report and in metrics' word_times): qwen3-asr with Qwen3-ForcedAligner-0.6B (11 languages: zh, en, pt, ...; not Turkish), faster-whisper and breeze-asr-25 with Whisper's own alignment."}),
+                    "engine": (list(speech_qa.ENGINE_CHOICES), {"default": speech_qa.AUTO, "tooltip": "The ASR engine. auto: by each line's language: zh-TW breeze-asr-25 (Taiwanese Mandarin, Traditional characters), Turkish whisper-large-v3 (OpenAI Whisper large-v3), every other qwen3-asr (Qwen3-ASR-1.7B, 30 languages, the language detected when the line has none). Or one engine for every line. Weights are downloaded into models/asr on first use."}),
+                    "word_timestamps": ("BOOLEAN", {"default": False, "tooltip": "Also time each word in the speech (in the report and in metrics' word_times): qwen3-asr with Qwen3-ForcedAligner-0.6B (11 languages: zh, en, pt, ...; not Turkish), whisper-large-v3 and breeze-asr-25 with Whisper's own alignment."}),
                 },
                 "optional": {
                     "script": (SCRIPT_TYPE, {"tooltip": "The script the speech was made from: each speech line is compared with the script line of the same line_id. Not connected: with the speech line's own text. A line without text is transcribed but not scored."}),
@@ -82,7 +82,7 @@ class BCVSpeechQA:
     RETURN_NAMES = ("report", "metrics")
     FUNCTION = "check"
     CATEGORY = AUDIO
-    DESCRIPTION = "Hears each line of the speech back with an ASR engine and compares it with its text: the character error rate (CER) and the word error rate (WER, not for languages written without spaces) per line and over the whole speech, after normalising both texts (case, punctuation, width). 'report' is readable, 'metrics' the JSON record (per line: texts, counts, rates, optional word times in the speech). The engines are optional installs: qwen3-asr and breeze-asr-25 run on transformers, faster-whisper needs pip install --no-deps faster-whisper ctranslate2."
+    DESCRIPTION = "Hears each line of the speech back with an ASR engine and compares it with its text: the character error rate (CER) and the word error rate (WER, not for languages written without spaces) per line and over the whole speech, after normalising both texts (case, punctuation, width). 'report' is readable, 'metrics' the JSON record (per line: texts, counts, rates, optional word times in the speech). Every engine runs on transformers (ComfyUI's), under ComfyUI's model management: nothing to install; the weights are downloaded into models/asr on first use."
 
     def check(self, speech, engine, word_timestamps, script=None):
         from ..pipelines import speech_qa

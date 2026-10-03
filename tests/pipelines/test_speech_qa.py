@@ -185,10 +185,10 @@ def engines(monkeypatch):
 def test_auto_picks_the_engine_by_language(engines):
     speech = make_speech()
     audio.speech_qa(speech, make_script(), "auto", False)
-    assert engines["loads"] == ["qwen3-asr", "breeze-asr-25", "faster-whisper"]
+    assert engines["loads"] == ["qwen3-asr", "breeze-asr-25", "whisper-large-v3"]
     copy = mono_16k(speech["audio"])
     for name, start, end, lang in (("qwen3-asr", 0, 16000, "pt-BR"), ("breeze-asr-25", 19200, 32000, "zh-TW"),
-                                   ("faster-whisper", 40000, 48000, "tr")):
+                                   ("whisper-large-v3", 40000, 48000, "tr")):
         clips, languages, word_timestamps = engines[name].calls[0]
         assert len(clips) == 1 and (clips[0] == copy[start:end].numpy()).all() and clips[0].dtype.name == "float32"
         assert languages == [lang] and word_timestamps is False
@@ -203,7 +203,7 @@ def test_the_rates_per_line_and_overall(engines):
     assert [r["cer"] for r in rows] == [0.0, 0.25, 2 / 14] and [r["wer"] for r in rows] == [0.0, None, 0.5]
     assert record["overall"] == {"cer": 3 / 28, "wer": 1 / 5, "char_edits": 3, "chars": 28, "word_edits": 1, "words": 5,
                                  "scored_lines": 3}
-    assert [r["engine"] for r in rows] == ["qwen3-asr", "breeze-asr-25", "faster-whisper"]
+    assert [r["engine"] for r in rows] == ["qwen3-asr", "breeze-asr-25", "whisper-large-v3"]
     assert rows[1]["reference"] == "你好，世界。" and rows[1]["transcript"] == "你好世間"
     assert "overall: CER 10.71% (3 / 28 characters), WER 20.00% (1 / 5 words)" in report
     assert "line 1 [A|zh-TW|breeze-asr-25] 1.200-2.000 s: CER 25.00%, WER -" in report
@@ -220,9 +220,9 @@ def test_the_word_times_are_in_the_speech(engines):
 
 
 def test_a_forced_engine_runs_every_line(engines):
-    audio.speech_qa(make_speech(), make_script(), "faster-whisper", False)
-    assert engines["loads"] == ["faster-whisper"]
-    clips, languages, _ = engines["faster-whisper"].calls[0]
+    audio.speech_qa(make_speech(), make_script(), "whisper-large-v3", False)
+    assert engines["loads"] == ["whisper-large-v3"]
+    clips, languages, _ = engines["whisper-large-v3"].calls[0]
     assert len(clips) == 3 and languages == ["pt-BR", "zh-TW", "tr"]
 
 
@@ -264,14 +264,14 @@ def test_a_wrong_speech_or_engine_raises(engines):
 
 @pytest.mark.parametrize("lang, engine", [
     ("zh-TW", "breeze-asr-25"), ("zh-tw", "breeze-asr-25"), ("zh-Hant-TW", "breeze-asr-25"), ("zh-Hant", "breeze-asr-25"),
-    ("zh", "qwen3-asr"), ("zh-CN", "qwen3-asr"), ("tr", "faster-whisper"), ("tr-TR", "faster-whisper"),
+    ("zh", "qwen3-asr"), ("zh-CN", "qwen3-asr"), ("tr", "whisper-large-v3"), ("tr-TR", "whisper-large-v3"),
     ("pt-BR", "qwen3-asr"), ("en", "qwen3-asr"), ("", "qwen3-asr"),
 ])
 def test_engine_for_auto(lang, engine):
     assert audio.engine_for(lang, "auto") == engine
-    assert audio.engine_for(lang, "faster-whisper") == "faster-whisper"
+    assert audio.engine_for(lang, "whisper-large-v3") == "whisper-large-v3"
 
 
 def test_the_engine_choices():
-    assert audio.ENGINE_CHOICES == ("auto", "qwen3-asr", "faster-whisper", "breeze-asr-25")
+    assert audio.ENGINE_CHOICES == ("auto", "qwen3-asr", "whisper-large-v3", "breeze-asr-25")
     assert set(audio.AUTO_ENGINES.values()) | {audio.DEFAULT_ENGINE} <= set(audio.ENGINES)

@@ -14,8 +14,7 @@ other dependencies come with ComfyUI, so they are installed with `--no-deps`:
 | pyloudnorm (ITU-R BS.1770) | Audio Mix, `normalize_loudness` on | `pip install --no-deps pyloudnorm` |
 | Silero VAD | Speech Segments | `pip install --no-deps silero-vad` |
 | Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: transformers' native Qwen3-ASR (transformers 5.x, in ComfyUI's Python) |
-| Breeze-ASR-25 | Speech QA, `breeze-asr-25` | nothing: transformers' Whisper |
-| faster-whisper (CTranslate2) | Speech QA, `faster-whisper` | `pip install --no-deps faster-whisper ctranslate2` |
+| Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: transformers' Whisper |
 
 ## Audio Mix
 
@@ -27,7 +26,8 @@ to the first and peak-normalises the sum.
   optional)
 - widgets: `sample_rate` 48000, `length_s` 0 (the speech's length),
   `duck_threshold_db` -40, `duck_attack_ms` 20, `duck_release_ms` 300,
-  `normalize_loudness` off, `target_lufs` -16, `ceiling_db` -1, `ceiling`
+  `normalize_loudness` off, `target_lufs` -14 (the social and streaming
+  platforms' norm), `ceiling_db` -1, `ceiling`
   `true_peak` (or `sample_peak`); per stem `stem_N_gain_db` 0,
   `stem_N_duck_db` 0 (no ducking), `stem_N_fade_in_s` 0, `stem_N_fade_out_s` 0
 - out: `audio` (AUDIO)
@@ -90,7 +90,7 @@ Each line of a speech heard back by an ASR engine, and the character and word
 error rates against its text.
 
 - in: `speech` (BCV_SPEECH), `script` (BCV_SCRIPT, optional)
-- widgets: `engine` `auto` (or `qwen3-asr`, `faster-whisper`,
+- widgets: `engine` `auto` (or `qwen3-asr`, `whisper-large-v3`,
   `breeze-asr-25`), `word_timestamps` off
 - out: `report` (STRING, readable), `metrics` (STRING, JSON)
 
@@ -105,7 +105,7 @@ language.
 | Language | Engine | Why |
 |----------|--------|-----|
 | `zh-TW`, `zh-Hant` | `breeze-asr-25` | Taiwanese Mandarin, Traditional characters out (MediaTek-Research/Breeze-ASR-25, Whisper large-v2 fine-tune) |
-| `tr` | `faster-whisper` | Whisper large-v3 (Systran/faster-whisper-large-v3); the Qwen3 aligner has no Turkish |
+| `tr` | `whisper-large-v3` | OpenAI's Whisper large-v3 (openai/whisper-large-v3); the Qwen3 aligner has no Turkish |
 | any other, and none | `qwen3-asr` | Qwen/Qwen3-ASR-1.7B-hf, 30 languages; with no `lang` it detects the language |
 
 The rates: both texts are normalised the same way (NFKC, case-folded, the
@@ -121,17 +121,16 @@ that writes Simplified ones counts every differing character: use
 
 `word_timestamps` times each word in the speech: `qwen3-asr` with
 Qwen3-ForcedAligner-0.6B (11 languages: zh, en, yue, fr, de, it, ja, ko, pt,
-ru, es; a line in another language keeps `word_times` null), `faster-whisper`
+ru, es; a line in another language keeps `word_times` null), `whisper-large-v3`
 and `breeze-asr-25` with Whisper's own cross-attention alignment. The report
 lists them per line; `metrics` holds per line the labels, the times, the
 reference, the transcript, the counts and rates and `word_times`, and the
 overall totals.
 
-Memory: the transformers engines (Qwen3-ASR, the aligner, Breeze-ASR-25) are
-under ComfyUI's model management, kept in RAM and moved to the GPU for a run.
-CTranslate2 holds faster-whisper's weights outside torch: before a run the
-node frees room for it through ComfyUI, and after the run it moves to CPU RAM,
-so it never sits in VRAM between runs. The full clear drops every engine.
+Memory: every engine is a transformers model under ComfyUI's model management
+(Qwen3-ASR and its aligner; Whisper large-v3 and Breeze-ASR-25 share one code
+path), kept in RAM and moved to the GPU for a run. The full clear drops every
+engine.
 
 The engine code is written from the libraries' sources and model cards and
 tested against fakes; it has not been run against the weights yet.

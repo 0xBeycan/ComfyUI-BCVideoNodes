@@ -1,6 +1,6 @@
 """The `audio` Names the mix, VAD and ASR QA test bodies read pack names through (tests/names.py), and
-the fakes of the optional engines they run on: Silero VAD, pyloudnorm, faster-whisper and the
-transformers objects of Qwen3-ASR and Breeze-ASR-25. Standard library only at module level."""
+the fakes of the engines they run on: Silero VAD, pyloudnorm and the transformers objects of
+Qwen3-ASR and Whisper (Whisper large-v3, Breeze-ASR-25). Standard library only at module level."""
 import sys
 import types
 
@@ -27,14 +27,12 @@ audio = Names("audio", {
     "asr_loaded": Ref("models.asr.loader", "_loaded"),
     **refs("models.asr.engine", "SAMPLE_RATE", "FOLDER", "Held", "Managed", "weights_dir", "primary", "compute_dtype"),
     # the names the engine modules import from engine.py and models/common/wrapper.py, patched where they are read
-    "engine_weights_dir": Seam(Ref("models.asr.qwen3_asr", "weights_dir"), Ref("models.asr.faster_whisper", "weights_dir"),
-                               Ref("models.asr.breeze_asr", "weights_dir")),
-    "engine_load_models": Seam(Ref("models.asr.qwen3_asr", "load_models"), Ref("models.asr.breeze_asr", "load_models")),
-    "engine_managed": Seam(Ref("models.asr.qwen3_asr", "Managed"), Ref("models.asr.breeze_asr", "Managed")),
+    "engine_weights_dir": Seam(Ref("models.asr.qwen3_asr", "weights_dir"), Ref("models.asr.whisper", "weights_dir")),
+    "engine_load_models": Seam(Ref("models.asr.qwen3_asr", "load_models"), Ref("models.asr.whisper", "load_models")),
+    "engine_managed": Seam(Ref("models.asr.qwen3_asr", "Managed"), Ref("models.asr.whisper", "Managed")),
     **refs("models.asr.qwen3_asr", "Qwen3Asr", "ALIGNED", "aligned", "MAX_NEW_TOKENS", "BATCH"),
-    **refs("models.asr.faster_whisper", "FasterWhisper", "WORKSPACE_BYTES", "BEAM_SIZE"),
-    "fw_install": Ref("models.asr.faster_whisper", "INSTALL"),
-    **refs("models.asr.breeze_asr", "BreezeAsr"),
+    **refs("models.asr.whisper", "WhisperAsr", "BreezeAsr"),
+    "WHISPER_PATTERNS": Ref("models.asr.whisper", "PATTERNS"),
     **refs("nodes.audio", "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"),
     **refs("nodes.common", "AUDIO"),
     **refs("libs.av_types", "SPEECH_TYPE", "SCRIPT_TYPE"),

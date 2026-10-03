@@ -30,7 +30,7 @@ def test_the_mix_inputs():
     values = defaults(required)
     assert {name: values[name] for name in MIX_WIDGETS} == {
         "sample_rate": 48000, "length_s": 0.0, "duck_threshold_db": -40.0, "duck_attack_ms": 20.0, "duck_release_ms": 300.0,
-        "normalize_loudness": False, "target_lufs": -16.0, "ceiling_db": -1.0, "ceiling": "true_peak"}
+        "normalize_loudness": False, "target_lufs": -14.0, "ceiling_db": -1.0, "ceiling": "true_peak"}
     assert all(values[name] == 0.0 for name in stems)
     assert required["ceiling"][0] == ["true_peak", "sample_peak"]
     assert required["stem_3_duck_db"][1]["max"] == 0.0  # ducking only lowers
@@ -99,7 +99,7 @@ def test_the_qa_inputs():
     required, optional = inputs["required"], inputs["optional"]
     assert list(required) == ["speech", "engine", "word_timestamps"] and list(optional) == ["script"]
     assert required["speech"][0] == audio.SPEECH_TYPE and optional["script"][0] == audio.SCRIPT_TYPE
-    assert required["engine"][0] == ["auto", "qwen3-asr", "faster-whisper", "breeze-asr-25"]
+    assert required["engine"][0] == ["auto", "qwen3-asr", "whisper-large-v3", "breeze-asr-25"]
     assert required["engine"][1]["default"] == "auto" and required["word_timestamps"][1]["default"] is False
 
 

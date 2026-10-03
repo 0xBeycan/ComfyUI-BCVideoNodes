@@ -81,12 +81,12 @@ def test_the_speech_is_the_speech_times_the_uniform_gain_wherever_no_stem_sounds
     music = tone(2.0, channels=2, freq=440.0, amplitude=0.4)
     music["waveform"][..., 30000:60000] = 0  # the music rests in the middle
     foley = tone(0.5, channels=1, freq=880.0, amplitude=0.3)  # ends at 0.5 s
-    meter.LOUDNESS = -30.0  # +14 dB to -16 LUFS: the ceiling lowers it
+    meter.LOUDNESS = -30.0  # +16 dB to the default -14 LUFS: the ceiling lowers it
     out, info = audio.mix(speech, with_stems(
         (music, stem(gain_db=-3.0, duck_db=-12.0, fade_in_s=0.1, fade_out_s=0.2)),
         (foley, stem(gain_db=2.0, fade_out_s=0.05))),
         config(normalize_loudness=True, duck_attack_ms=5.0, duck_release_ms=50.0))
-    assert info["ceiling_hit"] and info["gain_db"] < 14.0
+    assert info["ceiling_hit"] and info["gain_db"] < 16.0
     mixed = out["waveform"][0]
     assert mixed.shape == (2, 96000)
     expected = speech["waveform"][0, 0] * info["gain"]

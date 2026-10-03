@@ -68,8 +68,9 @@ models/              __init__ (imports the model packages in registration order)
                      sam3_1_multiplex/ (adapter, loader,
                      postprocess), wan_animate/, wan_animate2/, scail2/, silero_vad/ (vad: Silero VAD, an
                      optional engine, on the CPU), asr/ (engine: the ASR interface, Transcript, the Held
-                     holder and Managed patcher of a library's model, weights_dir; qwen3_asr, faster_whisper,
-                     breeze_asr; loader: ENGINES, load_engine, unload); neither is registered: the
+                     holder and Managed patcher of a library's model, weights_dir; qwen3_asr; whisper:
+                     Whisper large-v3 and Breeze-ASR-25 on one code path; loader: ENGINES, load_engine,
+                     unload); neither is registered: the
                      speech_qa pipeline imports them
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
@@ -328,8 +329,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
     tracker, before the detection folder is registered.
   - `pipelines/sam3_1_multiplex/__init__.py` and `models/sam3_1_multiplex/__init__.py` stay empty,
     so importing either package triggers neither E1 nor E3.
-- The optional engines (Silero VAD, faster-whisper and CTranslate2, pyloudnorm; the transformers
-  models) are imported inside the function that runs them, never at module level; their top-level
+- The optional engines (Silero VAD, pyloudnorm; the transformers models) are imported inside the
+  function that runs them, never at module level; their top-level
   names are in the gate's `HEAVY`; a missing one raises at run time with its install command
   (`pip install --no-deps ...`: their other dependencies come with ComfyUI) and never breaks the
   pack's import. Their tests put fake modules into `sys.modules`, never `importorskip`.

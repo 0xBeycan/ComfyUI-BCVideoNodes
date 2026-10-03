@@ -24,9 +24,9 @@ from ..models.silero_vad import vad
 AUTO = "auto"
 # auto: the engine of a line's language, matched from its longest code prefix: Taiwan Mandarin
 # (zh-TW, and Traditional Chinese, zh-Hant) Breeze-ASR-25, which writes Traditional characters;
-# Turkish faster-whisper (the Qwen3 aligner has no Turkish); every other language, and an unknown
+# Turkish Whisper large-v3 (the Qwen3 aligner has no Turkish); every other language, and an unknown
 # one (detected), Qwen3-ASR (30 languages, word times for zh, en, pt and 8 more)
-AUTO_ENGINES = {"zh-tw": "breeze-asr-25", "zh-hant": "breeze-asr-25", "tr": "faster-whisper"}
+AUTO_ENGINES = {"zh-tw": "breeze-asr-25", "zh-hant": "breeze-asr-25", "tr": "whisper-large-v3"}
 DEFAULT_ENGINE = "qwen3-asr"
 ENGINE_CHOICES = (AUTO, *asr.ENGINES)
 

@@ -1,13 +1,12 @@
 """The ASR engines by the name Speech QA's engine widget picks them by, built once (downloaded on first
-use) and kept: their models stay under ComfyUI's model management (faster-whisper in CPU RAM between
-runs), so keeping them costs no VRAM while another model runs. unload() drops them all."""
+use) and kept: their models stay under ComfyUI's model management, so keeping them costs no VRAM
+while another model runs. unload() drops them all."""
 from ...libs import log
-from .breeze_asr import BreezeAsr
-from .faster_whisper import FasterWhisper
 from .qwen3_asr import Qwen3Asr
+from .whisper import BreezeAsr, WhisperAsr
 
 # name -> engine class, in the engine widget's order
-ENGINES = {engine.name: engine for engine in (Qwen3Asr, FasterWhisper, BreezeAsr)}
+ENGINES = {engine.name: engine for engine in (Qwen3Asr, WhisperAsr, BreezeAsr)}
 
 _loaded = {}
 
