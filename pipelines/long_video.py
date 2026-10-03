@@ -32,7 +32,7 @@ from ..libs.color import apply_transfer, feather, lab_transfer
 from ..libs.video import TAIL_PADDING, is_half, requantized
 from ..models.common import registry
 from ..models.common.core_nodes import call_node, node_class
-from .sampling import sampling_stack
+from .sampling import chunk_seed, sampling_stack
 
 
 def generate(
@@ -164,7 +164,7 @@ def generate(
         comfy.model_management.throw_exception_if_processing_interrupted()
         index = len(lengths)
         length = chunk_length(produced, total, frames_per_chunk, overlap)
-        chunk_seed = seed if seed_mode == "fixed" else (seed + index) % (1 << 64)
+        noise_seed = chunk_seed(seed, seed_mode, index)
         pose_offset = offset
         start, inputs = 0, videos
         if half or paint or any(offset + length > frames for frames in short.values()):
@@ -223,13 +223,13 @@ def generate(
 
         # 1-based frame span this chunk adds to the output, as the plan expects it.
         sampler.label = "chunk {}/{} (frames {}-{}/{})".format(index + 1, len(plan), produced + 1, min(total, produced + length - trim_image), total)
-        logging.info("%s %s: length %d, pose offset %d, seed %d", log_prefix, sampler.label, length, pose_offset, chunk_seed)
+        logging.info("%s %s: length %d, pose offset %d, seed %d", log_prefix, sampler.label, length, pose_offset, noise_seed)
 
         sampled = call_node(
             "SamplerCustom",
             model=patched,
             add_noise=True,
-            noise_seed=chunk_seed,
+            noise_seed=noise_seed,
             cfg=cfg,
             positive=chunk_positive,
             negative=chunk_negative,

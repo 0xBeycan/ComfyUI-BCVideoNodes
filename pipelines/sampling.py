@@ -72,6 +72,12 @@ def sampling_stack(model, shift, sampler_name, scheduler, steps, denoise, sigmas
     return sigmas, _StepLogger(inner, log_prefix)
 
 
+def chunk_seed(seed, seed_mode, index):
+    """The noise seed of chunk `index` (from 0): `seed` (seed_mode fixed) or seed + index, wrapped to
+    64 bits (seed_mode increment)."""
+    return seed if seed_mode == "fixed" else (seed + index) % (1 << 64)
+
+
 def sample_experts(high, low, split, sigmas, sampler, seed, cfg, positive, negative, latent, label):
     """`latent` sampled through `sigmas` by Wan 2.2's two experts, as a pair of core
     KSamplerAdvanced runs them: `high` for steps [0, split) with the noise added and its leftover
