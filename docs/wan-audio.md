@@ -56,7 +56,12 @@ The model's patches (per model, core's classes untouched):
 - the audio gate: the speaker masks and `inject_scale` of the conditioning scale each audio
   injector's residual per token (core adds it everywhere at scale 1);
 - `framepack_rope_fix`: FramePack's 4 compressed motion tokens at the official temporal
-  positions -19, -14, -9, -4 instead of core's -19, -18, -17, -16 (from the second chunk on).
+  positions -19, -14, -9, -4 instead of core's -19, -18, -17, -16 (from the second chunk on);
+- Bernini's in-context tokens: a positive from core's BerniniConditioning carries context latents
+  (a source video, a reference video, reference images), which core's S2V model does not take
+  (its sampling fails on them). The patched model joins their tokens as core joins them for a
+  Bernini-R trunk without the S2V module (see [Bernini redub](#bernini-redub)); without them it
+  runs core's own forward.
 
 ## Wan Segment Planner
 
@@ -95,7 +100,8 @@ The keys core's WanSoundImageToVideo / Extend set, so core samples them as its o
   (not 4g..4g+3, which would open and close a mask 3 frames late). Masks and `inject_scale` gate
   the positive and the negative alike, so the two differ only in their audio. They need the model
   from Wan S2V Model Loader or the S2V sampler: core's loader ignores them.
-- A positive carrying BerniniConditioning's `context_latents` passes through unchanged.
+- A positive from BerniniConditioning: its source video (and a reference video as long) is cut to
+  the chunk's latents, its reference images stay whole (see [Bernini redub](#bernini-redub)).
 
 ## Wan S2V Long Video Sampler
 
@@ -119,6 +125,35 @@ Presets (every value a widget):
 
 No S2V-trained distill exists: a 4-step setup is a quality experiment, not the baseline.
 
-Not supported yet: Bernini `context_latents` in the S2V model. Core's S2V forward does not add
-their tokens while its rope does (read from core's code, not run), so a positive carrying them
-needs an in-context S2V patch first.
+## Bernini redub
+
+A Bernini-R trunk with the S2V module (or a Bernini-R-S2V file) re-renders a source video with new
+speech: core's BerniniConditioning puts the source video (and optional reference video and
+reference images) into the conditioning as in-context latents, the S2V conditioning adds the
+speech.
+
+Wiring: Load Video -> core's **Bernini Conditioning** (`source_video`; `width`, `height` the S2V
+sampler's; `length` the plan's `total_frames`) -> its `positive` and `negative` into Wan S2V Long
+Video Sampler (with Wan S2V Model Loader's Bernini-R + module model, the plan, the speech and the
+audio encoder). Bernini Conditioning's `latent` output is not used: the sampler makes its own.
+
+- The model (Wan S2V Model Loader's, or any S2V model the sampler patches) joins the context
+  tokens as core does for Bernini-R without the S2V module: each latent embedded by the model's
+  patch embedding, its own rope block (source 1, 2, ... in Bernini Conditioning's order: source
+  video, reference video, reference images), the step's timestep, dropped before the output; the
+  video tokens attend to them. S2V's reference and motion tokens keep timestep 0 and the audio
+  drives the video tokens only.
+- Each chunk reads its own window of the source video: a context stream of one latent per latent
+  of the plan is cut to the chunk's latents (as core cuts it to a context window), a one-latent
+  stream (a reference image) stays whole. On a plan of more than one chunk, a stream of another
+  length is refused: set Bernini Conditioning's `length` to the plan's `total_frames`, with a
+  source video at least that long.
+- An I2V (36-channel) trunk takes no context latents.
+- Memory: core's memory estimate (the VRAM it frees for a step) does not count the context
+  tokens. A source video at the video's size doubles the tokens a chunk attends over (a 20-latent
+  chunk at 704 x 1280: 70,400 -> 140,800, plus the reference and motion tokens), so a step can run
+  out of VRAM where the estimate says it fits. Set the margin by hand: ComfyUI's `--reserve-vram`,
+  shorter chunks (Wan Segment Planner's `max_chunk_latents`) or a lower resolution.
+
+Written and tested against core's code on a tiny model (equal to core's in-context forward applied
+to the S2V model), not run on the real weights yet.

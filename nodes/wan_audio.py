@@ -62,8 +62,9 @@ class BCVWanS2VModelLoader:
     CATEGORY = WAN_AUDIO
     DESCRIPTION = ("Loads a Wan 2.2 S2V model: a 14B trunk (T2V, I2V or Bernini-R expert) with the S2V module attached, or a full "
                    "S2V file. Core detects and loads it as its own Wan S2V; the trunk's quantisation is kept. The model gets the "
-                   "pack's patches: an I2V trunk's concat, the audio gate (speaker masks and inject scale) and, as the toggle says, "
-                   "the FramePack RoPE fix. For MoE trunks load the high and the low expert, each with the module.")
+                   "pack's patches: an I2V trunk's concat, the audio gate (speaker masks and inject scale), Bernini's in-context "
+                   "tokens (a positive from Bernini Conditioning: a Bernini-R redub) and, as the toggle says, the FramePack RoPE fix. "
+                   "For MoE trunks load the high and the low expert, each with the module.")
 
     def load(self, model_name, s2v_module, weight_dtype, framepack_rope_fix):
         import folder_paths
@@ -195,7 +196,8 @@ class BCVWanS2VLongVideoSampler:
                    "a high and a low expert, the latents joined and decoded once, so frame d is driven by the audio of frame d. "
                    "Outputs the frames (plan's total_frames, 4 x latents - 3) and the latent. Defaults: the official S2V template "
                    "(uni_pc / simple, 20 steps, cfg 6, shift 8); fast: a lightx2v 4-step LoRA, 4 steps, cfg 1 (MoE trunks: "
-                   "euler / simple, shift 5, split_step 2).")
+                   "euler / simple, shift 5, split_step 2). A positive from Bernini Conditioning (a Bernini-R redub): each chunk "
+                   "reads its window of the source video.")
 
     def generate(self, model, positive, negative, vae, plan, audio_encoder, width, height, shift, sampler_name, scheduler, steps,
                  split_step, denoise, cfg, seed, seed_mode, model_low=None, speech=None, audio=None, ref_image=None,

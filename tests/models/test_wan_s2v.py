@@ -3,8 +3,10 @@
 module. The trunk with the module attached loads through core's own detection and loading exactly
 as core loads the full file (with the trunk's key prefix and its quantisation metadata); the
 patched model's forward equals core's where the patches change nothing, gates the audio
-injector's residual per token, takes image_to_video on an I2V trunk, and puts the FramePack 4x
-motion tokens at the official temporal positions. Runs where ComfyUI is importable.
+injector's residual per token, takes image_to_video on an I2V trunk, puts the FramePack 4x
+motion tokens at the official temporal positions, and with Bernini's context latents equals core's
+in-context forward applied to the S2V model (written out with one timestep per token), its
+timestep layout checked through core's own repeat_e. Runs where ComfyUI is importable.
 """
 import json
 
@@ -185,7 +187,7 @@ def test_the_gate_scales_each_token_s_residual(files):
     gate = torch.rand(1, T, H // 2, W // 2) * 2
     with torch.no_grad():
         residual = type(injector).forward(injector, x.clone(), 0, audio_emb, audio_global, tokens) - x
-        s2v._call.current = (injector, s2v.token_gate(gate, torch.zeros(1, 16, T, H, W), model.patch_size))
+        s2v._call.current = (model, s2v.token_gate(gate, torch.zeros(1, 16, T, H, W), model.patch_size))
         try:
             gated = s2v._gated_injector(x.clone(), 0, audio_emb, audio_global, tokens)
         finally:
@@ -306,3 +308,196 @@ def test_only_an_s2v_model_is_patched(comfy_cpu, tmp_path):
     save_file({key: torch.randn(value.shape) for key, value in net.state_dict().items()}, path)
     with pytest.raises(ValueError, match="not a Wan S2V model"):
         s2v.s2v_patched(core_load(path))
+
+
+# --- Bernini's context tokens ----------------------------------------------------------------------
+
+def repeat_e_values(entries, tokens):
+    """The value core's repeat_e (as core's blocks apply it, broadcast) gives each of `tokens` tokens
+    from the timestep entries `entries`."""
+    from comfy.ldm.wan.model import repeat_e
+
+    e = torch.tensor(entries, dtype=torch.float64)[None, :, None]
+    return torch.broadcast_to(repeat_e(e, torch.zeros(1, tokens, 1)), (1, tokens, 1))[0, :, 0].tolist()
+
+
+def layout_values(video, still, context):
+    entries = s2v.timestep_entries(video, still, context)
+    values = [1.0] * entries[0] + [0.0] * entries[1] + [1.0] * entries[2]
+    return repeat_e_values(values, video + still + context)
+
+
+@pytest.mark.parametrize("video, still, context", [
+    (48, 40, 48),  # a source video at the video's size, reference and motion tokens: spans of 8, none cut
+    (48, 40, 63),  # and an odd-sized reference image (15 tokens): the last span cut
+    (48, 24, 15),
+    (4, 2, 1),  # span 2 would need a cut, which core's repeat_e does not make below span 3: span 1
+    (48, 0, 15),  # no reference or motion tokens: one timestep for every token
+    (20 * 3520, 3520 + 5280, 20 * 3520 + 1590),  # 704 x 1280, 20 latents, a 480 x 848 reference image
+])
+def test_every_token_gets_its_part_s_timestep(comfy_cpu, video, still, context):
+    """The video and context tokens the call's timestep (1 here), the reference and motion tokens 0,
+    through core's own repeat_e."""
+    assert layout_values(video, still, context) == [1.0] * video + [0.0] * still + [1.0] * context
+
+
+def test_every_token_gets_its_part_s_timestep_at_random_sizes(comfy_cpu):
+    import random
+
+    rng = random.Random(0)
+    for _ in range(300):
+        video, still, context = rng.randint(1, 400), rng.randint(0, 200), rng.randint(1, 400)
+        assert layout_values(video, still, context) == [1.0] * video + [0.0] * still + [1.0] * context, (video, still, context)
+
+
+def test_the_spans_are_as_long_as_the_tokens_allow(comfy_cpu):
+    # 704 x 1280, 20 latents, a reference and motion: the source video fills whole spans of 8800 tokens
+    assert s2v.timestep_entries(20 * 3520, 3520 + 5280, 20 * 3520) == (8, 1, 8)
+    assert s2v.timestep_entries(48, 0, 15) == (1, 0, 0)
+
+
+def source_video(seed=4, frames=T, height=H, width=W):
+    torch.manual_seed(seed)
+    return torch.randn(1, 16, frames, height, width)
+
+
+def in_context_reference(model, context_latents, audio=True, motion=False, reference_latent=None, control_video=None,
+                         gate=None):
+    """Core's in-context forward (comfy/ldm/wan/model.py WanModel._forward and forward_orig: each
+    context latent padded to whole patches, embedded by the patch embedding, its tokens right after
+    the video's, its rope block with source_id i + 1, the call's timestep) applied to core's S2V
+    forward (WanModel_S2V.forward_orig), written out with one timestep per token: the video and
+    context tokens t, the reference and motion tokens 0; the audio injector on the video tokens,
+    its residual times `gate` per token; the video tokens unpatchified."""
+    import comfy.ldm.common_dit
+    from comfy.ldm.wan.model import sinusoidal_embedding_1d
+
+    given = inputs()
+    x, t = given["x"], given["t"]
+    frames, height, width = x.shape[-3:]
+    x = comfy.ldm.common_dit.pad_to_patch_size(x, model.patch_size)
+    latents = [comfy.ldm.common_dit.pad_to_patch_size(latent, model.patch_size) for latent in context_latents]
+    rope = [model.rope_encode(frames, height, width, device=x.device, dtype=x.dtype)]
+    rope += [model.rope_encode(*latent.shape[-3:], device=x.device, dtype=x.dtype, source_id=i + 1) for i, latent in enumerate(latents)]
+    with torch.no_grad():
+        if audio:
+            audio_global, audio_emb = model.casual_audio_encoder(given["audio_embed"][..., :x.shape[-3] * 4])
+        video = model.patch_embedding(x)
+        if control_video is not None:
+            video = video + model.cond_encoder(control_video)
+        grid = video.shape[2:]
+        video = video.flatten(2).transpose(1, 2)
+        seq_len = video.shape[1]
+        mask = model.trainable_cond_mask.weight[:, None, None]
+        parts = [video + mask[0]] + [model.patch_embedding(latent).flatten(2).transpose(1, 2) for latent in latents]
+        steps = [float(t)] * sum(part.shape[1] for part in parts)
+        if reference_latent is not None:
+            ref = model.patch_embedding(reference_latent).flatten(2).transpose(1, 2)
+            parts.append(ref + mask[1])
+            rope.append(model.rope_encode(*reference_latent.shape[-3:], t_start=max(30, x.shape[2] + 9)))
+            steps += [0.0] * ref.shape[1]
+        if motion:
+            packer = model.frame_packer
+            motion_tokens, motion_rope = type(packer).forward(packer, given["reference_motion"], model)
+            parts.append(motion_tokens + mask[2])
+            rope.append(motion_rope)
+            steps += [0.0] * motion_tokens.shape[1]
+        tokens, freqs = torch.cat(parts, dim=1), torch.cat(rope, dim=1)
+        e = model.time_embedding(sinusoidal_embedding_1d(model.freq_dim, torch.tensor(steps)))[None]
+        e0 = model.time_projection(e).unflatten(2, (6, model.dim))
+        text = model.text_embedding(given["context"])
+        scale = 1.0 if gate is None else s2v.token_gate(gate, x, model.patch_size)
+        injector = model.audio_injector
+        for i, block in enumerate(model.blocks):
+            tokens = block(tokens, e=e0, freqs=freqs, context=text)
+            if audio:
+                tokens = type(injector).forward(injector, tokens, i, audio_emb, audio_global, seq_len, scale=scale)
+        return model.unpatchify(model.head(tokens, e), grid)[:, :, :frames, :height, :width]
+
+
+def test_core_s_s2v_fails_on_context_latents(files):
+    """The cause: core's S2V forward ignores the context latents whose rope core's _forward adds."""
+    with pytest.raises(RuntimeError, match="must match the size"):
+        forward(core_load(files["full"]), context_latents=[source_video()])
+
+
+def test_the_written_out_forward_is_core_s_without_context(files):
+    """forward_with_context with no context latents is core's S2V forward_orig, line for line: with
+    and without audio, reference, motion and pose tokens. Without reference and motion tokens it
+    embeds one timestep where core embeds one per latent, which rounds apart in the last bits."""
+    import comfy.ldm.common_dit
+
+    model = core_load(files["full"]).model.diffusion_model
+    given = inputs()
+    x = comfy.ldm.common_dit.pad_to_patch_size(given["x"], model.patch_size)
+    freqs = model.rope_encode(T, H, W, device=x.device, dtype=x.dtype)
+    torch.manual_seed(5)
+    extras = {"audio_embed": given["audio_embed"], "reference_latent": torch.randn(1, 16, 1, H, W),
+              "reference_motion": given["reference_motion"], "control_video": torch.randn(1, 16, T, H, W)}
+    for chosen in (set(), {"audio_embed"}, {"audio_embed", "reference_latent"}, {"reference_motion"}, set(extras)):
+        kwargs = {key: extras[key] for key in chosen}
+        with torch.no_grad():
+            core = type(model).forward_orig(model, x, given["t"], given["context"], freqs=freqs, transformer_options={}, **kwargs)
+            ours = s2v.forward_with_context(model, x, given["t"], given["context"], [], freqs=freqs, transformer_options={}, **kwargs)
+        torch.testing.assert_close(ours, core, rtol=1e-4, atol=1e-5, msg=str(chosen))
+        if chosen & {"reference_latent", "reference_motion"}:
+            assert torch.equal(ours, core), chosen
+
+
+@pytest.mark.parametrize("case", ["source video, reference, motion and pose", "odd-sized reference image and motion",
+                                  "reference image alone"])
+def test_the_context_tokens_are_core_s_in_context_forward(files, case):
+    """With BerniniConditioning's context latents the patched S2V model equals core's in-context
+    forward applied to the S2V model, every token at its timestep (written out above), and the
+    video tokens see the context: the output moves with it."""
+    torch.manual_seed(6)
+    image = torch.randn(1, 16, 1, 6, 10)  # pads to 6 x 10: 15 tokens, no whole span of the video's
+    conds, reference = {}, {}
+    if case.startswith("source"):
+        latents = [source_video()]
+        conds = reference = {"reference_latent": torch.randn(1, 16, 1, H, W), "control_video": torch.randn(1, 16, T, H, W)}
+        motion = True
+    elif case.startswith("odd"):
+        latents, motion = [source_video(), image], True
+    else:
+        latents, motion = [image], False
+    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    core = core_load(files["full"]).model.diffusion_model
+    got = forward(patched, motion=motion, context_latents=latents, **conds)
+    expected = in_context_reference(core, latents, motion=motion, **reference)
+    torch.testing.assert_close(got, expected, rtol=1e-4, atol=1e-5)
+    assert not torch.allclose(got, forward(patched, motion=motion, **conds), atol=1e-3)
+
+
+def test_the_audio_gate_works_with_the_context_tokens(files):
+    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    core = core_load(files["full"]).model.diffusion_model
+    latents = [source_video()]
+    torch.manual_seed(7)
+    gate = torch.rand(1, T, H // 2, W // 2) * 2
+    got = forward(patched, motion=True, context_latents=latents, **{s2v.GATE: gate})
+    torch.testing.assert_close(got, in_context_reference(core, latents, motion=True, gate=gate), rtol=1e-4, atol=1e-5)
+    zero = forward(patched, motion=True, context_latents=latents, **{s2v.GATE: gate * 0})
+    assert torch.equal(zero, forward(patched, audio=False, motion=True, context_latents=latents))
+    assert not torch.allclose(got, zero, atol=1e-3)
+
+
+def test_without_context_latents_the_patched_model_is_core(files):
+    core = core_load(files["full"])
+    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    reference = {"reference_latent": torch.randn(1, 16, 1, H, W)}
+    assert torch.equal(forward(patched, motion=True, **reference), forward(core, motion=True, **reference))
+    assert torch.equal(forward(patched, context_latents=[]), forward(core))
+
+
+def test_context_latents_need_a_16_channel_trunk(comfy_cpu, tmp_path):
+    paths = write_files(str(tmp_path), tiny_s2v(in_dim=36))
+    patched = s2v.s2v_patched(ours(paths))
+    with pytest.raises(ValueError, match="need a 16-channel trunk"):
+        forward(patched, context_latents=[source_video()])
+
+
+def test_the_forward_orig_patch_needs_the_model_call():
+    with pytest.raises(RuntimeError, match="outside the model's forward"):
+        s2v._context_forward_orig(None, None, None, context_latents=[None])
