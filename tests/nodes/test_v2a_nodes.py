@@ -29,6 +29,7 @@ def test_hunyuan_foley_widgets():
         "fps": 30.0, "negative_prompt": "noisy, harsh", "steps": 50, "cfg": 4.5, "window_seconds": 15.0,
         "crossfade_seconds": 1.0, "mouth_mask_mode": "fill"}
     assert required["window_seconds"][1]["max"] == 15.0
+    assert required["steps"][1] == {"default": 50, "min": 1, "max": 200, "step": 1, "tooltip": "Euler steps (reference: 50)."}
     assert all(options[1].get("tooltip") for options in required.values() if len(options) > 1)
 
 
@@ -46,6 +47,7 @@ def test_ltx_foley_widgets():
         "video_cfg": 1.0, "stg_scale": 1.0, "stg_blocks": "29", "modality_scale": 3.0, "model_fps": 24.0,
         "long_side": 960, "window_seconds": 7.0}
     assert values["negative_prompt"].startswith("music, melody") and required["window_seconds"][1]["max"] == 7.0
+    assert {key: required["steps"][1][key] for key in ("min", "max", "step")} == {"min": 1, "max": 200, "step": 1}
 
 
 @pytest.mark.parametrize("node_id, outputs", [("BCVHunyuanFoleyLoader", ("hunyuan_foley",)),

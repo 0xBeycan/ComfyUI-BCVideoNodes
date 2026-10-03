@@ -28,12 +28,12 @@ HunyuanVideo-Foley hears speech in lip movement (Tencent's issue #25): an option
 mouth region with its mean colour, or blurs it, in the frames the encoders read (the clip itself is not
 changed), the test arm against it."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from fractions import Fraction
 
 from ..libs import log
 from ..libs.av_timing import clip_duration, ltx_padded_frames, resampled_length
-from ..libs.config_widgets import choice, widget
+from ..libs.config_widgets import choice, number, widget
 from ..models.hunyuan_foley import features as hvf
 from ..models.ltx_foley import adapter as ltx
 
@@ -41,23 +41,16 @@ FILL, BLUR = "fill", "blur"
 MOUTH_MASK_MODES = (FILL, BLUR)
 
 
-def _widget(default, low, high, tooltip, step=None):
-    meta = {"min": low, "max": high, "tooltip": tooltip}
-    if step is not None:
-        meta["step"] = step
-    return field(default=default, metadata=meta)
-
-
 @dataclass
 class HunyuanFoleyConfig:
     """The HunyuanVideo-Foley node's sampling, window and mouth-mask widgets (the reference's defaults)."""
     negative_prompt: str = widget(hvf.NEGATIVE_PROMPT, "What the audio should not be (the reference's default).")
-    steps: int = _widget(hvf.STEPS, 1, 200, "Euler steps (reference: 50).")
-    cfg: float = _widget(hvf.CFG, 1.0, 20.0, "Classifier-free guidance against the negative prompt and the learned no-video features (reference: 4.5; 1 runs no unconditional pass).", 0.1)
-    window_seconds: float = _widget(hvf.MAX_SECONDS, 2.0, hvf.MAX_SECONDS, "The longest window generated at once; a longer clip is generated in equal windows (each longer than half of this, so above Synchformer's 0.64 s) and crossfaded (15 s is the reference's longest clip).", 0.5)
-    crossfade_seconds: float = _widget(1.0, 0.0, 5.0, "The least overlap of two windows, crossfaded (equal power). Must be shorter than the window.", 0.1)
+    steps: int = number(hvf.STEPS, 1, 200, 1, "Euler steps (reference: 50).")
+    cfg: float = number(hvf.CFG, 1.0, 20.0, 0.1, "Classifier-free guidance against the negative prompt and the learned no-video features (reference: 4.5; 1 runs no unconditional pass).")
+    window_seconds: float = number(hvf.MAX_SECONDS, 2.0, hvf.MAX_SECONDS, 0.5, "The longest window generated at once; a longer clip is generated in equal windows (each longer than half of this, so above Synchformer's 0.64 s) and crossfaded (15 s is the reference's longest clip).")
+    crossfade_seconds: float = number(1.0, 0.0, 5.0, 0.1, "The least overlap of two windows, crossfaded (equal power). Must be shorter than the window.")
     mouth_mask_mode: str = choice(FILL, MOUTH_MASK_MODES, "With mouth_mask connected: fill the masked region with its mean colour, or blur it, in the frames the model reads (the clip is not changed). Against the speech HunyuanVideo-Foley hears in lip movement.")
-    mouth_blur_sigma: float = _widget(12.0, 0.5, 100.0, "mouth_mask_mode blur: the Gaussian blur's sigma in pixels of the clip.", 0.5)
+    mouth_blur_sigma: float = number(12.0, 0.5, 100.0, 0.5, "mouth_mask_mode blur: the Gaussian blur's sigma in pixels of the clip.")
 
 
 @dataclass
@@ -66,16 +59,16 @@ class LTXFoleyConfig:
     recipe, models/ltx_foley/adapter.py)."""
     prompt_suffix: str = widget(ltx.PROMPT_SUFFIX, "Appended to the prompt (the card ends every prompt with it for SFX-only audio). Empty: nothing appended.")
     negative_prompt: str = widget(ltx.NEGATIVE_PROMPT, "The card's negative prompt.")
-    steps: int = _widget(ltx.STEPS, 1, 200, "Steps of core's LTXVScheduler (the card: 30), euler.")
-    audio_cfg: float = _widget(ltx.AUDIO_CFG, 1.0, 30.0, "CFG of the audio (the card: 6; prefer 6-8, around 4 often collapses to near silence).", 0.1)
-    video_cfg: float = _widget(ltx.VIDEO_CFG, 1.0, 30.0, "CFG of the video (the card's workflow: 1). The video is frozen, so this only changes what the model computes on the way.", 0.1)
-    stg_scale: float = _widget(ltx.STG_SCALE, 0.0, 10.0, "Spatio-temporal guidance: the self-attention of the stg_blocks passed through, both modalities (the card: 1). 0: off, no extra pass.", 0.05)
+    steps: int = number(ltx.STEPS, 1, 200, 1, "Steps of core's LTXVScheduler (the card: 30), euler.")
+    audio_cfg: float = number(ltx.AUDIO_CFG, 1.0, 30.0, 0.1, "CFG of the audio (the card: 6; prefer 6-8, around 4 often collapses to near silence).")
+    video_cfg: float = number(ltx.VIDEO_CFG, 1.0, 30.0, 0.1, "CFG of the video (the card's workflow: 1). The video is frozen, so this only changes what the model computes on the way.")
+    stg_scale: float = number(ltx.STG_SCALE, 0.0, 10.0, 0.05, "Spatio-temporal guidance: the self-attention of the stg_blocks passed through, both modalities (the card: 1). 0: off, no extra pass.")
     stg_blocks: str = widget(ltx.STG_BLOCKS, "Transformer blocks STG perturbs, comma-separated (the card: 29).")
-    modality_scale: float = _widget(ltx.MODALITY_SCALE, 1.0, 10.0, "Audio-video coupling guidance: away from a pass with the audio-video cross-attention cut (the card's workflow: 3). 1: off, no extra pass.", 0.1)
-    model_fps: float = _widget(ltx.MODEL_FPS, 1.0, 120.0, "The rate LTX reads the clip at (the Foley LoRA was trained at 24 fps); the clip is resampled to it, the audio is not.", 0.001)
-    long_side: int = _widget(ltx.LONG_SIDE, 0, 4096, "The conditioning frames' long side, aspect kept, both sides multiples of 32 (the LoRA was trained at 960 x 544). 0: the clip's size, cut to multiples of 32.", 32)
-    window_seconds: float = _widget(ltx.MAX_SECONDS, 1.0, ltx.MAX_SECONDS, "The longest window generated at once; a longer clip is generated in equal windows and crossfaded (the card's workflow: about 7 s, 169 frames at 24 fps).", 0.5)
-    crossfade_seconds: float = _widget(1.0, 0.0, 3.0, "The least overlap of two windows, crossfaded (equal power). Must be shorter than the window.", 0.1)
+    modality_scale: float = number(ltx.MODALITY_SCALE, 1.0, 10.0, 0.1, "Audio-video coupling guidance: away from a pass with the audio-video cross-attention cut (the card's workflow: 3). 1: off, no extra pass.")
+    model_fps: float = number(ltx.MODEL_FPS, 1.0, 120.0, 0.001, "The rate LTX reads the clip at (the Foley LoRA was trained at 24 fps); the clip is resampled to it, the audio is not.")
+    long_side: int = number(ltx.LONG_SIDE, 0, 4096, 32, "The conditioning frames' long side, aspect kept, both sides multiples of 32 (the LoRA was trained at 960 x 544). 0: the clip's size, cut to multiples of 32.")
+    window_seconds: float = number(ltx.MAX_SECONDS, 1.0, ltx.MAX_SECONDS, 0.5, "The longest window generated at once; a longer clip is generated in equal windows and crossfaded (the card's workflow: about 7 s, 169 frames at 24 fps).")
+    crossfade_seconds: float = number(1.0, 0.0, 3.0, 0.1, "The least overlap of two windows, crossfaded (equal power). Must be shorter than the window.")
 
 
 # --- windows ---------------------------------------------------------------------------------------------
