@@ -12,25 +12,27 @@ torch = pytest.importorskip("torch")
 def test_convert_surface_and_call(monkeypatch):
     spec = voice.BCVRVCConvert.INPUT_TYPES()
     required = spec["required"]
-    assert required["rvc_model"][0] == voice.RVC_MODEL_TYPE
+    assert list(required)[:2] == ["speech", "rvc_model"] and set(spec) == {"required"}
+    assert required["speech"][0] == "BCV_SPEECH" and required["rvc_model"][0] == voice.RVC_MODEL_TYPE
+    assert "Speech Segments" in required["speech"][1]["tooltip"] and "vocals" in required["speech"][1]["tooltip"]
     assert required["f0_method"][0] == ["rmvpe", "harvest", "pm"] and required["f0_method"][1]["default"] == "rmvpe"
     defaults = {name: required[name][1]["default"] for name in ("pitch_shift", "index_rate", "protect", "rms_mix_rate",
                                                                 "out_sample_rate", "speaker_id", "unvoiced_f0", "seed")}
     assert defaults == {"pitch_shift": 0, "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 0.25, "out_sample_rate": 0,
                         "speaker_id": 0, "unvoiced_f0": "interpolate", "seed": 0}
-    assert set(spec["optional"]) == {"speech", "audio"} and spec["optional"]["speech"][0] == "BCV_SPEECH"
+    assert voice.BCVRVCConvert.RETURN_TYPES == ("BCV_SPEECH", "AUDIO")
     seen = {}
 
-    def convert_speech(model, config, speech=None, audio=None):
-        seen.update(model=model, config=config, speech=speech, audio=audio)
+    def convert_speech(model, config, speech):
+        seen.update(model=model, config=config, speech=speech)
         return "speech", "audio"
 
     monkeypatch.setattr(voice, "convert_speech", convert_speech)
-    values = {name: options[1]["default"] for name, options in required.items() if name != "rvc_model"}
+    values = {name: options[1]["default"] for name, options in required.items() if name not in ("speech", "rvc_model")}
     values["pitch_shift"] = 12
-    out = voice.BCVRVCConvert().convert(rvc_model="model", audio="clip", **values)
+    out = voice.BCVRVCConvert().convert(speech="speech in", rvc_model="model", **values)
     assert out == ("speech", "audio")
-    assert seen["config"].pitch_shift == 12 and seen["audio"] == "clip" and seen["speech"] is None
+    assert seen["model"] == "model" and seen["speech"] == "speech in" and seen["config"].pitch_shift == 12
 
 
 def test_loader(monkeypatch):
@@ -58,26 +60,34 @@ def test_loader(monkeypatch):
 
 def test_training_nodes(monkeypatch):
     prep = voice.BCVRVCDatasetPrep.INPUT_TYPES()
+    assert list(prep["required"])[:2] == ["name", "folder"] and prep["required"]["folder"][0] == "STRING"
+    assert list(prep["optional"]) == ["speech"] and prep["optional"]["speech"][0] == "BCV_SPEECH"
+    assert "dataset_path" in prep["required"]["folder"][1]["tooltip"]
+    assert "Speech Segments" in prep["optional"]["speech"][1]["tooltip"]
     assert prep["required"]["sample_rate"][1]["default"] == "40k" and prep["required"]["slice_seconds"][1]["default"] == 3.7
     train = voice.BCVRVCTrain.INPUT_TYPES()["required"]
     assert {k: train[k][1]["default"] for k in ("epochs", "batch_size", "save_every", "cache_in_gpu", "fp16", "resume")} == \
         {"epochs": 300, "batch_size": 8, "save_every": 25, "cache_in_gpu": True, "fp16": True, "resume": True}
     assert voice.BCVRVCTrain.OUTPUT_NODE is True
-    monkeypatch.setattr(voice, "prepare_dataset", lambda name, config, folder="", audio=None, speech=None:
-                        (name, config.sample_rate, folder, audio, speech))
+    monkeypatch.setattr(voice, "prepare_dataset", lambda name, config, folder="", speech=None:
+                        (name, config.sample_rate, folder, speech))
     values = {k: v[1]["default"] for k, v in prep["required"].items() if k not in ("name", "folder")}
-    assert voice.BCVRVCDatasetPrep().prepare("v", "/data", speech="s", **values) == (("v", "40k", "/data", None, "s"),)
+    assert voice.BCVRVCDatasetPrep().prepare("v", "/data", speech="s", **values) == (("v", "40k", "/data", "s"),)
+    assert voice.BCVRVCDatasetPrep().prepare("v", "/data", **values) == (("v", "40k", "/data", None),)
     monkeypatch.setattr(voice, "train_voice", lambda dataset, config: (dataset, config.epochs))
     values = {k: v[1]["default"] for k, v in train.items() if k != "dataset"}
     assert voice.BCVRVCTrain().train("ds", **values) == (("ds", 300),)
 
 
-def test_separate_speech_node(monkeypatch):
-    spec = voice.BCVSeparateSpeech.INPUT_TYPES()["required"]
+def test_separate_audio_node(monkeypatch):
+    cls = voice.BCVSeparateAudio
+    spec = cls.INPUT_TYPES()["required"]
+    assert list(spec) == ["audio", "separator", "overlap"] and spec["audio"][0] == "AUDIO"
     assert spec["separator"][0] == ["mel_band_roformer_kim", "htdemucs_ft"]
     assert spec["separator"][1]["default"] == "mel_band_roformer_kim" and spec["overlap"][1]["default"] == 2
-    monkeypatch.setattr(voice, "separate_speech", lambda audio, separator, overlap: (audio, separator, overlap))
-    assert voice.BCVSeparateSpeech().separate("a", "htdemucs_ft", 3) == ("a", "htdemucs_ft", 3)
+    assert cls.RETURN_TYPES == ("AUDIO", "AUDIO") and cls.RETURN_NAMES == ("vocals", "background")
+    monkeypatch.setattr(voice, "separate_audio", lambda audio, separator, overlap: (audio, separator, overlap))
+    assert cls().separate("a", "htdemucs_ft", 3) == ("a", "htdemucs_ft", 3)
 
 
 def test_full_clear_drops_the_voice_models(monkeypatch):

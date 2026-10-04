@@ -1,6 +1,6 @@
-"""The voice conversion and separation nodes: RVC voice conversion (load a voice, convert a speech or an
-audio on its own timeline), RVC training (the golden pack, dataset prep, train), and speech separation
-(speech and background stems of an audio). The pipelines are pipelines/rvc.py, golden_pack.py,
+"""The voice conversion and separation nodes: RVC voice conversion (load a voice, convert a speech on its
+own timeline), RVC training (the golden pack, dataset prep, train), and audio separation (the vocals and
+background stems of an audio). The pipelines are pipelines/rvc.py, golden_pack.py,
 rvc_train.py and separation.py, imported inside the methods."""
 
 from ..libs.av_types import SCRIPT_TYPE, SPEECH_TYPE
@@ -10,6 +10,9 @@ from ..libs.voice_types import RVC_DATASET_TYPE, RVC_MODEL_TYPE
 from .common import AUDIO, _config
 
 NONE = "none"
+# where a speech input's speech comes from
+SPEECH_SOURCES = ("{what}: from Speech Router, or an outside recording through Load Audio -> (Separate Audio's vocals) "
+                  "-> Speech Segments -> speech.")
 
 
 class BCVRVCLoader:
@@ -52,25 +55,22 @@ class BCVRVCConvert:
     def INPUT_TYPES(cls):
         return {
             "required": {
+                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech to convert, line by line on its own samples")}),
                 "rvc_model": (RVC_MODEL_TYPE, {"tooltip": "The voice, from RVC Loader or RVC Train."}),
                 **config_inputs(cls._config_class()),
-            },
-            "optional": {
-                "speech": (SPEECH_TYPE, {"tooltip": "The speech to convert, line by line on its own samples. Connect this or audio."}),
-                "audio": ("AUDIO", {"tooltip": "An audio to convert whole (a separated speech stem, for example). Connect this or speech."}),
-            },
+            }
         }
 
     RETURN_TYPES = (SPEECH_TYPE, "AUDIO")
     RETURN_NAMES = ("speech", "audio")
     FUNCTION = "convert"
     CATEGORY = AUDIO
-    DESCRIPTION = "Converts a speech or an audio to the voice of an RVC model, keeping its timeline: every line converts in one call and lands on the samples it came from, the gaps between lines stay silent, and the output has exactly the input's duration at out_sample_rate (0: the input's rate). The output is mono; speech carries the input's line timings unchanged."
+    DESCRIPTION = "Converts a speech to the voice of an RVC model, keeping its timeline: every line converts in one call and lands on the samples it came from, the gaps between lines stay silent, and the output has exactly the input's duration at out_sample_rate (0: the input's rate). The output is mono: speech carries the input's line timings unchanged, audio is its AUDIO."
 
-    def convert(self, rvc_model, speech=None, audio=None, **values):
+    def convert(self, speech, rvc_model, **values):
         from ..pipelines.rvc import convert_speech
 
-        return convert_speech(rvc_model, _config(self._config_class(), values), speech=speech, audio=audio)
+        return convert_speech(rvc_model, _config(self._config_class(), values), speech)
 
 
 class BCVRVCGoldenPack:
@@ -114,12 +114,11 @@ class BCVRVCDatasetPrep:
         return {
             "required": {
                 "name": ("STRING", {"default": "my_voice", "tooltip": "The experiment's name: its folder output/rvc/<name> and the voice's models/rvc/<name>/<name>.pth."}),
-                "folder": ("STRING", {"default": "", "tooltip": "A folder of audio (or video) files to train on, lossless preferred; empty: only the audio and speech inputs."}),
+                "folder": ("STRING", {"default": "", "tooltip": "A folder of audio (or video) files to train on, lossless preferred: RVC Golden Pack's dataset_path, linked or typed. Empty: only the speech. Give a folder, a speech or both."}),
                 **config_inputs(cls._config_class()),
             },
             "optional": {
-                "audio": ("AUDIO", {"tooltip": "Clips to train on, one per batch item."}),
-                "speech": (SPEECH_TYPE, {"tooltip": "A speech to train on, one clip per line."}),
+                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="A speech to train on, one clip per line")}),
             },
         }
 
@@ -127,12 +126,12 @@ class BCVRVCDatasetPrep:
     RETURN_NAMES = ("dataset",)
     FUNCTION = "prepare"
     CATEGORY = AUDIO
-    DESCRIPTION = "Prepares an RVC training set as RVC does: every source at the model rate through a 48 Hz high-pass, cut at its silences into slice_seconds pieces, normalised (no denoise), its pitch and ContentVec features extracted, the file list and config written to output/rvc/<name>. Sources: the audio files of folder, the audio's batch items and the speech's lines. For a voice across languages, give every language a similar share: the index swaps in training frames, so a missing language's sounds come from the others."
+    DESCRIPTION = "Prepares an RVC training set as RVC does: every source at the model rate through a 48 Hz high-pass, cut at its silences into slice_seconds pieces, normalised (no denoise), its pitch and ContentVec features extracted, the file list and config written to output/rvc/<name>. Sources: the audio files of folder and the speech's lines; at least one of them. For a voice across languages, give every language a similar share: the index swaps in training frames, so a missing language's sounds come from the others."
 
-    def prepare(self, name, folder, audio=None, speech=None, **values):
+    def prepare(self, name, folder, speech=None, **values):
         from ..pipelines.rvc_train import prepare_dataset
 
-        return (prepare_dataset(name, _config(self._config_class(), values), folder=folder, audio=audio, speech=speech),)
+        return (prepare_dataset(name, _config(self._config_class(), values), folder=folder, speech=speech),)
 
 
 class BCVRVCTrain:
@@ -164,7 +163,7 @@ class BCVRVCTrain:
         return (train_voice(dataset, _config(self._config_class(), values)),)
 
 
-class BCVSeparateSpeech:
+class BCVSeparateAudio:
     @classmethod
     def INPUT_TYPES(cls):
         from ..pipelines.separation import ROFORMER, SEPARATORS
@@ -178,12 +177,12 @@ class BCVSeparateSpeech:
         }
 
     RETURN_TYPES = ("AUDIO", "AUDIO")
-    RETURN_NAMES = ("speech", "background")
+    RETURN_NAMES = ("vocals", "background")
     FUNCTION = "separate"
     CATEGORY = AUDIO
-    DESCRIPTION = "Splits an audio into its speech and everything else. Both stems keep the input's rate, channels and exact length, and add up to the input sample for sample (background = input - speech), so a converted speech mixed back with the background replaces only the voice."
+    DESCRIPTION = "Splits an audio into its vocals and everything else. Both stems are AUDIO with the input's rate, channels and exact length, and add up to the input sample for sample (background = input - vocals). For RVC Convert, the vocals go through Speech Segments into a speech; the converted speech mixed back with the background replaces only the voice."
 
     def separate(self, audio, separator, overlap):
-        from ..pipelines.separation import separate_speech
+        from ..pipelines.separation import separate_audio
 
-        return separate_speech(audio, separator, overlap)
+        return separate_audio(audio, separator, overlap)

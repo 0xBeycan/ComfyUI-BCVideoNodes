@@ -7,7 +7,7 @@ from ..libs.config_widgets import config_inputs
 from .common import AUDIO, _config
 
 STEM_TOOLTIP = "An other stem (music, ambience, V2A foley), mixed under the speech with its stem_{n}_* widgets: resampled to the master rate, cut at the mix's end or ended in silence, gained, faded, ducked under the speech."
-SPEECH_TOOLTIP = "The speech: a BCV_SPEECH (Speech Router, Speech Segments) or any AUDIO. Its timing and its level are never changed on their own: resampled to the master rate, into the mix as it is, then the one gain of the whole mix."
+SPEECH_TOOLTIP = "The speech: from Speech Router, Step-Audio-EditX Edit or RVC Convert; a plain recording goes through Speech Segments first. Its timing and its level are never changed on their own: resampled to the master rate, into the mix as it is, then the one gain of the whole mix."
 
 
 def _stem_prefix(index):
@@ -21,7 +21,7 @@ class BCVAudioMix:
 
         stems = {f"{_stem_prefix(index)}{name}": spec for index in range(1, mix.STEMS + 1)
                  for name, spec in config_inputs(mix.StemConfig).items()}
-        return {"required": {"speech": (f"{SPEECH_TYPE},AUDIO", {"tooltip": SPEECH_TOOLTIP}),
+        return {"required": {"speech": (SPEECH_TYPE, {"tooltip": SPEECH_TOOLTIP}),
                              **config_inputs(mix.MixConfig), **stems},
                 "optional": {f"stem_{index}": ("AUDIO", {"tooltip": STEM_TOOLTIP.format(n=index)})
                              for index in range(1, mix.STEMS + 1)}}
@@ -40,8 +40,7 @@ class BCVAudioMix:
             prefix = _stem_prefix(index)
             widgets = {name[len(prefix):]: value for name, value in inputs.items() if name.startswith(prefix)}
             stems.append((inputs.get(f"stem_{index}"), _config(mix.StemConfig, widgets)))
-        audio = speech["audio"] if isinstance(speech, dict) and "lines" in speech else speech
-        return (mix.mix(audio, stems, _config(mix.MixConfig, inputs))[0],)
+        return (mix.mix(speech["audio"], stems, _config(mix.MixConfig, inputs))[0],)
 
 
 class BCVSpeechSegments:
@@ -56,7 +55,7 @@ class BCVSpeechSegments:
     RETURN_NAMES = ("speech",)
     FUNCTION = "segments"
     CATEGORY = AUDIO
-    DESCRIPTION = "Finds the speech and the pauses of a recording with Silero VAD (pip install --no-deps silero-vad; it runs on the CPU) and outputs it as a BCV_SPEECH: the audio itself, one line per speech segment with its times, sample-exact at the audio's rate, and no text. The segment planner, the ducking and Speech QA then take a real recording as they take generated speech."
+    DESCRIPTION = "Finds the speech and the pauses of a recording with Silero VAD (pip install --no-deps silero-vad; it runs on the CPU) and outputs it as a BCV_SPEECH: the audio itself, one line per speech segment with its times, sample-exact at the audio's rate, and no text. The segment planner, Audio Mix, RVC Convert and Speech QA then take a real recording as they take generated speech."
 
     def segments(self, audio, **widgets):
         from ..pipelines import speech_qa

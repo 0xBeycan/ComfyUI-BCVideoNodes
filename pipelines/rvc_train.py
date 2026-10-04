@@ -1,4 +1,4 @@
-"""RVC voice training in one go: a dataset from audio files, AUDIO clips and speech lines, then the v2
+"""RVC voice training in one go: a dataset from audio files and speech lines, then the v2
 pitch-guided voice trained from the pretrained_v2 HiFi-GAN base, with its retrieval index.
 
 The steps are upstream's (RVC-Project/Retrieval-based-Voice-Conversion-WebUI 81eed5e8:
@@ -180,21 +180,16 @@ def file_sources(folder):
     return sources
 
 
-def clip_sources(audio=None, speech=None):
-    """(key, AUDIO) of every batch item of `audio` and every line of `speech` (cut at its timings)."""
+def speech_sources(speech):
+    """(key, AUDIO) of every line of `speech` (cut at its timings)."""
+    check_audio(speech["audio"], "the speech's audio")
+    waveform, rate = speech["audio"]["waveform"], speech["audio"]["sample_rate"]
     sources = []
-    if audio is not None:
-        check_audio(audio, "the audio")
-        for b in range(audio["waveform"].shape[0]):
-            sources.append((f"a{b}", audio_dict(audio["waveform"][b:b + 1], audio["sample_rate"])))
-    if speech is not None:
-        check_audio(speech["audio"], "the speech's audio")
-        waveform, rate = speech["audio"]["waveform"], speech["audio"]["sample_rate"]
-        for line in speech["lines"]:
-            start, end = round(line["start_s"] * rate), round(line["end_s"] * rate)
-            if end > start:
-                for b in range(waveform.shape[0]):
-                    sources.append((f"s{line['line_id']}b{b}", audio_dict(waveform[b:b + 1, :, start:end], rate)))
+    for line in speech["lines"]:
+        start, end = round(line["start_s"] * rate), round(line["end_s"] * rate)
+        if end > start:
+            for b in range(waveform.shape[0]):
+                sources.append((f"s{line['line_id']}b{b}", audio_dict(waveform[b:b + 1, :, start:end], rate)))
     return sources
 
 
@@ -259,20 +254,26 @@ def write_mute(folder, sample_rate, rate_tag, hubert, device, dtype):
     return f"{gt}|{feature}|{f0}|{f0nsf}|0"
 
 
-def prepare_dataset(name, config, folder="", audio=None, speech=None):
-    """The training set of experiment `name` from the audio files in `folder` (when given), the AUDIO's
-    batch items and the speech's lines: pieces, pitch, features, the file list and config.json in
-    output/rvc/<name> (its data folders made afresh; its checkpoints kept). Returns the RVCDataset."""
+def prepare_dataset(name, config, folder="", speech=None):
+    """The training set of experiment `name` from the audio files in `folder` and the speech's lines,
+    at least one of them: pieces, pitch, features, the file list and config.json in output/rvc/<name>
+    (its data folders made afresh; its checkpoints kept). Returns the RVCDataset."""
     from comfy import model_management as mm
     from comfy.utils import ProgressBar
 
     from ..models.rvc import loader
 
+    has_folder, has_speech = bool(folder.strip()), speech is not None
+    if not has_folder and not has_speech:
+        raise ValueError("RVC Dataset Prep has no source: set folder to a folder of audio files (RVC Golden Pack's "
+                         "dataset_path, for example), connect a speech, or both.")
     rate = CONFIGS[config.sample_rate]["data"]["sampling_rate"]
     exp = workspace(name)
-    sources = (file_sources(folder) if folder.strip() else []) + clip_sources(audio, speech)
+    sources = (file_sources(folder) if has_folder else []) + (speech_sources(speech) if has_speech else [])
     if not sources:
-        raise ValueError("RVC Dataset Prep has no audio: give a folder of audio files, an audio or a speech.")
+        empty = ([f"the folder {folder} holds no audio file"] if has_folder else []) + \
+                (["the speech has no line"] if has_speech else [])
+        raise ValueError(f"RVC Dataset Prep found no audio: {' and '.join(empty)}.")
     for d in DIRS + (MUTE,):
         shutil.rmtree(os.path.join(exp, d), ignore_errors=True)
     for d in DIRS:

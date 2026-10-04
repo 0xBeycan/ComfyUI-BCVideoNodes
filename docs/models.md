@@ -80,7 +80,7 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
 
 ## Voice conversion and separation
 
-RVC and Separate Speech download nothing: put the files into ComfyUI's models folder by hand. A missing
+RVC and Separate Audio download nothing: put the files into ComfyUI's models folder by hand. A missing
 file stops the node with the file's name and where it comes from.
 
 | Folder | Files | From | Licence |

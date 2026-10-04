@@ -19,7 +19,7 @@ from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWan
 from .nodes.stand_in import BCVStandInPreprocess
 from .nodes.prompt_relay import BCVPromptRelay
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
-                          BCVSeparateSpeech)
+                          BCVSeparateAudio)
 from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
 from .nodes.speech_edit import BCVStepAudioEdit
 from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
@@ -73,7 +73,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVRVCGoldenPack": BCVRVCGoldenPack,
     "BCVRVCDatasetPrep": BCVRVCDatasetPrep,
     "BCVRVCTrain": BCVRVCTrain,
-    "BCVSeparateSpeech": BCVSeparateSpeech,
+    "BCVSeparateAudio": BCVSeparateAudio,
     "BCVHunyuanFoleyLoader": BCVHunyuanFoleyLoader,
     "BCVHunyuanFoley": BCVHunyuanFoley,
     "BCVLTXFoley": BCVLTXFoley,
@@ -129,7 +129,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVRVCGoldenPack": "RVC Golden Pack",
     "BCVRVCDatasetPrep": "RVC Dataset Prep",
     "BCVRVCTrain": "RVC Train",
-    "BCVSeparateSpeech": "Separate Speech",
+    "BCVSeparateAudio": "Separate Audio",
     "BCVHunyuanFoleyLoader": "HunyuanVideo-Foley Loader",
     "BCVHunyuanFoley": "HunyuanVideo-Foley",
     "BCVLTXFoley": "LTX Foley",

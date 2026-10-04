@@ -22,8 +22,9 @@ The speech and up to four other stems (music, ambience, V2A foley) into one
 AUDIO at the master rate. Not core's Audio Merge, which cuts the second input
 to the first and peak-normalises the sum.
 
-- in: `speech` (`BCV_SPEECH` or any `AUDIO`), `stem_1` .. `stem_4` (AUDIO,
-  optional)
+- in: `speech` (`BCV_SPEECH`: Speech Router, Step-Audio-EditX Edit, RVC Convert;
+  a plain recording goes through Speech Segments first), `stem_1` .. `stem_4`
+  (AUDIO, optional)
 - widgets: `sample_rate` 48000, `length_s` 0 (the speech's length),
   `duck_threshold_db` -40, `duck_attack_ms` 20, `duck_release_ms` 300,
   `normalize_loudness` off, `target_lufs` -14 (the social and streaming
@@ -67,8 +68,8 @@ after it.
 ## Speech Segments
 
 The speech and the pauses of a recording, found by Silero VAD, as a
-`BCV_SPEECH` whose lines carry no text. The segment planner, the ducking and
-Speech QA then take a real recording as they take generated speech.
+`BCV_SPEECH` whose lines carry no text. The segment planner, Audio Mix, RVC
+Convert and Speech QA then take a real recording as they take generated speech.
 
 - in: `audio` (AUDIO, one clip)
 - widgets: `threshold` 0.5, `min_silence_ms` 100, `min_speech_ms` 250,

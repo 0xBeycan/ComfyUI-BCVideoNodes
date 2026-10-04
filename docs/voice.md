@@ -1,6 +1,6 @@
 # Voice conversion and separation
 
-RVC voice conversion and training, and speech separation, in `BCVideoNodes/Audio`. The node keys,
+RVC voice conversion and training, and audio separation, in `BCVideoNodes/Audio`. The node keys,
 names and widgets are provisional until the owner confirms them.
 
 The flows:
@@ -9,9 +9,13 @@ The flows:
   RVC Golden Pack -> `dataset_path` into RVC Dataset Prep's `folder` -> RVC Train.
 - **Identity pass on generated speech**: speech (BCV_SPEECH) -> RVC Convert -> the converted speech,
   on the same timeline, into the mix.
-- **Voice conversion of a driving video** (Animate / SCAIL): the video's audio -> Separate Speech ->
-  `speech` into RVC Convert's `audio` -> the converted speech and `background` into the mix. The stems
-  add up to the input, so the background mixes back exactly as it was.
+- **Voice conversion of a driving video** (Animate / SCAIL): the video's audio -> Separate Audio ->
+  `vocals` -> Speech Segments -> `speech` into RVC Convert -> the converted speech into Audio Mix's
+  `speech`, `background` into one of its stems. The stems add up to the input, so the background mixes
+  back exactly as it was.
+
+RVC Convert and RVC Dataset Prep take speech as a `speech` (BCV_SPEECH) only: an outside recording goes
+Load Audio -> (Separate Audio's `vocals`) -> Speech Segments -> `speech`.
 
 The model files live in ComfyUI's models folder and are never downloaded by the nodes (see
 [Models](models.md#voice-conversion-and-separation)). The optional Python packages are imported only by the node that
@@ -22,7 +26,7 @@ needs them; a missing one stops that node with the `pip install` command:
 | `faiss-cpu` | an RVC retrieval index (convert with an index, training) |
 | `pyworld` | `f0_method` `harvest` |
 | `praat-parselmouth` | `f0_method` `pm` (GPL-3.0) |
-| `demucs` | Separate Speech with `htdemucs_ft` |
+| `demucs` | Separate Audio with `htdemucs_ft` |
 | `scikit-learn` | training on more than 200000 feature rows (about 66 min of audio) |
 
 ContentVec runs through `transformers`, which comes with ComfyUI.
@@ -40,18 +44,18 @@ checkpoint loaded with it, so trying a voice's checkpoints one after another hol
 
 ## RVC Convert
 
-- in: `rvc_model`; `speech` (BCV_SPEECH) or `audio` (AUDIO), exactly one
+- in: `speech` (BCV_SPEECH), `rvc_model`
 - widgets: `pitch_shift` 0 (semitones), `f0_method` `rmvpe` (`harvest`, `pm`), `index_rate` 0.75,
   `protect` 0.33, `rms_mix_rate` 0.25, `out_sample_rate` 0 (the input's rate), `speaker_id` 0,
   `unvoiced_f0` `interpolate` (`zero`), `seed` 0
-- out: `speech` (BCV_SPEECH, the input's line timings), `audio` (AUDIO, mono)
+- out: `speech` (BCV_SPEECH, the input's line timings), `audio` (its AUDIO, mono)
 
 The timeline is kept to the sample:
 
 - the output has exactly `round(samples_in x out_rate / in_rate)` samples;
-- every line converts in one call (one segment for a line under 65 s) and lands on the samples its
-  `start_s` - `end_s` span maps to; the gaps between the lines stay digital silence; an AUDIO
-  converts whole (split at its quietest points past 65 s, every segment on its own samples).
+- every line converts in one call (one segment for a line under 65 s; a longer one is split at its
+  quietest points, every segment on its own samples) and lands on the samples its `start_s` - `end_s`
+  span maps to; the gaps between the lines stay digital silence. A speech without lines is an error.
 
 Upstream RVC returns up to 25 ms less than it was given (its HuBERT frame count is
 floor((n - 400) / 320) + 1 and it crops the padding off both ends), and its split segments of long
@@ -96,15 +100,16 @@ float32 WAV at the engine's own rate: nothing resampled, trimmed or normalised. 
 
 ## RVC Dataset Prep
 
-- in (optional): `audio` (each batch item a clip), `speech` (each line a clip)
-- widgets: `name`, `folder` (a folder of audio or video files; empty: only the inputs),
-  `sample_rate` `40k` (`32k`, `48k`), `f0_method` `rmvpe`, `slice_seconds` 3.7, `unvoiced_f0`
-  `interpolate`
+- in (optional): `speech` (BCV_SPEECH, each line a clip)
+- widgets: `name`, `folder` (a folder of audio or video files: RVC Golden Pack's `dataset_path`,
+  linked or typed; empty: only the speech), `sample_rate` `40k` (`32k`, `48k`), `f0_method` `rmvpe`,
+  `slice_seconds` 3.7, `unvoiced_f0` `interpolate`
 - out: `dataset` (BCV_RVC_DATASET)
 
-Writes the training set to `output/rvc/<name>/` as RVC does: each source mono at the model rate
-through a 48 Hz high-pass, cut at its silences, then into `slice_seconds` pieces 0.3 s apart (every
-chunk's tail kept), normalised; no denoise. Then the pitch and the ContentVec features of every
+The sources are the audio files of `folder` and the lines of `speech`, at least one of them: neither
+given, or no audio in the ones given, is an error. Writes the training set to `output/rvc/<name>/` as
+RVC does: each source mono at the model rate through a 48 Hz high-pass, cut at its silences, then into
+`slice_seconds` pieces 0.3 s apart (every chunk's tail kept), normalised; no denoise. Then the pitch and the ContentVec features of every
 piece, the file list (with two 3 s silence entries) and `config.json`. Lossless sources at or above
 the model rate: a 24 kHz TTS gives a 48k model nothing above 12 kHz. For a voice across languages,
 give every language a similar share (30-50 min in all, RVC's FAQ: 10-50 min).
@@ -127,14 +132,15 @@ The training loop is upstream's (AdamW 1e-4, betas 0.8 / 0.99, lr decay 0.999875
 x 45, KL x 1, the v2 multi-period discriminator, length buckets of 0.75-6.75 s: a shorter or longer
 piece is left out), in one process on one GPU.
 
-## Separate Speech
+## Separate Audio
 
 - in: `audio`
 - widgets: `separator` `mel_band_roformer_kim` (`htdemucs_ft`), `overlap` 2
-- out: `speech`, `background` (AUDIO, each with the input's rate, channels and length)
+- out: `vocals`, `background` (AUDIO, each with the input's rate, channels and length)
 
 `mel_band_roformer_kim` is Kim's vocal Mel-Band-RoFormer (vocals SDR 10.98 in ZFTurbo's table), run
 on 8 s chunks at 44.1 kHz stereo, faded over a tenth of a chunk and averaged where `overlap` chunks
 cover a sample. `htdemucs_ft` is Demucs v4 fine-tuned, through demucs' own split (25 % overlap, one
-shift). The speech is resampled back to the input's rate and length; `background` is the input minus
-the speech, so `speech + background` is the input sample for sample.
+shift). The vocals are resampled back to the input's rate and length; `background` is the input minus
+the vocals, so `vocals + background` is the input sample for sample. The vocals are an AUDIO: for RVC
+Convert they go through Speech Segments into a `speech`.

@@ -1,9 +1,9 @@
-"""Speech separation: an AUDIO split into its speech stem and its background stem, mix-ready.
+"""Audio separation: an AUDIO split into its vocals stem and its background stem, mix-ready.
 
 The separator runs at its own rate (44.1 kHz stereo: a mono input is duplicated in and its
-channels averaged back out); the speech comes back to the input's rate and channels with exactly
-the input's length, and the background is the input minus the speech, so the two stems add up to
-the input sample for sample: replacing the speech stem (an RVC conversion of it) and mixing the
+channels averaged back out); the vocals come back to the input's rate and channels with exactly
+the input's length, and the background is the input minus the vocals, so the two stems add up to
+the input sample for sample: replacing the vocals (an RVC conversion of them) and mixing the
 background back keeps everything else as it was.
 
 Mel-Band-RoFormer (Kim's vocal model) runs on 8 s chunks with linear fades, overlap-added
@@ -125,8 +125,8 @@ def _htdemucs(mix):
     return sources[model.sources.index(VOCALS)].to(mix) * std + mean
 
 
-def separate_speech(audio, separator, overlap):
-    """(speech, background): AUDIO stems of `audio`, each with its rate, channels and length, adding
+def separate_audio(audio, separator, overlap):
+    """(vocals, background): AUDIO stems of `audio`, each with its rate, channels and length, adding
     up to it. `separator`: ROFORMER or HTDEMUCS; `overlap`: the RoFormer chunks covering each
     sample."""
     from ..models.mel_roformer.loader import CHANNELS, SAMPLE_RATE
@@ -140,12 +140,12 @@ def separate_speech(audio, separator, overlap):
         raise ValueError(f"the separators take mono or stereo audio, got {channels} channels.")
     stereo = waveform.float() if channels == CHANNELS else waveform.float().expand(-1, CHANNELS, -1)
     model_input = resample(audio_dict(stereo, rate), SAMPLE_RATE)["waveform"]
-    speech = torch.empty_like(waveform)
+    vocals = torch.empty_like(waveform)
     for b in range(waveform.shape[0]):
-        with log.step(f"separating speech with {separator}"):
-            vocals = _roformer(model_input[b], overlap) if separator == ROFORMER else _htdemucs(model_input[b])
-        vocals = fit_length(resample(audio_dict(vocals.unsqueeze(0), SAMPLE_RATE), rate), waveform.shape[-1])["waveform"][0]
+        with log.step(f"separating vocals with {separator}"):
+            stem = _roformer(model_input[b], overlap) if separator == ROFORMER else _htdemucs(model_input[b])
+        stem = fit_length(resample(audio_dict(stem.unsqueeze(0), SAMPLE_RATE), rate), waveform.shape[-1])["waveform"][0]
         if channels == 1:
-            vocals = vocals.mean(dim=0, keepdim=True)
-        speech[b] = vocals.to(waveform.dtype)
-    return audio_dict(speech, rate), audio_dict(waveform - speech, rate)
+            stem = stem.mean(dim=0, keepdim=True)
+        vocals[b] = stem.to(waveform.dtype)
+    return audio_dict(vocals, rate), audio_dict(waveform - vocals, rate)
