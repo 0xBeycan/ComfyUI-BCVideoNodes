@@ -6,7 +6,7 @@ conditioned and sampled). The model code is models/cointeract/, the flow pipelin
 from ..libs.av_types import CLOCK_TYPE, COINTERACT_CONFIG_TYPE, SPEECH_TYPE
 from ..libs.chunking import FULL, LAST_CHUNK
 from .ab import ab_switches
-from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE, WAN_AUDIO, _ConfigNode
+from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE, SPEECH_SOURCES, WAN_AUDIO, _ConfigNode
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 from .wan_audio import S2V_HEIGHT, S2V_WIDTH
 
@@ -40,7 +40,7 @@ class BCVCoInteractLongVideoSampler:
                 "vae": ("VAE",),
                 "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "CoInteract's audio encoder: jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn, converted to fp16 safetensors (docs/cointeract.md), loaded by core's Load Audio Encoder. Not the S2V English encoder: CoInteract's audio layers are trained on the zh-cn features."}),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): CoInteract is trained at 25 fps, gen_fps 25, retime resample (Frame Resample takes it to out_fps)."}),
-                "speech": (SPEECH_TYPE, {"tooltip": "The speech: the video covers all of it. A plain recording goes through Speech Segments first; generated speech comes from Speech Router."}),
+                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech the video covers whole")}),
                 "person_image": ("IMAGE", {"tooltip": "The person (the first frame is used), stretched to width x height as the official code does: give it the video's aspect. The identity reference, and the frame chunk 0 is decoded behind."}),
                 "width": S2V_WIDTH,
                 "height": S2V_HEIGHT,

@@ -80,10 +80,10 @@ with a console warning.
 ## CoInteract Long Video Sampler
 
 - in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `audio_encoder`, `clock`, `speech`
-  (BCV_SPEECH: a plain recording through Speech Segments first, generated speech from the Speech
-  Router), `person_image`, `width` 720, `height` 1280, `shift` 7, `sampler_name` euler, `scheduler`
-  simple, `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode` increment, `last_chunk` full;
-  optional `product_image`, `pose_video`, `config`, `sigmas_override`
+  (BCV_SPEECH: from the Speech Router, or an outside recording through Load Audio -> (Separate
+  Audio's `vocals`) -> Speech Segments), `person_image`, `width` 720, `height` 1280, `shift` 7,
+  `sampler_name` euler, `scheduler` simple, `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode`
+  increment, `last_chunk` full; optional `product_image`, `pose_video`, `config`, `sigmas_override`
 - out: `images`, `frame_count` (INT, the output's frames), `chunk_plan` (STRING, the chunk plan as
   text)
 

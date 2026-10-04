@@ -25,6 +25,9 @@ DENOISE = ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tool
 # sigmas_override on a sampler of one model, and on one of two (two experts, or a model and model_low)
 SIGMAS_OVERRIDE = ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the model."})
 SIGMAS_OVERRIDE_MODELS = ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the models."})
+# where a speech input's speech comes from, after what the node does with it ({what}): the speech inputs' tooltip
+SPEECH_SOURCES = ("{what}: from Speech Router, or an outside recording through Load Audio -> (Separate Audio's vocals) "
+                  "-> Speech Segments -> speech.")
 
 
 def prompt_server():

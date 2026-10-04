@@ -55,8 +55,10 @@ __init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
 nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
-                     the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS),
-                     _config, _ConfigNode, prompt_server), unused_outputs (the
+                     the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS);
+                     SPEECH_SOURCES, where a speech input's speech comes from (the RVC, S2V and CoInteract
+                     tooltips); _config, _ConfigNode, prompt_server),
+                     unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
                      drop_unwanted, drop_unlinked_heavy), sampler, pose (Pose Detection, Pose Config, the
                      pose_model widget's POSE_MODELS), sam3_1_multiplex (and track_reference: the character on

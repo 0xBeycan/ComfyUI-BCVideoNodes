@@ -10,7 +10,7 @@ from ..libs.av_timing import frame_count
 from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, SPEECH_TYPE
 from ..libs.chunking import FIT, LAST_CHUNK
 from .ab import ab_switches
-from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, WAN_AUDIO, _config
+from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, SPEECH_SOURCES, WAN_AUDIO, _config
 from .unused_outputs import LINK_INPUTS, heavy_wanted, wants
 
 NONE = "none"
@@ -77,7 +77,7 @@ class BCVWanS2VLongVideoSampler:
                 "vae": ("VAE",),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): the chunks are planned on it and the audio is mapped to the frames at its audio_map_fps."}),
                 "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "The wav2vec2 audio encoder (core's Load Audio Encoder: wav2vec2_large_english)."}),
-                "speech": (SPEECH_TYPE, {"tooltip": "The speech with its lines' timing: the clip is as long as it, and the chunks' seams go into its pauses. A plain recording goes through Speech Segments first; generated speech comes from Speech Router."}),
+                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech with its lines' timing (the clip is as long as it, the chunks' seams go into its pauses)")}),
                 "width": S2V_WIDTH,
                 "height": S2V_HEIGHT,
                 **config_inputs(S2VConditioningConfig),

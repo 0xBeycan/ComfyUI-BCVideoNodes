@@ -13,9 +13,9 @@ motion. One person: multi-speaker S2V is on the [roadmap](../README.md#roadmap).
 
 Wiring: AV Clock and the speech -> Wan S2V Long Video Sampler (with the model, the prompts, the
 VAE and core's Load Audio Encoder) -> Frame Interpolate -> Save Video (`fps` from AV Clock's
-`out_fps`, the speech as its audio). The speech is a BCV_SPEECH: a plain recording goes through
-Speech Segments first, generated speech comes from the Speech Router. The sampler's `av_plan`
-output feeds Segment Color Match.
+`out_fps`, the speech as its audio). The speech is a BCV_SPEECH: from the Speech Router, or an
+outside recording through Load Audio -> (Separate Audio's `vocals`) -> Speech Segments. The
+sampler's `av_plan` output feeds Segment Color Match.
 [CoInteract](cointeract.md) (a person and a product, on this S2V model at 25 fps) has a page of
 its own.
 
