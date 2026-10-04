@@ -57,7 +57,7 @@ from dataclasses import dataclass
 
 from ..libs import log
 from ..libs.av_timing import frames_to_cover
-from ..libs.chunking import FULL
+from ..libs.chunking import FULL, format_plan
 from ..libs.config_widgets import number
 from ..libs.resize import CORE_BILINEAR, LANCZOS, PAD, PIL_BICUBIC, STRETCH, fit
 from ..libs.video import requantized
@@ -154,6 +154,12 @@ def chunk_plan(audio, clock, chunk_latents, last_chunk=FULL):
     count = math.ceil(frames / per_chunk)
     remaining = math.ceil((frames - (count - 1) * per_chunk) / 4)
     return [chunk_latents] * (count - 1) + [last_chunk_latents(remaining, chunk_latents, last_chunk)], frames
+
+
+def plan_text(latents, frames, last_chunk):
+    """The CoInteract sampler's chunk_plan: the chunks' `latents`, the frames they keep (4 x latents each),
+    the clip's `frames` (chunk_plan's) and `last_chunk` (libs/chunking.format_plan)."""
+    return format_plan(latents, 4 * sum(latents), frames, f"last_chunk {last_chunk}", unit="latents")
 
 
 def patched_model(model, config, pose=False):

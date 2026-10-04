@@ -7,7 +7,7 @@ from ..libs.av_types import CLOCK_TYPE, COINTERACT_CONFIG_TYPE, SPEECH_TYPE
 from ..libs.chunking import FULL, LAST_CHUNK
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE, WAN_AUDIO, _ConfigNode
-from .unused_outputs import LINK_INPUTS
+from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 from .wan_audio import S2V_HEIGHT, S2V_WIDTH
 
 
@@ -40,6 +40,7 @@ class BCVCoInteractLongVideoSampler:
                 "vae": ("VAE",),
                 "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "CoInteract's audio encoder: jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn, converted to fp16 safetensors (docs/cointeract.md), loaded by core's Load Audio Encoder. Not the S2V English encoder: CoInteract's audio layers are trained on the zh-cn features."}),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): CoInteract is trained at 25 fps, gen_fps 25, retime resample (Frame Resample takes it to out_fps)."}),
+                "speech": (SPEECH_TYPE, {"tooltip": "The speech: the video covers all of it. A plain recording goes through Speech Segments first; generated speech comes from Speech Router."}),
                 "person_image": ("IMAGE", {"tooltip": "The person (the first frame is used), stretched to width x height as the official code does: give it the video's aspect. The identity reference, and the frame chunk 0 is decoded behind."}),
                 "width": S2V_WIDTH,
                 "height": S2V_HEIGHT,
@@ -55,8 +56,6 @@ class BCVCoInteractLongVideoSampler:
             },
             "optional": {
                 "product_image": ("IMAGE", {"tooltip": "The product photo as it is (the first frame is used; the official recommendation: a clean white-background photo): padded to width x height here, resized with its aspect to CoInteract Config's product_scale of the size that fits and centred on black. Without it: speech-driven only."}),
-                "speech": (SPEECH_TYPE, {"tooltip": "The speech. Connect this or audio. The video covers all of it."}),
-                "audio": ("AUDIO", {"tooltip": "The speech as a plain AUDIO. Connect this or speech."}),
                 "pose_video": ("IMAGE", {"tooltip": "A DWPose skeleton video at 25 fps, one frame per generated frame. Connected, the sampler runs the pose checkpoint (checkpoint_pose.safetensors) instead of the standard one: chunk r reads its frames 4 x chunk_latents x r on, black past its end as the official code pads it."}),
                 "config": (COINTERACT_CONFIG_TYPE, {"tooltip": "CoInteract Config's settings; without it the official defaults (the values CoInteract Config shows)."}),
                 "sigmas_override": SIGMAS_OVERRIDE,
@@ -64,8 +63,10 @@ class BCVCoInteractLongVideoSampler:
             "hidden": dict(LINK_INPUTS),
         }
 
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("images",)
+    RETURN_TYPES = ("IMAGE", "INT", "STRING")
+    RETURN_NAMES = ("images", "frame_count", "chunk_plan")
+    # dropped at return when nothing links it (nodes/unused_outputs.py): the generation runs either way
+    HEAVY_OUTPUTS = ("images",)
     FUNCTION = "generate"
     CATEGORY = WAN_AUDIO
     DESCRIPTION = ("Generates a CoInteract clip of the whole speech at 25 fps on Wan 2.2 S2V 14B: the checkpoint's LoRA and "
@@ -76,16 +77,16 @@ class BCVCoInteractLongVideoSampler:
                    "motion latents, its last 4 x chunk_latents frames kept. The audio windows are batched back to back as the "
                    "official code does (4 x chunk_latents + 1 buckets each), so the audio runs a frame further ahead of the video "
                    "every chunk. Defaults: the official euler / simple, 40 steps, cfg 7, shift 7, the last chunk run whole; "
-                   "CoInteract Config holds the other settings. Outputs the frames that cover the speech; Frame Resample takes "
-                   "them to out_fps.")
+                   "CoInteract Config holds the other settings. Outputs the frames that cover the speech (Frame Resample takes "
+                   "them to out_fps), their count and the chunk plan as text.")
 
-    def generate(self, model, positive, negative, vae, audio_encoder, clock, person_image, width, height, shift, sampler_name,
-                 scheduler, steps, denoise, cfg, seed, seed_mode, last_chunk, product_image=None, speech=None, audio=None,
-                 pose_video=None, config=None, sigmas_override=None, prompt_graph=None, unique_id=None):
+    def generate(self, model, positive, negative, vae, audio_encoder, clock, speech, person_image, width, height, shift,
+                 sampler_name, scheduler, steps, denoise, cfg, seed, seed_mode, last_chunk, product_image=None, pose_video=None,
+                 config=None, sigmas_override=None, prompt_graph=None, unique_id=None):
         from ..pipelines import audio_video, cointeract
 
         switches = ab_switches(prompt_graph, unique_id, cointeract.AB_DEFAULTS)
-        speech_audio, _ = audio_video.speech_audio(speech, audio)
+        speech_audio, _ = audio_video.speech_audio(speech)
         if config is None:
             config = cointeract.CoInteractConfig()
         latents, frames = cointeract.chunk_plan(speech_audio, clock, config.chunk_latents, last_chunk)
@@ -94,5 +95,7 @@ class BCVCoInteractLongVideoSampler:
                                   product_image, pose_video, audio_prefix=switches.pop("audio_prefix"),
                                   padded_encode=switches.pop("padded_encode"),
                                   audio_window_stride=switches.pop("audio_window_stride"), pose_tail=switches.pop("pose_tail"))
-        return (cointeract.generate(type(self).__name__, model, positive, negative, vae, clip, frames, shift, sampler_name,
-                                    scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override, **switches),)
+        images = cointeract.generate(type(self).__name__, model, positive, negative, vae, clip, frames, shift, sampler_name,
+                                     scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override, **switches)
+        return drop_unlinked_heavy(type(self), (images, frames, cointeract.plan_text(latents, frames, last_chunk)),
+                                   prompt_graph, unique_id)

@@ -1,9 +1,9 @@
 """The S2V segment planner (inside Wan S2V Long Video Sampler): chunks of whole latents covering the
 whole speech on its clock (so Save Video's cut to the video never cuts speech), each seam (the next
 chunk's first latent b, frames 4b-3..4b) moved into a pause between lines, from the longest chunk
-down to the shortest; no pause in reach: the longest chunk, the seam inside a line; a plain audio:
-no pauses known, every chunk the longest; the last chunk as last_chunk says (fit: what remains,
-full: the longest, min29: at least the 8 latents of 29 frames). Expected chunks written out by hand.
+down to the shortest; no pause in reach: the longest chunk, the seam inside a line; the last chunk as
+last_chunk says (fit: what remains, full: the longest, min29: at least the 8 latents of 29 frames); the
+plan as the sampler's chunk_plan text. Expected chunks written out by hand.
 """
 import pytest
 
@@ -60,15 +60,6 @@ def test_no_pause_in_reach_runs_the_longest_chunk(caplog):
     assert "falls in line 0 (A)" in caplog.text
 
 
-def test_a_plain_audio_runs_every_chunk_the_longest(caplog):
-    """No lines: no pause is known, so no seam is moved and none is warned about; the console says why."""
-    caplog.set_level("INFO")
-    talk = speech(12.0, ("A", 0.0, 4.5), ("B", 4.9, 8.0))
-    the_plan = planner.plan_segments(talk["audio"], None, clock(), 20, 12)
-    assert counts(the_plan) == [20, 20, 6]
-    assert "no line timing" in caplog.text and "falls in line" not in caplog.text
-
-
 @pytest.mark.parametrize("last_chunk, expected", [("fit", [20, 20, 6]), ("full", [20, 20, 20]), ("min29", [20, 20, 8])])
 def test_the_last_chunk_runs_as_last_chunk_says(last_chunk, expected):
     """46 latents in chunks of 20: 6 remain. full runs the longest, min29 the 8 latents of 29 frames
@@ -108,3 +99,9 @@ def test_the_bounds_are_checked():
         plan(speech(5.0), max_latents=12, min_latents=20)
     with pytest.raises(ValueError, match="min_chunk_latents"):
         plan(speech(5.0), max_latents=12, min_latents=0)
+
+
+def test_the_plan_as_text():
+    """The chunks in latents, the frames they decode to (4 x 66 - 3 with full), the clip's frames."""
+    talk = speech(12.0, ("A", 0.0, 12.0))
+    assert planner.plan_text(plan(talk, "full"), 181, "full") == "20 + 20 + 20 latents -> 237 produced -> 181 frames (last_chunk full)"

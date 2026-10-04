@@ -42,7 +42,7 @@ import gc
 import logging
 
 from ..libs.av_timing import frame_count, frames_to_cover, latent_count, latent_of_frame, svi_overlap
-from ..libs.chunking import LAST_CHUNK, end_locked, placed, plan_chunks, snap_up
+from ..libs.chunking import LAST_CHUNK, end_locked, format_plan, placed, plan_chunks, snap_up
 from ..libs.color import REINHARD, apply_transfer, lab_transfer, match_segments
 from ..libs.resize import BICUBIC, BICUBIC_AA, CORE_BILINEAR
 from ..libs.sigmas import I2V_BOUNDARY, SVI_PRO_BOUNDARY
@@ -139,8 +139,9 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
              sigmas_override=None, color_anchor_strength=0.0, *, solver_carry=True, resize_kernel=OFFICIAL,
              svi_decode=PER_CHUNK, continue_anchor=REENCODED, end_lock=IN_SEQUENCE, end_lock_experts=BOTH,
              resume_from_chunk=0, save_latent=""):
-    """The frames of the video of `duration` on `clock`: `continue_from` (a latent tensor) is the clip
-    it continues, else it starts from `start_image`; with `end_image` it ends on that image.
+    """(the frames, their count, the chunk plan as text: libs/chunking.format_plan) of the video of
+    `duration` on `clock`: `continue_from` (a latent tensor) is the clip it continues, else it starts
+    from `start_image`; with `end_image` it ends on that image.
     `continue_motion` n: the motion a chained chunk carries, svi_pro n latents after the anchor,
     standard the 4(n - 1) + 1 frames n latents decode to (1: the official value of both). split_step
     -1: the official boundary, SVI 2.0 Pro's for svi_pro, I2V A14B's for standard. The keywords are the
@@ -193,10 +194,12 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
     if not 0 <= resume_from_chunk < len(chunks):
         raise ValueError(f"resume_from_chunk must be 0 to {len(chunks) - 1} (the plan has {len(chunks)} chunks); "
                          f"found {resume_from_chunk}.")
-    logging.info("%s %s, %s: chunks %s at frames %s -> %d frames (%.3f s on the clock), overlap %d, %s", log_prefix,
-                 conditioning, "from start_image" if given is None else "after the given {} frames".format(produced),
-                 " + ".join(str(chunk.length) for chunk in chunks), ", ".join(str(chunk.start) for chunk in chunks),
-                 total, duration, overlap, "last_chunk " + last_chunk if end_image is None else "ending on end_image")
+    plan_text = format_plan([chunk.length for chunk in chunks], chunks[-1].start + chunks[-1].length, total, conditioning,
+                            "from start_image" if given is None else "after the given {} frames".format(produced),
+                            "overlap {}".format(overlap),
+                            "last_chunk " + last_chunk if end_image is None else "ending on end_image")
+    logging.info("%s chunk plan: %s; chunks at frames %s, %.3f s on the clock", log_prefix, plan_text,
+                 ", ".join(str(chunk.start) for chunk in chunks), duration)
 
     high, low, sigmas, sampler = experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise,
                                          sigmas_override, log_prefix)
@@ -205,12 +208,14 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
                                log_prefix)
     if conditioning == SVI_PRO:
         kernel = BICUBIC_AA if resize_kernel == OFFICIAL else resize_kernel
-        return _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap,
-                              motion_latents, start_image, given, end_image, color_anchor_strength, kernel, svi_decode,
-                              continue_anchor, end_lock, end_lock_experts, resume_from_chunk, prefix, save_latent)
-    kernel = BICUBIC if resize_kernel == OFFICIAL else resize_kernel
-    return _standard_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap, start_image,
-                           given, end_image, color_anchor_strength, kernel)
+        images = _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap,
+                                motion_latents, start_image, given, end_image, color_anchor_strength, kernel, svi_decode,
+                                continue_anchor, end_lock, end_lock_experts, resume_from_chunk, prefix, save_latent)
+    else:
+        kernel = BICUBIC if resize_kernel == OFFICIAL else resize_kernel
+        images = _standard_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap,
+                                 start_image, given, end_image, color_anchor_strength, kernel)
+    return images, int(images.shape[0]), plan_text
 
 
 def _sample(high, low, split, sigmas, sampler, cfg, cfg_low, carry, seed, seed_mode, log_prefix, index, chunks, kind,

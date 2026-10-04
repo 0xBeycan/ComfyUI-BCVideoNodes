@@ -23,11 +23,13 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
   73-frame buffer encoded, motion_frames); the first chunk's, with start_from_ref, the reference
   image as the official --start_from_ref places it: its last 6 of the 73 motion frames, grey
   before (core pads one image with grey, 1 frame of 73);
-- a start image (an I2V trunk) is the first chunk's I2V concat as the Wan image conditioning
-  builds it (pipelines/wan_conditioning.image_to_video: core FLF's, its mask on the pixel rows);
-- speaker masks and an inject scale become the audio gate the S2V patches apply
-  (models/wan_s2v/patches.py), set as a model cond on the positive and the negative alike, so the
-  two differ only in their audio, as in core;
+- the one image (`ref_image`) takes the role the trunk gives it: on a 36-channel trunk (an I2V trunk
+  with the S2V module, or IS2V) the first frame, the first chunk's I2V concat as the Wan image
+  conditioning builds it (pipelines/wan_conditioning.image_to_video: core FLF's, its mask on the pixel
+  rows); on a 16-channel trunk the reference latent (and with start_from_ref the first chunk's motion);
+- the inject scale becomes the audio gate the S2V patches apply (models/wan_s2v/patches.py), set as a
+  model cond on the positive and the negative alike, so the two differ only in their audio, as in
+  core;
 - Bernini's context latents (a redub's source video), made by core's BerniniConditioning at the
   plan's length (`bernini_context`, the source and reference videos holding their last frame past
   their end), are cut to each chunk's latents when they are as long as the plan, kept whole
@@ -35,7 +37,7 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
   model's.
 
 Once per clip (`prepare`, and `bernini_context` with a BCV_BERNINI): the audio buckets of the whole
-plan, the reference latent, the first chunk's motion, the gate of every latent. Per chunk
+plan, the reference latent or the start image, the first chunk's motion, the gate of every latent. Per chunk
 (`chunk_conditioning`): the conditioning of one plan chunk. The S2V chunk loop runs these; it and
 CoInteract's share the official continuation (motion_frames, decode_chunk) and the pose window
 (pose_window).
@@ -47,7 +49,7 @@ from dataclasses import dataclass
 
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, pad_to, resample, s2v_copy
-from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, latent_frames, pose_slice
+from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, pose_slice
 from ..libs.config_widgets import number, widget
 from ..libs.resize import BICUBIC, BILINEAR_AA, CORE_BILINEAR
 from ..libs.video import LAST_FRAME, hold_last, requantized
@@ -79,8 +81,8 @@ START_FROM_REF_FRAMES = 6
 AUDIO_PREFIX_SHIFT = 3
 # the resize kernel of each S2V image (libs/resize.resized), by the resize_kernel switch: official (the
 # reference, the start_from_ref image and the pose frames as the official S2V resizes them, torchvision's
-# antialiased bilinear; an I2V trunk's start image as the official Wan I2V, plain bicubic) or core's
-# bilinear for every one (core_bilinear, the pod's experiment)
+# antialiased bilinear; ref_image on an I2V trunk, its start image, as the official Wan I2V, plain bicubic)
+# or core's bilinear for every one (core_bilinear, the pod's experiment)
 REFERENCE, POSE, START_IMAGE = "reference", "pose", "start_image"
 RESIZE_KERNELS = {OFFICIAL: {REFERENCE: BILINEAR_AA, POSE: BILINEAR_AA, START_IMAGE: BICUBIC},
                   CORE_BILINEAR: {REFERENCE: CORE_BILINEAR, POSE: CORE_BILINEAR, START_IMAGE: CORE_BILINEAR}}
@@ -89,6 +91,9 @@ BLACK = "black"
 # (speech2video.py:354-359 and CoInteract's process_pose_cond pad with -1), or its last frame held (the
 # pod's experiment). Node-local: libs/video.TAIL_PADDING is the Animate samplers'.
 POSE_TAILS = (BLACK, LAST_FRAME)
+# the input channels of an I2V trunk's patch embedding (the video latent and its image concat): an I2V trunk
+# with the S2V module, or IS2V; a T2V or Bernini-R trunk, or S2V-14B, takes 16
+I2V_CHANNELS = 36
 # BerniniConditioning's in-context latents in a conditioning (comfy_extras/nodes_bernini.py)
 CONTEXT_LATENTS = "context_latents"
 # the videos of a BCV_BERNINI, their last frame held up to the plan's frames before core's node cuts them to it
@@ -100,26 +105,25 @@ class S2VConditioningConfig:
     """The S2V conditioning widgets of the S2V sampler."""
     audio_offset_frames: int = number(0, -32, 32, 1, "Frame d is driven by the audio of frame d + this (at the clock's audio_map_fps): above 0 the mouth moves earlier, below 0 later. Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio. 0: frame d is driven by bucket d, each latent's audio ending at the last of its 4 frames; the official S2V code plays the audio 3 frames early (+3: its windows start at its chunks' first frame, and its first chunk's first 3 frames are dropped). Set it from a SyncNet measurement.")
     inject_scale: float = number(1.0, 0.0, 10.0, 0.01, "Scales the audio injection (every audio injector's residual) on the positive and the negative alike. 1.0: core.")
-    crossfade_frames: int = number(4, 0, 64, 1, "With two speaker masks: frames over which a speaker's mask fades in and out at a change of speaker. 0: hard switches.")
-    start_from_ref: bool = widget(False, "The first chunk continues from ref_image, as the official --start_from_ref: the image fills the last 6 of the 73 motion frames (the rest grey). Off: the first chunk has no motion frames (the official default), and ref_image is the identity reference only.")
+    start_from_ref: bool = widget(False, "A 16-channel trunk (S2V-14B, T2V or Bernini-R with the module): the first chunk continues from ref_image, as the official --start_from_ref: the image fills the last 6 of the 73 motion frames (the rest grey). Off: the first chunk has no motion frames (the official default), and ref_image is the identity reference only. A 36-channel trunk (I2V with the module, IS2V) already starts the video on ref_image: leave it off.")
 
 
 # --- the inputs ------------------------------------------------------------------------------------
 
-def speech_audio(speech=None, audio=None):
-    """(the speech's AUDIO, its timed lines or None) from a BCV_SPEECH or a plain AUDIO, exactly one."""
-    if (speech is None) == (audio is None):
-        raise ValueError("Connect the speech once: speech (a BCV_SPEECH, with its lines' timing) or audio (a plain AUDIO).")
-    audio, lines = (speech["audio"], speech["lines"]) if speech is not None else (audio, None)
-    check_audio(audio, "the speech audio")
-    return audio, lines
+def speech_audio(speech):
+    """(the AUDIO, the timed lines) of a BCV_SPEECH, its audio checked."""
+    check_audio(speech["audio"], "the speech audio")
+    return speech["audio"], speech["lines"]
 
 
-def speaker_masks(speaker_mask_1=None, speaker_mask_2=None):
-    """The speaker masks given, in order: none, the first, or both."""
-    if speaker_mask_1 is None and speaker_mask_2 is not None:
-        raise ValueError("speaker_mask_2 is connected without speaker_mask_1: connect the first speaker's mask first.")
-    return [mask for mask in (speaker_mask_1, speaker_mask_2) if mask is not None]
+def trunk_channels(*models):
+    """The input channels of the trunk the S2V `models` share (None ones left out): I2V_CHANNELS for an
+    I2V trunk with the S2V module or IS2V, 16 for S2V-14B or a T2V or Bernini-R trunk with the module."""
+    channels = {model.model.model_config.unet_config.get("in_dim", 16) for model in models if model is not None}
+    if len(channels) > 1:
+        raise ValueError(f"model and model_low are different trunks ({' and '.join(map(str, sorted(channels)))} input "
+                         "channels): load the high and the low expert of one trunk.")
+    return channels.pop()
 
 
 # --- the audio -------------------------------------------------------------------------------------
@@ -202,7 +206,7 @@ def audio_buckets(audio_encoder, audio, clock, mapping, offset_frames, buckets, 
     return bucketed[:buckets].permute(1, 2, 0).unsqueeze(0).to(comfy.model_management.intermediate_device())
 
 
-# --- the speaker gate ------------------------------------------------------------------------------
+# --- the audio gate --------------------------------------------------------------------------------
 
 def token_grid(width, height):
     """The token grid of a width x height video: its latent (height // 8, width // 8) in 2 x 2
@@ -210,93 +214,14 @@ def token_grid(width, height):
     return -(-(height // 8) // 2), -(-(width // 8) // 2)
 
 
-def _spatial(mask, width, height):
-    """A MASK (one frame, or one per displayed frame) as the fraction of each token it covers:
-    [frames, token rows, token columns]. Resized to the video as core resizes the images
-    (center-cropped), then averaged over each token's area."""
-    import comfy.utils
+def audio_gate(plan, width, height, scale):
+    """The audio gate of every latent of the plan, [1, latents, token rows, token columns]: `scale` (the
+    inject scale) on every token, or None at 1 (core: every token at scale 1)."""
     import torch
 
-    frames = mask if mask.dim() == 3 else mask.unsqueeze(0)
-    frames = comfy.utils.common_upscale(requantized(frames).float().unsqueeze(1), width, height, "area", "center")
-    return torch.nn.functional.interpolate(frames, size=token_grid(width, height), mode="area").squeeze(1)
-
-
-def _per_latent(per_frame, latents):
-    """Per-frame values [frames, ...] as each latent's maximum over the frames it decodes to
-    (libs/av_timing.latent_frames: frame 0 for latent 0, 4g-3..4g for latent g); a frame past the
-    end takes the last one's value."""
-    import torch
-
-    last = per_frame.shape[0] - 1
-    rows = []
-    for g in range(latents):
-        frames = [min(f, last) for f in latent_frames(g)]
-        rows.append(frames + frames[-1:] * (4 - len(frames)))
-    return per_frame[torch.tensor(rows)].amax(dim=1)
-
-
-def speaker_weights(lines, speakers, total_frames, fps, offset_frames, crossfade_frames):
-    """How much each speaker's mask lets the audio in, per displayed frame: [speakers, frames]. The
-    frame shows the audio at (d + offset) / fps; a speaker's mask is open while one of their lines
-    plays there and while no line does (the silence is everyone's), closed while another speaker's
-    line plays. Over `crossfade_frames` frames it opens and closes linearly, inside the open run
-    (not at the clip's start and end)."""
-    import torch
-
-    def speaking(d):
-        t = (d + offset_frames) / fps
-        return next((line["speaker"] for line in lines if line["start_s"] <= t < line["end_s"]), None)
-
-    who = [speaking(d) for d in range(total_frames)]
-    weights = torch.zeros(len(speakers), total_frames)
-    for s, speaker in enumerate(speakers):
-        open_ = [w is None or w == speaker for w in who]
-        d = 0
-        while d < total_frames:
-            if not open_[d]:
-                d += 1
-                continue
-            end = d
-            while end < total_frames and open_[end]:
-                end += 1
-            for f in range(d, end):
-                weight = 1.0
-                if crossfade_frames > 0:
-                    if d > 0:
-                        weight = min(weight, (f - d + 1) / crossfade_frames)
-                    if end < total_frames:
-                        weight = min(weight, (end - f) / crossfade_frames)
-                weights[s, f] = weight
-            d = end
-    return weights
-
-
-def speaker_gate(masks, lines, plan, width, height, offset_frames, crossfade_frames, scale):
-    """The audio gate of every latent of the plan, [1, latents, token rows, token columns]: each
-    speaker mask's token coverage times its speaker's weight, the largest over the speakers, times
-    `scale`; per latent the frames it decodes to. One mask: open all the time (one speaker); two:
-    by the speech's lines, its speakers in the order they first speak, frame d at the speech's time
-    (d + offset) / audio_map_fps (in both mappings). None without masks at scale 1 (core: every
-    token, scale 1)."""
-    import torch
-
-    latents = plan["total_latents"]
-    if not masks:
-        return None if scale == 1.0 else torch.full((1, latents, *token_grid(width, height)), float(scale))
-    if len(masks) == 1:
-        return (_per_latent(_spatial(masks[0], width, height), latents) * scale).unsqueeze(0)
-    speakers = list(dict.fromkeys(line["speaker"] for line in lines or ()))
-    if lines is None or len(speakers) != 2:
-        raise ValueError("Two speaker masks need the speech of two speakers (a BCV_SPEECH whose lines name two speakers; "
-                         f"found {', '.join(map(repr, speakers)) or 'no lines'}). Connect speech, or one mask.")
-    log.info(f"S2V speaker masks: speaker_mask_1 is {speakers[0]!r}, speaker_mask_2 is {speakers[1]!r} (the order they first speak)")
-    weights = speaker_weights(lines, speakers, plan["total_frames"], plan["clock"]["audio_map_fps"], offset_frames, crossfade_frames)
-    gate = None
-    for mask, weight in zip(masks, weights):
-        spatial = _per_latent(_spatial(mask, width, height), latents) * _per_latent(weight, latents)[:, None, None]
-        gate = spatial if gate is None else torch.maximum(gate, spatial)
-    return (gate * scale).unsqueeze(0)
+    if scale == 1.0:
+        return None
+    return torch.full((1, plan["total_latents"], *token_grid(width, height)), float(scale))
 
 
 # --- the clip and its chunks -----------------------------------------------------------------------
@@ -359,48 +284,52 @@ def _extension_note(name, video, frames, how):
         log.info(f"S2V: the {name}'s {video.shape[0]} frames are extended to the plan's {frames} ({how})")
 
 
-def prepare(plan, config, audio_encoder, audio, lines, vae, width, height, ref_image=None, start_image=None,
-            control_video=None, masks=(), *, mapping=EXACT, audio_prefix=True, padded_encode=False, pose_tail=BLACK,
-            resize_kernel=OFFICIAL):
+def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, ref_image=None, pose_video=None, *,
+            mapping=EXACT, audio_prefix=True, padded_encode=False, pose_tail=BLACK, resize_kernel=OFFICIAL):
     """What every chunk of the clip reads, made once: {plan, width, height, buckets (the audio
     embedding of the whole plan, on the plan's clock; with the official audio history front-padded
     with AUDIO_PREFIX_SHIFT copies of bucket 0, so chunk r's window is its bucket_start onwards),
     audio_prefix, reference (the reference latent or None), start_reference (the fitted reference
     image the motion buffer starts with under start_from_ref, or None), kernels (the resize kernel of
-    each image, RESIZE_KERNELS), motion (the first chunk's
-    motion latent or None), start_image, control_video, pose_tail, gate (the audio gate of every
-    latent or None)}. `config` is an S2VConditioningConfig, `audio` the speech's AUDIO, `lines` its
-    timed lines or None, `masks` the speaker masks given. The A/B switches (pod harness arms, at
-    their official defaults): `mapping` (MAPPINGS), `audio_prefix` False (core's audio windows; the
-    model's patch off with it, s2v_long_video), `padded_encode` (audio_buckets), `pose_tail`
-    LAST_FRAME, `resize_kernel` (RESIZE_KERNELS: the clip's kernels, each image's)."""
+    each image, RESIZE_KERNELS), motion (the first chunk's motion latent or None), start_image (the
+    first chunk's I2V concat image or None), pose_video, pose_tail, gate (the audio gate of every
+    latent or None)}. `config` is an S2VConditioningConfig, `audio` the speech's AUDIO. `ref_image`
+    takes the role the trunk's input `channels` (trunk_channels) give it: on an I2V trunk
+    (I2V_CHANNELS) its first frame is the start image; on a 16-channel trunk the identity reference,
+    and with start_from_ref the first chunk's motion. The A/B switches (pod harness arms, at their
+    official defaults): `mapping` (MAPPINGS), `audio_prefix` False (core's audio windows; the model's
+    patch off with it, s2v_long_video), `padded_encode` (audio_buckets), `pose_tail` LAST_FRAME,
+    `resize_kernel` (RESIZE_KERNELS: the clip's kernels, each image's)."""
     import torch
 
+    i2v = channels == I2V_CHANNELS
+    if config.start_from_ref and i2v:
+        raise ValueError("start_from_ref starts a 16-channel trunk's first chunk from ref_image; this I2V trunk (36 channels) "
+                         "already starts the video on ref_image: turn start_from_ref off.")
     if config.start_from_ref and ref_image is None:
         raise ValueError("start_from_ref continues the first chunk from ref_image: connect ref_image, or turn start_from_ref off.")
     pose_tail = checked_pose_tail(pose_tail)
     if resize_kernel not in RESIZE_KERNELS:
         raise ValueError(f"resize_kernel must be one of {', '.join(RESIZE_KERNELS)}, got {resize_kernel!r}.")
     kernels = RESIZE_KERNELS[resize_kernel]
-    _extension_note("pose video", control_video, plan["total_frames"],
+    _extension_note("pose video", pose_video, plan["total_frames"],
                     "black frames past its end" if pose_tail == BLACK else "its last frame held")
     shift = AUDIO_PREFIX_SHIFT if audio_prefix else 0
     buckets = audio_buckets(audio_encoder, audio, plan["clock"], mapping, config.audio_offset_frames,
                             plan["total_buckets"] - shift, padded_encode=padded_encode)
     if shift:
         buckets = torch.cat([buckets[..., :1].expand(*buckets.shape[:-1], shift), buckets], dim=-1)
-    reference = None if ref_image is None else _fitted(ref_image[:1, :, :, :3], width, height, kernels[REFERENCE])
+    reference = None if ref_image is None or i2v else _fitted(ref_image[:1, :, :, :3], width, height, kernels[REFERENCE])
     start_reference = reference if config.start_from_ref else None
     return {"plan": plan, "width": width, "height": height, "buckets": buckets, "audio_prefix": audio_prefix,
             "kernels": kernels,
             "reference": None if reference is None else vae.encode(reference),
             "start_reference": start_reference,
             "motion": None if start_reference is None else vae.encode(motion_frames(None, width, height, start_reference)),
-            "start_image": start_image,
-            "control_video": control_video,
+            "start_image": ref_image[:1] if i2v and ref_image is not None else None,
+            "pose_video": pose_video,
             "pose_tail": pose_tail,
-            "gate": speaker_gate(list(masks), lines, plan, width, height, config.audio_offset_frames, config.crossfade_frames,
-                                 config.inject_scale)}
+            "gate": audio_gate(plan, width, height, config.inject_scale)}
 
 
 def bernini_context(positive, negative, vae, bernini, width, height, frames):
@@ -479,10 +408,10 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
     if motion is not None:
         values["reference_motion"] = motion
     latent = torch.zeros([1, 16, latents, height, width], device=comfy.model_management.intermediate_device())
-    if clip["control_video"] is None:
+    if clip["pose_video"] is None:
         values["control_video"] = comfy.latent_formats.Wan21().process_out(torch.zeros_like(latent))
     else:
-        frames = pose_window(clip["control_video"], *pose_slice(start, latents), clip["width"], clip["height"], clip["pose_tail"],
+        frames = pose_window(clip["pose_video"], *pose_slice(start, latents), clip["width"], clip["height"], clip["pose_tail"],
                              clip["kernels"][POSE])
         values["control_video"] = vae.encode(frames).to(latent)
     positive = node_helpers.conditioning_set_values(positive, values)

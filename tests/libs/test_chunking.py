@@ -126,8 +126,12 @@ def test_next_chunk_length_returns_zero_when_done():
 
 def test_format_plan():
     plan = plan_chunks(360, 81, 1)
-    text = format_plan(plan, produced_frames(plan, 1), 360, 360, 1)
+    text = format_plan(plan, produced_frames(plan, 1), 360, "pose 360", "overlap 1")
     assert text == "81 + 81 + 81 + 81 + 41 -> 361 produced -> 360 frames (pose 360, overlap 1)"
+    # the S2V samplers' plans, in latents; no notes, no brackets
+    assert format_plan([20, 20, 6], 181, 181, "last_chunk fit", unit="latents") == \
+        "20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)"
+    assert format_plan([17], 17, 16) == "17 -> 17 produced -> 16 frames"
 
 
 @pytest.mark.parametrize("policy, plan", [("fit", [81, 81, 81, 13]), ("full", [81, 81, 81, 81])])

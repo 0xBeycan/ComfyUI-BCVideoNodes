@@ -18,13 +18,13 @@ from av_fakes import av  # noqa: E402
 from cointeract_fakes import checkpoint, ci, has_moe, s2v_model, stubs  # noqa: E402,F401
 from names import nodes, spec  # noqa: E402
 from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, s2v, tiny_s2v  # noqa: E402,F401
-from wan_fakes import core  # noqa: E402,F401
+from wan_fakes import core, wan  # noqa: E402,F401
 
 SIZE = 64
 CONFIG = ["lora_strength", "routing_sigma", "product_scale", "chunk_latents", "audio_offset_frames"]
-SAMPLER = ["model", "positive", "negative", "vae", "audio_encoder", "clock", "person_image", "width", "height", "shift",
-           "sampler_name", "scheduler", "steps", "denoise", "cfg", "seed", "seed_mode", "last_chunk"]
-SAMPLER_OPTIONAL = ["product_image", "speech", "audio", "pose_video", "config", "sigmas_override"]
+SAMPLER = ["model", "positive", "negative", "vae", "audio_encoder", "clock", "speech", "person_image", "width", "height",
+           "shift", "sampler_name", "scheduler", "steps", "denoise", "cfg", "seed", "seed_mode", "last_chunk"]
+SAMPLER_OPTIONAL = ["product_image", "pose_video", "config", "sigmas_override"]
 
 
 def clock():
@@ -34,6 +34,12 @@ def clock():
 def speech(seconds=1.0):
     torch.manual_seed(0)
     return {"waveform": torch.rand(1, 2, round(seconds * 48000)) - 0.5, "sample_rate": 48000}
+
+
+def talk(seconds=1.0):
+    """A BCV_SPEECH of one line over all of it."""
+    return {"audio": speech(seconds), "lines": [{"line_id": 0, "speaker": "A", "lang": "en", "text": "", "start_s": 0.0,
+                                                 "end_s": seconds}]}
 
 
 def cond(tag=0.0):
@@ -60,17 +66,21 @@ def test_the_config_node_shows_every_setting_at_its_official_default():
 def test_the_sampler_node_surface():
     required = spec("BCVCoInteractLongVideoSampler")["required"]
     assert list(required) == SAMPLER and list(spec("BCVCoInteractLongVideoSampler")["optional"]) == SAMPLER_OPTIONAL
-    assert defaults("BCVCoInteractLongVideoSampler", SAMPLER[7:]) == {
+    assert defaults("BCVCoInteractLongVideoSampler", SAMPLER[8:]) == {
         "width": 720, "height": 1280, "shift": 7.0, "sampler_name": "euler", "scheduler": "simple", "steps": 40, "denoise": 1.0,
         "cfg": 7.0, "seed": 0, "seed_mode": "increment", "last_chunk": "full"}
     assert required["last_chunk"][0] == ["fit", "full", "min29"]
     assert spec("BCVCoInteractLongVideoSampler")["optional"]["config"][0] == "BCV_COINTERACT_CONFIG"
+    assert required["speech"][0] == "BCV_SPEECH"  # one audio input: the speech
+    cls = ci.BCVCoInteractLongVideoSampler
+    assert cls.RETURN_NAMES == ("images", "frame_count", "chunk_plan") and cls.RETURN_TYPES == ("IMAGE", "INT", "STRING")
+    assert cls.HEAVY_OUTPUTS == ("images",)
     # the pod harness's switches (hidden PROMPT / UNIQUE_ID): read from the node's own entry, its switches only
     assert spec("BCVCoInteractLongVideoSampler")["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
     prompt = {"4": {"class_type": "BCVCoInteractLongVideoSampler", "inputs": {"bcv_ab": {"mapping": "exact"}}}}
     with pytest.raises(ValueError, match="Unknown A/B switch 'mapping'.*audio_window_stride.*framepack_rope.*timestep_layout"):
-        ci.BCVCoInteractLongVideoSampler().generate(None, cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0, "euler",
-                                                    "simple", 40, 1.0, 7.0, 0, "increment", "full", audio=speech(),
+        ci.BCVCoInteractLongVideoSampler().generate(None, cond(), cond(), None, None, clock(), talk(), None, SIZE, SIZE, 7.0,
+                                                    "euler", "simple", 40, 1.0, 7.0, 0, "increment", "full",
                                                     prompt_graph=prompt, unique_id="4")
 
 
@@ -140,12 +150,13 @@ def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monke
     pose = torch.rand(30, SIZE, SIZE, 3, generator=generator) if variant == "pose" else None
     audio = speech()
     sampling = (7.0, "euler", "simple", 4, 1.0, 7.0, 3, "increment")
+    outputs = []
 
     def sampler(vae, encoder):
-        (images,) = ci.BCVCoInteractLongVideoSampler().generate(
-            s2v_model, cond(1.0), cond(), vae, encoder, clock(), person, SIZE, SIZE, *sampling, "full", product_image=product,
-            audio=audio, pose_video=pose, config=config)
-        return images
+        outputs.append(ci.BCVCoInteractLongVideoSampler().generate(
+            s2v_model, cond(1.0), cond(), vae, encoder, clock(), {"audio": audio, "lines": []}, person, SIZE, SIZE, *sampling,
+            "full", product_image=product, pose_video=pose, config=config))
+        return outputs[-1][0]
 
     def removed_chain(vae, encoder):
         # the checkpoint: the variant's file from its folder, at lora_strength and routing_sigma
@@ -178,6 +189,12 @@ def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monke
         assert same(called, expected), name
     sampled = [called for name, called in new[1] if name == "SamplerCustom"]
     assert len(sampled) == -(-av.frames_to_cover(1.0, clock()) // (4 * settings.chunk_latents))
+    # frame_count: the frames that cover the speech (1 s saved at 30 fps: 26 at 25); chunk_plan: the chunks in latents,
+    # the frames they keep (4 x latents)
+    (_, frame_count, chunk_plan), = outputs
+    assert frame_count == 26 == new[0].shape[0]
+    assert chunk_plan == {20: "20 latents -> 80 produced -> 26 frames (last_chunk full)",
+                          2: "2 + 2 + 2 + 2 latents -> 32 produced -> 26 frames (last_chunk full)"}[settings.chunk_latents]
 
 
 def stopped_at_the_checkpoint(monkeypatch, **inputs):
@@ -190,8 +207,8 @@ def stopped_at_the_checkpoint(monkeypatch, **inputs):
 
     monkeypatch.setattr(ci, "patched_model", patched)
     with pytest.raises(StopIteration):
-        ci.BCVCoInteractLongVideoSampler().generate(None, cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0, "euler",
-                                                    "simple", 40, 1.0, 7.0, 0, "increment", "full", audio=speech(), **inputs)
+        ci.BCVCoInteractLongVideoSampler().generate(None, cond(), cond(), None, None, clock(), talk(), None, SIZE, SIZE, 7.0,
+                                                    "euler", "simple", 40, 1.0, 7.0, 0, "increment", "full", **inputs)
     return seen[0]
 
 
@@ -216,11 +233,11 @@ def test_the_node_s_experiments_are_its_bcv_ab_switches(stubs, s2v_model, tmp_pa
     monkeypatch.setattr(ci, "checkpoint_path", lambda variant: path)
     encoder = TimeEncoder(feature_rate=25)
 
-    def generate(switches, config=CUSTOM, audio=speech(1.0)):
+    def generate(switches, config=CUSTOM):
         prompt = {"5": {"class_type": "BCVCoInteractLongVideoSampler", "inputs": {nodes.AB_KEY: switches}}}
         return ci.BCVCoInteractLongVideoSampler().generate(
-            s2v_model, cond(), cond(), FrameVAE(), encoder, clock(), torch.rand(1, SIZE, SIZE, 3), SIZE, SIZE, 7.0, "euler",
-            "simple", 4, 1.0, 7.0, 0, "increment", "full", audio=audio, config=config, prompt_graph=prompt, unique_id="5")
+            s2v_model, cond(), cond(), FrameVAE(), encoder, clock(), talk(1.0), torch.rand(1, SIZE, SIZE, 3), SIZE, SIZE, 7.0,
+            "euler", "simple", 4, 1.0, 7.0, 0, "increment", "full", config=config, prompt_graph=prompt, unique_id="5")
 
     generate({"audio_window_stride": "chunk", "audio_prefix": False, "padded_encode": True})
     windows = [call["positive"][0][1]["audio_embed"][0, 0, 0].round().long().tolist() for call in stubs.of("SamplerCustom")]
@@ -230,3 +247,23 @@ def test_the_node_s_experiments_are_its_bcv_ab_switches(stubs, s2v_model, tmp_pa
     with pytest.raises(ValueError, match="Unknown A/B switch 'stride'.*audio_window_stride"):
         generate({"stride": 8})
 
+
+
+def test_unlinked_frames_are_dropped_at_return(stubs, s2v_model, tmp_path, monkeypatch):
+    """frame_count and chunk_plan linked, images not (the link stamp lists none): the same run, the frames
+    come back empty at return."""
+    from safetensors.torch import save_file
+
+    path = str(tmp_path / "standard.safetensors")
+    save_file(checkpoint(tiny_s2v()), path)
+    monkeypatch.setattr(ci, "checkpoint_path", lambda variant: path)
+
+    def generate(**hidden):
+        person = torch.rand(1, SIZE, SIZE, 3, generator=torch.Generator().manual_seed(1))
+        return ci.BCVCoInteractLongVideoSampler().generate(
+            s2v_model, cond(), cond(), FrameVAE(), TimeEncoder(feature_rate=25), clock(), talk(1.0), person, SIZE, SIZE, 7.0,
+            "euler", "simple", 4, 1.0, 7.0, 0, "increment", "full", config=CUSTOM, **hidden)
+
+    images, *rest = generate()
+    dropped, *kept = generate(prompt_graph={"5": {"inputs": {wan.STAMP: ""}}}, unique_id="5")
+    assert kept == rest and dropped.shape == (0, *images.shape[1:]) and dropped.dtype == images.dtype

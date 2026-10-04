@@ -19,7 +19,7 @@ import math
 
 from ..libs import log
 from ..libs.av_timing import av_plan, frames_to_cover, latent_count
-from ..libs.chunking import FIT, FULL, LAST_CHUNK, MIN_LAST_CHUNK, MIN29
+from ..libs.chunking import FIT, FULL, LAST_CHUNK, MIN_LAST_CHUNK, MIN29, format_plan
 
 # last_chunk min29: the last chunk at least the latents of 29 frames (8)
 MIN_LAST_LATENTS = latent_count(MIN_LAST_CHUNK)
@@ -56,19 +56,16 @@ def last_chunk_latents(remaining, max_chunk_latents, last_chunk):
 
 
 def plan_segments(audio, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk=FIT):
-    """The AV plan (libs/av_types.AvPlan) of the speech `audio` (an AUDIO) with its timed `lines`
-    (None: a plain AUDIO, no pauses known) on `clock`: chunks of at most `max_chunk_latents`
-    latents, a seam moved down to `min_chunk_latents` to reach a pause, the chunks covering the
-    speech's latents (speech_latents), the last one as `last_chunk` says."""
+    """The AV plan (libs/av_types.AvPlan) of the speech `audio` (an AUDIO) with its timed `lines` on
+    `clock`: chunks of at most `max_chunk_latents` latents, a seam moved down to `min_chunk_latents`
+    to reach a pause, the chunks covering the speech's latents (speech_latents), the last one as
+    `last_chunk` says."""
     if not 1 <= min_chunk_latents <= max_chunk_latents:
         raise ValueError(f"min_chunk_latents ({min_chunk_latents}) must be at least 1 and at most max_chunk_latents "
                          f"({max_chunk_latents}).")
     total = speech_latents(audio, clock)
     fps = clock["audio_map_fps"]
-    if lines is None:
-        log.info(f"S2V plan: a plain audio has no line timing, so the seams are not moved into pauses: every chunk runs "
-                 f"{max_chunk_latents} latents (connect speech to place them)")
-    lines = sorted(lines or (), key=lambda line: line["start_s"])
+    lines = sorted(lines, key=lambda line: line["start_s"])
     counts, start = [], 0
     while total - start > max_chunk_latents:
         for latents in range(max_chunk_latents, min_chunk_latents - 1, -1):
@@ -90,3 +87,11 @@ def plan_segments(audio, lines, clock, max_chunk_latents, min_chunk_latents, las
         ", ".join(f"{(4 * chunk['start_latent'] - 3) / fps:.2f} s" for chunk in plan["chunks"][1:]) or "none",
         f"; last_chunk {last_chunk}: {beyond} latents past the speech's {total}, sampled and cut" if beyond else ""))
     return plan
+
+
+def plan_text(plan, frames, last_chunk):
+    """The S2V sampler's chunk_plan: the plan's chunks in latents, the frames they decode to, the
+    clip's `frames` (the speech's latents' frames: what the sampler outputs) and `last_chunk`
+    (libs/chunking.format_plan)."""
+    return format_plan([chunk["latent_count"] for chunk in plan["chunks"]], plan["total_frames"], frames,
+                       f"last_chunk {last_chunk}", unit="latents")

@@ -7,8 +7,7 @@ DIFFUSION_MODEL wrapper on a clone, never a change to core's classes.
 - The audio gate: core's AudioInjector_WAN.forward adds every injector's residual to every token at
   its `scale`, which core never passes (comfy/ldm/wan/model.py:1203, called at :1443). The gate a
   conditioning sets as the model cond GATE ([batch, latents, token rows, token columns]: the
-  speaker masks times the inject scale) is handed to core's own forward as that `scale`, one
-  value per token, so the residual is added gated: x + residual * gate. The DIFFUSION_MODEL
+  inject scale) is handed to core's own forward as that `scale`, one value per token, so the residual is added gated: x + residual * gate. The DIFFUSION_MODEL
   wrapper takes the gate off the model call and hands it, with the model, to the injector's
   object patch for the duration of the call (a per-thread slot: one model call per thread).
 - The FramePack RoPE fix: core's FramePackMotioner puts the 4 compressed 4x motion tokens at
