@@ -228,7 +228,6 @@ class TimelineEditor {
 		this.tokens = { asked: null, timer: null, text: "", over: false, title: "" };
 		this.textTimer = null;
 		this.frame = null; // the requested repaint
-		this.painted = ""; // what the last paint showed
 		this.view = new SpeechView(new Player(node), { onPlayhead: () => this.draw(), onChange: () => this.draw() });
 		this.build();
 	}
@@ -391,9 +390,7 @@ class TimelineEditor {
 	// Writes the blocks into the widget.
 	commit() {
 		const timeline = widget(this.node, "timeline");
-		const blocks = this.blocks.length ? this.blocks : [{ end: this.total(), text: "" }];
-		this.blocks = blocks;
-		this.value = serializeTimeline(blocks);
+		this.value = serializeTimeline(this.editable());
 		if (timeline) {
 			timeline.value = this.value;
 			timeline.callback?.(this.value);
@@ -890,7 +887,8 @@ class TimelineEditor {
 		// where the pointer is
 		if (this.hoverX != null && this.hoverX >= PAD && this.hoverX <= PAD + w) {
 			const t = this.t(this.hoverX);
-			const label = `${t.toFixed(2)} s · frame ${Math.max(0, Math.round(t * this.frameRate()))}`;
+			// the generated frame on screen at t
+			const label = `${t.toFixed(2)} s · frame ${Math.max(0, Math.floor(t * this.frameRate() + 1e-6))}`;
 			ctx.font = "bold 10px sans-serif";
 			ctx.textAlign = "right";
 			const lw = ctx.measureText(label).width + 8;
