@@ -343,10 +343,11 @@ class TimelineEditor {
 		return [Math.ceil(start * r - 0.05), Math.max(Math.ceil(start * r - 0.05), Math.ceil(end * r - 0.05) - 1)];
 	}
 
-	// The text the node encodes: the global prompt, then each kept block's text after a space.
+	// The text the node encodes: the global prompt, then each kept block's text (trimmed, as the node
+	// reads it) after a space.
 	prompt() {
 		const total = this.total();
-		const parts = this.spans().filter((s) => s.start < total && s.text).map((s) => ` ${s.text}`);
+		const parts = this.spans().filter((s) => s.start < total && s.text.trim()).map((s) => ` ${s.text.trim()}`);
 		return String(widget(this.node, "global_prompt")?.value ?? "") + parts.join("");
 	}
 
@@ -917,12 +918,13 @@ class TimelineEditor {
 			const w = x1 - x0;
 			if (w <= 0) return;
 			const past = s.start >= total;
-			const color = s.text ? BLOCK_COLORS[i % BLOCK_COLORS.length] : "#5a5a5a";
+			const empty = !s.text.trim();
+			const color = empty ? "#5a5a5a" : BLOCK_COLORS[i % BLOCK_COLORS.length];
 			ctx.fillStyle = rgba(color, past ? 0.3 : i === this.selected ? 0.95 : i === active ? 0.85 : 0.62);
 			ctx.beginPath();
 			ctx.roundRect(x0, y + 1, w, h - 2, 3);
 			ctx.fill();
-			if (!s.text) hatch(ctx, x0, y + 1, w, h - 2, "rgba(255,255,255,.07)");
+			if (empty) hatch(ctx, x0, y + 1, w, h - 2, "rgba(255,255,255,.07)");
 			if (i === active) {
 				ctx.fillStyle = "rgba(255,255,255,.85)";
 				ctx.fillRect(x0, y + 1, w, 3);
@@ -944,9 +946,9 @@ class TimelineEditor {
 			ctx.font = "bold 10px sans-serif";
 			ctx.fillStyle = past ? "#888" : "#fff";
 			ctx.fillText(fitText(ctx, `#${i + 1}  ${first}–${last}`, room), tx, y + 6);
-			ctx.font = s.text ? "11px sans-serif" : "italic 11px sans-serif";
-			ctx.fillStyle = past ? "#777" : s.text ? "#f2f2f2" : "#aaa";
-			ctx.fillText(fitText(ctx, s.text.replace(/\s+/g, " ") || "global prompt only", room), tx, y + 22);
+			ctx.font = empty ? "italic 11px sans-serif" : "11px sans-serif";
+			ctx.fillStyle = past ? "#777" : empty ? "#aaa" : "#f2f2f2";
+			ctx.fillText(fitText(ctx, empty ? "global prompt only" : s.text.trim().replace(/\s+/g, " "), room), tx, y + 22);
 		});
 		// the split mark
 		const sel = spans[this.selected];
