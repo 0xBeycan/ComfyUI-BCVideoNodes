@@ -398,7 +398,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
 - A socket's name says what it carries, and a node's name what it takes and does. A socket named after
   a pack type (`speech` for BCV_SPEECH, `script`, `voice`, `rvc_model`, `av_plan`, ...) carries exactly
   that type, never another (an AUDIO is never called `speech`); `tests/nodes/test_socket_names.py`
-  checks the audio nodes.
+  checks every AV node.
 - Behaviour changes need the owner.
 
 ## Optimization principles
@@ -692,6 +692,6 @@ in the Load Video, Save Video and Video Comparer previews).
   HunyuanVideo-Foley territory and MAU terms, LTX-2.x's revenue threshold, the Foley LoRA's
   FoleyBench portion); a model with conditions of its own adds its section there.
 - Step-Audio-EditX's code (Apache-2.0) is not vendored: the user clones it and builds its
-  venv; `models/step_audio_editx/worker.py` is our own code calling its API. Its weights' licence
-  is not stated on Hugging Face: the owner confirms it with StepFun before commercial use.
+  venv; `models/step_audio_editx/worker.py` is our own code calling its API. Its weights are
+  Apache-2.0 (the Hugging Face model repo's README, "License Agreement").
 - The model weights keep their own licences, listed in the README.

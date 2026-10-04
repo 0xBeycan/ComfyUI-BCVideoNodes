@@ -21,7 +21,7 @@ class BCVStepAudioEdit:
     RETURN_NAMES = ("speech", "audio")
     FUNCTION = "edit"
     CATEGORY = AUDIO
-    DESCRIPTION = "Edits lines of a speech with Step-Audio-EditX (emotion, style, speed, paralinguistic sounds, denoise, silence removal; zh, en, ja, ko): each selected line is re-synthesised from its own audio and text, the timeline rebuilt (later lines move, pauses kept), the other lines untouched, at the speech's sample rate. An edit layer before the speech stem is locked: run it before the video is generated on the speech, never after. Step-Audio-EditX runs in a worker process in its own venv (docs: the setup); its code is Apache-2.0, its weights' licence is not stated: confirm with StepFun before commercial use."
+    DESCRIPTION = "Edits lines of a speech with Step-Audio-EditX (emotion, style, speed, paralinguistic sounds, denoise, silence removal; zh, en, ja, ko): each selected line is re-synthesised from its own audio and text, the timeline rebuilt (later lines move, pauses kept), the other lines untouched, at the speech's sample rate. An edit layer before the speech stem is locked: run it before the video is generated on the speech, never after. Step-Audio-EditX runs in a worker process in its own venv (docs: the setup); its code and weights are Apache-2.0."
 
     def edit(self, speech, **values):
         from ..pipelines.speech_edit import StepAudioEditConfig, edit_speech

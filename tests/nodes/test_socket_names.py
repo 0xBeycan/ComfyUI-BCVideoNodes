@@ -9,7 +9,6 @@ from names import nodes
 
 pytest.importorskip("torch")
 
-AUDIO_CATEGORY = "BCVideoNodes/Audio"
 # the socket name each pack type goes by -> that type
 NAMED_TYPES = {
     "speech": "BCV_SPEECH",
@@ -36,14 +35,17 @@ def sockets(cls):
         yield "output", name, kind
 
 
-AUDIO_NODES = sorted(key for key, cls in nodes.NODE_CLASS_MAPPINGS.items() if cls.CATEGORY == AUDIO_CATEGORY)
+LOCKED = 21  # the first 21 keys: the locked Animate / SCAIL-2 / video nodes
+NODES = sorted(list(nodes.NODE_CLASS_MAPPINGS)[LOCKED:])
 
 
-def test_the_audio_nodes_are_checked():
-    assert {"BCVSeparateAudio", "BCVRVCConvert", "BCVRVCDatasetPrep", "BCVAudioMix", "BCVSpeechRouter"} <= set(AUDIO_NODES)
+def test_every_av_node_is_checked():
+    assert list(nodes.NODE_CLASS_MAPPINGS)[LOCKED] == "BCVAVClock"
+    assert {"BCVSeparateAudio", "BCVRVCConvert", "BCVAudioMix", "BCVWanS2VLongVideoSampler",
+            "BCVCoInteractLongVideoSampler", "BCVWanT2VSampler"} <= set(NODES)
 
 
-@pytest.mark.parametrize("node_id", AUDIO_NODES)
+@pytest.mark.parametrize("node_id", NODES)
 def test_a_socket_named_after_a_pack_type_carries_it(node_id):
     wrong = [(direction, name, kind) for direction, name, kind in sockets(nodes.NODE_CLASS_MAPPINGS[node_id])
              if name in NAMED_TYPES and kind != NAMED_TYPES[name]]

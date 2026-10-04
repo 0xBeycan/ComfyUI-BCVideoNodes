@@ -28,7 +28,7 @@ def test_the_inputs_are_the_speech_and_the_configs_widgets():
     node = editx.BCVStepAudioEdit
     assert (node.RETURN_TYPES, node.RETURN_NAMES, node.CATEGORY) == (("BCV_SPEECH", "AUDIO"), ("speech", "audio"),
                                                                    editx.AUDIO_CATEGORY)
-    assert "before the video is generated" in node.DESCRIPTION and "commercial use" in node.DESCRIPTION
+    assert "before the video is generated" in node.DESCRIPTION and "Apache-2.0" in node.DESCRIPTION
 
 
 def test_a_run_through_the_worker(monkeypatch, tmp_path):
