@@ -15,7 +15,7 @@ s2v = Names("s2v", {
     **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "S2V_MODULE", "MODULE_FOLDER", "WEIGHT_DTYPES",
            "weight_dtype_options", "s2v_module_path", "unet_prefix", "attach_module", "load_s2v_model"),
     **refs("models.wan_s2v.patches", "GATE", "WRAPPER_KEY", "INJECTOR_FORWARD", "FRAMEPACK_FORWARD", "CONTEXT_FORWARD",
-           "HEAD_FORWARD", "IMAGE_TO_VIDEO", "OFFICIAL", "TEMPORAL", "CORE", "FRAMEPACK_ROPES", "TIMESTEP_LAYOUTS",
+           "HEAD_FORWARD", "IMAGE_TO_VIDEO", "OFFICIAL", "TEMPORAL", "CORE",
            "token_gate", "is_patched", "s2v_patched", "_gated_injector", "_framepack_forward", "_framepack_temporal_forward",
            "_context_forward_orig", "_core_layout_forward_orig", "_context_head", "_call", "AUDIO_ENCODER_FORWARD",
            "MOTION_FRAMES", "MOTION_LATENTS", "_prefixed_audio_encoder"),

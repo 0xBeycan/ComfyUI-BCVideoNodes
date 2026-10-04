@@ -75,12 +75,6 @@ _CORE_4X = {"t": 4, "t_start": FRAMEPACK_4X_ROPE["t_start"]}
 OFFICIAL = "official"
 TEMPORAL = "temporal"
 CORE = "core"
-# the FramePack RoPE positions: official (temporal and spatial), the official temporal ones with
-# core's spatial ones, core's (the last two: pod harness arms, nodes/ab.py)
-FRAMEPACK_ROPES = (OFFICIAL, TEMPORAL, CORE)
-# the timesteps without context latents: every token its own where core's spans misplace one
-# (official), or core's spans (a pod harness arm)
-TIMESTEP_LAYOUTS = (OFFICIAL, CORE)
 
 # the model call in progress on this thread: current = (the diffusion model, the per-token gate or None);
 # context = its Bernini context tokens (in_context.ContextTokens) while core's forward_orig runs with them
@@ -240,8 +234,12 @@ def _framepack_temporal_forward(motion_latents, rope_embedder, add_last_motion=2
     return _framepack(motion_latents, rope_embedder, add_last_motion, spatial=False)
 
 
-# the object patch of each switch value; None: none (core's own)
+# the object patch of each switch value (the values are these keys); None: none (core's own).
+# framepack_rope: the FramePack RoPE positions: official (temporal and spatial), the official temporal ones with
+# core's spatial ones, core's (the last two: pod harness arms, nodes/ab.py)
 _FRAMEPACK_PATCHES = {OFFICIAL: _framepack_forward, TEMPORAL: _framepack_temporal_forward, CORE: None}
+# timestep_layout: the timesteps without context latents: every token its own where core's spans misplace one
+# (official), or core's spans (a pod harness arm)
 _FORWARD_PATCHES = {OFFICIAL: _context_forward_orig, CORE: _core_layout_forward_orig}
 
 
@@ -261,7 +259,7 @@ def is_patched(patcher):
 def s2v_patched(patcher, framepack_rope=None, timestep_layout=None, audio_prefix=None):
     """A clone of `patcher` (a core WAN22_S2V model) with the pack's S2V patches: image_to_video on a
     trunk wider than 16 channels, the audio gate and Bernini's context tokens, once; the FramePack
-    RoPE positions (FRAMEPACK_ROPES), the timestep layout (TIMESTEP_LAYOUTS) and the official audio
+    RoPE positions (_FRAMEPACK_PATCHES), the timestep layout (_FORWARD_PATCHES) and the official audio
     history (True; False: core's audio encoder as it is, a pod harness arm) as given, or None: the
     model's own choice when it is patched already, official when it is patched here first."""
     import comfy.model_base
