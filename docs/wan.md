@@ -78,12 +78,17 @@ An arbitrarily long Wan 2.2 I2V A14B video in chunks, on one of two conditioning
 
 - in: `high_model`, `low_model` (the I2V A14B experts; with the SVI 2.0 Pro LoRAs for `svi_pro`),
   `positive`, `negative`, `vae`, `clock`, `width` 720, `height` 1280, `duration` 15.0 s,
-  `conditioning` svi_pro / standard, `frames_per_chunk` 81, `motion_latents` 1 (svi_pro),
-  `continue_motion_max_frames` 1 (standard), `shift` 5, `sampler_name` euler, `scheduler` simple,
-  `steps` 4, `denoise` 1, `split_step` -1, `cfg` 1, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk`
-  full; optional `start_image`, `continue_from` (LATENT), `end_image`, `sigmas_override`,
-  `color_anchor_strength` 0
+  `conditioning` svi_pro / standard, `frames_per_chunk` 81, `continue_motion` 1 (1 to 8), `shift` 5,
+  `sampler_name` euler, `scheduler` simple, `steps` 4, `denoise` 1, `split_step` -1, `cfg` 1,
+  `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk` full; optional `start_image`,
+  `end_image`, `continue_from` (LATENT), `sigmas_override`, `color_anchor_strength` 0
 - out: `images`
+
+`continue_motion` n is the motion a chunk carries from the previous one, in either conditioning: on
+svi_pro the previous chunk's last n latents after the anchor (the chunks overlap 1 + 4n frames), on
+standard its last 4(n - 1) + 1 frames (1, 5, 9, ...: the frames n latents decode to). 1, the default,
+is the official value of both: one motion latent for SVI 2.0 Pro (5 overlap frames), one known frame
+for Wan I2V.
 
 The video starts from `start_image` (its first frame) or continues the clip of `continue_from`:
 connect exactly one. `duration` is the whole video's length: with `continue_from`, the given clip
@@ -106,7 +111,7 @@ clamped to 0..1). An image already at the video's size is not resized.
 
 ### svi_pro
 
-SVI 2.0 Pro. Every chunk's conditioning is the anchor latent, the `motion_latents` latents the
+SVI 2.0 Pro. Every chunk's conditioning is the anchor latent, the n (`continue_motion`) latents the
 video holds at the chunk's seed (the previous chunk's last ones) and padding, the anchor known, the
 motion latents not, as the official SVI 2.0 Pro pipeline builds it; the padding is zero in the
 model's normalised latent space (Wan 2.1's latent mean as a raw latent), not an encoded image. The
@@ -114,15 +119,14 @@ first chunk is the anchor and padding only. The anchor is `start_image` encoded 
 given clip its frame 0: latent 0 decoded alone (exactly its frame 0, the Wan VAE is causal) and
 encoded again, as the official run encodes an image (the authors' recipe for continuing a T2V
 video: the anchor is the VAE encode of one good frame); the first new chunk continues the clip's
-last `motion_latents` latents.
+last n latents.
 
 The chunks hand their latents on: nothing is decoded and encoded between chunks. The latent is the
 first chunk's (or the given clip's) latents and every later chunk's latents after its anchor and
 motion latents. The frames are decoded as the official SVI run decodes them: each chunk's sampled
-latent on its own, the first chunk whole, every later one without its first 1 + 4 x
-`motion_latents` frames (the anchor and the motion, the official `num_overlap_frame` 5), the given
-clip on its own. The overlap is those 1 + 4 x `motion_latents` frames: 81-frame chunks add 76
-frames each for 1 (81, 157, 233, ...).
+latent on its own, the first chunk whole, every later one without its first 1 + 4n frames (the
+anchor and the motion, the official `num_overlap_frame` 5), the given clip on its own. The overlap
+is those 1 + 4n frames: 81-frame chunks add 76 frames each for 1 (81, 157, 233, ...).
 
 The LoRAs: Kijai/WanVideo_comfy's `LoRAs/Stable-Video-Infinity/v2.0/`
 `SVI_v2_PRO_Wan2.2-I2V-A14B_HIGH_lora_rank_128_fp16.safetensors` on `high_model` and `..._LOW_...`
@@ -138,8 +142,8 @@ The official Wan I2V conditioning: a clip of gray frames with the given frames f
 every given frame known on its own pixel rows of the mask (the pixel-row layout of core's
 First-Last-Frame node and the official Wan `get_i2v_mask`; core's WanImageToVideo marks whole
 latents, so a start of 2, 3, 4, 6, ... frames leaves the frames of its partial latent unknown).
-The first chunk starts from `start_image`; every later one from the video's frames at its start
-(`continue_motion_max_frames`, snapped down to 4k+1) as decoded, which it regenerates and which are
+The first chunk starts from `start_image`; every later one from the video's 4(n - 1) + 1 frames at
+its start (`continue_motion` n) as decoded, which it regenerates and which are
 trimmed back off, as the Wan Animate samplers chain their chunks; after a given clip, from the
 clip's last frames (the clip decoded once). The default of 1 is the official Wan I2V conditioning
 (one known frame); more frames give smoother seams and stiffer motion.

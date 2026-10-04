@@ -58,12 +58,14 @@ def start_image():
     return torch.rand(1, 40, 36, 3, generator=torch.Generator().manual_seed(0))
 
 
-def run(frames=41, conditioning="svi_pro", motion_latents=1, continue_motion_max_frames=5, seed=7,
+def run(frames=41, conditioning="svi_pro", continue_motion=None, seed=7,
         seed_mode="increment", last_chunk="fit", color_anchor_strength=0.0, start=True, vae=None, **overrides):
     kwargs = dict(node_name="Test", high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]],
                   vae=vae or PixelVAE(), clock=clock(), width=WIDTH, height=HEIGHT, duration=frames / 16,
-                  conditioning=conditioning, frames_per_chunk=LENGTH, motion_latents=motion_latents,
-                  continue_motion_max_frames=continue_motion_max_frames, shift=5.0, sampler_name="euler",
+                  conditioning=conditioning, frames_per_chunk=LENGTH,
+                  # an overlap of 5 frames in both by default: svi_pro 1 motion latent (1 + 4), standard 5 seed frames
+                  continue_motion=(1 if conditioning == "svi_pro" else 2) if continue_motion is None else continue_motion,
+                  shift=5.0, sampler_name="euler",
                   scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=seed, seed_mode=seed_mode,
                   last_chunk=last_chunk, start_image=start_image() if start else None,
                   color_anchor_strength=color_anchor_strength)
@@ -180,7 +182,7 @@ def test_svi_pro_conditions_every_chunk_on_the_anchor_and_the_last_latents(loop)
 
 def test_svi_pro_two_motion_latents(loop):
     # overlap 9: 17 + 8 = 25 frames in two chunks
-    _, latent = run_saved(frames=25, motion_latents=2)
+    _, latent = run_saved(frames=25, continue_motion=2)
     assert latent_values(latent) == sampled(7) + sampled(8)[3:]
     concat = first_passes(loop)[1]["positive"][0][1]["concat_latent_image"]
     assert concat[0, 0, 1:3, 0, 0].tolist() == sampled(7)[3:5]
@@ -376,11 +378,13 @@ def test_standard_chunks_start_from_the_last_frames_which_are_trimmed_off(loop):
     assert torch.equal(first_passes(loop)[0]["positive"][0][1]["concat_mask"], wan.concat_mask(5, 1, 0, 3, 4))
 
 
-def test_standard_continue_motion_max_frames_snaps_to_the_grid(loop):
-    images = run(frames=25, conditioning="standard", continue_motion_max_frames=11)  # 9 frames: 17 + 8
+@pytest.mark.parametrize("continue_motion, seed_frames, frames", [(1, 1, 33), (2, 5, 29), (3, 9, 25)])
+def test_standard_continue_motion_n_seeds_a_chunk_with_the_frames_of_n_latents(loop, continue_motion, seed_frames, frames):
+    # 4(n - 1) + 1 seed frames, each known on its own rows: 1 (the official Wan I2V conditioning), 5, 9; two chunks of 17
+    images = run(frames=frames, conditioning="standard", continue_motion=continue_motion)
     assert chunk_lengths(loop) == [17, 17]
-    assert torch.equal(first_passes(loop)[1]["positive"][0][1]["concat_mask"], wan.concat_mask(5, 9, 0, 3, 4))
-    assert images.shape[0] == 25
+    assert torch.equal(first_passes(loop)[1]["positive"][0][1]["concat_mask"], wan.concat_mask(5, seed_frames, 0, 3, 4))
+    assert images.shape[0] == frames
 
 
 def test_standard_ends_on_the_end_image_on_the_end_locked_plan(loop):
@@ -404,16 +408,16 @@ def test_standard_ends_on_the_end_image_on_the_end_locked_plan(loop):
 
 def test_standard_end_image_in_one_chunk_is_core_first_last_frame(loop):
     vae = PixelVAE()
-    run(frames=17, conditioning="standard", continue_motion_max_frames=1, end_image=end_image(), vae=vae)
+    run(frames=17, conditioning="standard", continue_motion=1, end_image=end_image(), vae=vae)
     (mask,) = [call["positive"][0][1]["concat_mask"] for call in first_passes(loop)]
     known = [4 * latent + row for latent in range(5) for row in range(4) if mask[0, row, latent, 0, 0] == 0]
     assert known == [0, 1, 2, 3, 19]  # core WanFirstLastFrameToVideo at 17 frames: the first and the last frame
 
 
 def test_standard_chunks_at_one_seed_frame_know_only_it(loop):
-    # continue_motion_max_frames 1 (the default): every chained chunk knows its first frame only, the
+    # continue_motion 1 (the default): every chained chunk knows its first frame only, the
     # official Wan I2V mask, and adds 16 frames
-    run(frames=33, conditioning="standard", continue_motion_max_frames=1)
+    run(frames=33, conditioning="standard", continue_motion=1)
     assert chunk_lengths(loop) == [17, 17]
     assert torch.equal(first_passes(loop)[1]["positive"][0][1]["concat_mask"], wan.concat_mask(5, 1, 0, 3, 4))
 
@@ -510,15 +514,17 @@ def test_a_given_clip_must_be_shorter_than_the_duration_and_the_video_s_size(loo
 
 
 def test_a_given_clip_too_short_to_continue(loop):
-    with pytest.raises(ValueError, match="Lower continue_motion_max_frames"):
+    with pytest.raises(ValueError, match=r"its last 5 \(continue_motion 2\). Lower continue_motion"):
         run(conditioning="standard", start=False, continue_from=given_clip(1))
-    with pytest.raises(ValueError, match="Lower motion_latents"):
-        run(frames=41, motion_latents=2, start=False, continue_from=given_clip(1))
+    with pytest.raises(ValueError, match=r"its last 2 \(continue_motion\). Lower continue_motion"):
+        run(frames=41, continue_motion=2, start=False, continue_from=given_clip(1))
 
 
 def test_a_chunk_not_above_the_overlap_raises(loop):
     with pytest.raises(ValueError, match="must exceed the overlap"):
-        run(frames_per_chunk=9, motion_latents=2)
+        run(frames_per_chunk=9, continue_motion=2)
+    with pytest.raises(ValueError, match="continue_motion must be a whole number of at least 1"):
+        run(continue_motion=0)
 
 
 # --- the colour anchor ----------------------------------------------------------------------------------------

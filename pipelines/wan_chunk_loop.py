@@ -3,7 +3,10 @@ what the Wan samplers share: the two experts and their schedule, the decode.
 
 The video is `duration` long on the clock (libs/av_timing.frames_to_cover). Its chunks of
 `frames_per_chunk` frames (on the 1+4k grid) are planned as the long-video samplers plan theirs
-(libs/chunking.plan_chunks with the `last_chunk` policy) and placed in the video (libs/chunking.placed);
+(libs/chunking.plan_chunks with the `last_chunk` policy) and placed in the video (libs/chunking.placed),
+each chained chunk carrying `continue_motion` n of the video's motion at its start (svi_pro: n latents
+after the anchor, the chunks overlapping 1 + 4n frames; standard: the 4(n - 1) + 1 frames n latents
+decode to; 1, the default, is the official value of both);
 with an `end_image` the plan is end-locked instead (libs/chunking.end_locked: the last chunk runs
 frames_per_chunk and ends on the video's last frame, the chunk before it cut back at its seed;
 last_chunk is not used). Each chunk is sampled by Wan 2.2's two experts
@@ -12,13 +15,13 @@ last_chunk is not used). Each chunk is sampled by Wan 2.2's two experts
 
 - svi_pro: SVI 2.0 Pro (pipelines/wan_conditioning.svi_pro). Every chunk is conditioned on the anchor
   latent (the start image fitted with SVI's kernel and encoded alone, or the continued clip's frame 0
-  decoded alone and encoded again) and the `motion_latents` latents the video holds at its seed. The
+  decoded alone and encoded again) and the n (`continue_motion`) latents the video holds at its seed. The
   chunks hand their latents on, never decoded and encoded: the latent is the first chunk's (or the
   given clip's) latents and each later chunk's latents after its anchor and motion latents,
   preallocated whole on the intermediate device (the pod's save_latent writes it to a file, which a
   later resume_from_chunk run continues from). The frames are decoded as the official SVI run
   decodes them: each chunk on its own, the first whole, every later one without its first
-  1 + 4 x motion_latents frames (the given clip on its own). With end_image the last chunk is
+  1 + 4n frames (the given clip on its own). With end_image the last chunk is
   end-locked (wan_conditioning.end_latent: the end image encoded in sequence, known on its own rows).
 - standard: the official Wan I2V conditioning (pipelines/wan_conditioning.image_to_video, every
   given frame on its own pixel rows of the mask). The first chunk starts from the start image, every
@@ -39,7 +42,7 @@ import gc
 import logging
 
 from ..libs.av_timing import frame_count, frames_to_cover, latent_count, latent_of_frame, svi_overlap
-from ..libs.chunking import LAST_CHUNK, end_locked, overlap_for_motion_frames, placed, plan_chunks, snap_up
+from ..libs.chunking import LAST_CHUNK, end_locked, placed, plan_chunks, snap_up
 from ..libs.color import REINHARD, apply_transfer, lab_transfer, match_segments
 from ..libs.resize import BICUBIC, BICUBIC_AA, CORE_BILINEAR
 from ..libs.sigmas import I2V_BOUNDARY, SVI_PRO_BOUNDARY
@@ -97,19 +100,19 @@ def decoded(vae, latent, frames):
     return call_node("VAEDecode", vae=vae, samples={"samples": latent[:, :, :latent_of_frame(frames - 1) + 1]})[0][:frames]
 
 
-def _given(latent, vae, width, height, total, conditioning, motion_latents, overlap):
+def _given(latent, vae, width, height, total, conditioning, continue_motion, overlap):
     """The latent of the clip to continue, checked against the video it starts."""
     _check_size(latent, vae, width, height, "continue_from")
     frames = frame_count(latent.shape[2])
     if frames >= total:
         raise ValueError(f"continue_from already holds {frames} frames and duration is {total} frames on the clock: "
                          f"duration is the whole video's length, the clip included. Raise duration above the clip's.")
-    if conditioning == SVI_PRO and latent.shape[2] < motion_latents:
-        raise ValueError(f"continue_from holds {latent.shape[2]} latents; svi_pro continues its last {motion_latents} "
-                         f"(motion_latents). Lower motion_latents.")
+    if conditioning == SVI_PRO and latent.shape[2] < continue_motion:
+        raise ValueError(f"continue_from holds {latent.shape[2]} latents; svi_pro continues its last {continue_motion} "
+                         f"(continue_motion). Lower continue_motion.")
     if conditioning == STANDARD and frames < overlap:
         raise ValueError(f"continue_from holds {frames} frames; standard starts the next chunk from its last {overlap} "
-                         f"(continue_motion_max_frames). Lower continue_motion_max_frames.")
+                         f"(continue_motion {continue_motion}). Lower continue_motion.")
     return latent
 
 
@@ -131,13 +134,15 @@ def _check_experiments(switches):
 
 
 def generate(node_name, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
-             frames_per_chunk, motion_latents, continue_motion_max_frames, shift, sampler_name, scheduler, steps, denoise,
+             frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise,
              split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image=None, continue_from=None, end_image=None,
              sigmas_override=None, color_anchor_strength=0.0, *, solver_carry=True, resize_kernel=OFFICIAL,
              svi_decode=PER_CHUNK, continue_anchor=REENCODED, end_lock=IN_SEQUENCE, end_lock_experts=BOTH,
              resume_from_chunk=0, save_latent=""):
     """The frames of the video of `duration` on `clock`: `continue_from` (a latent tensor) is the clip
-    it continues, else it starts from `start_image`; with `end_image` it ends on that image. split_step
+    it continues, else it starts from `start_image`; with `end_image` it ends on that image.
+    `continue_motion` n: the motion a chained chunk carries, svi_pro n latents after the anchor,
+    standard the 4(n - 1) + 1 frames n latents decode to (1: the official value of both). split_step
     -1: the official boundary, SVI 2.0 Pro's for svi_pro, I2V A14B's for standard. The keywords are the
     pod harness's A/B switches (AB_DEFAULTS; solver_carry: sample_experts' `carry`; the others
     EXPERIMENTS, resume_from_chunk and save_latent)."""
@@ -156,10 +161,11 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
                              f"folder); found {save_latent!r}.")
     log_prefix = "[{}]".format(node_name)
     total = frames_to_cover(duration, clock)
-    if conditioning == SVI_PRO:
-        overlap = svi_overlap(motion_latents)
-    else:
-        overlap = overlap_for_motion_frames(continue_motion_max_frames)
+    if isinstance(continue_motion, bool) or not isinstance(continue_motion, int) or continue_motion < 1:
+        raise ValueError(f"continue_motion must be a whole number of at least 1, got {continue_motion!r}.")
+    motion_latents = continue_motion  # svi_pro: the latents a chained chunk carries after the anchor
+    # the frames chained chunks share: svi_pro's anchor and motion latents, standard's seed frames
+    overlap = svi_overlap(motion_latents) if conditioning == SVI_PRO else frame_count(continue_motion)
     prefix = None
     if resume_from_chunk:
         if conditioning != SVI_PRO or start_image is None or continue_from is None or color_anchor_strength:
@@ -172,7 +178,7 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
         raise ValueError("Connect start_image (the video starts from it) or continue_from (the video continues that "
                          "clip's latent): exactly one of them.")
     given = None if continue_from is None else _given(continue_from, vae, width, height, total, conditioning,
-                                                      motion_latents, overlap)
+                                                      continue_motion, overlap)
     produced = 0 if given is None else frame_count(given.shape[2])
     if end_image is None:
         chunk_length, _ = LAST_CHUNK[last_chunk]

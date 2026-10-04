@@ -46,15 +46,15 @@ class Patcher:
 T2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration", "shift",
               "sampler_name", "scheduler", "steps", "denoise", "split_step", "cfg", "cfg_low", "seed"]
 I2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration",
-              "conditioning", "frames_per_chunk", "motion_latents", "continue_motion_max_frames", "shift", "sampler_name",
-              "scheduler", "steps", "denoise", "split_step", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk"]
+              "conditioning", "frames_per_chunk", "continue_motion", "shift", "sampler_name", "scheduler", "steps",
+              "denoise", "split_step", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk"]
 
 
 def test_the_samplers_surfaces():
     t2v, i2v = wan.BCVWanT2VSampler.INPUT_TYPES(), wan.BCVWanI2VLongVideoSampler.INPUT_TYPES()
     assert list(t2v["required"]) == T2V_INPUTS and list(t2v["optional"]) == ["stand_in", "sigmas_override"]
     assert list(i2v["required"]) == I2V_INPUTS
-    assert list(i2v["optional"]) == ["start_image", "continue_from", "end_image", "sigmas_override", "color_anchor_strength"]
+    assert list(i2v["optional"]) == ["start_image", "end_image", "continue_from", "sigmas_override", "color_anchor_strength"]
     assert t2v["required"]["clock"][0] == i2v["required"]["clock"][0] == wan.CLOCK_TYPE
     assert t2v["optional"]["stand_in"][0] == wan.STAND_IN_TYPE == "BCV_STAND_IN" and i2v["optional"]["continue_from"][0] == "LATENT"
     assert t2v["required"]["duration"][1]["default"] == 5.0 and i2v["required"]["duration"][1]["default"] == 15.0
@@ -64,7 +64,9 @@ def test_the_samplers_surfaces():
     # one frame, the official Wan I2V mask
     assert i2v["required"]["last_chunk"][0] == list(wan.LAST_CHUNK) and i2v["required"]["last_chunk"][1]["default"] == wan.FULL
     defaults = {name: options[1]["default"] for name, options in i2v["required"].items() if len(options) > 1 and "default" in options[1]}
-    assert (defaults["frames_per_chunk"], defaults["motion_latents"], defaults["continue_motion_max_frames"]) == (81, 1, 1)
+    # one motion widget for both conditionings, 1 the official value of each (one SVI motion latent, one Wan I2V frame)
+    motion = i2v["required"]["continue_motion"][1]
+    assert defaults["frames_per_chunk"] == 81 and (motion["default"], motion["min"], motion["max"]) == (1, 1, 8)
     t2v_cls, i2v_cls = wan.BCVWanT2VSampler, wan.BCVWanI2VLongVideoSampler
     assert t2v_cls.RETURN_TYPES == ("IMAGE", "LATENT") and t2v_cls.RETURN_NAMES == ("images", "latent")
     assert t2v_cls.HEAVY_OUTPUTS == ("images",)
@@ -100,7 +102,7 @@ def run_i2v(**overrides):
     node = wan.BCVWanI2VLongVideoSampler()
     kwargs = dict(high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]], vae=PixelVAE(),
                   clock=clock(), width=WIDTH, height=HEIGHT, duration=29 / 16, conditioning="svi_pro", frames_per_chunk=17,
-                  motion_latents=1, continue_motion_max_frames=5, shift=5.0, sampler_name="euler", scheduler="simple",
+                  continue_motion=1, shift=5.0, sampler_name="euler", scheduler="simple",
                   steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=3, seed_mode="increment", last_chunk="fit",
                   start_image=torch.rand(1, HEIGHT, WIDTH, 3))
     kwargs.update(overrides)
@@ -122,6 +124,16 @@ def run_t2v(stamp=None, **overrides):
 def test_the_i2v_sampler_outputs_its_frames(core, conditioning):
     (images,) = run_i2v(conditioning=conditioning)
     assert len(core.of("VAEDecode")) == 2 and images.shape == (17 + 12, HEIGHT, WIDTH, 3)
+
+
+@pytest.mark.parametrize("conditioning, continue_motion", [("svi_pro", 2), ("standard", 3)])
+def test_the_i2v_sampler_maps_continue_motion_by_conditioning(core, conditioning, continue_motion):
+    # an overlap of 9 frames either way (svi_pro 1 + 4 x 2, standard 4 x (3 - 1) + 1): 26 frames are 17, then 8 more,
+    # then the last frame in a 13-frame chunk (fit: 1 + 9 snapped up to 4k + 1)
+    (images,) = run_i2v(conditioning=conditioning, continue_motion=continue_motion, duration=26 / 16)
+    firsts = [call for call in core.of("SamplerCustom") if call["add_noise"]]
+    assert [wan.frame_count(call["latent_image"]["samples"].shape[2]) for call in firsts] == [17, 17, 13]
+    assert images.shape[0] == 26
 
 
 def test_the_i2v_sampler_reads_its_pod_experiments_off_its_prompt_entry(core):
