@@ -6,7 +6,8 @@ patched model's forward equals core's where the patches change nothing, gates th
 injector's residual per token, takes image_to_video on an I2V trunk, puts the FramePack 4x
 motion tokens at the official temporal positions, and with Bernini's context latents equals core's
 in-context forward applied to the S2V model (written out with one timestep per token), its
-timestep layout checked through core's own repeat_e. Runs where ComfyUI is importable.
+timestep layout checked through core's own repeat_e, a block's own dit replace patch run inside
+the context tokens' one. Runs where ComfyUI is importable.
 """
 import json
 
@@ -140,9 +141,10 @@ def inputs(seed=1):
             "audio_embed": torch.randn(1, 25, 1024, 4 * T), "reference_motion": torch.randn(1, 16, 19, H, W)}
 
 
-def forward(patcher, audio=True, motion=False, x=None, **conds):
+def forward(patcher, audio=True, motion=False, x=None, options=None, **conds):
     """The diffusion model's forward, as core's sampling calls it: the patcher's object patches
-    applied and its wrappers in transformer_options; `x` the latent (default: inputs()'s)."""
+    applied and its wrappers in transformer_options, with `options`; `x` the latent (default:
+    inputs()'s)."""
     given = inputs()
     if x is not None:
         given["x"] = x
@@ -155,7 +157,7 @@ def forward(patcher, audio=True, motion=False, x=None, **conds):
     try:
         with torch.no_grad():
             return patcher.model.diffusion_model(given["x"], given["t"], context=given["context"],
-                                                 transformer_options={"wrappers": patcher.wrappers}, **kwargs)
+                                                 transformer_options={"wrappers": patcher.wrappers, **(options or {})}, **kwargs)
     finally:
         patcher.unpatch_model(unpatch_weights=False)
 
@@ -423,35 +425,14 @@ def test_core_s_s2v_fails_on_context_latents(files):
         forward(core_load(files["full"]), context_latents=[source_video()])
 
 
-def test_the_written_out_forward_is_core_s_without_context(files):
-    """forward_with_context with no context latents is core's S2V forward_orig, line for line: with
-    and without audio, reference, motion and pose tokens. Without reference and motion tokens it
-    embeds one timestep where core embeds one per latent, which rounds apart in the last bits."""
-    import comfy.ldm.common_dit
-
-    model = core_load(files["full"]).model.diffusion_model
-    given = inputs()
-    x = comfy.ldm.common_dit.pad_to_patch_size(given["x"], model.patch_size)
-    freqs = model.rope_encode(T, H, W, device=x.device, dtype=x.dtype)
-    torch.manual_seed(5)
-    extras = {"audio_embed": given["audio_embed"], "reference_latent": torch.randn(1, 16, 1, H, W),
-              "reference_motion": given["reference_motion"], "control_video": torch.randn(1, 16, T, H, W)}
-    for chosen in (set(), {"audio_embed"}, {"audio_embed", "reference_latent"}, {"reference_motion"}, set(extras)):
-        kwargs = {key: extras[key] for key in chosen}
-        with torch.no_grad():
-            core = type(model).forward_orig(model, x, given["t"], given["context"], freqs=freqs, transformer_options={}, **kwargs)
-            ours = s2v.forward_with_context(model, x, given["t"], given["context"], [], freqs=freqs, transformer_options={}, **kwargs)
-        torch.testing.assert_close(ours, core, rtol=1e-4, atol=1e-5, msg=str(chosen))
-        if chosen & {"reference_latent", "reference_motion"}:
-            assert torch.equal(ours, core), chosen
-
-
 @pytest.mark.parametrize("case", ["source video, reference, motion and pose", "odd-sized reference image and motion",
-                                  "reference image alone"])
+                                  "reference image alone", "reference latent of another size"])
 def test_the_context_tokens_are_core_s_in_context_forward(files, case):
     """With BerniniConditioning's context latents the patched S2V model equals core's in-context
     forward applied to the S2V model, every token at its timestep (written out above), and the
-    video tokens see the context: the output moves with it."""
+    video tokens see the context: the output moves with it. A reference latent of another size than
+    the video's: core's own spans (one per latent, as if the reference had the video's size) would
+    give the last video tokens timestep 0, the blocks' and the head's alike."""
     torch.manual_seed(6)
     image = torch.randn(1, 16, 1, 6, 10)  # pads to 6 x 10: 15 tokens, no whole span of the video's
     conds, reference = {}, {}
@@ -461,6 +442,9 @@ def test_the_context_tokens_are_core_s_in_context_forward(files, case):
         motion = True
     elif case.startswith("odd"):
         latents, motion = [source_video(), image], True
+    elif case.endswith("another size"):
+        latents, motion = [image], False
+        conds = reference = {"reference_latent": torch.randn(1, 16, 2, H // 2, W // 2)}
     else:
         latents, motion = [image], False
     patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
@@ -488,6 +472,7 @@ def test_without_context_latents_the_patched_model_is_core(files):
     core = core_load(files["full"])
     patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
     assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    assert patched.object_patches[s2v.HEAD_FORWARD] is s2v._context_head
     reference = {"reference_latent": torch.randn(1, 16, 1, H, W)}
     assert torch.equal(forward(patched, motion=True, **reference), forward(core, motion=True, **reference))
     assert torch.equal(forward(patched, context_latents=[]), forward(core))
@@ -518,6 +503,33 @@ def test_an_i2v_trunk_takes_no_reference_latent(comfy_cpu, tmp_path):
     assert forward(patched, x=x, motion=True).shape == (1, 16, T, H, W)
 
 
-def test_the_forward_orig_patch_needs_the_model_call():
+def test_a_block_s_own_dit_patch_runs_inside_the_context_tokens(files):
+    """A dit replace patch the call brings (core's skip layer guidance, another pack's) runs inside the
+    context tokens' patch, on the joined sequence and its rope; the call's options keep their own."""
+    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    latents = [source_video()]
+    seen = []
+
+    def passing(args, extra):
+        seen.append((args["img"].shape[1], args["pe"].shape[1]))
+        return extra["original_block"](args)
+
+    options = {"patches_replace": {"dit": {("double_block", 1): passing}}}
+    got = forward(patched, motion=True, context_latents=latents, options=options)
+    joined = T * (H // 2) * (W // 2) * 2 + 24  # the video's and the source video's tokens, and 24 motion tokens
+    assert seen == [(joined, joined)]
+    assert options == {"patches_replace": {"dit": {("double_block", 1): passing}}}
+    assert torch.equal(got, forward(patched, motion=True, context_latents=latents))
+
+
+def test_the_context_tokens_take_one_timestep_per_batch_row(files):
+    model = core_load(files["full"]).model.diffusion_model
+    with pytest.raises(ValueError, match="per-frame timesteps"):
+        s2v.ContextTokens(model, torch.zeros(1, 16, T, H, W), torch.zeros(1, T), [source_video()], None)
+
+
+def test_the_forward_orig_and_head_patches_need_the_model_call():
     with pytest.raises(RuntimeError, match="outside the model's forward"):
         s2v._context_forward_orig(None, None, None, context_latents=[None])
+    with pytest.raises(RuntimeError, match="outside the model's forward"):
+        s2v._context_head(None, None)

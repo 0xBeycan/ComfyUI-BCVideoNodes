@@ -126,7 +126,7 @@ models/              __init__ (imports the model packages in registration order)
                      (loader: the S2V module, downloaded on first use, attached to a trunk, core's
                      loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
-                     tokens; in_context: core's S2V forward with those tokens, the timestep layout; not registered:
+                     tokens; in_context: those tokens joined at core's S2V blocks, the timestep layout; not registered:
                      the S2V nodes and pipelines import it); stand_in/ (weights: the official files, downloaded on
                      first use, and their two layouts; patch: the reference stream, its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
                      patch: the cond-only cross-attention mask, the latent grid from the model's input), not
@@ -514,8 +514,10 @@ pack adds after that still turns the saving off for that prompt, with a console 
   conditioning cuts a
   stream of one latent per plan latent to each chunk's window and keeps any other whole, core's
   context-window rule (`context_window`), and the S2V
-  forward_orig patch joins their tokens (`models/wan_s2v/in_context.py`), core's own forward
-  without them.
+  forward_orig patch runs core's own forward on them: a dit replace patch on every block, for that
+  call only, joins their tokens at the first block and runs each block (and a block's own dit
+  replace patch) on the joined sequence, and the head's object patch gives the head the joined
+  sequence's timesteps (`models/wan_s2v/in_context.py`).
 - CoInteract's MoE (`models/cointeract/patch.py`) is per model the same way: each block's router
   and experts are an object patch that adds the attribute `cointeract_moe` to the block (core's
   model management loads them with the model; the clone's size counts them), each block's
@@ -634,11 +636,6 @@ in the Load Video, Save Video and Video Comparer previews).
   names both.
   The Mel-Band-RoFormer from ZFTurbo/Music-Source-Separation-Training (84b1eac0) is MIT
   (`models/mel_roformer/LICENSE`): `models/mel_roformer/net.py`. Each file says what was changed.
-- `models/wan_s2v/in_context.py` is derived from core ComfyUI's `comfy/ldm/wan/model.py`
-  `WanModel_S2V.forward_orig` (commit 79be670e) and is GPL-3.0, as ComfyUI is: its header names the
-  source, the licence and what was changed; `models/wan_s2v/LICENSE-comfyui` is the licence text.
-  Keeping the copy or replacing it with extension points (a DIFFUSION_MODEL wrapper and a dit
-  replace patch) is the owner's licence decision.
 - `models/hunyuan_foley/` is ported from Tencent HunyuanVideo-Foley and stays under the Tencent
   Hunyuan Community License (`models/hunyuan_foley/LICENSE`): every file's header names its source,
   the licence and what was changed (the licence's Section 3(b)); the parts taken from Synchformer

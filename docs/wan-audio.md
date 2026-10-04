@@ -60,9 +60,9 @@ The model's patches (per model, core's classes untouched):
   positions -19, -14, -9, -4 instead of core's -19, -18, -17, -16 (from the second chunk on);
 - Bernini's in-context tokens: with Bernini Config the sampler's conditioning carries context
   latents (a source video, a reference video, reference images), which core's S2V model does not take
-  (its sampling fails on them). The patched model joins their tokens as core joins them for a
-  Bernini-R trunk without the S2V module (see [Bernini redub](#bernini-redub)); without them it
-  runs core's own forward.
+  (its sampling fails on them). The patched model runs core's own S2V forward on them, their
+  tokens joined at its blocks as core joins them for a Bernini-R trunk without the S2V module (see
+  [Bernini redub](#bernini-redub)); without them it runs core's own forward unchanged.
 
 ## Wan S2V Long Video Sampler
 
@@ -163,7 +163,9 @@ and the plan's frames: the source and reference video, when shorter, extended to
   patch embedding, its own rope block (source 1, 2, ... in Bernini Conditioning's order: source
   video, reference video, reference images), the step's timestep, dropped before the output; the
   video tokens attend to them. S2V's reference and motion tokens keep timestep 0 and the audio
-  drives the video tokens only.
+  drives the video tokens only. Every token gets its own timestep, in the blocks and the head,
+  also where core's own S2V timestep spans do not fit the tokens (at 720 x 720 with motion frames
+  they give the last 21 video tokens of a 21-latent chunk timestep 0).
 - Each chunk reads its own window of the source video: a context stream of one latent per latent
   of the plan (the source video, and the reference video, both at the plan's length) is cut to the
   chunk's latents, and any other stream (a reference image) stays whole in every chunk, as core's
@@ -171,6 +173,7 @@ and the plan's frames: the source and reference video, when shorter, extended to
 - An I2V (36-channel) trunk takes no context latents.
 - Memory: core's memory estimate (the VRAM it frees for a step) does not count the context
   tokens. A source video at the video's size doubles the tokens a chunk attends over (a 20-latent
-  chunk at 704 x 1280: 70,400 -> 140,800, plus the reference and motion tokens), so a step can run
-  out of VRAM where the estimate says it fits. Set the margin by hand: ComfyUI's `--reserve-vram`,
+  chunk at 704 x 1280: 70,400 -> 140,800, plus the reference and motion tokens), and the first block
+  also holds core's own tokens (video, reference, motion) once more beside the joined ones, so a
+  step can run out of VRAM where the estimate says it fits. Set the margin by hand: ComfyUI's `--reserve-vram`,
   shorter chunks (the sampler's `max_chunk_latents`) or a lower resolution.
