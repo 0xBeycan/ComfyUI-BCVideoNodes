@@ -124,6 +124,10 @@ as its own, plus:
   concat), so it takes no reference, and the model refuses one (core's would fail in its conv);
 - `start_image`: an I2V trunk's start frame(s), the first chunk's concat as the Wan image
   conditioning builds it (core FLF's, pixel-row mask);
+- the images are cut to the video's aspect (centre crop) and resized with the official kernels:
+  `ref_image`, the start-from-ref frames and `control_video` as the official S2V (torchvision's
+  Resize: antialiased bilinear), `start_image` as the official Wan I2V (bicubic); an image already
+  at the video's size is not resized;
 - `speaker_mask_1`: where the audio drives the video, as the area each token covers (one frame,
   or one per generated frame). With `speaker_mask_2` (untested) and a speech of two speakers, each
   mask opens while its speaker talks and in the pauses, ramped over `crossfade_frames`; the

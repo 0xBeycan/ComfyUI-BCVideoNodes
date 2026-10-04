@@ -77,9 +77,11 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      CoInteract Config), ab (ab_switches: the pod A/B experiment switches, below)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, their combos, step logger,
                      chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
-                     SVI 2.0 Pro conditioning), wan_chunk_loop (the Wan I2V chunk loop: svi_pro chained in
-                     latent space and decoded once, standard chained on the last decoded frames; the two
-                     shifted experts and their schedule, the decode), wan_t2v (the Wan T2V clip),
+                     SVI 2.0 Pro conditioning, the end-locked SVI Pro chunk's in-sequence end latent),
+                     wan_chunk_loop (the Wan I2V chunk loop: svi_pro chained in latent space and decoded chunk
+                     by chunk as the official SVI run, standard chained on the decoded frames, both on the
+                     end-locked plan with end_image; the two shifted experts and their schedule, the decode;
+                     the pod experiments it takes), wan_t2v (the Wan T2V clip),
                      frame_resample (Frame Interpolate and Frame Resample on the clock), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
                      on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
@@ -152,7 +154,8 @@ models/              __init__ (imports the model packages in registration order)
                      the CoInteract nodes and pipeline import it
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
-                     cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
+                     cuts no blocks, the Mask Guard's raw-mask mode), chunking (and the Wan I2V sampler's
+                     placed chunks and end-locked plan), sigmas, video (tail padding;
                      Load Video's precision values; requantized and HalfFrames, a half clip read as float32),
                      color (the Lab mean / std and Monge-Kantorovich transfers, the segment match),
                      config_widgets (config_inputs, and the fields that carry a widget's range and
@@ -161,7 +164,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      video_sizes (the model table: sizes, frame rule, grid, NO_MODEL; the orientation rule; the Conform
                      Video ladder), video_info (the VideoInfo TypedDict, its audio an Audio), resize (the one
                      fit function: crop, pad (at a scale), cut or stretch, a frame into a
-                     preallocated output; center_crop, core's center-crop rule),
+                     preallocated output; center_crop, core's center-crop rule; resized, the samplers'
+                     resize with each model's official kernel),
                      video_decode (PyAV decode, frame
                      selection, audio), video_encode (the codec table, the writer), video_compare (the
                      Video Comparer's side by side), av_types (the AV contract's TypedDicts and type names),

@@ -4,7 +4,7 @@ whole plan picked by core's get_audio_embed_bucket_fps at the clock's rate (15 f
 copy's offset and compression; silence padding up to the plan's last bucket; a chunk's audio
 window, motion and pose slice at its place in the concatenated latent, a pose past its end extended
 as tail_padding says (the official indices, tests/sampler_fakes.py); the start concat equal to core's
-FLF (pixel rows); the start-from-ref motion; the speaker gate's latent weights (the +3 fix:
+FLF (pixel rows); each image's official resize kernel; the start-from-ref motion; the speaker gate's latent weights (the +3 fix:
 libs/av_timing.latent_of_frame) and its two-speaker timeline; Bernini's context latents equal to core's
 BerniniConditioning's on the videos extended to the plan's frames. The audio encoder and the VAE are
 stand-ins (tests/s2v_fakes.py: TimeEncoder, FrameVAE). Runs where ComfyUI is importable.
@@ -18,7 +18,7 @@ cli_args.args.disable_xformers = True
 from av_fakes import av  # noqa: E402
 from s2v_fakes import FrameVAE, TimeEncoder, s2v  # noqa: E402
 from sampler_fakes import EXTENDED  # noqa: E402
-from wan_fakes import core  # noqa: E402,F401
+from wan_fakes import core, wan  # noqa: E402,F401
 
 
 def clock(gen=16.0, multiplier=2, out=30.0, retime="interpolate"):
@@ -357,3 +357,20 @@ def test_bernini_s_half_clips_reach_core_requantized(core):
 def test_start_from_ref_needs_the_image():
     with pytest.raises(ValueError, match="connect ref_image"):
         prepared(plan_of(4), config=config(start_from_ref=True))
+
+
+def test_each_s2v_image_is_resized_with_the_official_kernel(nodes_wan):
+    """The official S2V resizes the reference, the start-from-ref frames and the pose with torchvision's
+    Resize (antialiased bilinear); the I2V-trunk start image is the official Wan I2V's (plain bicubic)."""
+    vae = FrameVAE()
+    ref, start = torch.rand(1, 112, 96, 3), torch.rand(1, 112, 96, 3)
+    pose = torch.rand(30, 112, 96, 3)
+    clip = prepared(plan_of(5, 5), vae=vae, ref_image=ref, start_image=start, control_video=pose,
+                    config=config(start_from_ref=True))
+    reference, motion = vae.encoded[:2]
+    assert torch.equal(reference, wan.resized(ref, 64, 64, wan.BILINEAR_AA))
+    assert torch.equal(motion[-1], wan.resized(ref, 64, 64, wan.BILINEAR_AA)[0])
+    s2v.chunk_conditioning(clip, 0, cond(), cond(), vae)
+    control, concat = vae.encoded[2:4]
+    assert torch.equal(control, wan.resized(pose[:17], 64, 64, wan.BILINEAR_AA))
+    assert torch.equal(concat[0], wan.resized(start, 64, 64, wan.BICUBIC)[0])

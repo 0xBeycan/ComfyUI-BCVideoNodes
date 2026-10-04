@@ -119,5 +119,11 @@ set off its default is logged as a warning, "A/B switch <name>=<value> (pod expe
 |---|---|---|
 | `solver_carry` (true) | Wan T2V Sampler, Wan I2V Long Video Sampler, Wan S2V Long Video Sampler | false: `wan_unipc` and `wan_dpmpp` restart at the expert split, as core's samplers do |
 | `film_direct_t` (false) | Frame Interpolate, Frame Resample | true: FILM at core's direct fractional t on unpadded frames, instead of its official recursive midpoints |
+| `resize_kernel` ("official") | Wan I2V Long Video Sampler | "core_bilinear": the images resized as core's Wan nodes resize them (bilinear, no antialias), not with the conditioning's official kernel |
+| `svi_decode` ("per_chunk") | Wan I2V Long Video Sampler | "once": svi_pro's assembled latent decoded in one pass, not each chunk on its own (the official SVI stitching) |
+| `continue_anchor` ("reencoded") | Wan I2V Long Video Sampler | "sampled": svi_pro after continue_from anchored on the clip's sampled latent 0, not on its frame 0 decoded and encoded again |
+| `end_lock` ("in_sequence") | Wan I2V Long Video Sampler | "standalone": svi_pro's end image encoded alone as the end-locked chunk's last latent, its 4 rows known, that latent never decoded (SA-END) |
+| `end_lock_experts` ("both") | Wan I2V Long Video Sampler | "high": svi_pro's end-locked conditioning on the high expert only, the low expert on the plain SVI Pro chunk (B-HI) |
+| `resume_from_chunk` (0) | Wan I2V Long Video Sampler | j: an svi_pro start_image run resumed at chunk j from an earlier run's latent (`continue_from`) of the same plan: [Wan video](wan.md#pod-experiments) |
 
 The S2V and CoInteract samplers' own switches: [Wan audio](wan-audio.md#pod-ab-switches).
