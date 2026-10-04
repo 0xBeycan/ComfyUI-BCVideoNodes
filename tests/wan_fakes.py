@@ -2,8 +2,11 @@
 shared sampling stack, the Wan conditioning, the Wan I2V chunk loop and the T2V clip, the chunk plan,
 the frame retiming and the colour match, and their nodes. Also the `core` fixture: ComfyUI's `nodes` module stubbed with recording
 stand-ins for the core nodes the pack calls (comfy.* stays ComfyUI's own), a frame-placement
-faithful VAE, and core's own WAN21.concat_cond to compare conditionings as the model reads them.
+faithful VAE, core's own WAN21.concat_cond to compare conditionings as the model reads them, and
+core's own Load Latent (load_latent) to read a saved latent back as ComfyUI does.
 Standard library only at module level, but pytest."""
+import functools
+import os
 import sys
 import types
 
@@ -18,7 +21,7 @@ wan = Names("wan", {
            "I2V_BOUNDARY", "SVI_PRO_BOUNDARY"),
     **refs("pipelines.wan_conditioning", "image_to_video", "svi_pro", "concat_mask", "end_latent", "_fitted"),
     **refs("pipelines.wan_chunk_loop", "generate", "experts", "decoded", "SVI_PRO", "STANDARD", "CONDITIONINGS",
-           "EXPERIMENTS"),
+           "EXPERIMENTS", "LATENT_FOLDER"),
     "i2v_ab_defaults": Ref("pipelines.wan_chunk_loop", "AB_DEFAULTS"),
     "t2v": Ref("pipelines.wan_t2v", "generate"),
     "t2v_patched_experts": Seam(Ref("pipelines.wan_t2v", "patched_experts")),
@@ -162,3 +165,26 @@ def lightx2v_sigmas():
     import torch
 
     return torch.tensor([1.0, 0.9375, 0.8333, 0.625, 0.0])
+
+
+@functools.lru_cache(maxsize=None)
+def _core_nodes():
+    """ComfyUI's own nodes.py, loaded under another name: under `python -m pytest` the pack's nodes/ is `nodes`
+    (and the core fixture stubs that name)."""
+    import importlib.util
+
+    import comfy.utils
+
+    path = os.path.join(os.path.dirname(os.path.dirname(comfy.utils.__file__)), "nodes.py")
+    spec = importlib.util.spec_from_file_location("comfyui_core_nodes", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_latent(name):
+    """Core's Load Latent on `name` (an annotated file name, "latents/x.latent [output]"), validated as ComfyUI
+    validates it: its LATENT."""
+    load = _core_nodes().LoadLatent
+    assert load.VALIDATE_INPUTS(name) is True
+    return load().load(name)[0]

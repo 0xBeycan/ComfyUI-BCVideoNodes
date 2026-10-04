@@ -7,15 +7,19 @@ frames (each chunk started from the video's frames at its start, which it regene
 trimmed back off); the end image on the end-locked plan in both (FLF design B for svi_pro, core FLF for
 standard; the chunk before the lock cut back; the colour anchor skipping the lock); continue_from in
 both (svi_pro's anchor re-encoded from the clip's frame 0); the pod experiments (SA-END, B-HI, resume,
-the sampled anchor, core's resize); the experts, the seeds, the decode skipped when images is not
-linked, and the colour anchor. A fake sampler writes seed and latent index into every latent it
-samples; the frame-placement faithful PixelVAE decodes them. Two VAE facts the loop relies on are
-checked on core's own WanVAE with tiny random weights."""
+the sampled anchor, core's resize, save_latent: the svi_pro video's latent saved as core's .latent,
+read back by core's own Load Latent, which is how the svi_pro tests read the latent); the experts, the
+seeds and the colour anchor. A fake sampler writes seed and latent index into every latent it samples;
+the frame-placement faithful PixelVAE decodes them. Two VAE facts the loop relies on are checked on
+core's own WanVAE with tiny random weights."""
+import logging
+
 import pytest
 
-from wan_fakes import PixelVAE, core, wan  # noqa: F401  (core is a fixture)
+from wan_fakes import PixelVAE, core, load_latent, wan  # noqa: F401  (core is a fixture)
 
 torch = pytest.importorskip("torch")
+folder_paths = pytest.importorskip("folder_paths")
 
 WIDTH, HEIGHT = 32, 24  # latent 4 x 3
 LENGTH = 17  # 5 latents; with an overlap of 5 frames (1 motion latent) every later chunk adds 12 frames
@@ -38,8 +42,10 @@ class LoopSampler:
 
 
 @pytest.fixture
-def loop(core):
+def loop(core, tmp_path, monkeypatch):
+    """The stubbed core with LoopSampler; ComfyUI's output folder (save_latent's) in tmp_path."""
     core.mappings["SamplerCustom"] = core.node("SamplerCustom", LoopSampler.run)
+    monkeypatch.setattr(folder_paths, "output_directory", str(tmp_path))
     return core
 
 
@@ -53,16 +59,26 @@ def start_image():
 
 
 def run(frames=41, conditioning="svi_pro", motion_latents=1, continue_motion_max_frames=5, seed=7,
-        seed_mode="increment", last_chunk="fit", color_anchor_strength=0.0, start=True, decode=True, vae=None, **overrides):
+        seed_mode="increment", last_chunk="fit", color_anchor_strength=0.0, start=True, vae=None, **overrides):
     kwargs = dict(node_name="Test", high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]],
                   vae=vae or PixelVAE(), clock=clock(), width=WIDTH, height=HEIGHT, duration=frames / 16,
                   conditioning=conditioning, frames_per_chunk=LENGTH, motion_latents=motion_latents,
                   continue_motion_max_frames=continue_motion_max_frames, shift=5.0, sampler_name="euler",
                   scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=seed, seed_mode=seed_mode,
                   last_chunk=last_chunk, start_image=start_image() if start else None,
-                  color_anchor_strength=color_anchor_strength, decode=decode)
+                  color_anchor_strength=color_anchor_strength)
     kwargs.update(overrides)
     return wan.generate(**kwargs)
+
+
+def saved(name="video"):
+    """The latent the save_latent experiment saved as `name`, read back by core's Load Latent."""
+    return load_latent(f"{wan.LATENT_FOLDER}/{name}.latent [output]")["samples"]
+
+
+def run_saved(**kwargs):
+    """(images, the svi_pro video's latent): a run with the save_latent experiment, the latent read back."""
+    return run(save_latent="video", **kwargs), saved()
 
 
 def sampled(seed, count=5):
@@ -100,13 +116,14 @@ def given_clip(latents=5):
 ])
 def test_the_frames_and_the_chunks_come_from_the_duration_the_clock_and_last_chunk(loop, conditioning, make_clock, duration,
                                                                                    last_chunk, plan, total):
-    images, latent = run(conditioning=conditioning, last_chunk=last_chunk, clock=wan.make_clock(*make_clock),
-                         duration=duration)
+    svi_pro = conditioning == "svi_pro"  # standard chains on frames: it keeps no latent to save
+    images = run(conditioning=conditioning, last_chunk=last_chunk, clock=wan.make_clock(*make_clock), duration=duration,
+                 save_latent="video" if svi_pro else "")
     assert total == wan.frames_to_cover(duration, wan.make_clock(*make_clock))
     assert chunk_lengths(loop) == plan
     assert images.shape == (total, HEIGHT, WIDTH, 3)
-    # the latent: the fewest latents the frames decode from
-    assert latent["samples"].shape[2] == wan.latent_count(wan.snap_up(total))
+    if svi_pro:  # the saved latent: the fewest latents the frames decode from
+        assert saved().shape[2] == wan.latent_count(wan.snap_up(total))
 
 
 # --- svi_pro ------------------------------------------------------------------------------------------------------
@@ -118,8 +135,8 @@ def anchor_of(image, vae=None):
 
 def test_svi_pro_chunks_hand_their_latents_on_and_each_is_decoded_on_its_own(loop):
     vae = PixelVAE()
-    images, latent = run(vae=vae)
-    assembled = latent["samples"]
+    images, latent = run_saved(vae=vae)
+    assembled = latent
     # chunk 0 whole, then each later chunk's latents after its anchor and motion latent
     assert latent_values(assembled) == sampled(7) + sampled(8)[2:] + sampled(9)[2:]
     assert assembled.shape == (1, 16, 11, 3, 4)
@@ -137,17 +154,17 @@ def test_svi_pro_chunks_hand_their_latents_on_and_each_is_decoded_on_its_own(loo
 
 
 def test_svi_pro_decodes_once_as_a_pod_experiment(loop):
-    images, latent = run(frames=35, svi_decode="once")
+    images, latent = run_saved(frames=35, svi_decode="once")
     (decode,) = loop.of("VAEDecode")  # the whole latent, one pass, cut at the duration
-    assert torch.equal(decode["samples"]["samples"], latent["samples"])
-    assert images.shape[0] == 35 and torch.equal(images, PixelVAE().decode(latent["samples"])[:35])
+    assert torch.equal(decode["samples"]["samples"], latent)
+    assert images.shape[0] == 35 and torch.equal(images, PixelVAE().decode(latent)[:35])
 
 
 def test_svi_pro_per_chunk_decodes_only_the_latents_its_frames_need(loop):
-    images, latent = run(frames=35)  # fit: 17 + 17 + 13, the last chunk's 11 frames kept of 13
+    images, latent = run_saved(frames=35)  # fit: 17 + 17 + 13, the last chunk's 11 frames kept of 13
     decodes = [call["samples"]["samples"].shape[2] for call in loop.of("VAEDecode")]
     assert chunk_lengths(loop) == [17, 17, 13] and decodes == [5, 5, 4]
-    assert images.shape[0] == 35 and torch.equal(images, PixelVAE().decode(latent["samples"])[:35])
+    assert images.shape[0] == 35 and torch.equal(images, PixelVAE().decode(latent)[:35])
 
 
 def test_svi_pro_conditions_every_chunk_on_the_anchor_and_the_last_latents(loop):
@@ -163,24 +180,24 @@ def test_svi_pro_conditions_every_chunk_on_the_anchor_and_the_last_latents(loop)
 
 def test_svi_pro_two_motion_latents(loop):
     # overlap 9: 17 + 8 = 25 frames in two chunks
-    _, latent = run(frames=25, motion_latents=2)
-    assert latent_values(latent["samples"]) == sampled(7) + sampled(8)[3:]
+    _, latent = run_saved(frames=25, motion_latents=2)
+    assert latent_values(latent) == sampled(7) + sampled(8)[3:]
     concat = first_passes(loop)[1]["positive"][0][1]["concat_latent_image"]
     assert concat[0, 0, 1:3, 0, 0].tolist() == sampled(7)[3:5]
 
 
 def test_a_short_first_svi_pro_chunk_is_the_anchor_and_padding(loop):
-    images, latent = run(frames=5)  # one chunk of 2 latents: the anchor and one padding latent
-    assert chunk_lengths(loop) == [5] and images.shape[0] == 5 and latent["samples"].shape[2] == 2
+    images, latent = run_saved(frames=5)  # one chunk of 2 latents: the anchor and one padding latent
+    assert chunk_lengths(loop) == [5] and images.shape[0] == 5 and latent.shape[2] == 2
 
 
 def test_svi_pro_continues_a_given_clip_anchored_on_its_frame_0_encoded_again(loop):
     vae = PixelVAE()
     given = given_clip(5)  # 17 frames
-    images, latent = run(frames=41, start=False, continue_from=given, vae=vae)
+    images, latent = run_saved(frames=41, start=False, continue_from=given, vae=vae)
     # the clip once, then two chunks of 12 new frames each (seeds 7 and 8: the first new chunk is chunk 0)
     assert chunk_lengths(loop) == [17, 17]
-    assert latent_values(latent["samples"]) == [500.0 + t for t in range(5)] + sampled(7)[2:] + sampled(8)[2:]
+    assert latent_values(latent) == [500.0 + t for t in range(5)] + sampled(7)[2:] + sampled(8)[2:]
     decodes = [call["samples"]["samples"] for call in loop.of("VAEDecode")]
     # the anchor: latent 0 decoded alone (one latent), that frame encoded alone, E(D(z0)); not z0 itself
     assert torch.equal(decodes[0], given[:, :, :1])
@@ -192,7 +209,7 @@ def test_svi_pro_continues_a_given_clip_anchored_on_its_frame_0_encoded_again(lo
     # the clip decoded on its own, then each new chunk on its own
     assert torch.equal(decodes[1], given) and len(decodes) == 4
     assert images.shape[0] == 41 and torch.equal(images[:17], PixelVAE().decode(given))
-    assert torch.equal(images, PixelVAE().decode(latent["samples"]))
+    assert torch.equal(images, PixelVAE().decode(latent))
 
 
 def test_svi_pro_s_sampled_anchor_after_a_given_clip_is_a_pod_experiment(loop):
@@ -225,7 +242,7 @@ def test_svi_pro_ends_on_the_end_image_in_sequence(loop):
     vae = PixelVAE()
     # 30 frames: the lock ends on 32 (hold 3) and runs 17 frames from 16; chunk 1 (at 12) is cut back at the
     # lock's seed, so the lock's motion is latent 5, chunk 1's latent 2
-    images, latent = run(frames=30, vae=vae, end_image=end_image())
+    images, latent = run_saved(frames=30, vae=vae, end_image=end_image())
     assert chunk_lengths(loop) == [17, 17, 17]
     lock = first_passes(loop)[2]["positive"][0][1]
     concat = lock["concat_latent_image"]
@@ -240,7 +257,7 @@ def test_svi_pro_ends_on_the_end_image_in_sequence(loop):
     assert torch.equal(concat[:, :, 4:], PixelVAE().encode(clip)[:, :, 4:])
     assert torch.equal(lock["concat_mask"], wan.concat_mask(5, 1, 4, 3, 4))
     # the latent: chunk 1's latents past the lock's seed overwritten by the lock's, end slot included
-    assert latent_values(latent["samples"]) == sampled(7) + sampled(8)[2:3] + sampled(9)[2:]
+    assert latent_values(latent) == sampled(7) + sampled(8)[2:3] + sampled(9)[2:]
     # per chunk: chunk 0 whole, chunk 1 up to the lock's seed (frames 17-20: its first 3 latents decoded), the
     # lock from frame 21; the last frame (29) is the end slot's first sub-row (3 - hold = 0)
     decodes = [call["samples"]["samples"] for call in loop.of("VAEDecode")]
@@ -248,13 +265,13 @@ def test_svi_pro_ends_on_the_end_image_in_sequence(loop):
     assert images.shape[0] == 30
     assert images[20, 0, 0, 0].item() == sampled(8)[2] and images[21, 0, 0, 0].item() == sampled(9)[2]
     assert images[29, 0, 0, 0].item() == sampled(9)[4]
-    assert torch.equal(images, PixelVAE().decode(latent["samples"])[:30])
+    assert torch.equal(images, PixelVAE().decode(latent)[:30])
 
 
 def test_svi_pro_s_end_lock_decoded_once(loop):
-    images, latent = run(frames=30, end_image=end_image(), svi_decode="once")
+    images, latent = run_saved(frames=30, end_image=end_image(), svi_decode="once")
     (decode,) = loop.of("VAEDecode")
-    assert torch.equal(decode["samples"]["samples"], latent["samples"]) and latent["samples"].shape[2] == 9
+    assert torch.equal(decode["samples"]["samples"], latent) and latent.shape[2] == 9
     assert images.shape[0] == 30 and images[29, 0, 0, 0].item() == sampled(9)[4]
 
 
@@ -263,7 +280,7 @@ def test_last_chunk_is_not_used_with_an_end_image(loop, last_chunk, caplog):
     import logging
 
     with caplog.at_level(logging.INFO):
-        images, _ = run(frames=30, last_chunk=last_chunk, end_image=end_image())
+        images = run(frames=30, last_chunk=last_chunk, end_image=end_image())
     assert chunk_lengths(loop) == [17, 17, 17] and images.shape[0] == 30
     assert "last_chunk {} is not used".format(last_chunk) in caplog.text
 
@@ -271,13 +288,13 @@ def test_last_chunk_is_not_used_with_an_end_image(loop, last_chunk, caplog):
 def test_svi_pro_end_lock_after_a_given_clip(loop):
     vae = PixelVAE()
     given = given_clip(5)  # 17 frames: the lock starts at the clip's seed (12) and runs 17 frames to 28
-    images, latent = run(frames=29, start=False, continue_from=given, vae=vae, end_image=end_image())
+    images, latent = run_saved(frames=29, start=False, continue_from=given, vae=vae, end_image=end_image())
     assert chunk_lengths(loop) == [17]
     frame0 = PixelVAE().decode(given[:, :, :1])
     # two encodes: the anchor (frame 0 decoded alone) and the lock's clip, which starts on that frame
     assert len(vae.encoded) == 2 and torch.equal(vae.encoded[0], frame0) and torch.equal(vae.encoded[1][0], frame0[0])
     assert images.shape[0] == 29 and torch.equal(images[:17], PixelVAE().decode(given))
-    assert latent_values(latent["samples"]) == [500.0 + t for t in range(5)] + sampled(7)[2:]
+    assert latent_values(latent) == [500.0 + t for t in range(5)] + sampled(7)[2:]
 
 
 def test_svi_pro_end_image_needs_six_frames(loop):
@@ -288,14 +305,14 @@ def test_svi_pro_end_image_needs_six_frames(loop):
 def test_the_standalone_end_is_a_pod_experiment(loop):
     vae = PixelVAE()
     # SA-END: the end image encoded alone at the last slot, its 4 rows known; that slot is never shown
-    images, latent = run(frames=30, vae=vae, end_image=end_image(), end_lock="standalone")
+    images, latent = run_saved(frames=30, vae=vae, end_image=end_image(), end_lock="standalone")
     lock = first_passes(loop)[2]["positive"][0][1]
     fitted = wan.resized(end_image(), WIDTH, HEIGHT, wan.BICUBIC_AA)
     assert torch.equal(lock["concat_latent_image"][:, :, 4:], PixelVAE().encode(fitted))
     assert torch.equal(lock["concat_mask"], wan.concat_mask(5, 1, 4, 3, 4))
     # the output ends 4 frames before the lock's end (frame 28), its latent without the end slot
-    assert images.shape[0] == 29 and latent["samples"].shape[2] == 8
-    assert latent_values(latent["samples"]) == sampled(7) + sampled(8)[2:3] + sampled(9)[2:4]
+    assert images.shape[0] == 29 and latent.shape[2] == 8
+    assert latent_values(latent) == sampled(7) + sampled(8)[2:3] + sampled(9)[2:4]
     assert loop.of("VAEDecode")[-1]["samples"]["samples"].shape[2] == 4
 
 
@@ -316,16 +333,22 @@ def test_the_end_lock_on_the_high_expert_only_is_a_pod_experiment(loop):
 
 
 @pytest.mark.parametrize("svi_decode", ["per_chunk", "once"])
-def test_a_resumed_run_equals_the_full_run(loop, svi_decode):
-    # every locked arm shares chunks 0-1: the resumed run samples only the lock, from the earlier run's latent
-    full_images, full_latent = run(frames=30, end_image=end_image(), svi_decode=svi_decode)
+def test_a_resumed_run_equals_the_full_run(loop, svi_decode, caplog):
+    # every locked arm shares chunks 0-1: the earlier run (no end image: the same chunks 0-1) saves its latent
+    # (save_latent), core's Load Latent reads it back as the next run's continue_from, and that run samples only
+    # the lock
+    full_images, full_latent = run_saved(frames=30, end_image=end_image(), svi_decode=svi_decode)
     loop.calls.clear()
-    prefix = run(frames=41, svi_decode=svi_decode)[1]["samples"]  # a run without the end: the same chunks 0-1
+    with caplog.at_level(logging.WARNING):
+        run(frames=41, svi_decode=svi_decode, save_latent="earlier")
+    assert "save_latent (pod experiment): the video's 11 latents saved; Load Latent reads them as " \
+           "'latents/earlier.latent [output]'" in caplog.text
+    prefix = saved("earlier")
     loop.calls.clear()
-    images, latent = run(frames=30, end_image=end_image(), svi_decode=svi_decode, continue_from=prefix,
-                         resume_from_chunk=2)
+    images, latent = run_saved(frames=30, end_image=end_image(), svi_decode=svi_decode, continue_from=prefix,
+                               resume_from_chunk=2)
     assert [call["noise_seed"] for call in first_passes(loop)] == [9]  # chunk 2 only, its own seed
-    assert torch.equal(latent["samples"], full_latent["samples"])
+    assert torch.equal(latent, full_latent)
     assert torch.equal(images, full_images[21:])  # the frames from the lock's first new frame on
     with pytest.raises(ValueError, match="resumes an svi_pro start_image run"):
         run(frames=30, end_image=end_image(), start=False, continue_from=prefix, resume_from_chunk=2)
@@ -337,7 +360,7 @@ def test_a_resumed_run_equals_the_full_run(loop, svi_decode):
 
 def test_standard_chunks_start_from_the_last_frames_which_are_trimmed_off(loop):
     vae = PixelVAE()
-    images, latent = run(conditioning="standard", vae=vae)
+    images = run(conditioning="standard", vae=vae)
     decodes = loop.of("VAEDecode")
     assert len(decodes) == 3 and len(vae.encoded) == 3  # each chunk's clip encoded, each chunk decoded
     chunks = [PixelVAE().decode(call["samples"]["samples"]) for call in decodes]
@@ -351,12 +374,10 @@ def test_standard_chunks_start_from_the_last_frames_which_are_trimmed_off(loop):
         assert torch.equal(mask, wan.concat_mask(5, 5, 0, 3, 4))
     # chunk 0 from the start image (one frame), as the official Wan I2V
     assert torch.equal(first_passes(loop)[0]["positive"][0][1]["concat_mask"], wan.concat_mask(5, 1, 0, 3, 4))
-    # the latent: each chunk's latents after the 2 its 5 seed frames take
-    assert latent_values(latent["samples"]) == sampled(7) + sampled(8)[2:] + sampled(9)[2:]
 
 
 def test_standard_continue_motion_max_frames_snaps_to_the_grid(loop):
-    images, _ = run(frames=25, conditioning="standard", continue_motion_max_frames=11)  # 9 frames: 17 + 8
+    images = run(frames=25, conditioning="standard", continue_motion_max_frames=11)  # 9 frames: 17 + 8
     assert chunk_lengths(loop) == [17, 17]
     assert torch.equal(first_passes(loop)[1]["positive"][0][1]["concat_mask"], wan.concat_mask(5, 9, 0, 3, 4))
     assert images.shape[0] == 25
@@ -366,7 +387,7 @@ def test_standard_ends_on_the_end_image_on_the_end_locked_plan(loop):
     vae, end = PixelVAE(), end_image()
     # 30 frames at overlap 5: the lock runs 17 frames from 16 and ends on 32 (hold 3); chunk 1 is cut back at
     # its seed, frames 16-20
-    images, latent = run(frames=30, conditioning="standard", end_image=end, vae=vae)
+    images = run(frames=30, conditioning="standard", end_image=end, vae=vae)
     assert chunk_lengths(loop) == [17, 17, 17]
     masks = [call["positive"][0][1]["concat_mask"] for call in first_passes(loop)]
     assert torch.equal(masks[0], wan.concat_mask(5, 1, 0, 3, 4)) and torch.equal(masks[1], wan.concat_mask(5, 5, 0, 3, 4))
@@ -376,15 +397,14 @@ def test_standard_ends_on_the_end_image_on_the_end_locked_plan(loop):
     assert torch.equal(lock[:5], images[16:21])
     fitted = wan.resized(end, WIDTH, HEIGHT, wan.BICUBIC)[0]
     assert all(torch.equal(frame, fitted) for frame in lock[13:])
-    # the output: chunk 1's frames past 20 are the lock's; its latents past the seed's overwritten
+    # the output: chunk 1's frames past 20 are the lock's
     decodes = [PixelVAE().decode(call["samples"]["samples"]) for call in loop.of("VAEDecode")]
     assert torch.equal(images[17:21], decodes[1][5:9]) and torch.equal(images[21:], decodes[2][5:14])
-    assert latent_values(latent["samples"]) == sampled(7) + sampled(8)[2:3] + sampled(9)[2:]
 
 
 def test_standard_end_image_in_one_chunk_is_core_first_last_frame(loop):
     vae = PixelVAE()
-    images, _ = run(frames=17, conditioning="standard", continue_motion_max_frames=1, end_image=end_image(), vae=vae)
+    run(frames=17, conditioning="standard", continue_motion_max_frames=1, end_image=end_image(), vae=vae)
     (mask,) = [call["positive"][0][1]["concat_mask"] for call in first_passes(loop)]
     known = [4 * latent + row for latent in range(5) for row in range(4) if mask[0, row, latent, 0, 0] == 0]
     assert known == [0, 1, 2, 3, 19]  # core WanFirstLastFrameToVideo at 17 frames: the first and the last frame
@@ -400,7 +420,7 @@ def test_standard_chunks_at_one_seed_frame_know_only_it(loop):
 
 def test_standard_end_image_is_not_colour_anchored(loop):
     # the lock is left as decoded: the output's last frame is the decoded end frame bit for bit
-    images, _ = run(frames=30, conditioning="standard", end_image=end_image(), color_anchor_strength=0.5)
+    images = run(frames=30, conditioning="standard", end_image=end_image(), color_anchor_strength=0.5)
     lock = PixelVAE().decode(loop.of("VAEDecode")[-1]["samples"]["samples"])
     assert torch.equal(images[21:], lock[5:14])
 
@@ -408,20 +428,13 @@ def test_standard_end_image_is_not_colour_anchored(loop):
 def test_standard_continues_a_given_clip(loop):
     vae = PixelVAE()
     given = given_clip(5)  # 17 frames
-    images, latent = run(frames=41, conditioning="standard", start=False, continue_from=given, vae=vae)
+    images = run(frames=41, conditioning="standard", start=False, continue_from=given, vae=vae)
     clip = PixelVAE().decode(given)
     assert chunk_lengths(loop) == [17, 17]
     # the clip decoded once, whole; its last 5 frames start the first new chunk; the output holds it once
     assert torch.equal(loop.of("VAEDecode")[0]["samples"]["samples"], given)
     assert torch.equal(vae.encoded[0][:5], clip[-5:])
     assert images.shape[0] == 41 and torch.equal(images[:17], clip)
-    assert latent_values(latent["samples"]) == [500.0 + t for t in range(5)] + sampled(7)[2:] + sampled(8)[2:]
-
-
-def test_standard_decodes_to_chain_but_keeps_no_frames_when_images_is_not_wanted(loop):
-    images, latent = run(conditioning="standard", decode=False)
-    assert len(loop.of("VAEDecode")) == 2  # chunks 0 and 1, for the next chunk's start; not the last
-    assert images.shape == (0, HEIGHT, WIDTH, 3) and latent["samples"].shape[2] == 11
 
 
 # --- both -------------------------------------------------------------------------------------------------------------
@@ -470,10 +483,13 @@ def test_seeds(loop, conditioning, seed_mode, seeds):
     assert [call["noise_seed"] for call in loop.of("SamplerCustom")] == [s for s in seeds for _ in range(2)]
 
 
-def test_no_decode_when_images_is_not_wanted(loop):
-    images, latent = run(decode=False)
-    assert loop.of("VAEDecode") == []
-    assert images.shape == (0, HEIGHT, WIDTH, 3) and latent["samples"].shape[2] == 11
+def test_save_latent_is_an_svi_pro_file_name(loop):
+    with pytest.raises(ValueError, match="save_latent .* set conditioning svi_pro"):
+        run(conditioning="standard", save_latent="video")
+    for name in ("sub/video", "..", "a\\b"):
+        with pytest.raises(ValueError, match="save_latent is a file name"):
+            run(save_latent=name)
+    assert loop.of("SamplerCustom") == []  # refused before anything is sampled
 
 
 @pytest.mark.parametrize("start, given, message", [
@@ -540,7 +556,7 @@ def chunk_decode(clip):
 def test_the_svi_pro_color_anchor_moves_every_later_chunk_to_the_first(loop, strength, frames, spans):
     clip = drifting_clip(spans, 41)
     loop.mappings["VAEDecode"] = loop.node("VAEDecode", chunk_decode(clip))
-    images, _ = run(frames=frames, color_anchor_strength=strength)
+    images = run(frames=frames, color_anchor_strength=strength)
     assert images.shape[0] == frames
     reference = lab_statistics(clip[:LENGTH])
     assert torch.equal(images[:LENGTH], clip[:LENGTH])
@@ -568,7 +584,7 @@ def test_the_standard_color_anchor_maps_each_chunk_s_overlap_onto_its_start(loop
         return ((base[start:start + frames] * cast + 0.02 * index).clamp(0, 1),)
 
     loop.mappings["VAEDecode"] = loop.node("VAEDecode", decode)
-    images, _ = run(conditioning="standard", color_anchor_strength=strength)
+    images = run(conditioning="standard", color_anchor_strength=strength)
     assert torch.equal(images[:17], base[:17])
     for start in (17, 29):
         got, want = lab_statistics(images[start:start + 12]), lab_statistics(base[start:start + 12])
@@ -582,7 +598,7 @@ def test_the_svi_pro_color_anchor_leaves_the_end_locked_chunk(loop):
     loop.mappings["VAEDecode"] = loop.node("VAEDecode", lambda vae, samples: (
         clip[[0, 12, 16][int(samples["samples"][0, 0, 0, 0, 0].item() // 1000) - 7]:][
             :wan.frame_count(samples["samples"].shape[2])].clone(),))
-    images, _ = run(frames=30, end_image=end_image(), color_anchor_strength=1.0)
+    images = run(frames=30, end_image=end_image(), color_anchor_strength=1.0)
     assert torch.equal(images[21:], clip[21:30])  # the lock as decoded: the video ends on the end image
     assert lab_statistics(images[17:21]) == pytest.approx(lab_statistics(clip[:LENGTH]), abs=0.02)
 

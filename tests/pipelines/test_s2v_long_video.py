@@ -1,15 +1,15 @@
 """The S2V chunk loop and its node: every plan chunk conditioned at its place (its audio window, its
 motion), sampled by the shared sampling stack (one dense model, or a high and a low expert split at
-split_step), written into one clip latent cut to the speech's latents; the official continuation
-(default): chunk 0 decoded behind the reference (its first 4 frames dropped), behind the start_from_ref
-motion latents (76 dropped) or alone, chunk r >= 1 continuing from the last 73 frames generated (the
-official rolling buffer) encoded, which are both its motion latents and its decode prefix, its last 4L
-frames kept, the frames written into one output: frame d at the place a one-pass decode puts it; every
-chunk but the last decoded even with the frames unlinked; the last decoded only over the speech's
-latents; checked on core's own Wan VAE network too. The latent continuation (the pod's experiment):
-the last 19 latents sampled as the motion, one decode behind chunk 0's prefix. The models get the
-pack's S2V patches with the clip's audio history; a start image on a 16-channel trunk is refused. The
-node plans the chunks itself (its plan output is the planner's), reads its pod experiments from its
+split_step); the official continuation (default): chunk 0 decoded behind the reference (its first 4
+frames dropped), behind the start_from_ref motion latents (76 dropped) or alone, chunk r >= 1
+continuing from the last 73 frames generated (the official rolling buffer) encoded, which are both its
+motion latents and its decode prefix, its last 4L frames kept, the frames written into one output:
+frame d at the place a one-pass decode puts it; the last chunk decoded only over the speech's latents;
+checked on core's own Wan VAE network too. The latent continuation (the pod's experiment): the last 19
+latents sampled as the motion, one decode of the speech's latents behind chunk 0's prefix. The models
+get the pack's S2V patches with the clip's audio history; a start image on a 16-channel trunk is
+refused. The node plans the chunks itself (its plan output is the planner's; with `images` unlinked
+the plan is all it makes: nothing sampled, encoded or decoded), reads its pod experiments from its
 bcv_ab switches (nodes/ab.py), and with Bernini Config connected hands core's Bernini Conditioning
 (stubbed here) the sampler's size and the plan's frames, each chunk then reading its window of the
 source video. Core's sampling nodes are stubbed (tests/wan_fakes.py `core`: the stand-in SamplerCustom
@@ -17,6 +17,8 @@ adds its seed and the latent's index / 100, so each chunk's latents carry both; 
 gives a latent's value to the frames it decodes to); the model is the tiny S2V model of
 tests/s2v_fakes.py loaded through core.
 """
+import logging
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -79,18 +81,24 @@ def clip(plan, vae=None, size=SIZE, **kwargs):
                        size, size, **kwargs)
 
 
-def run(model, plan, low=None, split=10, seed=100, seed_mode="increment", decode=True, keep=None, vae=None, continuation="official",
+def run(model, plan, low=None, split=10, seed=100, seed_mode="increment", keep=None, vae=None, continuation="official",
         prepared=None, **kwargs):
     keep = plan["total_latents"] if keep is None else keep
     vae = vae or FrameVAE()
     prepared = prepared or clip(plan, vae, **kwargs)
     return s2v.generate("Test", model, low, split, cond(), cond(), vae, prepared, keep, 8.0, "euler", "simple", 4, 1.0, 6.0, -1.0,
-                        seed, seed_mode, None, decode, continuation=continuation)
+                        seed, seed_mode, None, continuation=continuation)
 
 
 def chunk_latents(index, count):
     """What the stand-in sampler makes of chunk `index` (seed 100 + index): latent q is 100 + index + q / 100."""
     return (100.0 + index + torch.arange(count) / 100).reshape(1, 1, -1, 1, 1).expand(1, 16, count, 8, 8)
+
+
+def clip_latents(plan, keep=None):
+    """Every chunk's latents as the stand-in sampler makes them (run's seeds), joined along time, the first `keep`."""
+    joined = torch.cat([chunk_latents(index, chunk["latent_count"]) for index, chunk in enumerate(plan["chunks"])], dim=2)
+    return joined[:, :, :keep]
 
 
 def test_each_chunk_continues_from_the_last_73_frames_as_the_official_loop(stubs, model):
@@ -101,7 +109,7 @@ def test_each_chunk_continues_from_the_last_73_frames_as_the_official_loop(stubs
     plan = av.av_plan(clock(), [20, 12, 20])
     vae = FrameVAE()
     prepared = clip(plan, vae, ref_image=torch.full((1, SIZE, SIZE, 3), 0.25))
-    images, latent = run(model, plan, vae=vae, prepared=prepared)
+    images = run(model, plan, vae=vae, prepared=prepared)
     sampled = stubs.of("SamplerCustom")
     decoded = [call["samples"]["samples"] for call in stubs.of("VAEDecode")]
     buffers = list(vae.encoded)  # the reference, then the motion buffer of each later chunk
@@ -111,7 +119,6 @@ def test_each_chunk_continues_from_the_last_73_frames_as_the_official_loop(stubs
         values = call["positive"][0][1]
         assert torch.equal(values["audio_embed"], prepared["buckets"][..., 4 * start:4 * (start + count)])
         assert call["latent_image"]["samples"].shape == (1, 16, count, 8, 8) and call["noise_seed"] == 100 + index
-        assert torch.equal(latent["samples"][:, :, start:start + count], chunk_latents(index, count))
         if index == 0:
             assert "reference_motion" not in values
             assert torch.equal(decoded[0], torch.cat([prepared["reference"], chunk_latents(0, count)], dim=2))
@@ -121,8 +128,8 @@ def test_each_chunk_continues_from_the_last_73_frames_as_the_official_loop(stubs
             assert motion.shape[2] == 19 and torch.equal(buffer, images[chunk["start_frame"] - 73:chunk["start_frame"]])
             assert torch.equal(motion, vae.encode(buffer)) and torch.equal(decoded[index][:, :, :19], motion)
             assert torch.equal(decoded[index][:, :, 19:], chunk_latents(index, count))
-    assert latent["samples"].shape == (1, 16, 52, 8, 8) and images.shape == (plan["total_frames"], SIZE, SIZE, 3)
-    assert images._base is None and torch.equal(images, decoded_frames(latent["samples"]))
+    assert images.shape == (plan["total_frames"], SIZE, SIZE, 3)
+    assert images._base is None and torch.equal(images, decoded_frames(clip_latents(plan)))
 
 
 @pytest.mark.parametrize("case, prefix_latents", [("reference", 1), ("start_from_ref", 19), ("none", 0)])
@@ -135,14 +142,14 @@ def test_chunk_0_is_decoded_as_the_official_loop_decodes_it(stubs, model, case, 
     if case == "start_from_ref":
         kwargs["config"] = s2v.S2VConditioningConfig(start_from_ref=True)
     prepared = clip(plan, **kwargs)
-    images, latent = run(model, plan, prepared=prepared)
+    images = run(model, plan, prepared=prepared)
     (decode,) = [call["samples"]["samples"] for call in stubs.of("VAEDecode")]
     assert decode.shape[2] == prefix_latents + 5 and images.shape[0] == 17
     if prefix_latents:
         prefix = prepared["motion"] if case == "start_from_ref" else prepared["reference"]
         assert torch.equal(decode[:, :, :prefix_latents], prefix)
         assert decoded_frames(decode).shape[0] - 17 == {1: 4, 19: 76}[prefix_latents]
-    assert torch.equal(images, decoded_frames(latent["samples"]))
+    assert torch.equal(images, decoded_frames(chunk_latents(0, 5)))
 
 
 @pytest.mark.parametrize("start_from_ref", [False, True])
@@ -153,9 +160,11 @@ def test_the_official_decode_on_core_s_wan_vae(stubs, model, start_from_ref):
     (55 grey frames, then chunk 0's 17, or with start_from_ref the image in buffer frames 50-55), encoded,
     and is decode(cat([that motion, latent]))'s last 12 frames: 29 frames in all, as a one-pass decode
     gives (the latent continuation's count)."""
+    made = []
+
     def sample(model, add_noise, noise_seed, cfg, positive, negative, sampler, sigmas, latent_image):
-        noise = torch.randn(latent_image["samples"].shape, generator=torch.Generator().manual_seed(noise_seed))
-        return dict(latent_image, samples=noise), None
+        made.append(torch.randn(latent_image["samples"].shape, generator=torch.Generator().manual_seed(noise_seed)))
+        return dict(latent_image, samples=made[-1]), None
 
     vae = TinyWanVAE()
     stubs.mappings["SamplerCustom"] = stubs.node("SamplerCustom", sample)
@@ -164,8 +173,8 @@ def test_the_official_decode_on_core_s_wan_vae(stubs, model, start_from_ref):
     reference = torch.rand(1, 16, 16, 3)
     plan = av.av_plan(clock(), [5, 3])
     prepared = clip(plan, vae, 16, ref_image=reference, config=s2v.S2VConditioningConfig(start_from_ref=start_from_ref))
-    images, latent = run(model, plan, vae=vae, prepared=prepared)
-    first, second = latent["samples"][:, :, :5], latent["samples"][:, :, 5:]
+    images = run(model, plan, vae=vae, prepared=prepared)
+    first, second = made
     start = torch.full((73, 16, 16, 3), 0.5)
     if start_from_ref:
         start[-6:] = reference
@@ -178,7 +187,7 @@ def test_the_official_decode_on_core_s_wan_vae(stubs, model, start_from_ref):
     motion = vae.encode(torch.cat([start[17:], chunk_0]))
     assert torch.equal(stubs.of("SamplerCustom")[1]["positive"][0][1]["reference_motion"], motion)
     assert torch.equal(images[17:], vae.decode(torch.cat([motion, second], dim=2))[-12:])
-    assert images.shape[0] == 29 == run(model, plan, vae=vae, prepared=prepared, continuation="latent")[0].shape[0]
+    assert images.shape[0] == 29 == run(model, plan, vae=vae, prepared=prepared, continuation="latent").shape[0]
 
 
 def test_the_latent_continuation_experiment(stubs, model):
@@ -186,15 +195,16 @@ def test_the_latent_continuation_experiment(stubs, model):
     latents decoded once at the end behind chunk 0's prefix (the reference: the first 4 frames dropped)."""
     plan = av.av_plan(clock(), [20, 12, 20])
     prepared = clip(plan, ref_image=torch.full((1, SIZE, SIZE, 3), 0.25))
-    images, latent = run(model, plan, prepared=prepared, continuation="latent")
+    images = run(model, plan, prepared=prepared, continuation="latent")
     sampled = stubs.of("SamplerCustom")
+    latents = clip_latents(plan)
     for index, (call, chunk) in enumerate(zip(sampled, plan["chunks"])):
         start = chunk["start_latent"]
         if index:
-            assert torch.equal(call["positive"][0][1]["reference_motion"], latent["samples"][:, :, start - 19:start])
+            assert torch.equal(call["positive"][0][1]["reference_motion"], latents[:, :, start - 19:start])
     (decoded,) = [call["samples"]["samples"] for call in stubs.of("VAEDecode")]
-    assert torch.equal(decoded, torch.cat([prepared["reference"], latent["samples"]], dim=2))
-    assert torch.equal(images, decoded_frames(latent["samples"])) and images.shape[0] == plan["total_frames"]
+    assert torch.equal(decoded, torch.cat([prepared["reference"], latents], dim=2))
+    assert torch.equal(images, decoded_frames(latents)) and images.shape[0] == plan["total_frames"]
     with pytest.raises(ValueError, match="continuation must be one of official, latent"):
         run(model, plan, continuation="pixel")
 
@@ -268,26 +278,21 @@ def test_a_start_image_needs_an_i2v_trunk(stubs, model):
         run(model, av.av_plan(clock(), [5]), start_image=torch.rand(1, SIZE, SIZE, 3))
 
 
-def test_unlinked_frames_are_decoded_only_where_the_next_chunk_reads_them(stubs, model):
-    """Official: every chunk but the last is decoded (the next chunk moves on its frames), the last not;
-    the latent continuation decodes nothing."""
-    for chunks, decodes, continuation in (([5], 0, "official"), ([5, 5], 1, "official"), ([5, 5], 0, "latent")):
-        before = len(stubs.of("VAEDecode"))
-        images, latent = run(model, av.av_plan(clock(), chunks), decode=False, continuation=continuation)
-        assert len(stubs.of("VAEDecode")) - before == decodes and images.shape == (0, SIZE, SIZE, 3)
-        assert latent["samples"].shape[2] == sum(chunks)
-
-
 def test_the_latents_past_the_speech_are_sampled_then_cut(stubs, model):
     """A last chunk run past the speech (last_chunk full or min29): every latent of the plan sampled, the
-    latent output the speech's, and the last chunk decoded only over the speech's latents (19 motion
-    latents and 2 of its 5): 25 frames."""
-    images, latent = run(model, av.av_plan(clock(), [5, 5]), keep=7)
+    last chunk decoded only over the speech's latents (19 motion latents and 2 of its 5): 25 frames; the
+    latent continuation decodes the speech's 7 latents."""
+    plan = av.av_plan(clock(), [5, 5])
+    images = run(model, plan, keep=7)
     assert [call["latent_image"]["samples"].shape[2] for call in stubs.of("SamplerCustom")] == [5, 5]
-    assert latent["samples"].shape == (1, 16, 7, 8, 8) and latent["samples"].is_contiguous()
-    assert torch.equal(latent["samples"][:, :, 5:], chunk_latents(1, 2))
     assert [call["samples"]["samples"].shape[2] for call in stubs.of("VAEDecode")] == [5, 21]
-    assert images.shape == (25, SIZE, SIZE, 3) and torch.equal(images, decoded_frames(latent["samples"]))
+    assert images.shape == (25, SIZE, SIZE, 3) and torch.equal(images, decoded_frames(clip_latents(plan, 7)))
+    stubs.calls.clear()
+    images = run(model, plan, keep=7, continuation="latent")
+    assert [call["latent_image"]["samples"].shape[2] for call in stubs.of("SamplerCustom")] == [5, 5]
+    (decoded,) = [call["samples"]["samples"] for call in stubs.of("VAEDecode")]
+    assert decoded.shape[2] == 7 and torch.equal(decoded, clip_latents(plan, 7))  # no reference: decoded alone
+    assert images.shape == (25, SIZE, SIZE, 3) and torch.equal(images, decoded_frames(clip_latents(plan, 7)))
 
 
 REQUIRED = ["model", "positive", "negative", "vae", "clock", "audio_encoder", "width", "height", "audio_offset_frames",
@@ -332,29 +337,40 @@ def test_the_sampler_node_s_widgets():
     assert required["last_chunk"][0] == ["fit", "full", "min29"]
     assert spec("BCVWanS2VLongVideoSampler")["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
     assert required["clock"][0] == av.CLOCK_TYPE and spec("BCVWanS2VLongVideoSampler")["optional"]["bernini"][0] == "BCV_BERNINI"
-    assert nodes.BCVWanS2VLongVideoSampler.RETURN_NAMES == ("images", "latent", "plan")
-    assert nodes.BCVWanS2VLongVideoSampler.RETURN_TYPES[2] == av.AV_PLAN_TYPE
+    assert nodes.BCVWanS2VLongVideoSampler.RETURN_NAMES == ("images", "plan")
+    assert nodes.BCVWanS2VLongVideoSampler.RETURN_TYPES == ("IMAGE", av.AV_PLAN_TYPE)
 
 
 def test_the_sampler_node_plans_samples_and_cuts(stubs, model):
     """6 s saved at 30 fps: 91 frames at 15 fps, 24 latents (93 frames), in chunks of at most 5 (one line,
     no pause): the plan output is the planner's; full runs the last chunk 5 latents (25 sampled) and
-    the output is still the speech's 24."""
+    the output is still the speech's 93 frames."""
     node = nodes.BCVWanS2VLongVideoSampler()
-    images, latent, plan = node.generate(**node_args(model))
+    images, plan = node.generate(**node_args(model))
     assert plan == s2v.plan_segments(talk()["audio"], talk()["lines"], clock(), 5, 3, "fit")
     assert [chunk["latent_count"] for chunk in plan["chunks"]] == [5, 5, 5, 5, 4]
     assert plan["total_latents"] == 24 == s2v.speech_latents(talk()["audio"], clock())
-    assert images.shape == (93, SIZE, SIZE, 3) and latent["samples"].shape[2] == 24
-    full_images, full_latent, full_plan = node.generate(**node_args(model, last_chunk="full"))
+    assert images.shape == (93, SIZE, SIZE, 3)
+    full_images, full_plan = node.generate(**node_args(model, last_chunk="full"))
     assert [chunk["latent_count"] for chunk in full_plan["chunks"]][-1] == 5 and full_plan["total_latents"] == 25
-    assert full_images.shape == images.shape and full_latent["samples"].shape == latent["samples"].shape
+    assert full_images.shape == images.shape
+
+
+def test_with_images_unlinked_the_node_makes_the_plan_only(stubs, model, caplog):
+    """The plan is made before any sampling: with `images` not linked (the link stamp lists none) nothing else
+    is made (no audio encode, no VAE encode, no sampling, no decode), `images` comes back as 0 frames of the
+    full output's dtype and size, and the console says so."""
+    node = nodes.BCVWanS2VLongVideoSampler()
+    images, plan = node.generate(**node_args(model))
+    stubs.calls.clear()
+    vae, encoder = FrameVAE(), TimeEncoder()
     prompt = {"9": {"class_type": "BCVWanS2VLongVideoSampler", "inputs": {"bcv_linked_heavy": ""}}}
-    decodes = len(stubs.of("VAEDecode"))
-    dropped, kept, kept_plan = node.generate(prompt_graph=prompt, unique_id="9", **node_args(model))
-    assert dropped.shape == (0, SIZE, SIZE, 3) and torch.equal(kept["samples"], latent["samples"]) and kept_plan == plan
-    # unlinked: every chunk but the last decoded, the next chunk moving on its frames
-    assert len(stubs.of("VAEDecode")) == decodes + 4
+    with caplog.at_level(logging.INFO):
+        dropped, kept_plan = node.generate(prompt_graph=prompt, unique_id="9",
+                                           **node_args(model, vae=vae, audio_encoder=encoder, ref_image=torch.rand(1, SIZE, SIZE, 3)))
+    assert kept_plan == plan and stubs.calls == [] and vae.encoded == [] and encoder.waveforms == []
+    assert dropped.shape == (0, *images.shape[1:]) and dropped.dtype == images.dtype
+    assert "images is not linked: the plan only (5 chunks, 93 frames), nothing is sampled" in caplog.text
 
 
 def ab_prompt(**switches):
@@ -388,7 +404,7 @@ def test_the_sampler_node_takes_the_pod_switches(stubs, model):
 
 
 def test_a_plain_audio_is_one_speaker_without_pauses(stubs, model):
-    images, latent, plan = nodes.BCVWanS2VLongVideoSampler().generate(**node_args(model, speech=None, audio=speech(6.0)))
+    images, plan = nodes.BCVWanS2VLongVideoSampler().generate(**node_args(model, speech=None, audio=speech(6.0)))
     assert [chunk["latent_count"] for chunk in plan["chunks"]] == [5, 5, 5, 5, 4]
 
 
@@ -399,7 +415,7 @@ def test_the_pose_past_its_end_is_black_and_held_only_by_the_pod_switch(stubs, m
     reads its own window."""
     pose = ((torch.arange(30, dtype=torch.float32) + 1) / 1000)[:, None, None, None].expand(-1, SIZE, SIZE, 3)
     prompt = {} if pose_tail == "black" else {"prompt_graph": ab_prompt(pose_tail=pose_tail), "unique_id": "9"}
-    _, _, plan = nodes.BCVWanS2VLongVideoSampler().generate(**prompt, **node_args(model, control_video=pose))
+    _, plan = nodes.BCVWanS2VLongVideoSampler().generate(**prompt, **node_args(model, control_video=pose))
     sampled = stubs.of("SamplerCustom")
     starts = [chunk["start_latent"] for chunk in plan["chunks"]]
     assert len(sampled) == len(starts) == 5
