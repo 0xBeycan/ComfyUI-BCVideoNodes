@@ -42,10 +42,10 @@ class Patcher:
 
 
 T2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration", "shift",
-              "sampler_name", "scheduler", "steps", "denoise", "split_step", "cfg", "seed"]
+              "sampler_name", "scheduler", "steps", "denoise", "split_step", "cfg", "cfg_low", "seed"]
 I2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration",
               "conditioning", "frames_per_chunk", "motion_latents", "continue_motion_max_frames", "shift", "sampler_name",
-              "scheduler", "steps", "denoise", "split_step", "cfg", "seed", "seed_mode", "last_chunk"]
+              "scheduler", "steps", "denoise", "split_step", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk"]
 
 
 def test_the_samplers_surfaces():
@@ -70,15 +70,18 @@ def test_the_default_preset_is_lightx2v_on_core_s_own_schedule(core, cls):
     core.mappings.update(ModelSamplingSD3=model_advanced.ModelSamplingSD3, BasicScheduler=custom_sampler.BasicScheduler,
                          KSamplerSelect=custom_sampler.KSamplerSelect)
     values = defaults(getattr(wan, cls))
-    preset = {key: values[key] for key in ("shift", "scheduler", "steps", "split_step", "sampler_name", "cfg", "denoise")}
-    assert preset == {"shift": 5.0, "scheduler": "simple", "steps": 4, "split_step": 2, "sampler_name": "euler", "cfg": 1.0,
-                      "denoise": 1.0}
+    preset = {key: values[key] for key in ("shift", "scheduler", "steps", "split_step", "sampler_name", "cfg", "cfg_low",
+                                           "denoise")}
+    assert preset == {"shift": 5.0, "scheduler": "simple", "steps": 4, "split_step": -1, "sampler_name": "euler", "cfg": 1.0,
+                      "cfg_low": -1.0, "denoise": 1.0}
+    assert (values["width"], values["height"]) == (720, 1280)
     high, low, sigmas, _ = wan.experts(Patcher(), Patcher(), values["shift"], values["sampler_name"], values["scheduler"],
                                        values["steps"], values["denoise"], None, "[Test]")
     # timesteps 1000, 750, 500, 250 under shift 5: sigma = 5t / (1 + 4t)
     assert sigmas.tolist() == pytest.approx([1.0, 0.9375, 2.5 / 3, 0.625, 0.0], abs=1e-6)
-    # split 2: the high expert samples while sigma >= 0.9 (Wan 2.2 I2V's boundary)
-    assert float(sigmas[values["split_step"] - 1]) >= 0.9 > float(sigmas[values["split_step"]])
+    # split_step -1 at the preset: 2 at either official boundary (T2V and SVI 2.0 Pro 0.875, I2V 0.900), as before
+    for boundary in (0.875, 0.9):
+        assert wan.expert_split(values["split_step"], sigmas, boundary, "[Test]") == 2
 
 
 def clock():
@@ -90,7 +93,7 @@ def run_i2v(stamp=None, **overrides):
     kwargs = dict(high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]], vae=PixelVAE(),
                   clock=clock(), width=WIDTH, height=HEIGHT, duration=29 / 16, conditioning="svi_pro", frames_per_chunk=17,
                   motion_latents=1, continue_motion_max_frames=5, shift=5.0, sampler_name="euler", scheduler="simple",
-                  steps=4, denoise=1.0, split_step=2, cfg=1.0, seed=3, seed_mode="increment", last_chunk="fit",
+                  steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=3, seed_mode="increment", last_chunk="fit",
                   start_image=torch.rand(1, HEIGHT, WIDTH, 3))
     kwargs.update(overrides)
     if stamp is not None:
@@ -102,7 +105,7 @@ def run_t2v(stamp=None, **overrides):
     node = wan.BCVWanT2VSampler()
     kwargs = dict(high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]], vae=PixelVAE(),
                   clock=clock(), width=WIDTH, height=HEIGHT, duration=1.0, shift=5.0, sampler_name="euler",
-                  scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, seed=3)
+                  scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=3)
     kwargs.update(overrides)
     if stamp is not None:
         kwargs.update(prompt_graph={"9": {"inputs": {wan.STAMP: stamp}}}, unique_id="9")
@@ -142,6 +145,25 @@ def test_the_samplers_hand_their_widgets_on(core):
     assert low["model"][1] == "low" and low["noise_seed"] == 9 and low["sigmas"].tolist() == [1.0, 0.5, 0.0]
 
 
+@pytest.mark.parametrize("run", [run_t2v, run_i2v])
+def test_the_samplers_take_solver_carry_from_the_pod_harness_only(core, run):
+    labels = []
+
+    def labelled(**kwargs):
+        labels.append(kwargs["sampler"].label)
+        return (kwargs["latent_image"], kwargs["latent_image"])
+
+    core.mappings["SamplerCustom"] = core.node("SamplerCustom", labelled)
+    run(sampler_name="wan_unipc", duration=1.0)
+    carried = list(labels)
+    labels.clear()
+    run(sampler_name="wan_unipc", duration=1.0, prompt_graph={"9": {"inputs": {"bcv_ab": {"solver_carry": False}}}},
+        unique_id="9")
+    assert [label for label in carried if label.endswith("low")] and not [label for label in carried if "restarted" in label]
+    assert [label.replace(" (solver restarted)", "") for label in labels] == carried
+    assert all(label.endswith("low (solver restarted)") for label in labels if " low" in label)
+
+
 REMOVED = {"BCVWanImageToVideo": "Wan Image To Video", "BCVWanSVIProConditioning": "Wan SVI Pro Conditioning",
            "BCVWanLongVideoSampler": "Wan Long Video Sampler", "BCVStandInApply": "Stand-In Apply"}
 
@@ -167,10 +189,11 @@ def test_the_frame_nodes_retime_on_the_clock(core):
     core.mappings["FrameInterpolate"] = core.node(
         "FrameInterpolate", lambda interp_model, images, multiplier: (images.repeat_interleave(multiplier, 0)[:(images.shape[0] - 1) * multiplier + 1],))
     images = torch.rand(5, 8, 8, 3)
-    (out,) = wan.BCVFrameInterpolate().interpolate("model", images, wan.make_clock(16.0, 3, 30.0))
+    rife = types.SimpleNamespace(model=None)  # not FILM: core's FrameInterpolate
+    (out,) = wan.BCVFrameInterpolate().interpolate(rife, images, wan.make_clock(16.0, 3, 30.0))
     assert out.shape[0] == 13 and core.of("FrameInterpolate")[0]["multiplier"] == 3
     with pytest.raises(ValueError, match="Frame Interpolate"):
-        wan.BCVFrameResample().resample("model", images, wan.make_clock(16.0, 2, 30.0))
+        wan.BCVFrameResample().resample(rife, images, wan.make_clock(16.0, 2, 30.0))
 
 
 # --- segment colour match ------------------------------------------------------------------------------------------

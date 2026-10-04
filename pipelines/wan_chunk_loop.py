@@ -32,12 +32,16 @@ import logging
 from ..libs.av_timing import frame_count, frames_to_cover, latent_count, svi_overlap
 from ..libs.chunking import LAST_CHUNK, overlap_for_motion_frames, plan_chunks, snap_up
 from ..libs.color import REINHARD, apply_transfer, fixed_segments, lab_transfer, match_segments
+from ..libs.sigmas import I2V_BOUNDARY, SVI_PRO_BOUNDARY
 from ..models.common.core_nodes import call_node
-from .sampling import chunk_seed, sample_experts, sampling_stack
+from .sampling import AB_DEFAULTS as SAMPLING_AB_DEFAULTS
+from .sampling import chunk_seed, expert_split, sample_experts, sampling_stack
 from .wan_conditioning import _fitted, image_to_video, svi_pro
 
 SVI_PRO, STANDARD = "svi_pro", "standard"
 CONDITIONINGS = (SVI_PRO, STANDARD)
+# the I2V sampler's pod harness switches (nodes/ab.py), each at its default, the official behaviour
+AB_DEFAULTS = dict(SAMPLING_AB_DEFAULTS)
 
 
 def experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix):
@@ -85,11 +89,13 @@ def _given(latent, vae, width, height, total, conditioning, motion_latents, over
 
 def generate(node_name, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
              frames_per_chunk, motion_latents, continue_motion_max_frames, shift, sampler_name, scheduler, steps, denoise,
-             split_step, cfg, seed, seed_mode, last_chunk, start_image=None, continue_from=None, end_image=None,
-             sigmas_override=None, color_anchor_strength=0.0, decode=True):
+             split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image=None, continue_from=None, end_image=None,
+             sigmas_override=None, color_anchor_strength=0.0, decode=True, *, solver_carry=True):
     """(images, latent): the video of `duration` on `clock`, its frames (with `decode` False none: a
     0-frame tensor of the frames' size) and its latent; `continue_from` (a latent tensor) is the clip
-    it continues, else it starts from `start_image`."""
+    it continues, else it starts from `start_image`. split_step -1: the official boundary, SVI 2.0
+    Pro's for svi_pro, I2V A14B's for standard. The keywords after `decode` are A/B switches
+    (AB_DEFAULTS; solver_carry: sample_experts' `carry`)."""
     if conditioning not in CONDITIONINGS:
         raise ValueError("conditioning must be one of {}; found {!r}.".format(", ".join(CONDITIONINGS), conditioning))
     if last_chunk not in LAST_CHUNK:
@@ -117,7 +123,9 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
 
     high, low, sigmas, sampler = experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise,
                                          sigmas_override, log_prefix)
-    sample = functools.partial(_sample, high, low, split_step, sigmas, sampler, cfg, seed, seed_mode, log_prefix)
+    split = expert_split(split_step, sigmas, SVI_PRO_BOUNDARY if conditioning == SVI_PRO else I2V_BOUNDARY, log_prefix)
+    sample = functools.partial(_sample, high, low, split, sigmas, sampler, cfg, cfg_low, solver_carry, seed, seed_mode,
+                               log_prefix)
     if conditioning == SVI_PRO:
         return _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, total, plan, overlap,
                               motion_latents, start_image, given, color_anchor_strength, decode)
@@ -125,15 +133,15 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
                            given, end_image, color_anchor_strength, decode)
 
 
-def _sample(high, low, split_step, sigmas, sampler, cfg, seed, seed_mode, log_prefix, index, chunks, kind, positive,
-            negative, latent):
+def _sample(high, low, split, sigmas, sampler, cfg, cfg_low, carry, seed, seed_mode, log_prefix, index, chunks, kind,
+            positive, negative, latent):
     """Chunk `index`'s latent, sampled by both experts on its conditioning; `kind` says what it is
     conditioned on, for the log."""
     noise_seed = chunk_seed(seed, seed_mode, index)
     label = "chunk {}/{}".format(index + 1, chunks)
     logging.info("%s %s: %s, seed %d", log_prefix, label, kind, noise_seed)
-    sampled = sample_experts(high, low, split_step, sigmas, sampler, noise_seed, cfg, positive, negative, latent,
-                             label)["samples"]
+    sampled = sample_experts(high, low, split, sigmas, sampler, noise_seed, cfg, positive, negative, latent, label,
+                             cfg_low=cfg_low, carry=carry)["samples"]
     if sampled.shape[1:] != latent["samples"].shape[1:]:
         raise RuntimeError("{} sampled a latent of shape {}, {} expected.".format(
             label, tuple(sampled.shape), tuple(latent["samples"].shape)))

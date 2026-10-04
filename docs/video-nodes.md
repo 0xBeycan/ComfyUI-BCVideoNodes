@@ -288,14 +288,23 @@ per chunk every seam loses a frame. Resampled 25 -> 30, 81 frames become 97.
 
 Core's Run Frame Interpolation Model on the clock's `multiplier` (`retime` `interpolate`).
 
-- in: `interp_model` (core's Load Frame Interpolation Model: RIFE 4.25 or FILM), `images`,
-  `clock`
+- in: `interp_model` (core's Load Frame Interpolation Model: RIFE 4.25, or FILM at multipliers 2, 4,
+  8, 16), `images`, `clock`
 - out: `images`
 
 N frames become (N - 1) x `multiplier` + 1, generated frame n lands on output frame n x
 `multiplier`, and played at `out_fps` the frames keep the times the audio is mapped at. Feed it
 the whole sequence: interpolated chunk by chunk, every seam loses its in-between frame. A clock
 with `retime` `resample` is refused (Frame Resample retimes it).
+
+RIFE runs as core runs it. FILM runs in its official regime (google-research/frame-interpolation:
+the model is trained for the frame halfway between two others, and its own inference recurses on
+midpoints and pads to a multiple of 64): every frame zero-padded to a multiple of 64, centred, and
+cropped back; x2 is the midpoint, x4 the midpoint and then the midpoint of each half (each made
+frame an input of the next level), and so on, each frame's features computed once. So FILM takes
+multipliers 2, 4, 8 and 16; any other is refused, naming RIFE (rife_v4.25), which takes any
+timestep. Core gives FILM the fraction directly, unpadded: the pod experiment `film_direct_t`
+(see [Pod A/B experiment switches](development.md#pod-ab-experiment-switches)), not a widget.
 
 ## Frame Resample
 
@@ -307,10 +316,12 @@ Any-ratio retiming from the clock's `gen_fps` to its `out_fps` at the frames' ow
 
 Output frame j lies at input position j x `gen_fps` / `out_fps`: a whole position copies that
 input frame, a fractional one is the model's frame between its two neighbours at that fraction
-(RIFE takes the timestep directly, FILM per frame). 25 -> 30 turns 81 frames into 97: frames 0, 5,
-10, ... copied, the five between each at 5/6, 2/3, 1/2, 1/3 and 1/6. The model runs as core's
-node runs it (its memory reserved, each frame's features computed once, the frames of a pair
-batched). A clock with `retime` `interpolate` is refused (Frame Interpolate retimes it).
+(RIFE takes the timestep directly). 25 -> 30 turns 81 frames into 97: frames 0, 5, 10, ... copied,
+the five between each at 5/6, 2/3, 1/2, 1/3 and 1/6. The model runs as core's node runs it (its
+memory reserved, each frame's features computed once, the frames of a pair batched). FILM runs its
+official recursive midpoints, as in Frame Interpolate, so it reaches only the fractions k / 2^n
+(15 -> 30, 15 -> 60); 25 -> 30 is refused, naming RIFE. A clock with `retime` `interpolate` is
+refused (Frame Interpolate retimes it).
 
 ## Segment Color Match
 

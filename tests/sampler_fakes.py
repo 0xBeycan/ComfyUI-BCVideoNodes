@@ -27,6 +27,7 @@ sampler = Names("sampler", {
     **refs("nodes.sampler", "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVSCAIL2LongVideoSampler",
            "_combo_default"),
     "_StepLogger": Ref("pipelines.sampling", "_StepLogger"),
+    "SOLVERS": Ref("pipelines.sampling", "SOLVERS"),
     "_fix_replacement_mask": Ref("models.wan_animate.mask_repair", "fix_replacement_mask"),
     "_replacement_mask_rows": Ref("models.wan_animate.mask_repair", "replacement_mask_rows"),
     "_seed_frame_attention_bias": Ref("models.wan_animate2.attention", "seed_frame_attention_bias"),

@@ -60,9 +60,10 @@ def test_the_sampler_node_surface():
     assert list(required) == SAMPLER and list(spec("BCVCoInteractLongVideoSampler")["optional"]) == SAMPLER_OPTIONAL
     assert required["checkpoint"][0] == ["standard", "pose"] and required["checkpoint"][1]["default"] == "standard"
     assert defaults("BCVCoInteractLongVideoSampler", SAMPLER[8:]) == {
-        "width": 480, "height": 832, "shift": 7.0, "sampler_name": "euler", "scheduler": "simple", "steps": 40, "denoise": 1.0,
+        "width": 720, "height": 1280, "shift": 7.0, "sampler_name": "euler", "scheduler": "simple", "steps": 40, "denoise": 1.0,
         "cfg": 7.0, "seed": 0, "seed_mode": "increment"}
     assert spec("BCVCoInteractLongVideoSampler")["optional"]["config"][0] == "BCV_COINTERACT_CONFIG"
+    assert spec("BCVCoInteractLongVideoSampler")["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
     with pytest.raises(ValueError, match="positive_3 is connected without positive_2"):
         ci.BCVCoInteractLongVideoSampler().generate(None, "standard", cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0,
                                                     "euler", "simple", 40, 1.0, 7.0, 0, "increment", positive_3=cond(),

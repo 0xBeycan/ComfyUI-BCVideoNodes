@@ -16,7 +16,7 @@ def run(duration=1.0, high="high", low="low", stand_in=None, decode=True, vae=No
     kwargs = dict(node_name="Test", high_model=high, low_model=low, positive=[["pos", {}]], negative=[["neg", {}]],
                   vae=vae or PixelVAE(), clock=wan.make_clock(16.0, 1, 16.0), width=WIDTH, height=HEIGHT,
                   duration=duration, shift=5.0, sampler_name="euler", scheduler="simple", steps=4, denoise=1.0,
-                  split_step=2, cfg=1.0, seed=11, stand_in=stand_in, decode=decode)
+                  split_step=2, cfg=1.0, cfg_low=-1.0, seed=11, stand_in=stand_in, decode=decode)
     kwargs.update(overrides)
     return wan.t2v(**kwargs)
 
@@ -71,3 +71,32 @@ def test_stand_in_patches_each_expert_with_its_own_file(core, stand_in_files):
         state = patched.get_wrappers("diffusion_model", stand_in.KEY)[0].__self__
         assert same_blocks(state.blocks, stand_in_files[filename]) and state.strength == 0.5
         assert patched is not original and not original.get_wrappers("diffusion_model", stand_in.KEY)
+
+
+def split_and_cfgs(core):
+    return [(len(call["sigmas"]), call["cfg"]) for call in core.of("SamplerCustom")]
+
+
+def test_split_step_minus_1_is_the_t2v_boundary_and_the_preset_s_2(core):
+    run(split_step=2)
+    preset = split_and_cfgs(core)
+    core.calls.clear()
+    run(split_step=-1)
+    assert split_and_cfgs(core) == preset == [(3, 1.0), (3, 1.0)]  # the lightx2v preset: 2, the same run
+    core.calls.clear()
+    # T2V A14B's boundary 0.875: 0.88 is the high expert's, 0.87 the low one's
+    run(split_step=-1, sigmas_override=torch.tensor([1.0, 0.88, 0.87, 0.5, 0.0]), cfg=4.0, cfg_low=3.0)
+    assert split_and_cfgs(core) == [(3, 4.0), (3, 3.0)]
+
+
+def test_carry_reaches_the_split(core):
+    labels = []
+
+    def labelled(**kwargs):
+        labels.append(kwargs["sampler"].label)
+        return (kwargs["latent_image"], kwargs["latent_image"])
+
+    core.mappings["SamplerCustom"] = core.node("SamplerCustom", labelled)
+    run(sampler_name="wan_unipc")
+    run(sampler_name="wan_unipc", solver_carry=False)
+    assert labels == ["T2V high", "T2V low", "T2V high", "T2V low (solver restarted)"]

@@ -15,21 +15,24 @@ FramePack positions and timestep layout as the A/B switches say (official by def
 AB_DEFAULTS: the S2V sampler's pod harness switches (nodes/ab.py), each at its default, the
 official behaviour: the audio `mapping` (audio_video.prepare), the models' `framepack_rope` and
 `timestep_layout`, and with Bernini Config `bernini_guidance` (models/wan_s2v/guidance.py: v2v,
-core's CFG; v2v_apg, Bernini's APG at `apg_eta` and `apg_norm_threshold`).
+core's CFG; v2v_apg, Bernini's APG at `apg_eta` and `apg_norm_threshold`); with `model_low`,
+`solver_carry` (pipelines/sampling.AB_DEFAULTS).
 
 comfy.* is imported inside the functions that use it.
 """
 import gc
 import logging
 
+from ..libs.sigmas import I2V_BOUNDARY, T2V_BOUNDARY
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.guidance import APG_ETA, APG_NORM_THRESHOLD, V2V, guided
 from ..models.wan_s2v.patches import OFFICIAL, s2v_patched
 from .audio_video import EXACT, chunk_conditioning
-from .sampling import chunk_seed, sample_experts, sampling_stack
+from .sampling import AB_DEFAULTS as SAMPLING_AB_DEFAULTS
+from .sampling import chunk_seed, expert_split, sample_experts, sampling_stack
 
 AB_DEFAULTS = {"mapping": EXACT, "framepack_rope": OFFICIAL, "timestep_layout": OFFICIAL, "bernini_guidance": V2V,
-               "apg_eta": APG_ETA, "apg_norm_threshold": APG_NORM_THRESHOLD}
+               "apg_eta": APG_ETA, "apg_norm_threshold": APG_NORM_THRESHOLD, **SAMPLING_AB_DEFAULTS}
 
 
 def _trunk_channels(model):
@@ -37,13 +40,16 @@ def _trunk_channels(model):
 
 
 def generate(node_name, high, low, split, positive, negative, vae, clip, speech_latents, shift, sampler_name, scheduler, steps,
-             denoise, cfg, seed, seed_mode, sigmas_override=None, decode=True, *, framepack_rope=OFFICIAL,
-             timestep_layout=OFFICIAL, bernini_guidance=V2V, apg_eta=APG_ETA, apg_norm_threshold=APG_NORM_THRESHOLD):
+             denoise, cfg, cfg_low, seed, seed_mode, sigmas_override=None, decode=True, *, framepack_rope=OFFICIAL,
+             timestep_layout=OFFICIAL, bernini_guidance=V2V, apg_eta=APG_ETA, apg_norm_threshold=APG_NORM_THRESHOLD,
+             solver_carry=True):
     """(images, latent) of the prepared clip `clip` (audio_video.prepare): the clip's latent cut to
     the `speech_latents` that cover the speech (segment_planner.speech_latents), {"samples": [1, 16,
     speech_latents, H / 8, W / 8]}, and its frames decoded in one pass, or, when `decode` is False
-    (nothing reads them), no frames: [0, H, W, 3] of the VAE's output dtype. The keywords after
-    `decode` are A/B switches (AB_DEFAULTS)."""
+    (nothing reads them), no frames: [0, H, W, 3] of the VAE's output dtype. With `low`, split -1 is
+    the trunk's official boundary: I2V A14B's on a 36-channel trunk, else T2V A14B's (Bernini-R's the
+    same). The keywords after `decode` are A/B switches (AB_DEFAULTS; solver_carry: sample_experts'
+    `carry`)."""
     import torch
 
     import comfy.model_management
@@ -60,6 +66,8 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
                for model in models]
     high, low = shifted[0], (shifted[1] if len(shifted) > 1 else None)
     sigmas, sampler = sampling_stack(high, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
+    if low is not None:
+        split = expert_split(split, sigmas, I2V_BOUNDARY if _trunk_channels(high) == 36 else T2V_BOUNDARY, log_prefix)
 
     chunks = plan["chunks"]
     latent = None
@@ -79,7 +87,8 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
         label = f"chunk {index + 1}/{len(chunks)} (frames {first}-{last}/{plan['total_frames']})"
         logging.info("%s %s: %d latents from latent %d, audio buckets %d-%d, seed %d", log_prefix, label, count, start,
                      chunk["bucket_start"], chunk["bucket_start"] + chunk["bucket_count"] - 1, noise_seed)
-        sampled = sample_experts(high, low, split, sigmas, sampler, noise_seed, cfg, chunk_positive, chunk_negative, empty, label)
+        sampled = sample_experts(high, low, split, sigmas, sampler, noise_seed, cfg, chunk_positive, chunk_negative, empty, label,
+                                 cfg_low=cfg_low, carry=solver_carry)
         latent[:, :, start:start + count] = sampled["samples"]
         del chunk_positive, chunk_negative, empty, sampled
         progress.update(1)

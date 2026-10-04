@@ -5,6 +5,7 @@ clip; pipelines/wan_chunk_loop.py). The conditioning is built inside, pipelines/
 
 from ..libs.av_types import CLOCK_TYPE, STAND_IN_TYPE
 from ..libs.chunking import FIT, LAST_CHUNK
+from .ab import ab_switches
 from .common import WAN
 from .unused_outputs import LINK_INPUTS, heavy_wanted, wants, drop_unwanted
 
@@ -23,8 +24,8 @@ def _video_inputs(high_tooltip, low_tooltip, duration, duration_tooltip):
         "negative": ("CONDITIONING",),
         "vae": ("VAE", {"tooltip": "The Wan 2.1 VAE."}),
         "clock": (CLOCK_TYPE, {"tooltip": "The video's timing (AV Clock): duration is measured on it, as the saved file's length at out_fps."}),
-        "width": ("INT", {"default": 832, **SIZE, "tooltip": "Width of the video. Images are resized to it as core's Wan nodes resize them (bilinear, center crop)."}),
-        "height": ("INT", {"default": 480, **SIZE, "tooltip": "Height of the video."}),
+        "width": ("INT", {"default": 720, **SIZE, "tooltip": "Width of the video. Images are resized to it as core's Wan nodes resize them (bilinear, center crop)."}),
+        "height": ("INT", {"default": 1280, **SIZE, "tooltip": "Height of the video."}),
         "duration": ("FLOAT", {"default": duration, **DURATION, "tooltip": duration_tooltip}),
     }
 
@@ -34,15 +35,16 @@ def _sampling_inputs():
     defaults."""
     from ..pipelines.sampling import sampler_choices
 
-    samplers, schedulers = sampler_choices()
+    samplers, schedulers = sampler_choices(av=True)
     return {
-        "shift": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to both experts before the schedule is built. The defaults (shift 5, simple, 4 steps, split 2, euler, cfg 1) are the lightx2v 4-step preset: sigmas 1, 0.9375, 0.8333, 0.625 (timesteps 1000, 750, 500, 250)."}),
-        "sampler_name": (samplers, {"default": "euler", "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus wan_dpmpp: the DPM-Solver++ 2M the official Wan pipelines sample with (Wan's FlowDPMSolverMultistepScheduler), run as core's dpmpp_2m_sde with eta 0 (no noise) and the midpoint solver. Its official pairing is scheduler simple at the same shift: the native Wan pipelines' sigmas (evenly spaced, then shifted)."}),
-        "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. Ignored when sigmas_override is connected."}),
+        "shift": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to both experts before the schedule is built. The defaults (shift 5, simple, 4 steps, euler, cfg 1, split_step -1, which gives 2 here) are the lightx2v 4-step preset: sigmas 1, 0.9375, 0.8333, 0.625 (timesteps 1000, 750, 500, 250). The official full-step settings are in docs/wan.md."}),
+        "sampler_name": (samplers, {"default": "euler", "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus the official Wan solvers, which keep their state across the expert split (one solver run, as official Wan steps one scheduler through both experts; ComfyUI's samplers start again at the split). wan_unipc: Wan's FlowUniPC (UniPC order 2, bh2, in the flow half-log-SNR), the official full-step solver, with scheduler wan_flow. wan_dpmpp: the DPM-Solver++ 2M of the official Wan pipelines (Wan's FlowDPMSolverMultistepScheduler: core's dpmpp_2m_sde at eta 0, midpoint)."}),
+        "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_flow: the official Wan schedule (steps evenly spaced from 0.999 to 0, shifted, then 0; simple starts at 1), and wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. Ignored when sigmas_override is connected."}),
         "steps": ("INT", {"default": 4, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with. Ignored when sigmas_override is connected."}),
         "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
-        "split_step": ("INT", {"default": 2, "min": 0, "max": 10000, "tooltip": "The step the low-noise expert takes over at: the high expert samples steps 0 to split_step - 1 with the noise added, the low expert the rest on its leftover noise (a pair of core KSamplerAdvanced). 0: the low expert alone; steps or more: the high expert alone. 2 of the 4-step preset is the official expert boundary (timestep 900 for I2V, 875 for T2V)."}),
-        "cfg": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost."}),
+        "split_step": ("INT", {"default": -1, "min": -1, "max": 10000, "tooltip": "The step the low-noise expert takes over at: the high expert samples steps 0 to split_step - 1 with the noise added, the low expert the rest on its leftover noise (a pair of core KSamplerAdvanced). -1: the model's official boundary on the schedule sampled (sigmas_override included), logged: the high expert while the timestep is at or above 875 (T2V A14B and Stand-In; SVI 2.0 Pro) or 900 (I2V A14B, conditioning standard); 2 at the 4-step preset. 0: the low expert alone; steps or more: the high expert alone."}),
+        "cfg": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale of the high expert (of both with cfg_low -1). At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost."}),
+        "cfg_low": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "The low-noise expert's guidance scale. -1: the same as cfg. The official full-step values: T2V A14B cfg 4.0, cfg_low 3.0; I2V A14B 3.5 for both; lightx2v 1 for both."}),
     }
 
 
@@ -75,19 +77,20 @@ class BCVWanT2VSampler:
     DESCRIPTION = ("Generates one Wan 2.2 T2V A14B clip of duration seconds on the clock, from an empty latent: the high expert "
                    "up to split_step, the low expert after it. With stand_in connected both experts run Stand-In (one "
                    "person's identity from a reference face). The defaults are the lightx2v 4-step preset (shift 5, simple, "
-                   "4 steps, split 2, euler, cfg 1). Outputs the frames and the clip's latent, which the Wan I2V Long Video "
-                   "Sampler's continue_from continues.")
+                   "4 steps, euler, cfg 1, the official split: 2 there). Outputs the frames and the clip's latent, which "
+                   "the Wan I2V Long Video Sampler's continue_from continues.")
 
     def generate(self, high_model, low_model, positive, negative, vae, clock, width, height, duration, shift, sampler_name,
-                 scheduler, steps, denoise, split_step, cfg, seed, stand_in=None, sigmas_override=None, prompt_graph=None,
-                 unique_id=None):
+                 scheduler, steps, denoise, split_step, cfg, cfg_low, seed, stand_in=None, sigmas_override=None,
+                 prompt_graph=None, unique_id=None):
         from ..pipelines import wan_t2v
 
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
+        switches = ab_switches(prompt_graph, unique_id, wan_t2v.AB_DEFAULTS)
         return drop_unwanted(type(self), wan_t2v.generate(
             type(self).__name__, high_model, low_model, positive, negative, vae, clock, width, height, duration, shift,
-            sampler_name, scheduler, steps, denoise, split_step, cfg, seed, stand_in, sigmas_override,
-            decode=wants(wanted, "images")), wanted)
+            sampler_name, scheduler, steps, denoise, split_step, cfg, cfg_low, seed, stand_in, sigmas_override,
+            decode=wants(wanted, "images"), **switches), wanted)
 
 
 class BCVWanI2VLongVideoSampler:
@@ -114,7 +117,6 @@ class BCVWanI2VLongVideoSampler:
                 "continue_from": ("LATENT", {"tooltip": "A clip's latent to continue (the Wan T2V Sampler's or this node's latent output). The output is the whole video, the clip followed by the new frames, so it can be continued again. svi_pro: its first latent is the anchor and its last motion_latents latents the first new chunk's motion; standard: its last continue_motion_max_frames frames (decoded) start the first new chunk. Connect this or start_image; width and height must be the clip's."}),
                 "end_image": ("IMAGE", {"tooltip": "standard: the video ends on this frame (the image's first frame): the last chunk is a first-last-frame clip, the end frame known on its own mask row as core's WanFirstLastFrameToVideo has it; the frames the last chunk samples past the duration hold it. svi_pro: not implemented yet (an error)."}),
                 "sigmas_override": SIGMAS_OVERRIDE,
-                # the last widget: saved workflows store widget values by position
                 "color_anchor_strength": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "0 = off. Above 0, every chunk after the first gets one colour transform (per-channel Lab mean and std), so the colours stay anchored to the first chunk; the value blends it in (1 = the full transform). standard: the transform maps the chunk's regenerated overlap frames onto the frames it was seeded with, applied to the whole chunk before it is trimmed and carried. svi_pro (decoded once): it moves every later chunk's frames toward the first chunk's (or the continued clip's) after the decode; for MKL or another reference, use Segment Color Match on the output."}),
             },
             "hidden": dict(LINK_INPUTS),
@@ -132,19 +134,20 @@ class BCVWanI2VLongVideoSampler:
                    "split_step, low_model after it). svi_pro: SVI 2.0 Pro chunks (the SVI 2.0 Pro LoRAs on the experts), "
                    "chained in latent space and decoded once. standard: the official Wan I2V conditioning, each chunk "
                    "started from the previous one's last frames, and an optional end_image the video ends on. The defaults "
-                   "are the lightx2v 4-step preset (shift 5, simple, 4 steps, split 2, euler, cfg 1). Outputs the frames "
-                   "and the whole video's latent, which continue_from continues again.")
+                   "are the lightx2v 4-step preset (shift 5, simple, 4 steps, euler, cfg 1, the official split: 2 there). "
+                   "Outputs the frames and the whole video's latent, which continue_from continues again.")
 
     def generate(self, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
                  frames_per_chunk, motion_latents, continue_motion_max_frames, shift, sampler_name, scheduler, steps,
-                 denoise, split_step, cfg, seed, seed_mode, last_chunk, start_image=None, continue_from=None,
+                 denoise, split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image=None, continue_from=None,
                  end_image=None, sigmas_override=None, color_anchor_strength=0.0, prompt_graph=None, unique_id=None):
         from ..pipelines import wan_chunk_loop
 
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
+        switches = ab_switches(prompt_graph, unique_id, wan_chunk_loop.AB_DEFAULTS)
         return drop_unwanted(type(self), wan_chunk_loop.generate(
             type(self).__name__, high_model, low_model, positive, negative, vae, clock, width, height, duration,
             conditioning, frames_per_chunk, motion_latents, continue_motion_max_frames, shift, sampler_name, scheduler,
-            steps, denoise, split_step, cfg, seed, seed_mode, last_chunk, start_image,
+            steps, denoise, split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image,
             None if continue_from is None else continue_from["samples"], end_image, sigmas_override,
-            color_anchor_strength, decode=wants(wanted, "images")), wanted)
+            color_anchor_strength, decode=wants(wanted, "images"), **switches), wanted)

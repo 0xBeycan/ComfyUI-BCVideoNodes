@@ -79,11 +79,12 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
 ## Wan S2V Long Video Sampler
 
 - in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `clock`,
-  `audio_encoder` (core's Load Audio Encoder, wav2vec2), `width` 704, `height` 1280 (multiples of
-  64 keep FramePack's 4x tokens whole), `audio_offset_frames`, `inject_scale` 1.0,
+  `audio_encoder` (core's Load Audio Encoder, wav2vec2), `width` 720, `height` 1280 (multiples of
+  16; FramePack's 4x tokens are whole at multiples of 64, elsewhere their grid is floored, as the
+  official conv floors it), `audio_offset_frames`, `inject_scale` 1.0,
   `crossfade_frames` 4, `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12,
-  `shift` 8, `sampler_name` uni_pc, `scheduler` simple, `steps` 20, `split_step` 10, `denoise`
-  1.0, `cfg` 6.0, `seed`, `seed_mode` increment, `last_chunk` fit, `tail_padding` last_frame;
+  `shift` 3, `sampler_name` wan_unipc, `scheduler` wan_flow, `steps` 40, `split_step` -1, `denoise`
+  1.0, `cfg` 4.5, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk` fit, `tail_padding` last_frame;
   optional `model_low`, `speech` or `audio`, `ref_image`, `start_image`, `control_video`,
   `speaker_mask_1`, `speaker_mask_2`, `bernini`, `sigmas_override`
 - out: `images` (covering the speech), `latent` (the whole clip's), `plan` (BCV_AV_PLAN, for
@@ -131,19 +132,35 @@ as its own, plus:
   the positive and the negative alike, so the two differ only in their audio. The sampler gives
   any S2V model the pack's patches that apply them.
 
-Then the chunk is sampled (with `model_low`, the high expert takes steps 0 to `split_step`, the
-low expert the rest, as core's KSamplerAdvanced pair) and its latents written into the clip's
-latent; then one decode of the speech's latents. `images` not connected: nothing is decoded.
+Then the chunk is sampled (with `model_low`, the high expert takes steps 0 to `split_step` - 1 at
+`cfg`, the low expert the rest at `cfg_low`, as core's KSamplerAdvanced pair) and its latents
+written into the clip's latent; then one decode of the speech's latents. `images` not connected:
+nothing is decoded. `split_step` -1 is the trunk's official boundary on the schedule sampled: the
+high expert while the timestep is at or above 900 on an I2V trunk (36 channels), 875 on a T2V or
+Bernini-R trunk; a dense model has no split. The samplers and schedulers are the Wan samplers'
+(see [Wan video](wan.md): `wan_unipc` and `wan_dpmpp` keep their state across the split, ComfyUI's
+start again).
 
-Presets (every value a widget):
+Settings (every value a widget):
 
-| Preset | Settings |
+| Setting | Values |
 |--------|----------|
-| full (default; the official S2V template) | uni_pc, simple, 20 steps, cfg 6, shift 8 |
+| default: the official dense Wan S2V-14B (`wan_s2v_14B.py`, `generate.py`) | wan_unipc, wan_flow, 40 steps, cfg 4.5, shift 3 |
+| ComfyUI's S2V template | uni_pc, simple, 20 steps, cfg 6, shift 8: half the steps, half the sampling time |
 | fast, dense S2V (the template's fast path) | a lightx2v 4-step LoRA at 1.0, 4 steps, cfg 1, shift 8 |
-| fast, MoE trunk + module | lightx2v 4-step LoRAs, euler, simple, 4 steps, `split_step` 2, cfg 1, shift 5 |
+| fast, MoE trunk + module | lightx2v 4-step LoRAs, euler, simple, 4 steps, `split_step` -1 (2 here), cfg 1, shift 5 |
 
 No S2V-trained distill exists: a 4-step setup is a quality experiment, not the baseline.
+
+A two-expert trunk with the S2V module (an MoE graft) has no official S2V setting. Its trunk's own
+official values, all 40 steps with wan_unipc and wan_flow, are a hypothesis for the audio graft,
+for pod runs to decide against the S2V values above (shift 3, cfg 4.5); set them by hand:
+
+| trunk + S2V module | `shift` | `cfg` / `cfg_low` | boundary (`split_step` -1) |
+|---|---|---|---|
+| T2V A14B | 12 | 4.0 / 3.0 | 875: 26 high steps (12 at shift 3) |
+| I2V A14B | 5 | 3.5 / 3.5 | 900: 15 high steps (10 at shift 3) |
+| Bernini-R | 5 | 4.0 / 3.2 (low = 0.8 x high) | 875: 17 high steps |
 
 ## Bernini Config
 
@@ -210,3 +227,4 @@ logged as a warning). The defaults are the official behaviour above.
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `framepack_rope` | `official` | `temporal`: core's fractional spatial positions; `core`: core's positions on both axes |
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `timestep_layout` | `official` | `core`: core's timestep spans without context latents |
 | Wan S2V Long Video Sampler (with Bernini Config) | `bernini_guidance` | `v2v` | `v2v_apg`: Bernini's APG, at `apg_eta` (0.5) and `apg_norm_threshold` (50.0) |
+| Wan S2V Long Video Sampler (with `model_low`) | `solver_carry` | true | false: `wan_unipc` and `wan_dpmpp` restart at the expert split, as ComfyUI's samplers do |

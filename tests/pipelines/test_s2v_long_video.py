@@ -17,7 +17,7 @@ from av_fakes import av  # noqa: E402
 from names import nodes, spec  # noqa: E402
 from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
 from sampler_fakes import EXTENDED  # noqa: E402
-from wan_fakes import core  # noqa: E402,F401
+from wan_fakes import core, wan  # noqa: E402,F401
 
 SIZE = 64
 
@@ -71,7 +71,7 @@ def clip(plan, **kwargs):
 def run(model, plan, low=None, split=10, seed=100, seed_mode="increment", decode=True, keep=None, **kwargs):
     keep = plan["total_latents"] if keep is None else keep
     return s2v.generate("Test", model, low, split, cond(), cond(), FrameVAE(), clip(plan, **kwargs), keep, 8.0, "euler", "simple",
-                        4, 1.0, 6.0, seed, seed_mode, None, decode)
+                        4, 1.0, 6.0, -1.0, seed, seed_mode, None, decode)
 
 
 def test_every_chunk_at_its_place_and_one_decode(stubs, model):
@@ -107,6 +107,23 @@ def test_fixed_seeds_and_the_two_experts(stubs, model):
     assert highs is not lows and s2v.is_patched(highs) and s2v.is_patched(lows)
 
 
+@pytest.mark.parametrize("in_dim, split", [(16, 2), (36, 1)])
+def test_split_minus_1_is_the_trunk_s_official_boundary(stubs, model, in_dim, split):
+    """A 16-channel trunk (T2V, Bernini-R): 0.875; a 36-channel one (I2V): 0.900. 0.89 lies between. A
+    dense model has no split."""
+    model.model.model_config.unet_config["in_dim"] = in_dim
+    plan = av.av_plan(clock(), [5])
+    sigmas = torch.tensor([1.0, 0.89, 0.5, 0.0])
+    s2v.generate("Test", model, model.clone(), -1, cond(), cond(), FrameVAE(), clip(plan), 5, 3.0, "euler", "simple", 3, 1.0,
+                 4.5, 3.0, 100, "increment", sigmas)
+    assert [(len(call["sigmas"]) - 1, call["cfg"]) for call in stubs.of("SamplerCustom")] == [(split, 4.5), (3 - split, 3.0)]
+    stubs.calls.clear()
+    s2v.generate("Test", model, None, -1, cond(), cond(), FrameVAE(), clip(plan), 5, 3.0, "euler", "simple", 3, 1.0, 4.5,
+                 3.0, 100, "increment", sigmas)
+    (dense,) = stubs.of("SamplerCustom")
+    assert len(dense["sigmas"]) == 4 and dense["cfg"] == 4.5
+
+
 def test_the_models_get_the_s2v_patches(stubs, model):
     assert not s2v.is_patched(model)
     run(model, av.av_plan(clock(), [5]))
@@ -124,7 +141,7 @@ def test_the_models_get_the_switches_patches(stubs, model):
     assert all("sampler_cfg_function" not in call["model"].model_options for call in stubs.of("SamplerCustom"))
     before = len(stubs.of("ModelSamplingSD3"))
     s2v.generate("Test", model, low, 2, cond(), cond(), FrameVAE(), clip(av.av_plan(clock(), [5])), 5, 8.0, "euler", "simple", 4,
-                 1.0, 6.0, 100, "increment", framepack_rope="temporal", timestep_layout="core", bernini_guidance="v2v_apg",
+                 1.0, 6.0, -1.0, 100, "increment", framepack_rope="temporal", timestep_layout="core", bernini_guidance="v2v_apg",
                  apg_eta=0.25, apg_norm_threshold=10.0)
     for called in stubs.of("ModelSamplingSD3")[before:]:
         assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
@@ -163,7 +180,7 @@ def test_the_latents_past_the_speech_are_sampled_then_cut(stubs, model):
 
 REQUIRED = ["model", "positive", "negative", "vae", "clock", "audio_encoder", "width", "height", "audio_offset_frames",
             "inject_scale", "crossfade_frames", "start_from_ref", "max_chunk_latents", "min_chunk_latents", "shift", "sampler_name",
-            "scheduler", "steps", "split_step", "denoise", "cfg", "seed", "seed_mode", "last_chunk", "tail_padding"]
+            "scheduler", "steps", "split_step", "denoise", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk", "tail_padding"]
 OPTIONAL = ["model_low", "speech", "audio", "ref_image", "start_image", "control_video", "speaker_mask_1", "speaker_mask_2",
             "bernini", "sigmas_override"]
 
@@ -179,7 +196,7 @@ def node_args(model, **overrides):
     widgets = {name: required[name][1]["default"] for name in s2v.S2VConditioningConfig.__dataclass_fields__}
     args = dict(model=model, positive=cond(), negative=cond(), vae=FrameVAE(), clock=clock(), audio_encoder=TimeEncoder(),
                 width=SIZE, height=SIZE, max_chunk_latents=5, min_chunk_latents=3, shift=8.0, sampler_name="euler",
-                scheduler="simple", steps=4, split_step=2, denoise=1.0, cfg=1.0, seed=7, seed_mode="increment",
+                scheduler="simple", steps=4, split_step=2, denoise=1.0, cfg=1.0, cfg_low=-1.0, seed=7, seed_mode="increment",
                 last_chunk="fit", tail_padding="last_frame", speech=talk(), **widgets)
     args.update(overrides)
     return args
@@ -188,12 +205,18 @@ def node_args(model, **overrides):
 def test_the_sampler_node_s_widgets():
     required = spec("BCVWanS2VLongVideoSampler")["required"]
     assert list(required) == REQUIRED and list(spec("BCVWanS2VLongVideoSampler")["optional"]) == OPTIONAL
-    defaults = {name: required[name][1]["default"] for name in ("max_chunk_latents", "min_chunk_latents", "shift", "sampler_name",
-                                                                 "scheduler", "steps", "split_step", "cfg", "seed_mode",
-                                                                 "last_chunk", "tail_padding")}
-    assert defaults == {"max_chunk_latents": 20, "min_chunk_latents": 12, "shift": 8.0, "sampler_name": "uni_pc",
-                        "scheduler": "simple", "steps": 20, "split_step": 10, "cfg": 6.0, "seed_mode": "increment",
-                        "last_chunk": "fit", "tail_padding": "last_frame"}
+    defaults = {name: required[name][1]["default"] for name in ("width", "height", "max_chunk_latents", "min_chunk_latents",
+                                                                 "shift", "sampler_name", "scheduler", "steps", "split_step",
+                                                                 "cfg", "cfg_low", "seed_mode", "last_chunk", "tail_padding")}
+    # the official dense Wan S2V-14B: wan_s2v_14B.py sample_shift 3, sample_steps 40, sample_guide_scale 4.5, the
+    # FlowUniPC solver (generate.py); split_step and cfg_low at "the official boundary" and "the same as cfg"
+    assert defaults == {"width": 720, "height": 1280, "max_chunk_latents": 20, "min_chunk_latents": 12, "shift": 3.0,
+                        "sampler_name": "wan_unipc", "scheduler": "wan_flow", "steps": 40, "split_step": -1, "cfg": 4.5,
+                        "cfg_low": -1.0, "seed_mode": "increment", "last_chunk": "fit", "tail_padding": "last_frame"}
+    # the default schedule is the official set_timesteps(40, shift=3) (tests/libs/test_sigmas.py writes it out)
+    sigmas, sampler = wan.sampling_stack(None, defaults["shift"], defaults["sampler_name"], defaults["scheduler"],
+                                         defaults["steps"], required["denoise"][1]["default"], None, "[Test]")
+    assert torch.equal(sigmas, wan.wan_flow_sigmas(40, 3.0)) and sampler.keeps_state
     assert required["last_chunk"][0] == ["fit", "full", "min29"] and required["tail_padding"][0] == ["last_frame", "ping_pong"]
     assert required["clock"][0] == av.CLOCK_TYPE and spec("BCVWanS2VLongVideoSampler")["optional"]["bernini"][0] == "BCV_BERNINI"
     assert nodes.BCVWanS2VLongVideoSampler.RETURN_NAMES == ("images", "latent", "plan")
@@ -229,7 +252,7 @@ def test_the_sampler_node_takes_the_pod_switches(stubs, model):
     """No widget for the experiments: the harness's bcv_ab reaches the audio mapping and the patches;
     the defaults are the official behaviour (exact mapping, the FramePack fix, per-token timesteps, v2v)."""
     assert s2v.AB_DEFAULTS == {"mapping": "exact", "framepack_rope": "official", "timestep_layout": "official",
-                               "bernini_guidance": "v2v", "apg_eta": 0.5, "apg_norm_threshold": 50.0}
+                               "bernini_guidance": "v2v", "apg_eta": 0.5, "apg_norm_threshold": 50.0, "solver_carry": True}
     node = nodes.BCVWanS2VLongVideoSampler()
     node.generate(prompt_graph=ab_prompt(mapping="compressed", framepack_rope="core", timestep_layout="core"), unique_id="9",
                   **node_args(model))

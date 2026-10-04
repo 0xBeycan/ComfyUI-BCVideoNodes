@@ -16,7 +16,7 @@ NONE = "none"
 # Bernini Config's reference image slots: core BerniniConditioning's autogrow names and its maximum
 REFERENCE_IMAGES = tuple(f"reference_image_{index}" for index in range(8))
 
-_SIZE = {"min": 64, "max": 4096, "step": 16, "tooltip": "Multiples of 64 keep FramePack's 4x motion tokens whole (the latent / 8); multiples of 16 work."}
+_SIZE = {"min": 64, "max": 4096, "step": 16, "tooltip": "Multiples of 16. FramePack's 4x motion tokens (the latent / 8) are whole at multiples of 64; at other sizes (720) their grid is floored, as the official conv floors it."}
 
 
 class BCVWanS2VModelLoader:
@@ -64,7 +64,7 @@ class BCVWanS2VLongVideoSampler:
         from ..pipelines.audio_video import S2VConditioningConfig
         from ..pipelines.sampling import sampler_choices
 
-        samplers, schedulers = sampler_choices()
+        samplers, schedulers = sampler_choices(av=True)
         return {
             "required": {
                 "model": ("MODEL", {"tooltip": "A dense S2V model (Wan S2V Model Loader: full S2V, IS2V, Bernini-R-S2V, or a trunk with the module), or the high-noise expert of an MoE trunk with the module (with model_low). LoRA and model patches pass through; shift is applied here."}),
@@ -73,18 +73,19 @@ class BCVWanS2VLongVideoSampler:
                 "vae": ("VAE",),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): the chunks are planned on it and the audio is mapped to the frames at its audio_map_fps."}),
                 "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "The wav2vec2 audio encoder (core's Load Audio Encoder: wav2vec2_large_english)."}),
-                "width": ("INT", dict(_SIZE, default=704)),
+                "width": ("INT", dict(_SIZE, default=720)),
                 "height": ("INT", dict(_SIZE, default=1280)),
                 **config_inputs(S2VConditioningConfig),
                 "max_chunk_latents": ("INT", {"default": 20, "min": 1, "max": 256, "tooltip": "The longest chunk, in latents (4 frames each; 20 = the official 80 frames per chunk, 5.33 s at 15 fps). VRAM grows with it."}),
                 "min_chunk_latents": ("INT", {"default": 12, "min": 1, "max": 256, "tooltip": "The shortest a chunk is cut to put its seam in a pause. Not above max_chunk_latents."}),
-                "shift": ("FLOAT", {"default": 8.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the models before the schedule is built. 8: the official S2V template (both presets); the MoE lightx2v preset: 5."}),
-                "sampler_name": (samplers, {"default": "uni_pc", "tooltip": "ComfyUI's samplers, plus wan_dpmpp (the official Wan DPM-Solver++ 2M). uni_pc: the official S2V template."}),
-                "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI's schedulers, plus wan_beta. simple: the official S2V template. Ignored when sigmas_override is connected."}),
-                "steps": ("INT", {"default": 20, "min": 1, "max": 10000, "tooltip": "Steps of the schedule every chunk samples with. 20 (cfg 6): the official S2V template; 4 (cfg 1) with a lightx2v 4-step LoRA: its fast path."}),
-                "split_step": ("INT", {"default": 10, "min": 0, "max": 10000, "tooltip": "With model_low: the high expert samples steps 0 to split_step, the low expert the rest (core KSamplerAdvanced's split). 0: low only; at or past steps: high only. Ignored without model_low."}),
+                "shift": ("FLOAT", {"default": 3.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the models before the schedule is built. 3: the official Wan S2V-14B. ComfyUI's S2V template: 8; the lightx2v fast path on MoE trunks: 5. MoE grafts: docs/wan-audio.md."}),
+                "sampler_name": (samplers, {"default": "wan_unipc", "tooltip": "ComfyUI's samplers, plus the official Wan solvers, which keep their state across an MoE trunk's expert split (one solver run). wan_unipc (with wan_flow): Wan's FlowUniPC, the official S2V-14B solver. wan_dpmpp: the official Wan DPM-Solver++ 2M. ComfyUI's S2V template: uni_pc."}),
+                "scheduler": (schedulers, {"default": "wan_flow", "tooltip": "ComfyUI's schedulers, plus wan_flow (the official Wan schedule: steps evenly spaced from 0.999 to 0, shifted, then 0) and wan_beta. wan_flow: the official S2V-14B; ComfyUI's S2V template: simple. Ignored when sigmas_override is connected."}),
+                "steps": ("INT", {"default": 40, "min": 1, "max": 10000, "tooltip": "Steps of the schedule every chunk samples with. 40 (cfg 4.5): the official S2V-14B; 20 (cfg 6): ComfyUI's S2V template, half the time; 4 (cfg 1) with a lightx2v 4-step LoRA: its fast path."}),
+                "split_step": ("INT", {"default": -1, "min": -1, "max": 10000, "tooltip": "With model_low: the high expert samples steps 0 to split_step - 1, the low expert the rest (core KSamplerAdvanced's split). -1: the trunk's official boundary on the schedule sampled (sigmas_override included), logged: the high expert while the timestep is at or above 900 on an I2V trunk, 875 on a T2V or Bernini-R trunk. 0: low only; at or past steps: high only. Ignored without model_low."}),
                 "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one, as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
-                "cfg": ("FLOAT", {"default": 6.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance: 6 the official S2V template; 1 with a distill LoRA (the negative is then not evaluated). The negative's audio is zeros, as in core."}),
+                "cfg": ("FLOAT", {"default": 4.5, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance (of the high expert with model_low): 4.5 the official S2V-14B; 6 ComfyUI's S2V template; 1 with a distill LoRA (the negative is then not evaluated). The negative's audio is zeros, as in core."}),
+                "cfg_low": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "With model_low: the low expert's guidance. -1: the same as cfg. Ignored without model_low."}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True, "tooltip": "Noise seed of the first chunk; seed_mode says which seed each later chunk uses."}),
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official S2V loop). fixed: every chunk uses seed."}),
                 "last_chunk": (list(LAST_CHUNK), {"default": FIT, "tooltip": "How long the last chunk runs. fit: it runs the latents the speech still needs. full: it runs the full max_chunk_latents. min29: like fit, but never fewer than 29 frames (8 latents, capped at max_chunk_latents), as the official Wan-Animate-2 pads its last clip. Driving inputs the last chunk runs past are extended as tail_padding says, the audio past the speech is silence. Either way the output covers the speech as fit does; the extra frames are cut."}),
@@ -116,13 +117,14 @@ class BCVWanS2VLongVideoSampler:
                    "last chunk as last_chunk says), every chunk conditioned at its place in the clip (its audio window, pose slice "
                    "and motion), sampled by one dense S2V model or a high and a low expert, the latents joined and decoded once, so "
                    "frame d is driven by the audio of frame d. Outputs the frames (4 x latents - 3, covering the speech), the "
-                   "latent and the plan (for Segment Color Match). Defaults: the official S2V template (uni_pc / simple, 20 steps, "
-                   "cfg 6, shift 8); fast: a lightx2v 4-step LoRA, 4 steps, cfg 1 (MoE trunks: euler / simple, shift 5, "
-                   "split_step 2). With bernini (Bernini Config, untested): a Bernini-R redub of its source video.")
+                   "latent and the plan (for Segment Color Match). Defaults: the official Wan S2V-14B (wan_unipc / wan_flow, 40 "
+                   "steps, cfg 4.5, shift 3); ComfyUI's S2V template: uni_pc / simple, 20 steps, cfg 6, shift 8; fast: a "
+                   "lightx2v 4-step LoRA, 4 steps, cfg 1 (MoE trunks: euler / simple, shift 5). With bernini (Bernini "
+                   "Config, untested): a Bernini-R redub of its source video.")
 
     def generate(self, model, positive, negative, vae, clock, audio_encoder, width, height, max_chunk_latents, min_chunk_latents,
-                 shift, sampler_name, scheduler, steps, split_step, denoise, cfg, seed, seed_mode, last_chunk, tail_padding,
-                 model_low=None, speech=None, audio=None, ref_image=None, start_image=None, control_video=None,
+                 shift, sampler_name, scheduler, steps, split_step, denoise, cfg, cfg_low, seed, seed_mode, last_chunk,
+                 tail_padding, model_low=None, speech=None, audio=None, ref_image=None, start_image=None, control_video=None,
                  speaker_mask_1=None, speaker_mask_2=None, bernini=None, sigmas_override=None, prompt_graph=None,
                  unique_id=None, **widgets):
         from ..pipelines import audio_video, s2v_long_video, segment_planner
@@ -143,7 +145,7 @@ class BCVWanS2VLongVideoSampler:
                                    mapping=switches.pop("mapping"))
         images, latent = s2v_long_video.generate(type(self).__name__, model, model_low, split_step, positive, negative, vae, clip,
                                                  segment_planner.speech_latents(speech_audio, clock), shift, sampler_name,
-                                                 scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override,
+                                                 scheduler, steps, denoise, cfg, cfg_low, seed, seed_mode, sigmas_override,
                                                  decode=wants(wanted, "images"), **switches)
         return drop_unwanted(type(self), (images, latent, plan), wanted)
 

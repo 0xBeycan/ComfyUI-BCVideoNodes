@@ -77,7 +77,7 @@ with a console warning.
 ## CoInteract Long Video Sampler
 
 - in: `model` (Wan 2.2 S2V 14B), `checkpoint` standard / pose, `positive`, `negative`, `vae`,
-  `audio_encoder`, `clock`, `person_image`, `width` 480, `height` 832, `shift` 7, `sampler_name`
+  `audio_encoder`, `clock`, `person_image`, `width` 720, `height` 1280, `shift` 7, `sampler_name`
   euler, `scheduler` simple, `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode` increment;
   optional `positive_2`, `positive_3`, `product_image`, `speech` or `audio`, `pose_video`, `config`,
   `sigmas_override`
