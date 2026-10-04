@@ -20,7 +20,7 @@ duration's, libs/av_timing.frames_to_cover); the last chunk decodes only the lat
 
 Continuation LATENT (a pod harness arm): chunk r's motion is the last 19 latents sampled before it
 (core's Extend), the chunks written into one clip latent, allocated once, and decoded once at the end
-(the speech's latents), behind chunk 0's decode prefix.
+(the clip's latents), behind chunk 0's decode prefix.
 
 Per chunk: its conditioning (its audio window, its pose slice, its motion), sampled by the shared
 sampling stack (pipelines/sampling.py: one dense S2V model, or a high and a low expert of an MoE trunk

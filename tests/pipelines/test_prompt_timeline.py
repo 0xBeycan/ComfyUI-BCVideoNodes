@@ -65,6 +65,18 @@ def test_the_duration_is_the_widget_s_or_the_speech_s_whole_length():
         timeline.timeline_duration(0.0, False, None)
 
 
+def test_the_speech_s_length_is_the_samplers_and_the_speech_view_s(caplog):
+    """use_speech_length's duration is the S2V and CoInteract samplers' -1 length and the speech view's duration
+    (libs/audio.audio_seconds), so the duration output linked into a sampler's duration neither cuts nor pads."""
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    talk = {"audio": {"waveform": torch.zeros(1, 1, 144123), "sample_rate": 24000}, "lines": []}
+    seconds = timeline.timeline_duration(5.0, True, talk)
+    assert seconds == 144123 / 24000 == timeline.clip_speech(talk, timeline.SPEECH_LENGTH)[2]
+    assert seconds == timeline.view_payload(talk, "f.flac", "", "temp")["duration"]
+    audio, _, linked = timeline.clip_speech(talk, seconds)
+    assert audio is talk["audio"] and linked == seconds and "duration" not in caplog.text
+
+
 # --- the encode and the note -------------------------------------------------------------------------------
 
 def test_text_tokens_are_the_words_tokens_in_the_context():

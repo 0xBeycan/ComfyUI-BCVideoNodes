@@ -8,9 +8,9 @@ encoder's); the model with the official audio history (off: the pod's experiment
 and the raw product padded at the config's product_scale, joined to it in ONE reference latent; the
 motion of chunk r >= 1 the last 73 frames before it, encoded (grey before a short clip); the pose's
 first frame doubled and its first latent dropped, so latent i covers the chunk's frames 4i..4i+3, black
-past its end (held: the pod's experiment); the chunks that cover the speech, the last as last_chunk
+past its end (held: the pod's experiment); the chunks that cover the clip, the last as last_chunk
 says; the product pad's box, bars and resize; the chunk loop: each chunk decoded behind the person
-latent or its motion latents (the last only over the speech), its last 4L frames kept, the next chunk's
+latent or its motion latents (the last only over the clip's frames), its last 4L frames kept, the next chunk's
 motion read from them, one prompt, seeds per chunk; a Prompt Timeline's blocks per chunk on the model's
 grid. The audio encoder and the VAE are stand-ins
 (tests/s2v_fakes.py); core's sampling nodes are stubbed (tests/wan_fakes.py).

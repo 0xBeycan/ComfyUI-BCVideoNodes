@@ -8,7 +8,7 @@ motion. One person: multi-speaker S2V is on the [roadmap](../README.md#roadmap).
 | Node | Id | Does |
 |------|----|------|
 | **Wan S2V Model Loader** | `BCVWanS2VModelLoader` | a 14B trunk with the S2V module attached (downloaded on first use), or a full S2V file; the pack's model patches |
-| **Wan S2V Long Video Sampler** | `BCVWanS2VLongVideoSampler` | the chunks that cover the speech, seams in its pauses, each conditioned at its place in the clip and continued as the official loop continues it |
+| **Wan S2V Long Video Sampler** | `BCVWanS2VLongVideoSampler` | the chunks that cover the clip (the speech's length, or the duration widget's), seams in the speech's pauses, each conditioned at its place in the clip and continued as the official loop continues it |
 | **Bernini Config** | `BCVBerniniConfig` | Bernini's own inputs, for a redub on the sampler (untested) |
 
 Wiring: AV Clock and the speech -> Wan S2V Long Video Sampler (with the model, the prompts, the
@@ -126,8 +126,8 @@ console names the line the seam falls in. The planner places seams at `audio_off
 
 `last_chunk` (the Wan samplers' widget): fit, the last chunk runs the latents the clip still
 needs; full, it runs `max_chunk_latents`; min29, like fit but never under 29 frames (8 latents,
-capped at `max_chunk_latents`). The latents past the speech are sampled (their audio is silence,
-the pose black, Bernini's videos at their last frame), then cut: `images` is always the clip's frames, as
+capped at `max_chunk_latents`). The latents past the clip are sampled (their audio is silence,
+the pose video past its end black, Bernini's videos past their end at their last frame), then cut: `images` is always the clip's frames, as
 with fit. The `av_plan` output is the plan as sampled (Segment Color Match cuts it to the clip);
 `chunk_plan` is the same plan as text, in latents: every chunk's latents, the frames they decode to,
 the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (46 latents):
@@ -176,7 +176,7 @@ as the official S2V loop (Wan2.2 `speech2video.py`) continues it:
 
 The kept frames are exactly the frames a one-pass decode puts at latent g (4g-3..4g), so the
 timing above holds; they are written into one output, allocated once. The last chunk decodes
-only the latents that cover the speech. Cost, per chunk: one 73-frame encode and a decode of 19
+only the latents that show the clip's frames. Cost, per chunk: one 73-frame encode and a decode of 19
 latents more; the official decode of 39 latents ran out of memory at 1024 x 704 on 32 GB (Wan2.2
 #134), where core's VAE Decode falls back to tiles.
 

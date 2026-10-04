@@ -106,11 +106,7 @@ class BCVVideoComparer:
     DESCRIPTION = "Compares two videos in the node with a draggable divider: A fills the node, B is drawn from the left edge up to the pointer. Both are written side by side into one temporary H.264 file, so they play in step; clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger."
 
     def compare(self, fps, video_a=None, video_b=None, audio=None):
-        import os
-        import uuid
-
-        import folder_paths
-
+        from ..libs.server import temp_file
         from ..libs.video_compare import side_by_side_frames, side_by_side_geometry
         from ..libs.video_encode import has_audio, write_video
 
@@ -118,12 +114,10 @@ class BCVVideoComparer:
         if not sides:
             return {"ui": {UI_KEY: []}}
         frames, h, w = side_by_side_geometry(sides)
-        temp = folder_paths.get_temp_directory()
-        os.makedirs(temp, exist_ok=True)
-        file = f"bcv.compare.{uuid.uuid4().hex[:8]}.{CODECS[COMPARER_CODEC]['extension']}"
+        path, file = temp_file("bcv.compare", CODECS[COMPARER_CODEC]["extension"])
         audio = audio if has_audio(audio) else None
         # a keyframe every second keeps the seek bar responsive
-        write_video(os.path.join(temp, file), side_by_side_frames(sides, frames, h, w), fps, COMPARER_CODEC, COMPARER_CRF,
+        write_video(path, side_by_side_frames(sides, frames, h, w), fps, COMPARER_CODEC, COMPARER_CRF,
                     CODECS[COMPARER_CODEC]["preset"]["default"], CODECS[COMPARER_CODEC]["pix_fmt"]["default"], audio,
                     keyframe_interval=max(1, round(fps)))
         entry = _preview(file, "", "temp", fps, {tag: int(images.shape[0]) for tag, images in sides}, audio is not None,

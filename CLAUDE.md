@@ -192,14 +192,16 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      av_timing (the AV timing math: the clock, the Wan latent grid, S2V chunks and audio
                      buckets, the mask rows, interpolation and resampling counts, the stems' lengths, a
                      speech's line spans; resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
-                     one clip, mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
+                     one clip, its seconds (a speech's whole length, everywhere), mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
                      silence, a 1-D clip resampled), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
                      script (the script format, the routing table, the voice handle TtsVoice),
                      voice_types (BCV_RVC_MODEL, BCV_RVC_DATASET), mel (librosa's mel banks written out),
                      optional (missing_package: the one error of a missing optional library),
-                     server (prompt_server: ComfyUI's PromptServer, read from sys.modules),
+                     server (prompt_server: ComfyUI's PromptServer, read from sys.modules; temp_file: a
+                     preview's file in the temp folder under a name of its own, never a counter),
                      pose_utils/ (vendored, with its LICENSE)
-web/js/              player.js (the player the previews share), file_input.js (a loader's file combo: upload,
+web/js/              player.js (the player the previews share, and the helpers the modules share: viewUrl,
+                     storedOutput, widget, shortNumber, the text drawing), file_input.js (a loader's file combo: upload,
                      drop, a file dragged from the queue; Load Video's and Load Speech's), load_video.js,
                      save_video.js, video_comparer.js, get_video_info.js (the output groups' colours and
                      dividers), speech_view.js (the speech view: waveform, line bands, playback), speech_io.js
@@ -568,8 +570,9 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   lines in this file: load it with Load Audio and run Speech Segments". The speech view's ui
   payload, `bcv_speech` (`UI_KEY` in `nodes/speech_io.py`): a list of one entry {audio {filename,
   subfolder, type}, duration (s), sample_rate, lines}, from `speech_view_payload(speech, prefix)`
-  (a temp speech file; Speech Preview, the Prompt Timeline) or `view_payload` of a saved or loaded
-  file (Save Speech, Load Speech: the file itself).
+  (a temp speech file, `<prefix>.<8 hex digits>.flac` from `libs/server.temp_file`: never a name
+  from before a restart; Speech Preview, the Prompt Timeline) or `view_payload` of a saved or
+  loaded file (Save Speech, Load Speech: the file itself).
 - BCV_TTS_VOICE, a voice node's output, is a plain dict at runtime: `libs/script.TtsVoice` is its
   annotation (engine, model, load, lang, params, seed, prompt). `engine` is the voice's
   `tts_engine` registry name; the Speech Router reaches the engine through the registry, and the

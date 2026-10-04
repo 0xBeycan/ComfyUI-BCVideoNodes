@@ -12,7 +12,8 @@ import { drawMessage, fitText, wrapText } from "./player.js";
 // timeline draws it zoomed and scrolled under its blocks; `compact` gives each band one line of
 // text over the waveform (a lane), else the texts wrap in rows above the waveform.
 //
-// The file is fetched once per URL (a few recent ones are kept for the other views of it) and
+// The file is fetched once per URL (a few recent ones are kept for the other views of it; a URL is one
+// file's: the previews' temp files are never named twice, libs/server.temp_file) and
 // decoded by the browser into peaks: the lowest and highest sample of every 1 / PEAK_RATE s, the
 // channels averaged; the waveform is drawn at the loudest peak's height (quiet speech stays
 // visible). A FLAC file's Vorbis comments come with it (Load Speech reads its `bcv_speech` tag).

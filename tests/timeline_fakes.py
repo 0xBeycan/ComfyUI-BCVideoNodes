@@ -25,6 +25,7 @@ timeline = Names("timeline", {
     **refs("nodes.prompt_timeline", "BCVPromptTimeline", "TOKENS_ROUTE", "UI_KEY", "SPEECH_UI_KEY", "SPEECH_PREFIX",
            "token_route", "register_token_route"),
     **seams("pipelines.speech_io", "speech_view_payload"),
+    **refs("pipelines.speech_io", "view_payload"),
     **refs("pipelines.audio_video", "clip_speech", "SPEECH_LENGTH"),
     **refs("nodes.common", "WAN"),
     **refs("libs.av_types", "CLOCK_TYPE", "SPEECH_TYPE"),

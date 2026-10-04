@@ -1,7 +1,7 @@
 """ComfyUI's AUDIO, {"waveform": float tensor [batch, channels, samples], "sample_rate": int}, as the
-AV nodes check, build, downmix, resample, pad and cut it. Every function returns a new AUDIO dict
-(a cut one holds a view of the input's waveform) and never writes into the one it is given; a step
-with nothing to do hands the input back.
+AV nodes check, measure, build, downmix, resample, pad and cut it. Every function that makes an AUDIO
+returns a new dict (a cut one holds a view of the input's waveform) and never writes into the one it
+is given; a step with nothing to do hands the input back.
 
 Resampling is core's (comfy.audio.resample, imported inside the function), cut or padded to the
 exact length libs/av_timing.resampled_length gives, so every resampled stem has the same length
@@ -36,6 +36,13 @@ def check_clip(audio, what="audio"):
     check_audio(audio, what)
     if audio["waveform"].shape[0] != 1:
         raise ValueError(f"{what} must be one clip; got a batch of {audio['waveform'].shape[0]}.")
+
+
+def audio_seconds(audio):
+    """`audio`'s length in seconds: its samples over its rate (a speech's whole length, its trailing
+    silence included: the Prompt Timeline's use_speech_length, the S2V and CoInteract samplers' duration
+    -1 and the speech view's duration, which must agree)."""
+    return audio["waveform"].shape[-1] / audio["sample_rate"]
 
 
 def audio_dict(waveform, sample_rate):

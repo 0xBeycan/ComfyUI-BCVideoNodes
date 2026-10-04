@@ -293,7 +293,7 @@ def generate(node_name, model, positive, negative, vae, clip, frames, shift, sam
                      window + 4 * latents, noise_seed)
         timeline.at_chunk(index * clip["chunk_latents"], latents, f"{log_prefix} {label}")
         sampled = sample_experts(shifted, None, 0, sigmas, sampler, noise_seed, cfg, chunk_positive, chunk_negative, empty, label)
-        # a last chunk past the speech: only the latents that cover it, decoded causally
+        # a last chunk past the clip (last_chunk full or min29): only the latents that show its frames, decoded causally
         keep = min(latents, -(-(frames - start) // 4))
         images = decode_chunk(vae, prefix, sampled["samples"][:, :, :keep], 4 * keep)
         if out is None:

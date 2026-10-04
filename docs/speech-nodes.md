@@ -304,7 +304,10 @@ back without generating it again.
 - Speech Preview: in `speech`; no output. Shows the speech in the node.
 - Save Speech: in `speech`; widget `filename_prefix` `ComfyUI`; no output.
   Writes `output/speech/<filename_prefix>_<counter>.flac` (subfolders in the
-  prefix and ComfyUI's `%date:...%` tokens work) and shows it in the node.
+  prefix work, and so do ComfyUI's time tokens `%year%`, `%month%`, `%day%`,
+  `%hour%`, `%minute%` and `%second%`; `%date:...%` and `%Node.widget%` do not:
+  ComfyUI's frontend fills those for its own save nodes only) and shows it in
+  the node.
 - Load Speech: widget `speech_file`, the audio files of ComfyUI's input folder
   (an upload goes there) and the files Save Speech wrote
   (`speech/<file> [output]`); out `speech` (BCV_SPEECH), `audio` (its AUDIO).

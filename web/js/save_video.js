@@ -1,5 +1,5 @@
 import { app } from "../../../scripts/app.js";
-import { PlayerWidget, drawMessage, fitRect, guard, installPlayer, storedOutput, viewUrl } from "./player.js";
+import { PlayerWidget, drawMessage, fitRect, guard, installPlayer, storedOutput, viewUrl, widget } from "./player.js";
 
 // Save Video: the codec's widgets and the preview of the saved file.
 //
@@ -12,10 +12,6 @@ import { PlayerWidget, drawMessage, fitRect, guard, installPlayer, storedOutput,
 
 const NODE = "BCVSaveVideo";
 const UI_KEY = "bcv_video";
-
-function widget(node, name) {
-	return node.widgets?.find((w) => w.name === name);
-}
 
 function applyCodec(node, table, reset) {
 	const spec = table?.[widget(node, "codec")?.value];
