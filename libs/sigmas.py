@@ -29,9 +29,17 @@ I2V_BOUNDARY = 0.900  # Wan 2.2 I2V A14B (wan_i2v_A14B.py:36)
 SVI_PRO_BOUNDARY = 0.875  # SVI 2.0 Pro's switch_DiT_boundary (inference_svi_2.0_pro.py), on the I2V trunk
 
 
-def _total_steps(steps, denoise):
-    """The steps of the whole schedule whose last `steps` are sampled: steps / denoise below 1."""
-    return int(steps / denoise) if 0.0 < denoise < 1.0 else int(steps)
+def _denoised(steps, denoise, schedule, *args):
+    """BasicScheduler's denoise rule (comfy_extras/nodes_custom_sampler.py) on a schedule builder,
+    schedule(total, *args): the float32 sigmas of `total` steps, the final 0 included. Denoise 1 (or
+    above): the whole schedule of `steps`; below 1: the last `steps` of a schedule of steps / denoise;
+    0 or below: none, an empty schedule, which sampling_stack refuses as it refuses core's."""
+    import torch
+
+    if denoise <= 0.0:
+        return torch.FloatTensor([])
+    total = int(steps / denoise) if denoise < 1.0 else int(steps)
+    return schedule(total, *args)[-(int(steps) + 1):]
 
 
 def wan_beta_sigmas(steps, shift, denoise=1.0, alpha=0.6, beta=0.6):
@@ -44,35 +52,41 @@ def wan_beta_sigmas(steps, shift, denoise=1.0, alpha=0.6, beta=0.6):
     set_timesteps) and the steps stay evenly spread. ComfyUI's beta takes
     the quantiles on the timestep axis and reads them off the shifted table,
     which at shift 5 and 4 steps gives 1 / .959 / .834 / .518 / 0 against
-    the wrapper's 1 / .731 / .293 / .024 / 0.
+    the wrapper's 1 / .731 / .293 / .024 / 0. `denoise` as BasicScheduler
+    takes it (_denoised).
     """
+    return _denoised(steps, denoise, _wan_beta, shift, alpha, beta)
+
+
+def _wan_beta(total, shift, alpha, beta):
     import numpy
     import scipy.stats
     import torch
 
-    total = _total_steps(steps, denoise)
     sigma_min = 1.0 / 1000
     for _ in range(2):
         sigma_min = shift * sigma_min / (1 + (shift - 1) * sigma_min)
     quantiles = scipy.stats.beta.ppf(1 - numpy.linspace(0, 1, total), alpha, beta)
-    sigmas = [float(sigma_min + q * (1.0 - sigma_min)) for q in quantiles] + [0.0]
-    return torch.FloatTensor(sigmas[-(int(steps) + 1):])
+    return torch.FloatTensor([float(sigma_min + q * (1.0 - sigma_min)) for q in quantiles] + [0.0])
 
 
 def wan_flow_sigmas(steps, shift, denoise=1.0):
     """The official Wan schedule (FlowUniPCMultistepScheduler.set_timesteps(steps, shift=shift),
     the same in FlowDPMSolverMultistepScheduler): steps sigmas evenly spaced from sigma_max = 0.999
     (the training table's first, 1 - 1/1000, as float32 holds it) down to 0, the last left out,
-    shifted (shift x s / (1 + (shift - 1) x s)), then a final 0; float32. Below denoise 1 the last
-    `steps` of a schedule of steps / denoise, as BasicScheduler takes them."""
+    shifted (shift x s / (1 + (shift - 1) x s)), then a final 0; float32. `denoise` as BasicScheduler
+    takes it (_denoised): below 1 the last `steps` of a schedule of steps / denoise, at 0 none."""
+    return _denoised(steps, denoise, _wan_flow, shift)
+
+
+def _wan_flow(total, shift):
     import numpy
     import torch
 
-    total = _total_steps(steps, denoise)
     sigma_max = float(numpy.float32(1.0 - 1.0 / 1000))
     sigmas = numpy.linspace(sigma_max, 0.0, total + 1)[:-1]
     sigmas = shift * sigmas / (1 + (shift - 1) * sigmas)
-    return torch.from_numpy(numpy.append(sigmas, 0.0).astype(numpy.float32))[-(int(steps) + 1):]
+    return torch.from_numpy(numpy.append(sigmas, 0.0).astype(numpy.float32))
 
 
 def boundary_split(sigmas, boundary):

@@ -66,6 +66,21 @@ def test_wan_flow_is_the_official_wan_schedule(steps, shift):
     assert torch.equal(wan.wan_flow_sigmas(steps, shift, denoise=0.5), official_wan_sigmas(2 * steps, shift)[-(steps + 1):])
 
 
+def test_denoise_0_is_an_empty_schedule_as_core_s_basic_scheduler_gives():
+    """BasicScheduler returns no sigmas at denoise 0 (or below), which sampling_stack refuses; wan_flow and wan_beta
+    do the same rather than sample the whole denoise-1 schedule."""
+    pytest.importorskip("scipy")
+    from comfy_extras.nodes_custom_sampler import BasicScheduler
+
+    from wan_fakes import wan
+
+    core = BasicScheduler.execute(None, "simple", 4, 0.0).args[0]
+    assert core.numel() == 0
+    for denoise in (0.0, -0.5):
+        for sigmas in (wan.wan_flow_sigmas(4, 5.0, denoise), wan.wan_beta_sigmas(4, 5.0, denoise)):
+            assert sigmas.dtype == core.dtype and sigmas.shape == core.shape, (denoise, sigmas)
+
+
 def core_sampling(shift):
     """ModelSamplingSD3's model sampling at `shift`: core's discrete flow, CONST, multiplier 1000."""
     import comfy.model_sampling
