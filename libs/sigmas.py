@@ -77,10 +77,13 @@ def wan_flow_sigmas(steps, shift, denoise=1.0):
 
 def boundary_split(sigmas, boundary):
     """The step the low-noise expert takes over at on `sigmas` (a schedule of len - 1 steps): the
-    first step whose sigma x 1000, the timestep the model gets, is below boundary x 1000, the
-    official switch (high while the timestep is at or above it); every step at or above it: len - 1
-    (the high expert alone). The sigmas are taken as sampled, float32: a step that lies on the
-    boundary in exact arithmetic (core's simple at shift 3: 0.9 at step 10 of 40, 0.875 at step 12)
-    is stored a hair below it and goes to the low expert, as the model's timestep is."""
+    first step whose timestep, as the model gets it, is below boundary x 1000, the official switch
+    (high while the timestep is at or above it); every step at or above it: len - 1 (the high expert
+    alone). The model gets the float32 product sigma x 1000 (core's model_sampling.timestep on the
+    sampler's float32 sigma), so a step that lies on the boundary in exact arithmetic goes where that
+    product lands: core's simple at shift 3 holds 0.9 (step 10 of 40) as 0.89999998, whose timestep is
+    900.0, the high expert's; 0.875 (step 12) as a sigma whose timestep is 874.99994, the low
+    expert's. On wan_flow this is the official rule on its int64 timesteps (Wan2.2
+    fm_solvers_unipc.py set_timesteps: int64(sigma x 1000) from the float64 sigmas)."""
     steps = len(sigmas) - 1
-    return next((k for k in range(steps) if float(sigmas[k]) * 1000 < boundary * 1000), steps)
+    return next((k for k in range(steps) if float(sigmas[k].float() * 1000) < boundary * 1000), steps)
