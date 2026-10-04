@@ -58,7 +58,7 @@ class BCVSaveSpeech:
     def INPUT_TYPES(cls):
         return {"required": {
                     "speech": (SPEECH_TYPE, {"tooltip": SPEECH_TOOLTIP}),
-                    "filename_prefix": ("STRING", {"default": "ComfyUI", "tooltip": "The file name in output/speech/, with subfolders if it has them (take -> output/speech/take_00001.flac). A counter is appended; %date:...% and the other ComfyUI name tokens work."}),
+                    "filename_prefix": ("STRING", {"default": "ComfyUI", "tooltip": "The file name in output/speech/, with subfolders if it has them (take -> output/speech/take_00001.flac). A counter is appended. %year%, %month%, %day%, %hour%, %minute% and %second% are filled in; %date:...% and %Node.widget% are not (ComfyUI's frontend fills those for its own save nodes only)."}),
                 },
                 "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"}}
 

@@ -117,7 +117,7 @@ def read_speech(path):
 
 def _write(speech, root, prefix, metadata=None):
     """(file name, subfolder): `speech` written as <prefix>_<counter>.flac under `root` (ComfyUI's
-    file name rules: subfolders in the prefix, the next free counter, %date:...% tokens)."""
+    file name rules: subfolders in the prefix, the next free counter, the time tokens %year% to %second%)."""
     import folder_paths
 
     folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(prefix, root)

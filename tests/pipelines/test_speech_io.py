@@ -6,6 +6,7 @@ view's payload; Save Speech's folder. ComfyUI's folders are pointed at tmp_path.
 """
 import json
 import logging
+import time
 
 import pytest
 
@@ -154,3 +155,13 @@ def test_save_speech_writes_into_output_speech(folders):
     with av.open(str(output / "speech" / "take_00001.flac")) as container:
         assert json.loads(container.metadata["workflow"]) == {"nodes": [1]}
     assert speech_io.read_speech(str(output / "speech" / "take_00001.flac"))["lines"] == original["lines"]
+
+
+def test_save_speech_fills_comfyui_s_time_tokens(folders):
+    """The name tokens the tooltip names: core's get_save_image_path fills the time ones (%date:...% is the
+    frontend's, for core's own save nodes only)."""
+    output, _ = folders
+    payload = speech_io.save_speech(speech(), "%year%/take")
+    year = time.strftime("%Y")
+    assert payload["audio"] == {"filename": "take_00001.flac", "subfolder": f"speech/{year}", "type": "output"}
+    assert (output / "speech" / year / "take_00001.flac").is_file()
