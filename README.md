@@ -63,6 +63,9 @@ it, save the result, compare two videos in the node.
 | [**Step-Audio-EditX Edit**](docs/speech-nodes.md#step-audio-editx-edit) | `BCVStepAudioEdit` | `BCVideoNodes/Audio` |
 | [**CoInteract Long Video Sampler**](docs/cointeract.md#cointeract-long-video-sampler) | `BCVCoInteractLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
 | [**CoInteract Config**](docs/cointeract.md#cointeract-config) | `BCVCoInteractConfig` | `BCVideoNodes/Wan/Audio` |
+| [**Speech Preview**](docs/speech-nodes.md#speech-preview-save-speech-and-load-speech) | `BCVSpeechPreview` | `BCVideoNodes/Audio` |
+| [**Save Speech**](docs/speech-nodes.md#speech-preview-save-speech-and-load-speech) | `BCVSaveSpeech` | `BCVideoNodes/Audio` |
+| [**Load Speech**](docs/speech-nodes.md#speech-preview-save-speech-and-load-speech) | `BCVLoadSpeech` | `BCVideoNodes/Audio` |
 
 ## Install
 
@@ -113,7 +116,8 @@ nodes' engines are optional too, each imported only by the node that needs it (`
 - [Speech nodes](docs/speech-nodes.md): Script Parse, the Chatterbox, Qwen3-TTS, VoxCPM2 and
   BreezyVoice voices, the Speech Router; installing the TTS engines (optional, each with
   `--no-deps`); Step-Audio-EditX Edit, the edit pass before the speech is locked, run by a worker
-  in Step-Audio-EditX's own venv.
+  in Step-Audio-EditX's own venv; Speech Preview, Save Speech and Load Speech (a speech as one
+  FLAC file with its lines).
 
 ### Voice conversion and separation
 

@@ -26,7 +26,9 @@ Prep, RVC Train and Separate Audio, the video-to-audio nodes (`nodes/v2a.py`, ke
 HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and Step-Audio-EditX Edit
 (`BCVStepAudioEdit`, key 51), the speech's edit pass before it is locked, run by a worker in
 Step-Audio-EditX's own venv, and CoInteract Long Video Sampler and CoInteract Config
-(`BCVCoInteractLongVideoSampler`, `BCVCoInteractConfig`, keys 52 and 53). The AV nodes are
+(`BCVCoInteractLongVideoSampler`, `BCVCoInteractConfig`, keys 52 and 53), and Speech Preview, Save
+Speech and Load Speech (`BCVSpeechPreview`, `BCVSaveSpeech`, `BCVLoadSpeech`, keys 54 to 56): a
+speech shown in the node, kept as one FLAC file with its lines, loaded back. The AV nodes are
 pre-release: their keys, display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
@@ -50,14 +52,15 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 56 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
 nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
                      the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS);
                      SPEECH_SOURCES, where a speech input's speech comes from (the RVC, S2V and CoInteract
-                     tooltips); _config, _ConfigNode, prompt_server),
+                     tooltips); _config, _ConfigNode, prompt_server; the loaders' file helpers
+                     _input_files, _missing_file, _file_changed, and the savers' _workflow_metadata),
                      unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
                      drop_unwanted, drop_unlinked_heavy), sampler, pose (Pose Detection, Pose Config, the
@@ -77,7 +80,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Audio),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
                      speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Long Video Sampler,
-                     CoInteract Config), ab (ab_switches: the pod A/B experiment switches, below)
+                     CoInteract Config), ab (ab_switches: the pod A/B experiment switches, below),
+                     speech_io (Speech Preview, Save Speech, Load Speech)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, their combos, step logger,
                      chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning, the end-locked SVI Pro chunk's in-sequence end latent),
@@ -113,7 +117,9 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      paralinguistic edit's texts, the timeline rebuilt around the edited lines),
                      cointeract (CoInteractConfig: every adjustable CoInteract setting, the checkpoint on the
                      model (the pose one with a pose video), the product pad, a chunk's conditioning, the
-                     chunk loop decoded chunk by chunk behind the person or motion latents)
+                     chunk loop decoded chunk by chunk behind the person or motion latents), speech_io
+                     (the speech file: one FLAC at 24 bits, the lines in its bcv_speech tag, written and
+                     read with PyAV; the speech view's payload)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download (and model_path: a file of a model
                      folder, downloaded from its repository on first use), loader, wrapper, blocks, pose_input,
@@ -395,6 +401,10 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   places (reduce it to one) or (b) it is likely (~70-80%) to be reused by future nodes of this
   repo's kind. Otherwise keep it inline. Near-copies that differ in any detail stay separate.
 - Errors say what to do. No silent defaults.
+- A widget whose special value means automatic (from the source: the speech's length, the input's
+  rate, the clip's size) takes -1 for it, never 0, and its tooltip says what -1 does. An INT one
+  steps by 1: ComfyUI's frontend snaps an INT widget to min + k * step (a step of 32 from -1 turns
+  960 into 959); the code rounds to the grid itself. The 21 locked nodes keep their values.
 - A socket's name says what it carries, and a node's name what it takes and does. A socket named after
   a pack type (`speech` for BCV_SPEECH, `script`, `voice`, `rvc_model`, `av_plan`, ...) carries exactly
   that type, never another (an AUDIO is never called `speech`); `tests/nodes/test_socket_names.py`
@@ -468,7 +478,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 53 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 56 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -539,6 +549,16 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   other stem sounds the mix is the speech times that gain (`tests/pipelines/test_mix.py` states
   it). A mix length shorter than the speech is an error. Speech Segments' lines are on the
   recording's own sample grid.
+- The speech file (`pipelines/speech_io.py`): Save Speech writes one FLAC,
+  `output/speech/<prefix>_<counter>.flac`, the audio at 24 bits (round(x * 2^23), clipped at full
+  scale with a warning) with its sample count and rate, the lines as JSON in the tag `bcv_speech`
+  (`{"version": 1, "lines": [...]}`, the SpeechLine keys); Load Speech reads it back (the tag's name
+  in any case), so every line falls on the same samples; a file without the tag raises "no speech
+  lines in this file: load it with Load Audio and run Speech Segments". The speech view's ui
+  payload, `bcv_speech` (`UI_KEY` in `nodes/speech_io.py`): a list of one entry {audio {filename,
+  subfolder, type}, duration (s), sample_rate, lines}, from `speech_view_payload(speech, prefix)`
+  (a temp speech file; Speech Preview, the Prompt Timeline) or `view_payload` of a saved or loaded
+  file (Save Speech, Load Speech: the file itself).
 - BCV_TTS_VOICE, a voice node's output, is a plain dict at runtime: `libs/script.TtsVoice` is its
   annotation (engine, model, load, lang, params, seed, prompt). `engine` is the voice's
   `tts_engine` registry name; the Speech Router reaches the engine through the registry, and the

@@ -67,7 +67,7 @@ class LTXFoleyConfig:
     stg_blocks: str = widget(ltx.STG_BLOCKS, "Transformer blocks STG perturbs, comma-separated (the card: 29).")
     modality_scale: float = number(ltx.MODALITY_SCALE, 1.0, 10.0, 0.1, "Audio-video coupling guidance: away from a pass with the audio-video cross-attention cut (the card's workflow: 3). 1: off, no extra pass.")
     model_fps: float = number(ltx.MODEL_FPS, 1.0, 120.0, 0.001, "The rate LTX reads the clip at (the Foley LoRA was trained at 24 fps); the clip is resampled to it, the audio is not.")
-    long_side: int = number(ltx.LONG_SIDE, 0, 4096, 32, "The conditioning frames' long side, aspect kept, both sides multiples of 32 (the LoRA was trained at 960 x 544). 0: the clip's size, cut to multiples of 32.")
+    long_side: int = number(ltx.LONG_SIDE, -1, 4096, 1, "The conditioning frames' long side (at least 32), aspect kept, both sides rounded to multiples of 32 (the LoRA was trained at 960 x 544). -1: the clip's size, cut to multiples of 32.")
     window_seconds: float = number(ltx.MAX_SECONDS, 1.0, ltx.MAX_SECONDS, 0.5, "The longest window generated at once; a longer clip is generated in equal windows and crossfaded (the card's workflow: about 7 s, 169 frames at 24 fps).")
     crossfade_seconds: float = number(1.0, 0.0, 3.0, 0.1, "The least overlap of two windows, crossfaded (equal power). Must be shorter than the window.")
 
@@ -275,9 +275,13 @@ def hunyuan_foley(model, images, fps, prompt, config, seed, mouth_mask=None):
 
 def conditioning_size(width, height, long_side):
     """(width, height) of the conditioning frames: the long side `long_side` with the aspect kept, both
-    sides rounded to multiples of 32 (at least 32); long_side 0: the clip's own size cut to multiples of 32."""
-    if long_side == 0:
+    sides rounded to multiples of 32 (at least 32); long_side -1 (below 0): the clip's own size cut to
+    multiples of 32."""
+    if long_side < 0:
         size = (width // 32 * 32, height // 32 * 32)
+    elif long_side < 32:
+        raise ValueError(f"long_side {long_side}: -1 keeps the clip's size, any other value is the long side in "
+                         f"pixels, at least 32 (LTX's grid).")
     else:
         scale = long_side / max(width, height)
         size = (max(1, round(width * scale / 32)) * 32, max(1, round(height * scale / 32)) * 32)

@@ -5,31 +5,12 @@ from functools import lru_cache, partial
 from ..libs import log
 from ..libs.video import FP16, PRECISIONS
 from ..libs.video_info import COMFY_TYPES, VideoInfo
-from .common import VIDEO, prompt_server
+from .common import VIDEO, _file_changed, _input_files, _missing_file, prompt_server
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
 # GET, with Load Video's widget values as the query (PLAN_PARAMS): web/js/load_video.js
 PLAN_ROUTE = "/bcvideonodes/load_video/plan"
 PLAN_PARAMS = ("video", "model", "resolution", "orientation", "force_fps", "start_frame", "frame_count", "precision")
-
-
-def _input_files(kind):
-    """The files of ComfyUI's input folder whose content type is `kind` ("video", "image"), sorted."""
-    import os
-
-    import folder_paths
-
-    folder = folder_paths.get_input_directory()
-    files = [f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))]
-    return sorted(folder_paths.filter_files_content_types(files, [kind]))
-
-
-def _missing_file(name, kind):
-    """None when the file `name` exists (in the input folder, or the folder its annotation names:
-    "name [output]", "name [temp]"), else the message ComfyUI shows."""
-    import folder_paths
-
-    return None if folder_paths.exists_annotated_filepath(name) else f"Invalid {kind} file: {name}"
 
 
 class BCVLoadVideo:
@@ -79,11 +60,7 @@ class BCVLoadVideo:
 
     @classmethod
     def IS_CHANGED(cls, video, **kwargs):
-        import os
-
-        import folder_paths
-
-        return os.path.getmtime(folder_paths.get_annotated_filepath(video))
+        return _file_changed(video)
 
     @classmethod
     def VALIDATE_INPUTS(cls, video=None, model=None, resolution=None):

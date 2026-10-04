@@ -18,7 +18,7 @@ def test_convert_surface_and_call(monkeypatch):
     assert required["f0_method"][0] == ["rmvpe", "harvest", "pm"] and required["f0_method"][1]["default"] == "rmvpe"
     defaults = {name: required[name][1]["default"] for name in ("pitch_shift", "index_rate", "protect", "rms_mix_rate",
                                                                 "out_sample_rate", "speaker_id", "unvoiced_f0", "seed")}
-    assert defaults == {"pitch_shift": 0, "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 0.25, "out_sample_rate": 0,
+    assert defaults == {"pitch_shift": 0, "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 0.25, "out_sample_rate": -1,
                         "speaker_id": 0, "unvoiced_f0": "interpolate", "seed": 0}
     assert voice.BCVRVCConvert.RETURN_TYPES == ("BCV_SPEECH", "AUDIO")
     seen = {}

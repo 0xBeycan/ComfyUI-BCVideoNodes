@@ -25,7 +25,7 @@ to the first and peak-normalises the sum.
 - in: `speech` (`BCV_SPEECH`: Speech Router, Step-Audio-EditX Edit, RVC Convert;
   a plain recording goes through Speech Segments first), `stem_1` .. `stem_4`
   (AUDIO, optional)
-- widgets: `sample_rate` 48000, `length_s` 0 (the speech's length),
+- widgets: `sample_rate` 48000, `length_s` -1 (the speech's length),
   `duck_threshold_db` -40, `duck_attack_ms` 20, `duck_release_ms` 300,
   `normalize_loudness` off, `target_lufs` -14 (the social and streaming
   platforms' norm), `ceiling_db` -1, `ceiling`

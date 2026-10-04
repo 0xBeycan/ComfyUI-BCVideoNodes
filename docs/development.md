@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all fifty-three nodes, both without
+`tests/test_package.py` the node contract of all fifty-six nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -78,6 +78,11 @@ original, the overlap-add and the stems' sum, the mel banks against core's, and 
 a tiny generator; no weights and no optional engine (faiss, pyworld, parselmouth, demucs) are
 needed. `tests/nodes/test_socket_names.py` checks every input and output of the audio nodes: a socket
 named after a pack type (`speech`, `script`, `voice`, `rvc_model`, ...) carries exactly that type.
+The speech file tests (`tests/pipelines/test_speech_io.py`, `tests/nodes/test_speech_io_nodes.py`)
+write and read real FLAC files with PyAV: a speech on the 24-bit grid comes back sample for sample
+with its lines exactly, any other within half a step; a file without the lines' tag, Load Speech's
+choices and the speech view's payload. `tests/nodes/test_auto_widgets.py` states the -1 = auto
+widgets (Audio Mix `length_s`, RVC Convert `out_sample_rate`, LTX Foley `long_side`).
 The video-to-audio tests (`tests/pipelines/test_v2a.py`, `tests/models/test_hunyuan_foley.py`,
 `tests/models/test_ltx_foley.py`, `tests/nodes/test_v2a_nodes.py`) state the windows and their
 crossfade, the frames each model reads (HunyuanVideo-Foley's get_frames_av rule and LTX's 24 fps

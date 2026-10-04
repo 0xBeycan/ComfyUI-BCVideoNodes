@@ -242,12 +242,12 @@ def ltx_config(**changes):
 
 
 def run_ltx(monkeypatch, images, fps=30.0, config=None, levels=(1.0,), seed=11):
-    """LTX Foley on the fake core; the conditioning frames at the clip's own size (long_side 0) unless
+    """LTX Foley on the fake core; the conditioning frames at the clip's own size (long_side -1) unless
     `config` says otherwise."""
     core = FakeCore(levels=levels)
     monkeypatch.setattr(v2a, "call_node", core)
     audio = v2a.ltx_foley("model", "clip", "vae", fake_audio_vae(), images, fps, "glass shatters",
-                          config or ltx_config(long_side=0), seed)
+                          config or ltx_config(long_side=-1), seed)
     return core, audio
 
 
@@ -315,7 +315,7 @@ def test_ltx_a_decode_shorter_than_its_window_raises(monkeypatch):
     monkeypatch.setattr(v2a, "call_node", core)
     with pytest.raises(RuntimeError, match="window 1 decoded 255999 samples for its 256000"):
         v2a.ltx_foley("model", "clip", "vae", v2a_fakes.fake_audio_vae(), clip(160, 64, 96), 30.0, "rain",
-                      ltx_config(long_side=0), 0)
+                      ltx_config(long_side=-1), 0)
 
 
 def test_ltx_pads_a_short_window_with_the_last_frame(monkeypatch):
@@ -347,7 +347,7 @@ def test_ltx_collects_each_window_s_audio_on_the_cpu(monkeypatch):
     core = FakeCore(levels=(1.0, 3.0), on_gpu=True)
     monkeypatch.setattr(v2a, "call_node", core)
     audio = v2a.ltx_foley("model", "clip", "vae", fake_audio_vae(), clip(360, 64, 96), 30.0, "rain",
-                          ltx_config(long_side=0), 5)
+                          ltx_config(long_side=-1), 5)
     _, expected = run_ltx(monkeypatch, clip(360, 64, 96), levels=(1.0, 3.0), seed=5)
     assert type(audio["waveform"]) is torch.Tensor and torch.equal(audio["waveform"], expected["waveform"])
 
@@ -355,15 +355,19 @@ def test_ltx_collects_each_window_s_audio_on_the_cpu(monkeypatch):
 def test_ltx_conditioning_size():
     assert v2a.conditioning_size(720, 1280, 960) == (544, 960)
     assert v2a.conditioning_size(1280, 720, 960) == (960, 544)
-    assert v2a.conditioning_size(720, 1280, 0) == (704, 1280)
+    assert v2a.conditioning_size(720, 1280, -1) == (704, 1280)  # -1: the clip's size, cut to the grid
+    assert v2a.conditioning_size(1280, 720, 1000) == (992, 576)  # any long side: the sides rounded to the grid
     with pytest.raises(ValueError, match="32-pixel"):
-        v2a.conditioning_size(20, 20, 0)
+        v2a.conditioning_size(20, 20, -1)
+    for long_side in (0, 31):  # 0 is not 'the clip's size' (-1 is): a long side under the grid raises
+        with pytest.raises(ValueError, match=f"long_side {long_side}: -1 keeps the clip's size"):
+            v2a.conditioning_size(720, 1280, long_side)
 
 
 def test_ltx_resizes_the_conditioning_frames(monkeypatch):
     core, _ = run_ltx(monkeypatch, clip(10, 72, 128), config=ltx_config(long_side=64))
     assert core.of("VAEEncode")[0]["pixels"].shape[1:] == (32, 64, 3)
-    core, _ = run_ltx(monkeypatch, clip(10, 72, 128), config=ltx_config(long_side=0))
+    core, _ = run_ltx(monkeypatch, clip(10, 72, 128), config=ltx_config(long_side=-1))
     assert core.of("VAEEncode")[0]["pixels"].shape[1:] == (64, 128, 3)
 
 

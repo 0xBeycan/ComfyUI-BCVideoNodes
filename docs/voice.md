@@ -46,7 +46,7 @@ checkpoint loaded with it, so trying a voice's checkpoints one after another hol
 
 - in: `speech` (BCV_SPEECH), `rvc_model`
 - widgets: `pitch_shift` 0 (semitones), `f0_method` `rmvpe` (`harvest`, `pm`), `index_rate` 0.75,
-  `protect` 0.33, `rms_mix_rate` 0.25, `out_sample_rate` 0 (the input's rate), `speaker_id` 0,
+  `protect` 0.33, `rms_mix_rate` 0.25, `out_sample_rate` -1 (the input's rate), `speaker_id` 0,
   `unvoiced_f0` `interpolate` (`zero`), `seed` 0
 - out: `speech` (BCV_SPEECH, the input's line timings), `audio` (its AUDIO, mono)
 

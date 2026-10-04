@@ -62,7 +62,7 @@ class BCVRVCConvert:
     RETURN_NAMES = ("speech", "audio")
     FUNCTION = "convert"
     CATEGORY = AUDIO
-    DESCRIPTION = "Converts a speech to the voice of an RVC model, keeping its timeline: every line converts in one call and lands on the samples it came from, the gaps between lines stay silent, and the output has exactly the input's duration at out_sample_rate (0: the input's rate). The output is mono: speech carries the input's line timings unchanged, audio is its AUDIO."
+    DESCRIPTION = "Converts a speech to the voice of an RVC model, keeping its timeline: every line converts in one call and lands on the samples it came from, the gaps between lines stay silent, and the output has exactly the input's duration at out_sample_rate (-1: the input's rate). The output is mono: speech carries the input's line timings unchanged, audio is its AUDIO."
 
     def convert(self, speech, rvc_model, **values):
         from ..pipelines.rvc import convert_speech
