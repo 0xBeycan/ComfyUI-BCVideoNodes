@@ -105,10 +105,12 @@ final step. At shift 5, 4 steps:
 
 `wan_dpmpp` is the sampler the official Wan pipelines sample with:
 DPM-Solver++ (2M) in its flow-matching form (Wan `fm_solvers.py`
-`FlowDPMSolverMultistepScheduler`, arXiv 2211.01095). ComfyUI reproduces it as
-`dpmpp_2m_sde` with eta 0 (no noise) and the midpoint solver, built the way
-core's `SamplerDPMPP_2M_SDE` node builds it (a measured relative error of
-4.3e-5 against the native Wan-Animate-2 solver). The listed `dpmpp_2m` is not
+`FlowDPMSolverMultistepScheduler`, arXiv 2211.01095). The pack runs it as its
+own sampler function: ComfyUI's `dpmpp_2m_sde` with eta 0 (no noise) and the
+midpoint solver, step for step (the same output bit for bit; a measured
+relative error of 4.3e-5 against the native Wan-Animate-2 solver). These
+samplers sample each chunk in one call, so every chunk is a new solver run. The
+listed `dpmpp_2m` is not
 it (it steps in -log sigma, not the flow model's half-log-SNR: 1.3e-2 off), nor
 is the listed `dpmpp_2m_sde` (eta 1, stochastic). Its official pairing is
 scheduler `simple` at the same shift: the native Wan pipelines' sigmas (evenly
