@@ -1,4 +1,5 @@
-"""Model download used by the pose loader and the SAM3 segmentation on first use."""
+"""Model download on first use: the pose loader's and SAM 3.1 Multiplex's models, and the files no core
+loader reads (model_path: the Wan S2V module, the Stand-In weights, CoInteract's checkpoints)."""
 import os
 import time
 import urllib.error

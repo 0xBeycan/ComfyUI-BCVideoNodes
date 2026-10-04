@@ -153,3 +153,23 @@ def test_a_missing_file_is_fetched_from_its_repo(tmp_path, monkeypatch):
         ("https://huggingface.co/beycanai/BCVideoNodes-models/resolve/main/a.safetensors", str(tmp_path / "a.safetensors")),
         ("https://huggingface.co/beycanai/sapiens2-convrot/resolve/main/b.safetensors", str(tmp_path / "b.safetensors")),
     ]
+
+
+def test_model_path_finds_a_file_in_any_path_of_its_folder_and_fetches_a_missing_one(tmp_path, monkeypatch):
+    """A file in a path mapped to the folder name is used where it is; a missing one is fetched from its
+    repo into models/<folder>, which is created and registered."""
+    import os
+
+    fetched = []
+    mapped = tmp_path / "mapped"
+    mapped.mkdir()
+    (mapped / "have.safetensors").write_bytes(b"")
+    monkeypatch.setattr(dl.folder_paths, "models_dir", str(tmp_path / "models"))
+    monkeypatch.setitem(dl.folder_paths.folder_names_and_paths, "things", ([str(mapped)], set()))
+    monkeypatch.setattr(dl, "download", lambda url, path: fetched.append((url, path)))
+    assert dl.model_path("things", "have.safetensors", "owner/repo") == str(mapped / "have.safetensors")
+    path = str(tmp_path / "models" / "things" / "new.safetensors")
+    assert dl.model_path("things", "new.safetensors", "owner/repo") == path
+    assert fetched == [("https://huggingface.co/owner/repo/resolve/main/new.safetensors", path)]
+    assert os.path.isdir(os.path.dirname(path))
+    assert dl.folder_paths.get_folder_paths("things") == [str(mapped), str(tmp_path / "models" / "things")]

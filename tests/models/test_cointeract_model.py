@@ -1,10 +1,10 @@
 """The CoInteract model package against core ComfyUI itself, on the tiny Wan S2V model of tests/s2v_fakes.py
 (core's WanModel_S2V, width 128, 2 blocks) and a synthetic checkpoint in the official layout
-(tests/cointeract_fakes.py): the keys renamed to core's, the HOI branch left out, a foreign file
-refused; the LoRA lands on core's weights as W + strength x B @ A through core's own loader and patches;
+(tests/cointeract_fakes.py): each variant its own file, downloaded into models/cointeract on first use
+(the download mocked); the keys renamed to core's, the HOI branch left out, a foreign file refused; the LoRA lands on core's weights as W + strength x B @ A through core's own loader and patches;
 the MoE's forward is the official formula written out here, on the target video's tokens only, off at
 and above timestep 900, alike for every row of a batch (cond and uncond); a model that is not Wan S2V,
-or carries CoInteract already, or a checkpoint of another width, is refused.
+or a checkpoint of another width, is refused.
 """
 import types
 
@@ -12,7 +12,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from cointeract_fakes import checkpoint, ci  # noqa: E402
+from cointeract_fakes import checkpoint, ci, has_moe  # noqa: E402
 from s2v_fakes import comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
 
 T, H, W = 3, 8, 8  # the latent the forward tests sample: latents, height, width (FramePack's 4x needs 8)
@@ -76,6 +76,26 @@ def official_moe(tensors, x):
 
 
 # --- the checkpoint ----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("variant, filename", [("standard", "checkpoint.safetensors"), ("pose", "checkpoint_pose.safetensors")])
+def test_each_variant_is_its_own_file_downloaded_into_models_cointeract_once(tmp_path, monkeypatch, variant, filename):
+    import folder_paths
+
+    fetched = []
+
+    def download(url, path):
+        fetched.append((url, path))
+        open(path, "wb").close()
+
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setitem(folder_paths.folder_names_and_paths, ci.FOLDER, ([], set()))
+    monkeypatch.setattr(ci.download, "download", download)
+    path = str(tmp_path / "cointeract" / filename)
+    assert ci.VARIANTS[variant] == ("georgexin/cointeract", filename)
+    assert ci.checkpoint_path(variant) == path
+    assert ci.checkpoint_path(variant) == path  # there now: not fetched again
+    assert fetched == [(f"https://huggingface.co/georgexin/cointeract/resolve/main/{filename}", path)]
+
 
 def test_the_keys_are_renamed_to_core_s_and_the_hoi_branch_is_left_out(ckpt):
     lora, moe = ci.split(ckpt)
@@ -147,7 +167,7 @@ def test_at_and_above_timestep_900_the_experts_are_off(model, ckpt):
     lora, moe = ci.split(ckpt)
     lora_only = ci.cointeract_patched(model, lora, moe, routing_sigma=0)
     full = ci.cointeract_patched(model, lora, moe)
-    assert not ci.has_moe(lora_only) and ci.has_moe(full)
+    assert not has_moe(lora_only) and has_moe(full)
     assert torch.equal(forward(full, (900.0,)), forward(lora_only, (900.0,)))
     assert not torch.equal(forward(full, (899.0,)), forward(lora_only, (899.0,)))
 
@@ -211,8 +231,6 @@ def test_wrong_models_and_checkpoints_are_refused(model, ckpt, state):
     lora, moe = ci.split(ckpt)
     with pytest.raises(ValueError, match="not a Wan S2V model"):
         ci.cointeract_patched(types.SimpleNamespace(model=object()), lora, moe)
-    with pytest.raises(ValueError, match="already carries CoInteract"):
-        ci.cointeract_patched(ci.cointeract_patched(model, lora, moe), lora, moe)
     def narrowed(name, tensor):  # the MoE of a 64-wide model: its model-width axes cut to 64
         if name in ("router.0.weight",) or name.endswith("fc1.weight"):
             return tensor[:, :64]

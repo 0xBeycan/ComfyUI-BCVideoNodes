@@ -25,9 +25,8 @@ nodes (`nodes/voice.py`, keys 42 to 47): RVC Loader, RVC Convert, RVC Golden Pac
 Prep, RVC Train and Separate Speech, the video-to-audio nodes (`nodes/v2a.py`, keys 48 to 50):
 HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and Step-Audio-EditX Edit
 (`BCVStepAudioEdit`, key 51), the speech's edit pass before it is locked, run by a worker in
-Step-Audio-EditX's own venv, and CoInteract Apply, Product Pad Image, CoInteract Conditioning and
-CoInteract Long Video Sampler (`BCVCoInteractApply`, `BCVProductPadImage`,
-`BCVCoInteractConditioning`, `BCVCoInteractLongVideoSampler`, keys 52 to 55). The AV nodes are
+Step-Audio-EditX's own venv, and CoInteract Long Video Sampler and CoInteract Config
+(`BCVCoInteractLongVideoSampler`, `BCVCoInteractConfig`, keys 52 and 53). The AV nodes are
 pre-release: their keys, display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
@@ -51,7 +50,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 55 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -74,8 +73,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      stand_in (Stand-In Preprocess), prompt_relay (Prompt Relay),
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
-                     speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Apply, Product Pad Image,
-                     CoInteract Conditioning, CoInteract Long Video Sampler)
+                     speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Long Video Sampler,
+                     CoInteract Config)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, their combos, step logger,
                      chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the Wan I2V chunk loop: svi_pro chained in
@@ -103,10 +102,12 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      frames each model reads, the mouth mask, the HunyuanVideo-Foley and LTX Foley flows),
                      speech_edit (Step-Audio-EditX Edit: StepAudioEditConfig, the lines it selects, a
                      paralinguistic edit's texts, the timeline rebuilt around the edited lines),
-                     cointeract (CoInteractConfig, the product pad, a chunk's conditioning, the chunk loop
-                     decoded chunk by chunk behind the person or motion latents)
+                     cointeract (CoInteractConfig: every adjustable CoInteract setting, the checkpoint on the
+                     model, the product pad, a chunk's conditioning, the chunk loop decoded chunk by chunk
+                     behind the person or motion latents)
 models/              __init__ (imports the model packages in registration order),
-                     common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
+                     common/ (registry, interfaces, checkpoint, download (and model_path: a file of a model
+                     folder, downloaded from its repository on first use), loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
                      download), their models under ComfyUI's model management (EngineModel; managed: one
                      module as its own runtime; on_evict, drop_when_evicted: what a runtime keeps on the
@@ -143,9 +144,10 @@ models/              __init__ (imports the model packages in registration order)
                      JSON-line protocol, the WAV reader and writer both processes use; session: the worker
                      process seen from ComfyUI, its pipes, timeouts and shutdown; engine: the edit types,
                      the worker settings, the kept worker, edit, unload; not registered: the speech_edit
-                     pipeline imports it); cointeract/ (checkpoint: the official keys renamed to core's, the
-                     MoE's tensors; patch: the LoRA through core's loader, the Human-Aware MoE per block), not
-                     registered: the CoInteract nodes import it
+                     pipeline imports it); cointeract/ (checkpoint: the variants' files, downloaded into
+                     models/cointeract on first use, the official keys renamed to core's, the MoE's tensors;
+                     patch: the LoRA through core's loader, the Human-Aware MoE per block), not registered:
+                     the CoInteract nodes and pipeline import it
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -156,7 +158,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      pose_data, draw_rules (the Pose Config draw rules: parts left out of the pose images),
                      video_sizes (the model table: sizes, frame rule, grid, NO_MODEL; the orientation rule; the Conform
                      Video ladder), video_info (the VideoInfo TypedDict, its audio an Audio), resize (the one
-                     fit function: crop, pad (at a scale, with a fill), cut or stretch, a frame into a
+                     fit function: crop, pad (at a scale), cut or stretch, a frame into a
                      preallocated output; center_crop, core's center-crop rule),
                      video_decode (PyAV decode, frame
                      selection, audio), video_encode (the codec table, the writer), video_compare (the
@@ -189,7 +191,7 @@ docs/                the user documentation, one page per category, linked from 
   `models/__init__.py` imports the model packages: that is the registration list.
 - The layers above `models/`, and `scripts/`, may import a model package directly: the SAM 3.1
   Multiplex pipeline imports `models/sam3_1_multiplex/` (SAM is not registered), the S2V nodes and
-  pipelines import `models/wan_s2v/` (not registered either), the CoInteract nodes
+  pipelines import `models/wan_s2v/` (not registered either), the CoInteract nodes and pipeline
   `models/cointeract/`, and
   `scripts/convert_models.py` imports the ViTPose decoder. No pipeline imports an
   animate adapter package but the SCAIL-2 guard (`pipelines/guard/scail2.py`), which reads the
@@ -426,7 +428,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 55 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 53 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the

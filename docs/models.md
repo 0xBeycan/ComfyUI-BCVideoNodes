@@ -2,7 +2,7 @@
 
 Everything is downloaded on first use; nothing has to be fetched by hand, but
 the Wan S2V trunk and the wav2vec2 audio encoder, the Stand-In weights,
-HunyuanVideo-Foley's files, Step-Audio-EditX and the CoInteract files (below) and the voice
+HunyuanVideo-Foley's files, Step-Audio-EditX and CoInteract's audio encoder (below) and the voice
 conversion and separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
 
 - Detection and pose models: from
@@ -68,9 +68,10 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
   ([Video to audio](v2a.md#hunyuanvideo-foley-loader)).
 - LTX Foley downloads nothing: it takes the LTX-2.x model (with the Foley LoRA applied by a LoRA
   loader), text encoder, video VAE and audio VAE that ComfyUI's own loaders load.
-- CoInteract (CoInteract Apply): not downloaded; `georgexin/cointeract`'s
-  `checkpoint.safetensors` (or `checkpoint_pose.safetensors`) into
-  `ComfyUI/models/loras/`, on Wan 2.2 S2V 14B as Wan S2V Model Loader loads it; its audio encoder,
+- CoInteract (CoInteract Long Video Sampler): `georgexin/cointeract`'s `checkpoint.safetensors`
+  (`checkpoint` standard) or `checkpoint_pose.safetensors` (pose), 2.8 GB each, downloaded into
+  `ComfyUI/models/cointeract/` on first use (no core loader reads them), put on Wan 2.2 S2V 14B as
+  Wan S2V Model Loader loads it; its audio encoder,
   `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted once to fp16 safetensors into
   `ComfyUI/models/audio_encoders/` ([the steps](cointeract.md#models)), loaded by core's Load Audio
   Encoder.

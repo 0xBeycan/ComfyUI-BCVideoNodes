@@ -22,8 +22,7 @@ from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BC
                           BCVSeparateSpeech)
 from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
 from .nodes.speech_edit import BCVStepAudioEdit
-from .nodes.cointeract import (BCVCoInteractApply, BCVCoInteractConditioning, BCVCoInteractLongVideoSampler,
-                               BCVProductPadImage)
+from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -79,10 +78,8 @@ NODE_CLASS_MAPPINGS = {
     "BCVHunyuanFoley": BCVHunyuanFoley,
     "BCVLTXFoley": BCVLTXFoley,
     "BCVStepAudioEdit": BCVStepAudioEdit,
-    "BCVCoInteractApply": BCVCoInteractApply,
-    "BCVProductPadImage": BCVProductPadImage,
-    "BCVCoInteractConditioning": BCVCoInteractConditioning,
     "BCVCoInteractLongVideoSampler": BCVCoInteractLongVideoSampler,
+    "BCVCoInteractConfig": BCVCoInteractConfig,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -137,10 +134,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVHunyuanFoley": "HunyuanVideo-Foley",
     "BCVLTXFoley": "LTX Foley",
     "BCVStepAudioEdit": "Step-Audio-EditX Edit",
-    "BCVCoInteractApply": "CoInteract Apply",
-    "BCVProductPadImage": "Product Pad Image",
-    "BCVCoInteractConditioning": "CoInteract Conditioning",
     "BCVCoInteractLongVideoSampler": "CoInteract Long Video Sampler",
+    "BCVCoInteractConfig": "CoInteract Config",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

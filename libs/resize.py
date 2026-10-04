@@ -1,7 +1,7 @@
 """The one resize of the video nodes: a frame fitted to a target size, by cropping (cut to the
 target's aspect, centred, then resized: a cover) or by padding (resized to fit inside, centred
-between black bars: a contain; or between bars of another value, the frame a given fraction of
-the contain size), with one of the methods of comfy.utils.common_upscale; or cut (the centred
+between black bars: a contain, or the frame a given fraction of the contain size), with one of the
+methods of comfy.utils.common_upscale; or cut (the centred
 region of the target size, no resampling: Load Video's resolution source); or stretched (resized
 to the target size, its aspect not kept: the CoInteract person image).
 
@@ -64,10 +64,10 @@ def contain_box(width, height, target_width, target_height, scale=1.0):
     return (target_width - w) // 2, (target_height - h) // 2, w, h
 
 
-def fit(frame, out, how=CROP, method=LANCZOS, scale=1.0, fill=0.0):
+def fit(frame, out, how=CROP, method=LANCZOS, scale=1.0):
     """Writes `frame` fitted to `out`'s size into `out`: `how` is CROP, PAD, CUT (`out` no larger
     than the frame; `method` unused) or STRETCH, `method` one of METHODS or PIL_BICUBIC. PAD only:
-    the frame at `scale` times the contain size (contain_box), the bars `fill` (0: black, 1: white)."""
+    the frame at `scale` times the contain size (contain_box), the bars black."""
     height, width = frame.shape[:2]
     target_height, target_width = out.shape[:2]
     if how == CROP:
@@ -75,10 +75,10 @@ def fit(frame, out, how=CROP, method=LANCZOS, scale=1.0, fill=0.0):
         _resize(frame[y:y + h, x:x + w], out, method)
     elif how == PAD:
         x, y, w, h = contain_box(width, height, target_width, target_height, scale)
-        out[:y].fill_(fill)
-        out[y + h:].fill_(fill)
-        out[y:y + h, :x].fill_(fill)
-        out[y:y + h, x + w:].fill_(fill)
+        out[:y].zero_()
+        out[y + h:].zero_()
+        out[y:y + h, :x].zero_()
+        out[y:y + h, x + w:].zero_()
         _resize(frame, out[y:y + h, x:x + w], method)
     elif how == CUT:
         x, y = (width - target_width) // 2, (height - target_height) // 2

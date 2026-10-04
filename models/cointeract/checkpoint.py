@@ -1,5 +1,6 @@
 """The CoInteract checkpoint (georgexin/cointeract checkpoint.safetensors, or checkpoint_pose.safetensors for
-the pose variant: the same 1502 bf16 tensors, other values) read for core's Wan S2V model.
+the pose variant: the same 1502 bf16 tensors, other values) read for core's Wan S2V model. No core
+loader reads it, so it is downloaded into models/cointeract on first use (checkpoint_path).
 
 What the file holds (the trainable parameters of the official training, train.sh):
 - a rank-128 PEFT LoRA, `<module>.lora_A.default.weight` / `.lora_B.default.weight`, no alpha, on
@@ -21,6 +22,12 @@ module level."""
 import re
 
 PREFIX = "diffusion_model."
+# the checkpoint variants, each its source Hugging Face repository and file
+STANDARD = ("georgexin/cointeract", "checkpoint.safetensors")
+POSE = ("georgexin/cointeract", "checkpoint_pose.safetensors")
+VARIANTS = {"standard": STANDARD, "pose": POSE}
+# the model folder they are downloaded into: models/cointeract
+FOLDER = "cointeract"
 # the LoRA targets: block attention, the FFN under the official MoE wrapper's name, the audio injectors
 _LORA = re.compile(r"^(?P<module>blocks\.\d+\.(?:self_attn|cross_attn)\.[qkvo]|blocks\.\d+\.ffn\.ffn_base\.[02]"
                    r"|audio_injector\.injector\.\d+\.[qkvo])\.lora_(?P<part>[AB])\.default\.weight$")
@@ -62,18 +69,27 @@ def split(state_dict):
         unknown.append(key)
     if unknown:
         raise ValueError(f"Not a CoInteract checkpoint: {len(unknown)} keys are neither its LoRA, its MoE nor its HOI branch, "
-                         f"e.g. {unknown[:3]}. Pick georgexin/cointeract's checkpoint.safetensors or checkpoint_pose.safetensors.")
+                         f"e.g. {unknown[:3]}. Delete it from models/cointeract to download it again.")
     halves = sorted(module for module, found in parts.items() if found != {"A", "B"})
     if halves:
         raise ValueError(f"The CoInteract checkpoint has half a LoRA (lora_A without lora_B, or the reverse) for {halves[:3]}.")
     if not lora:
-        raise ValueError("The CoInteract checkpoint holds no LoRA: pick georgexin/cointeract's checkpoint.safetensors or "
-                         "checkpoint_pose.safetensors.")
+        raise ValueError("The CoInteract checkpoint holds no LoRA. Delete it from models/cointeract to download it "
+                         "again.")
     for block, tensors in moe.items():
         missing = [name for name in MOE_KEYS if name not in tensors]
         if missing:
             raise ValueError(f"The CoInteract checkpoint's MoE of block {block} lacks {missing}.")
     return lora, moe
+
+
+def checkpoint_path(variant):
+    """The file of the checkpoint `variant` (a VARIANTS name) in models/cointeract, downloaded from its
+    repository on first use."""
+    from ..common.download import model_path
+
+    repo, filename = VARIANTS[variant]
+    return model_path(FOLDER, filename, repo)
 
 
 def load(path):

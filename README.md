@@ -61,10 +61,8 @@ it, save the result, compare two videos in the node.
 | [**HunyuanVideo-Foley**](docs/v2a.md#hunyuanvideo-foley) | `BCVHunyuanFoley` | `BCVideoNodes/Audio` |
 | [**LTX Foley**](docs/v2a.md#ltx-foley) | `BCVLTXFoley` | `BCVideoNodes/Audio` |
 | [**Step-Audio-EditX Edit**](docs/speech-nodes.md#step-audio-editx-edit) | `BCVStepAudioEdit` | `BCVideoNodes/Audio` |
-| [**CoInteract Apply**](docs/cointeract.md#cointeract-apply) | `BCVCoInteractApply` | `BCVideoNodes/Wan/Audio` |
-| [**Product Pad Image**](docs/cointeract.md#product-pad-image) | `BCVProductPadImage` | `BCVideoNodes/Wan/Audio` |
-| [**CoInteract Conditioning**](docs/cointeract.md#cointeract-conditioning) | `BCVCoInteractConditioning` | `BCVideoNodes/Wan/Audio` |
 | [**CoInteract Long Video Sampler**](docs/cointeract.md#cointeract-long-video-sampler) | `BCVCoInteractLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
+| [**CoInteract Config**](docs/cointeract.md#cointeract-config) | `BCVCoInteractConfig` | `BCVideoNodes/Wan/Audio` |
 
 ## Install
 
@@ -155,9 +153,8 @@ connected.
 
 - [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan S2V Model Loader, Wan S2V Long Video Sampler,
   Bernini Config; the timing, the plan, the model patches, the presets and the Bernini redub.
-- [CoInteract](docs/cointeract.md): CoInteract Apply, Product Pad Image, CoInteract Conditioning,
-  CoInteract Long Video Sampler: a person handling a product while speaking, on Wan 2.2 S2V at 25
-  fps.
+- [CoInteract](docs/cointeract.md): CoInteract Long Video Sampler, CoInteract Config: a person
+  handling a product while speaking, on Wan 2.2 S2V at 25 fps.
 
 ### Reference
 
@@ -270,8 +267,8 @@ preprocessors' face models (insightface antelopev2 and BiSeNet: research-only
 terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
 background from the mask it is given.
 
-The CoInteract checkpoint and its audio encoder are fetched by hand
-([CoInteract](docs/cointeract.md#models)). The Hugging Face repository of the
+The CoInteract checkpoint is downloaded into `models/cointeract/` on first use; its audio encoder
+is fetched by hand ([CoInteract](docs/cointeract.md#models)). The Hugging Face repository of the
 checkpoint holds no licence file; its card and the code repository state
 Apache-2.0. The zh-cn audio encoder was fine-tuned on data that includes
 ST-CMDS, whose page gives CC BY-NC-ND 4.0; whether that binds the weights is a
