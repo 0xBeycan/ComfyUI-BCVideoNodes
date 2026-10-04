@@ -35,6 +35,14 @@ DIFFUSION_MODEL wrapper on a clone, never a change to core's classes.
 - The latents the patch embedding embeds beside the video: the same object patch first checks the
   reference latent and the context latents against the trunk's channels (in_context.check_embedded):
   an I2V trunk takes neither, and core's conv would fail on the reference with a channel mismatch.
+- The official audio history: core's causal audio encoder reads a chunk's audio window as it is, so
+  its audio latent i ends at bucket 4i of the window (comfy/ldm/wan/model.py:1369-1370); the
+  official model (Wan2.2 model_s2v.py:683-694, CoInteract wan_video_dit_s2v.py:1135-1141) puts 73
+  copies of the window's first bucket before it, the audio of the 73 motion frames, and drops the
+  first 19 encoded latents, so latent i ends at bucket 4i + 3 and reads buckets 4i - 5 .. 4i + 3 of
+  the window, the first bucket standing in for those before it. The object patch on the encoder's
+  forward does the same around core's own forward. On by default; the pod harness's A/B switch
+  audio_prefix false keeps core's encoder.
 
 Every patched function resolves the module it runs on at call time (from the model the wrapper or
 core hands it), never at patch time: core may apply the patches to a reloaded copy of the model.
@@ -51,10 +59,16 @@ GATE = "bcv_audio_gate"
 # the DIFFUSION_MODEL wrapper's key; a model that has it is patched
 WRAPPER_KEY = "bcvideonodes_s2v"
 INJECTOR_FORWARD = "diffusion_model.audio_injector.forward"
+AUDIO_ENCODER_FORWARD = "diffusion_model.casual_audio_encoder.forward"
 FRAMEPACK_FORWARD = "diffusion_model.frame_packer.forward"
 CONTEXT_FORWARD = "diffusion_model.forward_orig"
 HEAD_FORWARD = "diffusion_model.head.forward"
 IMAGE_TO_VIDEO = "image_to_video"
+# the official motion buffer: 73 frames, encoded to 19 latents (Wan2.2 speech2video.py motion_frames, model_s2v.py
+# cal_audio_emb motion_frames=[73, 19]); the audio history puts the window's first bucket 73 times before it and
+# drops the 19 latents they encode to
+MOTION_FRAMES = 73
+MOTION_LATENTS = 19
 # core's own FramePack 4x call (comfy/ldm/wan/model.py:1283): rope_encode(4, ..., t_start=-19)
 _CORE_4X = {"t": 4, "t_start": FRAMEPACK_4X_ROPE["t_start"]}
 
@@ -110,6 +124,19 @@ def _gated_injector(x, block_id, audio_emb, audio_emb_global, seq_len, scale=1.0
     model, gate = _current("audio injector")
     injector = model.audio_injector
     return type(injector).forward(injector, x, block_id, audio_emb, audio_emb_global, seq_len, scale=scale if gate is None else gate)
+
+
+def _prefixed_audio_encoder(features):
+    """The audio encoder's object patch, the official audio history (model_s2v.py cal_audio_emb): the
+    window `features` [batch, layers, dim, buckets] with its first bucket MOTION_FRAMES times before
+    it, core's encoder on the joined window, the first MOTION_LATENTS latents (the prefix's) dropped
+    from both outputs (core's forward_orig takes two: the global and the local embedding)."""
+    import torch
+
+    model, _ = _current("audio encoder")
+    encoder = model.casual_audio_encoder
+    joined = torch.cat([features[..., :1].expand(*features.shape[:-1], MOTION_FRAMES), features], dim=-1)
+    return tuple(part[:, MOTION_LATENTS:] for part in type(encoder).forward(encoder, joined))
 
 
 def _context_forward_orig(x, t, context, context_latents=None, **kwargs):
@@ -231,11 +258,12 @@ def is_patched(patcher):
     return bool(patcher.get_wrappers(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, WRAPPER_KEY))
 
 
-def s2v_patched(patcher, framepack_rope=None, timestep_layout=None):
+def s2v_patched(patcher, framepack_rope=None, timestep_layout=None, audio_prefix=None):
     """A clone of `patcher` (a core WAN22_S2V model) with the pack's S2V patches: image_to_video on a
     trunk wider than 16 channels, the audio gate and Bernini's context tokens, once; the FramePack
-    RoPE positions (FRAMEPACK_ROPES) and the timestep layout (TIMESTEP_LAYOUTS) as given, or None:
-    the model's own choice when it is patched already, official when it is patched here first."""
+    RoPE positions (FRAMEPACK_ROPES), the timestep layout (TIMESTEP_LAYOUTS) and the official audio
+    history (True; False: core's audio encoder as it is, a pod harness arm) as given, or None: the
+    model's own choice when it is patched already, official when it is patched here first."""
     import comfy.model_base
     import comfy.patcher_extension
 
@@ -250,6 +278,7 @@ def s2v_patched(patcher, framepack_rope=None, timestep_layout=None):
         patched.add_object_patch(INJECTOR_FORWARD, _gated_injector)
         patched.add_object_patch(HEAD_FORWARD, _context_head)
         framepack_rope, timestep_layout = framepack_rope or OFFICIAL, timestep_layout or OFFICIAL
+        audio_prefix = True if audio_prefix is None else audio_prefix
     if framepack_rope is not None:
         patch = _patch_of("framepack_rope", framepack_rope, _FRAMEPACK_PATCHES)
         if patch is None:
@@ -258,4 +287,8 @@ def s2v_patched(patcher, framepack_rope=None, timestep_layout=None):
             patched.add_object_patch(FRAMEPACK_FORWARD, patch)
     if timestep_layout is not None:
         patched.add_object_patch(CONTEXT_FORWARD, _patch_of("timestep_layout", timestep_layout, _FORWARD_PATCHES))
+    if audio_prefix:
+        patched.add_object_patch(AUDIO_ENCODER_FORWARD, _prefixed_audio_encoder)
+    elif audio_prefix is not None:
+        patched.object_patches.pop(AUDIO_ENCODER_FORWARD, None)
     return patched

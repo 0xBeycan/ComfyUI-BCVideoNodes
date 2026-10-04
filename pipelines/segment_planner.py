@@ -1,13 +1,15 @@
 """The segment planner of an audio-driven (S2V) generation: the chunks that cover the whole speech on its
 clock, their seams moved into the pauses between the speech's lines.
 
-The chunks are concatenated in latent space and decoded in one pass (libs/av_timing.av_plan), so
-a chunk boundary is a latent: the next chunk's first latent b decodes to frames 4b-3..4b. Core's
-S2V reads a chunk's buckets up to 4 x its last latent, and the next chunk's first latent reads
-only bucket 4b: frames 4b-3..4b are its seam, the frames whose mouth is driven by one bucket. The
-planner puts every seam where those frames show no line (the speech is silent there), moving it in
-whole latents (4 frames), from the longest chunk allowed down to the shortest; where no pause is
-in reach the chunk runs the longest and the seam falls inside a line (logged). The speech's
+A chunk boundary is a latent (libs/av_timing.av_plan): the next chunk's first latent b shows frames
+4b-3..4b, wherever the chunks are decoded. There the next chunk takes over: its motion is the
+frames before it (the official loop, pipelines/s2v_long_video.py), and its audio encoder sees only
+its own window, which starts at bucket 4b-3 (the official audio history, pipelines/audio_video.py),
+the 73 buckets before it replaced by copies of that first one: frames 4b-3..4b are its seam, where
+the motion and the audio's history restart. The planner puts every seam where those frames show
+no line (the speech is silent there), moving it in whole latents (4 frames), from the longest
+chunk allowed down to the shortest; where no pause is in reach the chunk runs the longest and the
+seam falls inside a line (logged). The speech's
 latents (speech_latents) cover the speech (libs/av_timing.frames_to_cover), so Save Video, which
 cuts the audio to the video, never cuts speech; the last chunk runs as the samplers' last_chunk
 widget says (libs/chunking.LAST_CHUNK), past the speech's latents with full and min29, which the

@@ -7,7 +7,7 @@ reference image keeps the identity, an optional pose video drives the motion. Th
 | Node | Id | Does |
 |------|----|------|
 | **Wan S2V Model Loader** | `BCVWanS2VModelLoader` | a 14B trunk with the S2V module attached (downloaded on first use), or a full S2V file; the pack's model patches |
-| **Wan S2V Long Video Sampler** | `BCVWanS2VLongVideoSampler` | the chunks that cover the speech, seams in its pauses, each conditioned at its place in the clip, decoded in one pass |
+| **Wan S2V Long Video Sampler** | `BCVWanS2VLongVideoSampler` | the chunks that cover the speech, seams in its pauses, each conditioned at its place in the clip and continued as the official loop continues it |
 | **Bernini Config** | `BCVBerniniConfig` | Bernini's own inputs, for a redub on the sampler (untested) |
 
 Wiring: AV Clock and the speech -> Wan S2V Long Video Sampler (with the model, the prompts, the
@@ -18,23 +18,35 @@ its own.
 
 ## Timing
 
-The chunks are concatenated in latent space and decoded once, so displayed frame d is driven by
-audio bucket d, the audio at d / `audio_map_fps` seconds (AV Clock: 15 for 16 -> x2 -> 30). A
-chunk of L latents adds 4L frames (the first 4L - 3) and reads 4L buckets from 4 x its first
-latent; 20 latents (the official 80 frames) are 5.33 s at 15 fps. Core's own S2V maps at a fixed
-16 fps, so a 15 fps clip needs this conditioning.
+Displayed frame d is driven by audio bucket d, the audio at d / `audio_map_fps` seconds (AV
+Clock: 15 for 16 -> x2 -> 30): latent g of the clip shows frames 4g-3..4g, and its audio ends at
+bucket 4g, the last of them. A chunk of L latents adds 4L frames (the first 4L - 3); 20 latents
+(the official 80 frames) are 5.33 s at 15 fps. Core's own S2V maps at a fixed 16 fps, so a 15 fps
+clip needs this conditioning.
 
+- The official audio history: the model's audio encoder reads a chunk's window with 73 copies of
+  its first bucket in front (the audio of the 73 motion frames) and drops the first 19 audio
+  latents, as the official code does; so audio latent i ends at bucket 4i + 3 of the window, and a
+  chunk's window of 4L buckets starts 3 buckets before 4 x its first latent (the first chunk's
+  with bucket 0 three times before it, which gives exactly core's first chunk). Every latent still
+  ends at bucket 4g, the chunk's first latent reads buckets 4S-3..4S, and no bucket goes unread
+  (core's windows start at 4S: buckets 4S-3..4S-1 of every seam are read by no latent).
 - The mapping: buckets at `audio_map_fps`, the speech as it is (15 fps: feature 2i of core's 30 Hz
   grid, exact). The 16 fps arm (buckets at `gen_fps` and the S2V input copy played
   `gen_fps x multiplier / out_fps` = 16/15 faster, resampled, so the frames land on the speech's
   times again) is a pod A/B switch, not a widget (`mapping` compressed, [below](#pod-ab-switches)).
   The saved audio is never touched.
 - `audio_offset_frames` (default 0): frame d is driven by the audio of frame d + offset. Applied
-  to the S2V input copy (its start cut, or silence put before it). 0 is core's alignment; the
-  official reference plays its video 3 frames early (+3). To be set from a SyncNet measurement.
-- The speech is encoded once over the whole clip (16 kHz mono), padded with real silence (zero
-  samples) up to the plan's last bucket: core fills buckets past the audio with zero vectors,
-  which is the negative's audio, not silence.
+  to the S2V input copy (its start cut, or silence put before it). 0: frame d is driven by bucket
+  d; the official S2V code plays the audio 3 frames early (+3: its windows start at its chunks'
+  first frame, and its first chunk's first 3 frames are dropped). To be set from a SyncNet
+  measurement.
+- The speech is encoded as it is (16 kHz mono), the official encoder input: wav2vec2 normalises
+  its input over all of it and attends over all of it, so silence added after the speech would
+  change the features inside it. The buckets past the speech (a last chunk run past it) come from
+  a second encode of the copy padded with real silence (zero samples) up to the plan's last
+  bucket, placed after the speech's last feature: the official code and core fill buckets past
+  the audio with zero vectors, which is the negative's audio, not silence (one extra encoder pass).
 
 ## Wan S2V Model Loader
 
@@ -84,18 +96,19 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
   official conv floors it), `audio_offset_frames`, `inject_scale` 1.0,
   `crossfade_frames` 4, `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12,
   `shift` 3, `sampler_name` wan_unipc, `scheduler` wan_flow, `steps` 40, `split_step` -1, `denoise`
-  1.0, `cfg` 4.5, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk` fit, `tail_padding` last_frame;
+  1.0, `cfg` 4.5, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk` fit;
   optional `model_low`, `speech` or `audio`, `ref_image`, `start_image`, `control_video`,
   `speaker_mask_1`, `speaker_mask_2`, `bernini`, `sigmas_override`
-- out: `images` (covering the speech), `latent` (the whole clip's), `plan` (BCV_AV_PLAN, for
-  Segment Color Match)
+- out: `images` (covering the speech), `latent` (the sampled latents concatenated, the speech's),
+  `plan` (BCV_AV_PLAN, for Segment Color Match)
 
 The clip is as long as the speech: there is no length widget.
 
 ### The plan
 
 Whole latents covering the whole speech, so Save Video, which cuts the audio to the video, never
-cuts speech. A seam is the next chunk's first latent (its 4 frames are driven by one audio
+cuts speech. A seam is the next chunk's first latent (its 4 frames are where the next chunk takes over: the
+motion from the frames before it, the audio's history replaced by copies of its window's first
 bucket); each seam is moved into a pause between the speech's lines, from `max_chunk_latents`
 down to `min_chunk_latents`. With no pause in reach the chunk runs `max_chunk_latents` and the
 console names the line the seam falls in. A plain `audio` (no line timing) has no pauses: every
@@ -104,7 +117,7 @@ chunk runs `max_chunk_latents`. The planner places seams at `audio_offset_frames
 `last_chunk` (the Wan samplers' widget): fit, the last chunk runs the latents the speech still
 needs; full, it runs `max_chunk_latents`; min29, like fit but never under 29 frames (8 latents,
 capped at `max_chunk_latents`). The latents past the speech are sampled (their audio is silence,
-the driving inputs extended), then cut: `images` and `latent` are always the speech's, as with
+the pose black, Bernini's videos at their last frame), then cut: `images` and `latent` are always the speech's, as with
 fit. The `plan` output is the plan as sampled (Segment Color Match cuts it to the clip).
 
 ### Per chunk
@@ -112,12 +125,10 @@ fit. The `plan` output is the plan as sampled (Segment Color Match cuts it to th
 Each chunk's conditioning is the keys core's WanSoundImageToVideo / Extend set, so core samples it
 as its own, plus:
 
-- the chunk's audio window, pose slice (chunk k of 20 latents: frames 80k to 80k + 76; core's
-  Extend reads the first frames every chunk) and motion (the last 19 latents of the chunks
-  sampled before it) at its place in the clip;
-- `control_video` shorter than the plan: extended past its end as `tail_padding` says (last_frame:
-  held; ping_pong: played back from its end, the official Wan Animate padding), as the other
-  long-video samplers extend their driving videos (core reads zeros past it);
+- the chunk's audio window (above), pose slice (chunk k of 20 latents: frames 80k to 80k + 76;
+  core's Extend reads the first frames every chunk) and motion (below) at its place in the clip;
+- `control_video` shorter than the plan: black frames past its end, encoded, as the official code
+  pads a short pose (the body moves freely there; core reads zeros past it);
 - `ref_image`: the identity reference. `start_from_ref`: the first chunk continues from it, as
   the official `--start_from_ref` (the image in the last 6 of the 73 motion frames). A 16-channel
   trunk only: an I2V or IS2V trunk's patch embedding takes 36 channels (the video and its image
@@ -137,13 +148,32 @@ as its own, plus:
   any S2V model the pack's patches that apply them.
 
 Then the chunk is sampled (with `model_low`, the high expert takes steps 0 to `split_step` - 1 at
-`cfg`, the low expert the rest at `cfg_low`, as core's KSamplerAdvanced pair) and its latents
-written into the clip's latent; then one decode of the speech's latents. `images` not connected:
-nothing is decoded. `split_step` -1 is the trunk's official boundary on the schedule sampled: the
-high expert while the timestep is at or above 900 on an I2V trunk (36 channels), 875 on a T2V or
-Bernini-R trunk; a dense model has no split. The samplers and schedulers are the Wan samplers'
-(see [Wan video](wan.md): `wan_unipc` and `wan_dpmpp` keep their state across the split, ComfyUI's
-start again).
+`cfg`, the low expert the rest at `cfg_low`, as core's KSamplerAdvanced pair), its latents written
+into the clip's latent, and it is continued as the official S2V loop (Wan2.2 `speech2video.py`)
+continues it:
+
+- the clip starts from 73 grey frames (with `start_from_ref` the reference image in the last 6);
+- chunk 0 has no motion (with `start_from_ref` those 73 frames, encoded) and is decoded behind the
+  reference latent, its first 4 frames dropped (the official decode of [reference, latents], its
+  last 80 frames, then 3 dropped); with `start_from_ref` behind its 19 motion latents, 76 dropped;
+  without a reference (an I2V trunk's start image) alone;
+- chunk r >= 1 continues from the last 73 frames generated (grey before them while the clip is
+  shorter): encoded, those 19 latents are both its motion and its decode prefix; it is decoded
+  behind them and its last 4L frames are kept.
+
+The kept frames are exactly the frames a one-pass decode puts at latent g (4g-3..4g), so the
+timing above holds; they are written into one output, allocated once. Each chunk but the last is
+decoded even with `images` not connected (the next chunk moves on its frames); the last chunk
+decodes only the latents that cover the speech, and not at all when `images` is not connected.
+`latent` is the sampled latents concatenated: a single decode of it is not the official decode.
+Cost, per chunk: one 73-frame encode and a decode of 19 latents more; the official decode of 39
+latents ran out of memory at 1024 x 704 on 32 GB (Wan2.2 #134), where core's VAE Decode falls
+back to tiles.
+
+`split_step` -1 is the trunk's official boundary on the schedule sampled: the high expert while the
+timestep is at or above 900 on an I2V trunk (36 channels), 875 on a T2V or Bernini-R trunk; a dense
+model has no split. The samplers and schedulers are the Wan samplers' (see [Wan video](wan.md):
+`wan_unipc` and `wan_dpmpp` keep their state across the split, ComfyUI's start again).
 
 Settings (every value a widget):
 
@@ -188,8 +218,8 @@ images) join the S2V conditioning, which adds the speech.
 Wiring: Load Video -> **Bernini Config** (`source_video`) -> the sampler's `bernini` (with Wan S2V
 Model Loader's Bernini-R + module model, the speech and the audio encoder). Connected, the sampler
 builds the context latents itself by core's BerniniConditioning, at its own `width` and `height`
-and the plan's frames: the source and reference video, when shorter, extended to them first as
-`tail_padding` says (core cuts them to that length). Not connected, nothing changes.
+and the plan's frames: the source and reference video, when shorter, hold their last frame up to
+them (core cuts them to that length). Not connected, nothing changes.
 
 - The model (Wan S2V Model Loader's, or any S2V model the sampler patches) joins the context
   tokens as core does for Bernini-R without the S2V module: each latent embedded by the model's
@@ -232,3 +262,9 @@ logged as a warning). The defaults are the official behaviour above.
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `timestep_layout` | `official` | `core`: core's timestep spans without context latents |
 | Wan S2V Long Video Sampler (with Bernini Config) | `bernini_guidance` | `v2v` | `v2v_apg`: Bernini's APG, at `apg_eta` (0.5) and `apg_norm_threshold` (50.0) |
 | Wan S2V Long Video Sampler (with `model_low`) | `solver_carry` | true | false: `wan_unipc` and `wan_dpmpp` restart at the expert split, as ComfyUI's samplers do |
+| Wan S2V Long Video Sampler | `continuation` | `official` | `latent`: chunk r's motion the last 19 latents sampled (core's Extend), the chunks concatenated in latent space and decoded once (behind chunk 0's prefix) |
+| Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `audio_prefix` | `true` | `false`: core's audio encoder, no history (S2V: its windows from 4 x the chunk's first latent; CoInteract: its pairing is `audio_offset_frames` 3, set on CoInteract Config in the same job) |
+| Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `padded_encode` | `false` | `true`: one encode of the speech padded with silence, for every bucket |
+| Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `pose_tail` | `black` | `last_frame`: a short pose's last frame held |
+| Wan S2V Long Video Sampler | `resize_kernel` | `official` | `core_bilinear`: the reference, start_from_ref, pose and start images resized as core's Wan nodes resize them (bilinear, no antialias) |
+| CoInteract Long Video Sampler | `audio_window_stride` | `official` | `chunk`: the windows 4 x `chunk_latents` apart (80), the video's stride, no drift; official: 4 x `chunk_latents` + 1 (81), back to back |

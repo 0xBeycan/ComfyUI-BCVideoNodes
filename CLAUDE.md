@@ -93,8 +93,10 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join),
                      audio_video (the S2V conditioning: the audio buckets of a whole plan, the speaker
                      gate, Bernini's context latents by core's node, a chunk's conditioning at its place
-                     in the clip), segment_planner (the S2V chunks, seams in the speech's pauses, the
-                     last chunk as last_chunk says), s2v_long_video (the S2V chunk loop),
+                     in the clip; the official continuation's motion buffer and decode and the pose
+                     window, which CoInteract shares), segment_planner (the S2V chunks, seams in the
+                     speech's pauses, the last chunk as last_chunk says), s2v_long_video (the S2V chunk
+                     loop: the official pixel continuation),
                      stand_in (the Stand-In reference image; the two T2V experts patched with it), prompt_relay
                      (the one encode, the local prompts' token spans, the patched model), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
@@ -105,8 +107,8 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      speech_edit (Step-Audio-EditX Edit: StepAudioEditConfig, the lines it selects, a
                      paralinguistic edit's texts, the timeline rebuilt around the edited lines),
                      cointeract (CoInteractConfig: every adjustable CoInteract setting, the checkpoint on the
-                     model, the product pad, a chunk's conditioning, the chunk loop decoded chunk by chunk
-                     behind the person or motion latents)
+                     model (the pose one with a pose video), the product pad, a chunk's conditioning, the
+                     chunk loop decoded chunk by chunk behind the person or motion latents)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download (and model_path: a file of a model
                      folder, downloaded from its repository on first use), loader, wrapper, blocks, pose_input,
@@ -129,9 +131,9 @@ models/              __init__ (imports the model packages in registration order)
                      (loader: the S2V module, downloaded on first use, attached to a trunk, core's
                      loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
-                     tokens, the per-token timesteps; in_context: those tokens joined at core's S2V blocks
-                     (Bernini's source ids), the timestep layout and where core's misplaces a token;
-                     guidance: Bernini's v2v_apg, a pod A/B arm; not registered:
+                     tokens, the per-token timesteps, the official audio history; in_context: those tokens
+                     joined at core's S2V blocks (Bernini's source ids), the timestep layout and where core's
+                     misplaces a token; guidance: Bernini's v2v_apg, a pod A/B arm; not registered:
                      the S2V nodes and pipelines import it); stand_in/ (weights: the official files, downloaded on
                      first use, and their two layouts; patch: the reference stream, its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
                      patch: the cond-only cross-attention mask, the latent grid from the model's input), not
@@ -509,8 +511,13 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   AV nodes import the types and `libs/av_timing.py` and never redefine them. The clock's
   `audio_map_fps` is the generated frames' wall-clock rate: `out_fps / multiplier` when they are
   interpolated and relabelled (`retime` interpolate), `gen_fps` when they are resampled to
-  `out_fps` (`retime` resample). The S2V convention: chunks concatenated in latent space and
-  decoded in one pass, so displayed frame d is driven by audio bucket d. BCV_BERNINI (Bernini
+  `out_fps` (`retime` resample). The S2V convention: displayed frame d is driven by audio bucket d:
+  global latent g shows frames 4g-3..4g and its audio ends at bucket 4g. The official loop (the
+  default) decodes each chunk behind the latents it continues (its 19 motion latents, the last 73
+  frames encoded; chunk 0 behind the reference) and keeps its last frames, exactly those groups;
+  the official audio history starts a chunk's audio window 3 buckets before 4 x its first latent
+  (`pipelines/audio_video.py`, `models/wan_s2v/patches.py`); one decode of the concatenated
+  latents is the pod's latent-continuation experiment. BCV_BERNINI (Bernini
   Config's output, `Bernini`, BERNINI_TYPE in `libs/av_types.py`) is a plain dict of core
   BerniniConditioning's own inputs (the videos, the reference images by core's slot names,
   ref_max_size); the S2V sampler hands them to core's node at its own size and its plan's frames.
@@ -537,8 +544,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
   model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
   on at call time, since core may apply them to a reloaded copy of the model. BerniniConditioning's
-  `context_latents` (the S2V sampler calls core's node with a BCV_BERNINI, the videos extended to
-  the plan's frames by `tail_padding`) ride in the conditioning as core puts them; the S2V chunk
+  `context_latents` (the S2V sampler calls core's node with a BCV_BERNINI, the videos holding their
+  last frame up to the plan's frames) ride in the conditioning as core puts them; the S2V chunk
   conditioning cuts a
   stream of one latent per plan latent to each chunk's window and keeps any other whole, core's
   context-window rule (`context_window`), and the S2V

@@ -10,15 +10,20 @@ diffsynth/models/wav2vec.py):
   wav2vec2 features are interpolated from 50 to 25 Hz and bucket i is feature i, the audio at
   i / 25 s. Here the buckets are mapped at the clock's audio_map_fps (an AV Clock with gen_fps 25
   and retime resample: 25) on a 25 Hz feature grid (pipelines/audio_video.audio_buckets);
-- a chunk is 20 target latents, 80 frames. The official audio windows are 81 buckets long and start
-  81 buckets apart (num_frames + 1 passed as the bucket batch), so chunk r's audio runs r frames
-  ahead of its video: here they start 80 apart (4 x the chunk's latents), 81 long;
-- the audio phase: the official model prepends 73 copies of the window's first bucket before its
-  causal audio encoder and drops the first 19 audio latents, so audio latent i ends at bucket
-  4i + 3; core's encoder has no prefix and ends at 4i. With the chunk decoded behind the person
-  latent (below), target latent i shows the chunk's frames 4i..4i+3, so the official pairing is
-  core's with the window started 3 buckets later: audio_offset_frames 3 (latent 0's history,
-  replicated audio before the window, differs);
+- a chunk is 20 target latents, 80 frames; the official runs the last one whole (last_chunk full, its
+  frames past the speech cut);
+- the audio windows are 4L + 1 buckets long (81: num_frames + 1 passed as the bucket batch) and
+  batched back to back, so chunk r's window starts at 81r while its video starts at 80r: the audio
+  runs one frame further ahead of the video every chunk. That is the official default here too; the
+  windows started 4L apart (the video's stride) are a pod harness arm (audio_window_stride chunk);
+- the audio phase: the official model prepends 73 copies of the window's first bucket to its causal
+  audio encoder and drops the first 19 audio latents (models/wan_s2v/patches.py, the official audio
+  history, on the model), so audio latent i ends at bucket 4i + 3 of its window. With the chunk
+  decoded behind the person latent (below), target latent i shows the chunk's frames 4i..4i+3: the
+  official pairing is audio_offset_frames 0. (The pod's audio_prefix off is core's encoder, which
+  ends latent i at 4i: its pairing is audio_offset_frames 3, its latent 0 without the history.);
+- the speech encoded as it is (pipelines/audio_video.audio_buckets: the official input); the buckets
+  past it real silence (the official: zero vectors, the negative's audio);
 - the reference: the person image stretched to width x height (PIL resize, its default bicubic) and
   the product image (batch_infer.py resize_and_pad: scaled to fit / 1.25, centred on black; its
   stretch to the size is then a no-op), each encoded as one frame, joined along time into one
@@ -27,18 +32,21 @@ diffsynth/models/wav2vec.py):
   CoInteract's person and product positions, for chunks up to 21 latents (t_start = max(30, latents
   + 9));
 - the motion: none for the first chunk (the official drops its motion tokens); for chunk r >= 1 the
-  last 73 frames generated so far, encoded (19 latents: a fresh causal encode, the first latent one
-  frame), core's FramePack input;
-- the pose (checkpoint_pose): chunk r's 80 frames (black past the pose's end), the first frame
-  doubled in front, encoded, the first latent dropped: latent i covers frames 4i..4i+3, the target
-  latent's frames;
+  last 73 frames generated so far, grey before them while the clip is shorter (the official rolling
+  buffer, audio_video.motion_frames), encoded (19 latents: a fresh causal encode, the first latent
+  one frame), core's FramePack input;
+- the pose (checkpoint_pose, the checkpoint a connected pose video picks): chunk r's frames (black
+  past the pose's end, the official tail; its last frame held is the pod's pose_tail experiment),
+  the first frame doubled in front, encoded, the first latent dropped: latent i covers frames
+  4i..4i+3, the target latent's frames;
 - the negative: the same reference, motion and pose, the audio times 0; CFG is single-scale;
 - the decode: chunk 0 as [person latent, its 20 latents] (81 frames), chunk r >= 1 as [its 19
-  motion latents, its 20 latents] (153 frames), the last 80 frames kept either way; no 3-frame
-  drop (that is the official Wan 2.2 S2V's and the S2V template's);
+  motion latents, its 20 latents] (153 frames), the last 80 frames kept either way
+  (audio_video.decode_chunk, the S2V loop's); no 3-frame drop (that is the official Wan 2.2 S2V's);
 - the sampler: euler, simple, 40 steps, cfg 7, shift 7 (ModelSamplingSD3), seed = chunk index
   (seed 0, seed_mode increment): the official flow-match schedule and Euler step exactly;
-- per-chunk prompts: chunk r uses prompt min(r, count - 1) (prompt, prompt2, prompt3).
+- one prompt for every chunk: the official per-chunk prompt list (prompt, prompt2, prompt3) is not
+  ported (one positive everywhere; Prompt Relay will own prompts over time).
 
 comfy.* is imported inside the functions that use it.
 """
@@ -49,27 +57,35 @@ from dataclasses import dataclass
 
 from ..libs import log
 from ..libs.av_timing import frames_to_cover
+from ..libs.chunking import FULL
 from ..libs.config_widgets import number
-from ..libs.resize import LANCZOS, PAD, PIL_BICUBIC, STRETCH, fit
+from ..libs.resize import CORE_BILINEAR, LANCZOS, PAD, PIL_BICUBIC, STRETCH, fit
 from ..libs.video import requantized
 from ..models.cointeract.checkpoint import checkpoint_path, load
 from ..models.cointeract.patch import ROUTING_SIGMA, check_model, cointeract_patched
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import OFFICIAL, s2v_patched
-from .audio_video import EXACT, MOTION_FRAMES, MOTION_LATENTS, audio_buckets
+from .audio_video import BLACK, EXACT, audio_buckets, checked_pose_tail, decode_chunk, motion_frames, pose_window
 from .sampling import chunk_seed, sample_experts, sampling_stack
-from .wan_conditioning import _fitted
+from .segment_planner import last_chunk_latents
 
 # the rate CoInteract is trained at, and the rate its features are interpolated to (wav2vec.py video_rate)
 TRAINED_FPS = 25
 FEATURE_RATE = 25
 # the official product image: scaled to fit / 1.25 (batch_infer.py resize_and_pad)
 PRODUCT_SCALE = 1 / 1.25
-# core's grey for motion frames the clip does not have yet (comfy_extras/nodes_wan.py:931)
-MOTION_GREY = 0.5
+# the checkpoint variants (models/cointeract/checkpoint.VARIANTS): a connected pose video picks the pose one
+STANDARD, POSE = "standard", "pose"
+CHUNK = "chunk"
+# the buckets from one chunk's audio window to the next: the window's own 4L + 1, the official
+# batching (official), or the video's 4L (chunk, a pod harness arm)
+AUDIO_WINDOW_STRIDES = (OFFICIAL, CHUNK)
 # the CoInteract sampler's pod harness switches (nodes/ab.py), each at its default, the official
-# behaviour: the S2V patches' FramePack positions and timestep layout (models/wan_s2v/patches.py)
-AB_DEFAULTS = {"framepack_rope": OFFICIAL, "timestep_layout": OFFICIAL}
+# behaviour: the official audio history (audio_prefix), padded_encode (audio_video.audio_buckets),
+# audio_window_stride and the short pose's pose_tail (prepare); the S2V patches' FramePack positions
+# and timestep layout (models/wan_s2v/patches.py; generate)
+AB_DEFAULTS = {"audio_prefix": True, "padded_encode": False, "audio_window_stride": OFFICIAL, "pose_tail": BLACK,
+               "framepack_rope": OFFICIAL, "timestep_layout": OFFICIAL}
 
 
 @dataclass
@@ -79,8 +95,8 @@ class CoInteractConfig:
     lora_strength: float = number(1.0, -4.0, 4.0, 0.01, "Multiplies the checkpoint's LoRA (W + strength x B @ A; the official --lora_alpha 1.0).")
     routing_sigma: float = number(ROUTING_SIGMA, 0.0, 1.0, 0.001, "The hand and face experts run while sigma is below this (the official 0.9: the model's timestep under 900; at shift 7, 40 steps, from step 18 on). 0: never, and the MoE is not loaded (the LoRA alone).")
     product_scale: float = number(PRODUCT_SCALE, 0.01, 1.0, 0.001, "The product's size, as a fraction of the size that fits width x height (the official 1 / 1.25 = 0.8): resized with its aspect (lanczos when it shrinks, bilinear when it grows), centred on black.")
-    chunk_latents: int = number(20, 1, 21, 1, "Target latents per chunk: 4 x this frames (20: the official 80 frames, 3.2 s at 25 fps). Each chunk's audio window is 4 x this + 1 buckets, started 4 x this apart. Above 21 core moves the reference's RoPE position off CoInteract's 30 / 31.")
-    audio_offset_frames: int = number(3, -32, 32, 1, "Frame d is driven by the audio of frame d + this, at 25 fps. 3 (default): the official pairing (its audio encoder ends latent i at bucket 4i + 3, core's at 4i, with the chunk decoded behind the person latent). Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio.")
+    chunk_latents: int = number(20, 1, 21, 1, "Target latents per chunk: 4 x this frames (20: the official 80 frames, 3.2 s at 25 fps). Each chunk's audio window is 4 x this + 1 buckets, the windows back to back as the official code batches them (so the audio runs a frame further ahead of the video every chunk). Above 21 core moves the reference's RoPE position off CoInteract's 30 / 31.")
+    audio_offset_frames: int = number(0, -32, 32, 1, "Frame d is driven by the audio of frame d + this, at 25 fps. 0 (default): the official pairing (the official audio history ends latent i at bucket 4i + 3, and the chunk decoded behind the person latent shows frames 4i..4i+3). Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio.")
 
 
 # --- the images --------------------------------------------------------------------------------------
@@ -123,89 +139,95 @@ def stretched(image, width, height):
 
 # --- the clip ------------------------------------------------------------------------------------------
 
-def chunk_plan(audio, clock, chunk_latents):
-    """(chunks, frames) of a CoInteract clip of `audio` on `clock`: the frames that cover the whole speech
-    (libs/av_timing.frames_to_cover, so Save Video never cuts speech) and the chunks of 4 x
-    chunk_latents frames they take, the last one sampled whole and cut."""
+def window_buckets(chunk_latents):
+    """The buckets of a chunk's audio window, 4 x chunk_latents + 1 (the official num_frames + 1), and the
+    official stride between the windows (batched back to back)."""
+    return 4 * chunk_latents + 1
+
+
+def chunk_plan(audio, clock, chunk_latents, last_chunk=FULL):
+    """(latents, frames) of a CoInteract clip of `audio` on `clock`: the frames that cover the whole speech
+    (libs/av_timing.frames_to_cover, so Save Video never cuts speech) and the latents of each chunk that
+    covers them, chunk_latents (4 x chunk_latents frames) each, the last as `last_chunk` says
+    (segment_planner.last_chunk_latents: full, chunk_latents, the official; fit, the latents the frames
+    still need; min29, fit but at least 8), its frames past the speech cut."""
     frames = frames_to_cover(audio["waveform"].shape[-1] / audio["sample_rate"], clock)
-    return math.ceil(frames / (4 * chunk_latents)), frames
+    per_chunk = 4 * chunk_latents
+    count = math.ceil(frames / per_chunk)
+    remaining = math.ceil((frames - (count - 1) * per_chunk) / 4)
+    return [chunk_latents] * (count - 1) + [last_chunk_latents(remaining, chunk_latents, last_chunk)], frames
 
 
-def patched_model(model, variant, config):
-    """`model` (core's Wan 2.2 S2V 14B) with CoInteract's checkpoint `variant` (models/cointeract's
-    checkpoint.VARIANTS, downloaded on first use; the model is checked first) at the config's
-    lora_strength and routing_sigma."""
+def patched_model(model, config, pose=False):
+    """`model` (core's Wan 2.2 S2V 14B) with CoInteract's checkpoint: the pose variant when the clip has a
+    pose video (`pose`), else the standard one (models/cointeract's checkpoint.VARIANTS, downloaded on
+    first use; the model is checked first), at the config's lora_strength and routing_sigma."""
     check_model(model)
+    variant = POSE if pose else STANDARD
+    log.info(f"CoInteract: the {variant} checkpoint ({'a pose video is' if pose else 'no pose video is'} connected)")
     lora, moe = load(checkpoint_path(variant))
     return cointeract_patched(model, lora, moe, config.lora_strength, config.routing_sigma)
 
 
-def prepare(clock, config, audio_encoder, audio, vae, width, height, person_image, chunks, product_image=None,
-            pose_video=None):
-    """What every chunk reads, made once: {clock, width, height, latents (per chunk), chunks, buckets (the
-    audio embedding of every chunk's window), person (the person latent, chunk 0's decode prefix),
-    reference (the person and product latents joined along time), pose_video}. `audio` is the speech's
-    AUDIO; `config` a CoInteractConfig; `product_image` the raw product photo, padded here
-    (product_pad at config.product_scale)."""
+def prepare(clock, config, audio_encoder, audio, vae, width, height, person_image, latents, product_image=None,
+            pose_video=None, *, audio_prefix=True, padded_encode=False, audio_window_stride=OFFICIAL, pose_tail=BLACK):
+    """What every chunk reads, made once: {clock, width, height, chunk_latents, chunks (the latents of each
+    chunk, chunk_plan's), stride, audio_prefix, buckets (the audio embedding of every chunk's window),
+    person (the person latent, chunk 0's decode prefix), reference (the person and product latents
+    joined along time), pose_video, pose_tail}. `audio` is the speech's AUDIO; `config` a
+    CoInteractConfig; `product_image` the raw product photo, padded here (product_pad at
+    config.product_scale). The A/B switches (pod harness arms, at their official defaults):
+    `audio_prefix` False (core's audio encoder; the model's patch off with it, generate),
+    `padded_encode` (audio_buckets), `audio_window_stride` (AUDIO_WINDOW_STRIDES), `pose_tail`
+    LAST_FRAME."""
     import torch
 
     if clock["audio_map_fps"] != TRAINED_FPS:
         log.warning(f"CoInteract is trained at {TRAINED_FPS} fps and the clock maps the audio at "
                     f"{clock['audio_map_fps']:g}: set AV Clock to gen_fps {TRAINED_FPS}, retime resample.")
-    per_chunk = 4 * config.chunk_latents
-    buckets = audio_buckets(audio_encoder, audio, clock, EXACT, config.audio_offset_frames, chunks * per_chunk + 1,
-                            feature_rate=FEATURE_RATE)
+    if audio_window_stride not in AUDIO_WINDOW_STRIDES:
+        raise ValueError(f"audio_window_stride must be one of {', '.join(AUDIO_WINDOW_STRIDES)}, got {audio_window_stride!r}.")
+    stride = window_buckets(config.chunk_latents) if audio_window_stride == OFFICIAL else 4 * config.chunk_latents
+    pose_tail = checked_pose_tail(pose_tail)
+    buckets = audio_buckets(audio_encoder, audio, clock, EXACT, config.audio_offset_frames,
+                            stride * (len(latents) - 1) + window_buckets(latents[-1]), feature_rate=FEATURE_RATE,
+                            padded_encode=padded_encode)
     person = vae.encode(stretched(person_image, width, height))
     reference = person
     if product_image is not None:
         product = vae.encode(product_pad(product_image, width, height, config.product_scale))
         reference = torch.cat([person, product.to(person.device)], dim=2)
-    return {"clock": clock, "width": width, "height": height, "latents": config.chunk_latents, "chunks": chunks,
-            "buckets": buckets, "person": person, "reference": reference, "pose_video": pose_video}
+    return {"clock": clock, "width": width, "height": height, "chunk_latents": config.chunk_latents, "chunks": latents,
+            "stride": stride, "audio_prefix": audio_prefix, "buckets": buckets, "person": person, "reference": reference,
+            "pose_video": pose_video, "pose_tail": pose_tail}
 
 
-def motion_input(frames, width, height):
-    """The 73 motion frames of a chunk from `frames` (the frames generated before it, width x height):
-    their last 73, grey before them while the clip is shorter (core's ref_motion rule; at 80 frames per
-    chunk it is always longer)."""
+def pose_input(pose_video, start, count, width, height, pose_tail):
+    """Chunk frames `start`..`start + count - 1` of the pose video (audio_video.pose_window: black past its
+    end, or held; resized as core resizes them), the first frame doubled in front: count + 1 frames, whose
+    encode, its first latent dropped, puts latent i over the chunk's frames 4i..4i+3."""
     import torch
 
-    frames = requantized(frames[-MOTION_FRAMES:, :, :, :3])
-    if frames.shape[0] == MOTION_FRAMES:
-        return frames
-    motion = torch.full((MOTION_FRAMES, height, width, 3), MOTION_GREY, dtype=frames.dtype)
-    motion[MOTION_FRAMES - frames.shape[0]:] = frames
-    return motion
-
-
-def pose_input(pose_video, start, count, width, height):
-    """Chunk frames `start`..`start + count - 1` of the pose video (black past its end), resized as core
-    resizes them, the first frame doubled in front: count + 1 frames, whose encode, its first latent
-    dropped, puts latent i over the chunk's frames 4i..4i+3."""
-    import torch
-
-    frames = torch.zeros((count + 1, height, width, 3))
-    window = pose_video[start:start + count]
-    if window.shape[0] > 0:
-        frames[1:1 + window.shape[0]] = _fitted(window[..., :3], width, height)
+    frames = torch.empty((count + 1, height, width, 3))
+    frames[1:] = pose_window(pose_video, start, start + count, width, height, pose_tail, CORE_BILINEAR)
     frames[0] = frames[1]
     return frames
 
 
-def chunk_conditioning(clip, index, positive, negative, vae, motion_frames=None):
+def chunk_conditioning(clip, index, positive, negative, vae, generated=None):
     """(positive, negative, latent, prefix) of chunk `index` of the prepared clip: its audio window (zeros
-    on the negative), the reference, its motion (chunk 1 on: the last 73 of `motion_frames`, the frames
-    generated before it, encoded), its pose (normalised zeros without a pose video), its empty latent,
-    and the latent it is decoded behind (the person latent, or its motion latents)."""
+    on the negative), the reference, its motion (chunk 1 on: the official rolling buffer of `generated`,
+    the frames generated before it, encoded), its pose (normalised zeros without a pose video), its
+    empty latent, and the latent it is decoded behind (the person latent, or its motion latents)."""
     import comfy.latent_formats
     import comfy.model_management
     import node_helpers
     import torch
 
-    latents, per_chunk = clip["latents"], 4 * clip["latents"]
+    latents = clip["chunks"][index]
     width, height = clip["width"], clip["height"]
-    start = index * per_chunk
-    window = clip["buckets"][..., start:start + per_chunk + 1]
+    start = index * 4 * clip["chunk_latents"]
+    window = clip["buckets"][..., index * clip["stride"]:index * clip["stride"] + window_buckets(latents)]
     positive = node_helpers.conditioning_set_values(positive, {"audio_embed": window})
     negative = node_helpers.conditioning_set_values(negative, {"audio_embed": window * 0.0})
     positive = node_helpers.conditioning_set_values(positive, {"reference_latents": [clip["reference"]]}, append=True)
@@ -213,62 +235,58 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion_frames=None)
     values = {}
     prefix = clip["person"]
     if index > 0:
-        prefix = vae.encode(motion_input(motion_frames, width, height))[:, :, -MOTION_LATENTS:]
+        prefix = vae.encode(motion_frames(generated, width, height))
         values["reference_motion"] = prefix
     latent = torch.zeros([1, 16, latents, height // 8, width // 8], device=comfy.model_management.intermediate_device())
     control = comfy.latent_formats.Wan21().process_out(torch.zeros_like(latent))
     if clip["pose_video"] is not None:
-        control[:] = vae.encode(pose_input(clip["pose_video"], start, per_chunk, width, height))[:, :, 1:].to(control.device)
+        pose = pose_input(clip["pose_video"], start, 4 * latents, width, height, clip["pose_tail"])
+        control[:] = vae.encode(pose)[:, :, 1:].to(control.device)
     values["control_video"] = control
     positive = node_helpers.conditioning_set_values(positive, values)
     negative = node_helpers.conditioning_set_values(negative, values)
     return positive, negative, {"samples": latent}, prefix
 
 
-def decode_chunk(vae, prefix, sampled, frames):
-    """The chunk's frames: [prefix, sampled] decoded in one pass, its last `frames`."""
-    import torch
-
-    joined = torch.cat([prefix.to(sampled.device, sampled.dtype), sampled], dim=2)
-    return call_node("VAEDecode", vae=vae, samples={"samples": joined})[0][-frames:]
-
-
 # --- the chunk loop --------------------------------------------------------------------------------------
 
-def generate(node_name, model, positives, negative, vae, clip, frames, shift, sampler_name, scheduler, steps, denoise, cfg,
+def generate(node_name, model, positive, negative, vae, clip, frames, shift, sampler_name, scheduler, steps, denoise, cfg,
              seed, seed_mode, sigmas_override=None, *, framepack_rope=OFFICIAL, timestep_layout=OFFICIAL):
-    """The `frames` frames of the prepared clip `clip`, chunk by chunk: chunk r conditioned on
-    positives[min(r, count - 1)], sampled by `model` (a Wan S2V model; the pack's S2V patches added when
-    it lacks them, at the FramePack positions and timestep layout the A/B switches say, then
-    ModelSamplingSD3 at `shift`), decoded behind its prefix, its last 4 x latents frames written into
-    the output, allocated once; the next chunk's motion read from it."""
+    """The `frames` frames of the prepared clip `clip`, chunk by chunk: each conditioned on `positive`,
+    sampled by `model` (a Wan S2V model; the pack's S2V patches added when it lacks them, the official
+    audio history as the clip was prepared, the FramePack positions and timestep layout the A/B
+    switches say, then ModelSamplingSD3 at `shift`), decoded behind its prefix (the last chunk only its
+    latents that cover `frames`), its last 4 x latents frames written into the output, allocated once;
+    the next chunk's motion read from it."""
     import comfy.model_management
     import comfy.utils
     import torch
 
     log_prefix = f"[{node_name}]"
-    patched = s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout)
+    patched = s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout, audio_prefix=clip["audio_prefix"])
     shifted = call_node("ModelSamplingSD3", model=patched, shift=shift)[0]
     sigmas, sampler = sampling_stack(shifted, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
-    per_chunk, chunks = 4 * clip["latents"], clip["chunks"]
+    chunks = clip["chunks"]
     out = None
-    progress = comfy.utils.ProgressBar(chunks)
-    for index in range(chunks):
+    progress = comfy.utils.ProgressBar(len(chunks))
+    for index, latents in enumerate(chunks):
         comfy.model_management.throw_exception_if_processing_interrupted()
-        start = index * per_chunk
-        positive, chunk_negative, empty, prefix = chunk_conditioning(
-            clip, index, positives[min(index, len(positives) - 1)], negative, vae, None if out is None else out[:start])
+        start, window = index * 4 * clip["chunk_latents"], index * clip["stride"]
+        chunk_positive, chunk_negative, empty, prefix = chunk_conditioning(clip, index, positive, negative, vae,
+                                                                           None if out is None else out[:start])
         # the VAE encodes leave their features in a reference cycle: collected before sampling
         gc.collect()
         noise_seed = chunk_seed(seed, seed_mode, index)
-        label = f"chunk {index + 1}/{chunks} (frames {start + 1}-{min(start + per_chunk, frames)}/{frames})"
-        logging.info("%s %s: audio buckets %d-%d, prompt %d, seed %d", log_prefix, label, start, start + per_chunk,
-                     min(index, len(positives) - 1) + 1, noise_seed)
-        sampled = sample_experts(shifted, None, 0, sigmas, sampler, noise_seed, cfg, positive, chunk_negative, empty, label)
-        images = decode_chunk(vae, prefix, sampled["samples"], per_chunk)
+        label = f"chunk {index + 1}/{len(chunks)} (frames {start + 1}-{min(start + 4 * latents, frames)}/{frames})"
+        logging.info("%s %s: %d latents, audio buckets %d-%d, seed %d", log_prefix, label, latents, window,
+                     window + 4 * latents, noise_seed)
+        sampled = sample_experts(shifted, None, 0, sigmas, sampler, noise_seed, cfg, chunk_positive, chunk_negative, empty, label)
+        # a last chunk past the speech: only the latents that cover it, decoded causally
+        keep = min(latents, -(-(frames - start) // 4))
+        images = decode_chunk(vae, prefix, sampled["samples"][:, :, :keep], 4 * keep)
         if out is None:
             out = torch.empty((frames, *images.shape[1:]), dtype=images.dtype)
-        out[start:start + per_chunk] = images[:frames - start]
-        del positive, chunk_negative, empty, prefix, sampled, images
+        out[start:start + 4 * keep] = images[:frames - start]
+        del chunk_positive, chunk_negative, empty, prefix, sampled, images
         progress.update(1)
     return out

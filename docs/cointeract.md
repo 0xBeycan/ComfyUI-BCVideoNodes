@@ -10,10 +10,10 @@ Wan 2.2 S2V 14B, and runs only on that model. Two nodes, in the `BCVideoNodes/Wa
 
 | Node | Id | Does |
 |------|----|------|
-| **CoInteract Long Video Sampler** | `BCVCoInteractLongVideoSampler` | the checkpoint on the model, every chunk of the speech |
+| **CoInteract Long Video Sampler** | `BCVCoInteractLongVideoSampler` | the checkpoint on the model (the pose one with a pose video), every chunk of the speech |
 | **CoInteract Config** | `BCVCoInteractConfig` | every adjustable CoInteract setting, at its official default |
 
-Wiring: Wan S2V Model Loader -> CoInteract Long Video Sampler (with the prompts, the VAE, the zh-cn
+Wiring: Wan S2V Model Loader -> CoInteract Long Video Sampler (with the prompt, the VAE, the zh-cn
 audio encoder from core's Load Audio Encoder, AV Clock at 25 fps, the person image, the product
 photo as it is and the speech; CoInteract Config optional) -> Frame Resample (25 -> 30) -> Save
 Video. The nodes are written against the official code and tested on toy tensors; they have not
@@ -23,9 +23,10 @@ run on the real model yet.
 
 - Wan 2.2 S2V 14B, loaded by [Wan S2V Model Loader](wan-audio.md#wan-s2v-model-loader): a full
   S2V file, or a trunk with the S2V module.
-- The CoInteract checkpoint, `georgexin/cointeract`: `checkpoint.safetensors` (the sampler's
-  `checkpoint` standard), or `checkpoint_pose.safetensors` (pose, for pose-driven video; the same
-  layout, other values; 2.8 GB each). No core loader reads it (its keys are not core's, and its MoE
+- The CoInteract checkpoint, `georgexin/cointeract`: `checkpoint.safetensors` (standard), or
+  `checkpoint_pose.safetensors` (pose-driven video; the same layout, other values; 2.8 GB each).
+  The sampler picks it by its input: `pose_video` connected, the pose checkpoint; else the
+  standard one. No core loader reads it (its keys are not core's, and its MoE
   is not a LoRA), so the sampler downloads the one it needs into `ComfyUI/models/cointeract/` on
   first use (a path mapped to `cointeract` in extra_model_paths.yaml is read too). The source of
   each file is one constant (`models/cointeract/checkpoint.py`: `STANDARD`, `POSE`).
@@ -58,41 +59,45 @@ Frame Resample to reach 30 fps; the speech is never retimed. Another clock is us
 with a console warning.
 
 - A chunk is `chunk_latents` (20) target latents, 80 frames, 3.2 s.
-- Chunk r's audio window starts at bucket 80r and is 81 buckets long. The official code starts
-  it at 81r (it batches 81-bucket windows back to back), so its audio runs one frame further
-  ahead of the video every chunk; the window here starts 4 x `chunk_latents` apart.
-- `audio_offset_frames` 3: the official model prepends 73 copies of the window's first bucket to
-  its causal audio encoder and drops the first 19 audio latents, so its audio latent i ends at
-  bucket 4i + 3; core's encoder ends it at 4i. Each chunk is decoded behind the person latent or
-  its motion latents (below), so its latent i shows frames 4i..4i+3: the window started 3 buckets
-  later gives core the official pairing (only latent 0's history differs: replicated audio before
-  the window in the official code, core's replicate padding here). The offset is applied to the
-  encoder's copy of the speech, never to the saved audio.
-- The speech is encoded once (16 kHz mono) and padded with real silence (zero samples) up to the
-  last window: a bucket past the audio would be a zero vector, which is the negative's audio.
-- The sampler generates the chunks that cover the whole speech, the last one sampled whole, and
-  outputs the frames that cover it (so Save Video never cuts speech). The length is the speech's:
-  there is no chunk cap (the official `--num_clips`).
+- Chunk r's audio window is 4 x `chunk_latents` + 1 (81) buckets long and starts at bucket 81r:
+  the official code batches the 81-bucket windows back to back while the video advances 80 frames
+  a chunk, so its audio runs one frame further ahead of the video every chunk (chunk r's by r
+  frames). That drift is the official behaviour, and the default; windows started 80
+  apart (the video's stride) are a pod A/B switch (`audio_window_stride` chunk).
+- The official audio history (on the model, as for [Wan S2V](wan-audio.md#timing)): the audio
+  encoder reads the window with 73 copies of its first bucket in front and drops the first 19
+  audio latents, so audio latent i ends at bucket 4i + 3. Each chunk is decoded behind the person
+  latent or its motion latents (below), so its latent i shows frames 4i..4i+3: `audio_offset_frames`
+  0 is the official pairing. The offset is applied to the encoder's copy of the speech, never to
+  the saved audio.
+- The speech is encoded as it is (16 kHz mono), the official encoder input; the buckets past it
+  come from a second encode of the copy padded with real silence (zero samples) up to the last
+  window: the official code fills them with zero vectors, which is the negative's audio.
+- The sampler generates the chunks that cover the whole speech, the last as `last_chunk` says
+  (full, the official: sampled whole), and outputs the frames that cover it (so Save Video never
+  cuts speech). The length is the speech's: there is no chunk cap (the official `--num_clips`).
 
 ## CoInteract Long Video Sampler
 
-- in: `model` (Wan 2.2 S2V 14B), `checkpoint` standard / pose, `positive`, `negative`, `vae`,
-  `audio_encoder`, `clock`, `person_image`, `width` 720, `height` 1280, `shift` 7, `sampler_name`
-  euler, `scheduler` simple, `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode` increment;
-  optional `positive_2`, `positive_3`, `product_image`, `speech` or `audio`, `pose_video`, `config`,
-  `sigmas_override`
+- in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `audio_encoder`, `clock`,
+  `person_image`, `width` 720, `height` 1280, `shift` 7, `sampler_name` euler, `scheduler` simple,
+  `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode` increment, `last_chunk` full; optional
+  `product_image`, `speech` or `audio`, `pose_video`, `config`, `sigmas_override`
 - out: `images`
 
 What it does, in order: the checkpoint on the model (below), the product padded, the speech's
 chunks, each chunk's conditioning (below), sampled by the pack's sampling stack, decoded behind its
 prefix, its last 4 x `chunk_latents` frames written into one output; the next chunk's motion is read
-from it. Chunk r takes prompt min(r, count - 1) of `positive`, `positive_2`, `positive_3` (the
-official prompt, prompt2, prompt3). The defaults are the official ones: ModelSamplingSD3 shift 7,
+from it. One prompt for every chunk (the official per-chunk prompt list, prompt2 and prompt3, is
+not ported). `last_chunk` (the Wan samplers' widget): full, the last chunk runs `chunk_latents`
+(the official); fit, the latents the speech still needs; min29, like fit but never under 29 frames
+(8 latents, capped at `chunk_latents`); the frames past the speech are cut either way. The defaults
+are the official ones: ModelSamplingSD3 shift 7,
 euler, simple, 40 steps (exactly the official flow-match schedule and Euler step), cfg 7 (the paper
 reports 5), seed = chunk index. The official negative prompt: "Blurry, worst quality, blurred
 details, static frame, violent emotions, rapid hand shaking, subtitles, ugly, deformed, extra
 fingers, poorly drawn hands, poorly drawn face". The model gets the pack's S2V patches when it lacks
-them (the FramePack positions and the per-token timesteps official; the pod A/B switches
+them (the official audio history, FramePack positions and per-token timesteps; the pod A/B switches
 `framepack_rope` and `timestep_layout`, [docs/wan-audio.md](wan-audio.md#pod-ab-switches)). Without `config` the sampler runs on
 CoInteract Config's defaults.
 
@@ -145,15 +150,21 @@ The keys core's WAN22_S2V reads, so core samples them as its own:
   supported.
 - `reference_motion`: none for chunk 0 (the official code drops its motion tokens); chunk r >= 1:
   the last 73 frames generated before it, encoded: 19 latents, a fresh causal encode, core's
-  FramePack input (grey before them while the clip is shorter).
-- `control_video`: the pose video's frames of the chunk (black past its end), the first doubled in
-  front, encoded, the first latent dropped: latent i covers the chunk's frames 4i..4i+3. Without
-  a pose video, zeros.
+  FramePack input (grey before them while the clip is shorter: the official rolling buffer, the
+  same code as the Wan S2V sampler's).
+- `control_video`: the pose video's frames of the chunk (black past its end, as the official code
+  pads it), the first doubled in front, encoded, the first latent dropped: latent i covers the
+  chunk's frames 4i..4i+3. Without a pose video, zeros.
 
 Each chunk is decoded as [prefix, its sampled latent] in one pass, and its last 4 x
 `chunk_latents` frames are kept: the prefix is the person latent for chunk 0 (81 frames decoded,
 the first dropped) and the chunk's 19 motion latents after (153 decoded, the 73 motion frames
-dropped). Not the S2V template's 3-frame trim.
+dropped). Not the official Wan S2V's 3-frame trim. The last chunk decodes only the latents that
+cover the speech.
+
+The pod A/B switches (not widgets: `audio_window_stride` chunk, `audio_prefix`, `padded_encode`,
+`pose_tail`, `framepack_rope`, `timestep_layout`) are listed in
+[docs/wan-audio.md](wan-audio.md#pod-ab-switches).
 
 Not ported: the optional audio face mask (off in the official inference) and the HOI branch. No
 primary source states the speech languages CoInteract was trained or shown on; its audio encoder
@@ -162,7 +173,7 @@ is a Mandarin fine-tune.
 ## CoInteract Config
 
 - in: `lora_strength` 1.0, `routing_sigma` 0.9, `product_scale` 0.8, `chunk_latents` 20,
-  `audio_offset_frames` 3
+  `audio_offset_frames` 0
 - out: `config` (`BCV_COINTERACT_CONFIG`)
 
 Every adjustable CoInteract setting in one node, each at its official default; wired to the
@@ -174,7 +185,8 @@ sampler's `config`. Not connected: the sampler uses exactly these values.
   0: the LoRA alone, the MoE not loaded.
 - `product_scale`: the product's size as a fraction of the size that fits the video (the official
   1 / 1.25).
-- `chunk_latents`: target latents per chunk, 4 x this frames (the official 20: 80 frames, 3.2 s).
-  Above 21 core moves the reference's RoPE position off CoInteract's 30 / 31.
+- `chunk_latents`: target latents per chunk, 4 x this frames (the official 20: 80 frames, 3.2 s),
+  its audio window 4 x this + 1 buckets. Above 21 core moves the reference's RoPE position off
+  CoInteract's 30 / 31.
 - `audio_offset_frames`: frame d is driven by the audio of frame d + this (the official pairing:
-  3; [Timing](#timing)).
+  0; [Timing](#timing)).
