@@ -81,7 +81,7 @@ def plan_segments(seconds, lines, clock, max_chunk_latents, min_chunk_latents, l
         start += latents
     counts.append(last_chunk_latents(total - start, max_chunk_latents, last_chunk))
     plan = av_plan(clock, counts)
-    frames, beyond = 4 * total - 3, plan["total_latents"] - total
+    frames, beyond = frames_to_cover(seconds, clock), plan["total_latents"] - total
     log.info("S2V plan: the clip's {} frames ({:.2f} s at {:g} fps) in {} chunks of {} latents; seams at {}{}".format(
         frames, frames / fps, fps, len(counts), ", ".join(map(str, counts)),
         ", ".join(f"{(4 * chunk['start_latent'] - 3) / fps:.2f} s" for chunk in plan["chunks"][1:]) or "none",

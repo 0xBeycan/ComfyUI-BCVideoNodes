@@ -6,6 +6,8 @@ down to the shortest; no pause in reach: the longest chunk, the seam inside a li
 last_chunk says (fit: what remains, full: the longest, min29: at least the 8 latents of 29 frames); the
 plan as the sampler's chunk_plan text. Expected chunks written out by hand.
 """
+import logging
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -120,3 +122,14 @@ def test_the_clip_s_seconds_size_the_plan_not_the_audio():
     talk = speech(12.0, ("A", 0.0, 4.5), ("B", 4.9, 8.0), ("A", 8.4, 12.0))
     assert plan(talk, seconds=20.0)["total_latents"] == planner.clip_latents(20.0, clock()) == 76
     assert counts(plan(talk, seconds=6.0)) == [18, 6]  # 6 s: 91 frames, 24 latents; the seam in the 4.5-4.9 s pause
+
+
+@pytest.mark.parametrize("seconds, frames", [(6.0, 91), (3.0, 46), (12.0, 181)])
+def test_the_plan_s_log_gives_the_clip_s_frames(caplog, seconds, frames):
+    """The log line names the clip's frames, what the sampler outputs (frames_to_cover), not the frames its
+    latents decode to (4L - 3): 6 s at 15 fps is 91 frames (its 24 latents decode to 93), 3 s is 46 (13
+    latents: 49); 12 s is 181 either way."""
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    plan(speech(seconds))
+    assert av.frames_to_cover(seconds, clock()) == frames
+    assert f"S2V plan: the clip's {frames} frames ({frames / 15:.2f} s at 15 fps) in " in caplog.text
