@@ -74,7 +74,7 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
                      speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Long Video Sampler,
-                     CoInteract Config)
+                     CoInteract Config), ab (ab_switches: the pod A/B experiment switches, below)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, their combos, step logger,
                      chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning), wan_chunk_loop (the Wan I2V chunk loop: svi_pro chained in
@@ -259,6 +259,17 @@ pack adds after that still turns the saving off for that prompt, with a console 
   images are drawn).
 - Tests: `tests/nodes/test_unused_outputs.py` (its `HEAVY` table, the dropped output empty with the
   full one's dtype and trailing shape, the linked ones equal, the skipped step not run).
+
+## Pod A/B experiment switches
+
+A setting that only brings back core's old behaviour, or picks one of our own candidate variants
+until a pod run decides, is not a widget. The pod harness sets it per job in the node's own entry of
+the API prompt, as the input `bcv_ab` ({switch: value}): undeclared, so ComfyUI never passes it, but
+part of the node's cache key like every input key. The node takes the hidden `LINK_INPUTS`, reads
+`ab_switches(prompt_graph, unique_id, {switch: default})` (`nodes/ab.py`: unknown switches and wrong
+value types raise naming the allowed ones; every non-default switch is logged as a warning) and hands
+the values to its pipeline as keyword arguments (no globals, no environment variables). Defaults are
+the official behaviour; real user knobs stay widgets.
 
 ## How to add a model
 
