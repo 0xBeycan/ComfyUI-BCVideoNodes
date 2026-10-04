@@ -1,7 +1,8 @@
-"""The Wan video path's nodes (nodes/wan.py, nodes/interpolation.py, nodes/color.py): their widgets
-reach the pipelines in order, the Long Video Sampler's default preset is lightx2v's 4-step schedule
-on core's own ModelSamplingSD3 and BasicScheduler, its decode is skipped when images is not
-linked, and Segment Color Match takes its segments from an AV plan or fixed lengths."""
+"""The Wan video path's nodes (nodes/wan.py, nodes/interpolation.py, nodes/color.py): the two Wan
+samplers' surfaces, their widgets reach the pipelines, their default preset is lightx2v's 4-step
+schedule on core's own ModelSamplingSD3 and BasicScheduler, their images are kept only when linked,
+the nodes they replace are gone, and Segment Color Match takes its segments from an AV plan or fixed
+lengths."""
 import types
 
 import pytest
@@ -40,26 +41,56 @@ class Patcher:
         self.objects[name] = value
 
 
-def test_the_default_preset_is_lightx2v_on_core_s_own_schedule(core):
+T2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration", "shift",
+              "sampler_name", "scheduler", "steps", "denoise", "split_step", "cfg", "seed"]
+I2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration",
+              "conditioning", "frames_per_chunk", "motion_latents", "continue_motion_max_frames", "shift", "sampler_name",
+              "scheduler", "steps", "denoise", "split_step", "cfg", "seed", "seed_mode", "last_chunk"]
+
+
+def test_the_samplers_surfaces():
+    t2v, i2v = wan.BCVWanT2VSampler.INPUT_TYPES(), wan.BCVWanI2VLongVideoSampler.INPUT_TYPES()
+    assert list(t2v["required"]) == T2V_INPUTS and list(t2v["optional"]) == ["stand_in", "sigmas_override"]
+    assert list(i2v["required"]) == I2V_INPUTS
+    assert list(i2v["optional"]) == ["start_image", "continue_from", "end_image", "sigmas_override", "color_anchor_strength"]
+    assert t2v["required"]["clock"][0] == i2v["required"]["clock"][0] == wan.CLOCK_TYPE
+    assert t2v["optional"]["stand_in"][0] == wan.STAND_IN_TYPE == "BCV_STAND_IN" and i2v["optional"]["continue_from"][0] == "LATENT"
+    assert t2v["required"]["duration"][1]["default"] == 5.0 and i2v["required"]["duration"][1]["default"] == 15.0
+    assert i2v["required"]["conditioning"] == (list(wan.CONDITIONINGS), i2v["required"]["conditioning"][1])
+    assert i2v["required"]["conditioning"][1]["default"] == wan.SVI_PRO == "svi_pro" and wan.STANDARD == "standard"
+    assert i2v["required"]["last_chunk"][0] == list(wan.LAST_CHUNK) and i2v["required"]["last_chunk"][1]["default"] == wan.FIT
+    defaults = {name: options[1]["default"] for name, options in i2v["required"].items() if len(options) > 1 and "default" in options[1]}
+    assert (defaults["frames_per_chunk"], defaults["motion_latents"], defaults["continue_motion_max_frames"]) == (81, 1, 5)
+    for cls in (wan.BCVWanT2VSampler, wan.BCVWanI2VLongVideoSampler):
+        assert cls.RETURN_NAMES == ("images", "latent") and cls.HEAVY_OUTPUTS == ("images",) and cls.CATEGORY == wan.WAN
+
+
+@pytest.mark.parametrize("cls", ["BCVWanT2VSampler", "BCVWanI2VLongVideoSampler"])
+def test_the_default_preset_is_lightx2v_on_core_s_own_schedule(core, cls):
     core.mappings.update(ModelSamplingSD3=model_advanced.ModelSamplingSD3, BasicScheduler=custom_sampler.BasicScheduler,
                          KSamplerSelect=custom_sampler.KSamplerSelect)
-    values = defaults(wan.BCVWanLongVideoSampler)
-    preset = {key: values[key] for key in ("shift", "scheduler", "steps", "split_step", "sampler_name", "cfg")}
-    assert preset == {"shift": 5.0, "scheduler": "simple", "steps": 4, "split_step": 2, "sampler_name": "euler", "cfg": 1.0}
-    shifted = wan.call_node("ModelSamplingSD3", model=Patcher(), shift=values["shift"])[0]
-    sigmas, _ = wan.sampling_stack(shifted, values["shift"], values["sampler_name"], values["scheduler"], values["steps"],
-                                   1.0, None, "[Test]")
+    values = defaults(getattr(wan, cls))
+    preset = {key: values[key] for key in ("shift", "scheduler", "steps", "split_step", "sampler_name", "cfg", "denoise")}
+    assert preset == {"shift": 5.0, "scheduler": "simple", "steps": 4, "split_step": 2, "sampler_name": "euler", "cfg": 1.0,
+                      "denoise": 1.0}
+    high, low, sigmas, _ = wan.experts(Patcher(), Patcher(), values["shift"], values["sampler_name"], values["scheduler"],
+                                       values["steps"], values["denoise"], None, "[Test]")
     # timesteps 1000, 750, 500, 250 under shift 5: sigma = 5t / (1 + 4t)
     assert sigmas.tolist() == pytest.approx([1.0, 0.9375, 2.5 / 3, 0.625, 0.0], abs=1e-6)
     # split 2: the high expert samples while sigma >= 0.9 (Wan 2.2 I2V's boundary)
     assert float(sigmas[values["split_step"] - 1]) >= 0.9 > float(sigmas[values["split_step"]])
 
 
-def run_sampler(stamp=None, **overrides):
-    node = wan.BCVWanLongVideoSampler()
+def clock():
+    return wan.make_clock(16.0, 1, 16.0)
+
+
+def run_i2v(stamp=None, **overrides):
+    node = wan.BCVWanI2VLongVideoSampler()
     kwargs = dict(high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]], vae=PixelVAE(),
-                  width=WIDTH, height=HEIGHT, frames_per_chunk=17, chunks=2, total_frames=0, motion_latents=1, shift=5.0,
-                  sampler_name="euler", scheduler="simple", steps=4, split_step=2, cfg=1.0, seed=3, seed_mode="increment",
+                  clock=clock(), width=WIDTH, height=HEIGHT, duration=29 / 16, conditioning="svi_pro", frames_per_chunk=17,
+                  motion_latents=1, continue_motion_max_frames=5, shift=5.0, sampler_name="euler", scheduler="simple",
+                  steps=4, denoise=1.0, split_step=2, cfg=1.0, seed=3, seed_mode="increment", last_chunk="fit",
                   start_image=torch.rand(1, HEIGHT, WIDTH, 3))
     kwargs.update(overrides)
     if stamp is not None:
@@ -67,35 +98,67 @@ def run_sampler(stamp=None, **overrides):
     return node.generate(**kwargs)
 
 
+def run_t2v(stamp=None, **overrides):
+    node = wan.BCVWanT2VSampler()
+    kwargs = dict(high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]], vae=PixelVAE(),
+                  clock=clock(), width=WIDTH, height=HEIGHT, duration=1.0, shift=5.0, sampler_name="euler",
+                  scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, seed=3)
+    kwargs.update(overrides)
+    if stamp is not None:
+        kwargs.update(prompt_graph={"9": {"inputs": {wan.STAMP: stamp}}}, unique_id="9")
+    return node.generate(**kwargs)
+
+
+@pytest.mark.parametrize("conditioning, decodes", [("svi_pro", 1), ("standard", 2)])
 @pytest.mark.parametrize("stamp, decoded", [(None, True), ("images", True), ("", False)])
-def test_the_sampler_decodes_only_for_a_linked_images(core, stamp, decoded):
-    images, latent = run_sampler(stamp)
+def test_the_i2v_sampler_keeps_images_only_when_linked(core, conditioning, decodes, stamp, decoded):
+    images, latent = run_i2v(stamp, conditioning=conditioning)
     assert latent["samples"].shape == (1, 16, 5 + 3, 3, 4)
-    assert len(core.of("VAEDecode")) == int(decoded)
+    # svi_pro decodes once at the end; standard decodes every chunk to chain them, the last only for images
+    assert len(core.of("VAEDecode")) == (decodes if decoded else decodes - 1)
     assert images.shape == ((17 + 12) if decoded else 0, HEIGHT, WIDTH, 3)
 
 
-def test_the_sampler_hands_its_widgets_on(core):
-    run_sampler(total_frames=20, seed_mode="fixed", split_step=1, shift=3.0)
+@pytest.mark.parametrize("stamp, decoded", [(None, True), ("images", True), ("", False)])
+def test_the_t2v_sampler_decodes_only_for_a_linked_images(core, stamp, decoded):
+    images, latent = run_t2v(stamp)
+    assert latent["samples"].shape == (1, 16, 5, 3, 4)
+    assert len(core.of("VAEDecode")) == int(decoded)
+    assert images.shape == (16 if decoded else 0, HEIGHT, WIDTH, 3)
+
+
+def test_the_samplers_hand_their_widgets_on(core):
+    run_i2v(duration=20 / 16, seed_mode="fixed", split_step=1, shift=3.0, denoise=0.5)
     calls = core.of("SamplerCustom")
     assert len(calls) == 4 and {call["noise_seed"] for call in calls} == {3}
     assert {call["model"][2] for call in calls} == {3.0}
     assert [len(call["sigmas"]) for call in calls[:2]] == [2, 4]
+    assert core.of("BasicScheduler")[0]["denoise"] == 0.5
+    latent = {"samples": torch.zeros(1, 16, 5, 3, 4)}
+    _, out = run_i2v(start_image=None, continue_from=latent, duration=21 / 16, conditioning="standard")
+    assert torch.equal(out["samples"][:, :, :5], latent["samples"]) and out["samples"].shape[2] == 6
+    _, t2v = run_t2v(seed=9, split_step=0, sigmas_override=torch.tensor([1.0, 0.5, 0.0]))
+    (low,) = core.of("SamplerCustom")[-1:]
+    assert low["model"][1] == "low" and low["noise_seed"] == 9 and low["sigmas"].tolist() == [1.0, 0.5, 0.0]
 
 
-def test_the_conditioning_nodes_hand_their_widgets_on():
-    vae = PixelVAE()
-    start, end = torch.rand(2, HEIGHT, WIDTH, 3), torch.rand(1, HEIGHT, WIDTH, 3)
-    out = wan.BCVWanImageToVideo().condition([["p", {}]], [["n", {}]], vae, WIDTH, HEIGHT, 9, 2, start_images=start,
-                                             end_images=end, clip_vision_output="cv")
-    expected = wan.image_to_video([["p", {}]], [["n", {}]], PixelVAE(), WIDTH, HEIGHT, 9, 2, start, end, None, "cv")
-    assert torch.equal(out[0][0][1]["concat_mask"], expected[0][0][1]["concat_mask"])
-    assert out[2]["samples"].shape == (2, 16, 3, 3, 4) and out[0][0][1]["clip_vision_output"] == "cv"
-    anchor, previous = torch.randn(1, 16, 1, 3, 4), torch.randn(1, 16, 5, 3, 4)
-    svi = wan.BCVWanSVIProConditioning().condition([["p", {}]], [["n", {}]], {"samples": anchor}, 17, 2,
-                                                  prev_samples={"samples": previous})
-    concat = svi[0][0][1]["concat_latent_image"]
-    assert torch.equal(concat[:, :, :1], anchor) and torch.equal(concat[:, :, 1:3], previous[:, :, -2:])
+REMOVED = {"BCVWanImageToVideo": "Wan Image To Video", "BCVWanSVIProConditioning": "Wan SVI Pro Conditioning",
+           "BCVWanLongVideoSampler": "Wan Long Video Sampler", "BCVStandInApply": "Stand-In Apply"}
+
+
+def test_the_removed_nodes_are_gone_from_the_registration_and_the_docs():
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    assert not set(REMOVED) & set(wan.NODE_CLASS_MAPPINGS)
+    assert not set(REMOVED.values()) & set(wan.NODE_DISPLAY_NAME_MAPPINGS.values())
+    for path in [root / "README.md", root / "CLAUDE.md", *sorted((root / "docs").glob("*.md"))]:
+        text = path.read_text()
+        assert not [key for key in REMOVED if key in text], path.name
+    for name in ("README.md", "CLAUDE.md", "docs/wan.md", "docs/stand-in.md", "docs/models.md", "docs/unused-outputs.md",
+                 "docs/video-nodes.md", "docs/development.md"):
+        text = " ".join((root / name).read_text().split())  # a name wrapped over two lines too
+        assert not [title for title in REMOVED.values() if title in text], name
 
 
 # --- frame retiming ------------------------------------------------------------------------------------------------

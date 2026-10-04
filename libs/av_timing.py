@@ -240,15 +240,13 @@ def resample_source(index, fps_in, fps_out):
 
 # --- the long-video and audio stems' lengths -------------------------------------------------------------
 
-def svi_new_frames(length, motion_latents=1):
-    """The frames an SVI 2.0 Pro chunk of `length` frames adds after the first chunk: its first
-    1 + 4k frames decode the anchor latent and the k motion latents of the previous chunk and are
-    dropped (the official inference_svi_2.0_pro.py num_overlap_frame = 5 for k = 1: 81 -> 76)."""
-    overlap = 1 + 4 * motion_latents
-    if motion_latents < 1 or (length - 1) % 4 or length <= overlap:
-        raise ValueError(f"length must be 4k+1 frames above the {overlap} frames of the anchor and "
-                         f"{motion_latents} motion latents, got {length!r}.")
-    return length - overlap
+def svi_overlap(motion_latents=1):
+    """The frames of an SVI 2.0 Pro chunk after the first that add nothing: its first 1 + 4k frames
+    decode the anchor latent and the k motion latents of the previous chunk and are dropped (the
+    official inference_svi_2.0_pro.py num_overlap_frame = 5 for k = 1: an 81-frame chunk adds 76)."""
+    if isinstance(motion_latents, bool) or not isinstance(motion_latents, int) or motion_latents < 1:
+        raise ValueError(f"motion_latents must be a whole number of at least 1, got {motion_latents!r}.")
+    return 1 + 4 * motion_latents
 
 
 def resampled_length(count, rate_in, rate_out):

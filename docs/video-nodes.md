@@ -328,7 +328,6 @@ the reference's by the symmetric linear map that moves the colours least (Pitie 
 channel, as the samplers' colour anchor. The transfer's scales are kept between 0.5 and 2, so a
 flat segment cannot blow up. The segments are the chunks of an AV plan when one is connected
 (Wan S2V Long Video Sampler's `plan`; match before Frame Interpolate or Frame Resample, on the
-frames the plan counts), else a first
-segment of `first_segment_frames` and segments of `segment_frames` after it: for Wan Long Video
-Sampler, `frames_per_chunk` and `frames_per_chunk` - 1 - 4 x `motion_latents` (the defaults, 81
-and 76).
+frames the plan counts), else a first segment of `first_segment_frames` and segments of
+`segment_frames` after it: for the Wan I2V Long Video Sampler on svi_pro from a start image,
+`frames_per_chunk` and `frames_per_chunk` - 1 - 4 x `motion_latents` (the defaults, 81 and 76).

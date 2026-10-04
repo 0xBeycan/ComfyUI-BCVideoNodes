@@ -1,5 +1,5 @@
 """Stand-In's two flows: the reference face image Stand-In Preprocess makes from a photo and its
-background mask, and the model Stand-In Apply patches with it (models/stand_in/).
+background mask, and the two T2V experts the Wan T2V Sampler patches with it (models/stand_in/).
 
 The reference follows the official preprocessor (WeChatCV/Stand-In preprocessor/
 image_input_preprocessor.py, the paper's Sec. 3.4): the largest face, a square of 1.5 times the
@@ -91,12 +91,21 @@ def reference_face(images, mask, detector, pose_model, crop_scale=CROP_SCALE, si
     return torch.from_numpy(out)
 
 
-def stand_in(model, vae, reference, weights_path, strength):
-    """Stand-In Apply: a clone of `model` (a Wan T2V expert) with Stand-In, the reference image
-    [1, H, W, 3] encoded by `vae` as one frame, the expert's weights read from `weights_path`."""
+def patched_experts(high_model, low_model, vae, stand_in):
+    """(high, low): clones of the two Wan 2.2 T2V A14B experts running Stand-In (models/stand_in/) with
+    the reference image of `stand_in` (BCV_STAND_IN: one image, encoded by `vae` as one frame) and its
+    strength, each expert with its own official weights (weights.HIGH, weights.LOW), downloaded into
+    models/stand_in on first use."""
+    from ..models.common.download import model_path
     from ..models.stand_in import patch, weights
 
+    reference = stand_in["reference"]
     if reference.shape[0] != 1:
         raise ValueError(f"Stand-In takes one reference image; {reference.shape[0]} are connected")
-    latent = model.get_model_object("latent_format").process_in(vae.encode(reference[:, :, :, :3]))
-    return patch.apply(model, latent, weights.load(weights_path), strength)
+    encoded = vae.encode(reference[:, :, :, :3])
+    patched = []
+    for model, filename in ((high_model, weights.HIGH), (low_model, weights.LOW)):
+        latent = model.get_model_object("latent_format").process_in(encoded)
+        blocks = weights.load(model_path(weights.FOLDER, filename, weights.REPO))
+        patched.append(patch.apply(model, latent, blocks, stand_in["strength"]))
+    return tuple(patched)

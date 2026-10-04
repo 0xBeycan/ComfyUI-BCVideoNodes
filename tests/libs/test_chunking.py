@@ -176,3 +176,12 @@ def test_min29_plan_covers_total(total, chunk, overlap):
     assert all(length == snap_down(chunk) for length in plan[:-1])
     assert plan[-1] >= min(29, snap_down(chunk))
     assert produced_frames(plan, overlap) >= total
+
+
+@pytest.mark.parametrize("policy, plan", [("fit", [81, 81, 13]), ("full", [81, 81, 81]), ("min29", [81, 81, 29])])
+def test_a_continued_clip_plans_chained_chunks_only(policy, plan):
+    # 81 frames already made, 240 wanted: every chunk adds length - 5 (76, 76, then 8 of 13)
+    chunk_length, _ = LAST_CHUNK[policy]
+    assert plan_chunks(240, 81, 5, chunk_length, produced=81) == plan
+    assert plan_chunks(240, 81, 5, chunk_length, produced=81) == plan_chunks(240, 81, 5, chunk_length)[1:]
+    assert plan_chunks(81, 81, 5, chunk_length, produced=81) == []

@@ -10,7 +10,8 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, run, stand_in, state_dict, tiny_wan  # noqa: E402
+from stand_in_fakes import (DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, run, same_blocks, stand_in,  # noqa: E402
+                            state_dict, tiny_wan)
 
 HEAD_DIM = DIM // HEADS
 
@@ -257,10 +258,6 @@ def test_weights_for_another_trunk_are_refused():
 
 # --- the weights ----------------------------------------------------------------------------------
 
-def same_blocks(a, b):
-    return len(a) == len(b) and all(torch.equal(x[p][j], y[p][j]) for x, y in zip(a, b) for p in "qkv" for j in (0, 1))
-
-
 @pytest.mark.parametrize("prefix", ["diffusion_model.", ""])
 def test_both_layouts_parse_to_the_same_blocks(prefix):
     blocks = lora_blocks()
@@ -296,6 +293,6 @@ class Payload:
 
 def test_a_checkpoint_with_code_is_refused_without_running_it(tmp_path):
     torch.save({"state_dict": state_dict(lora_blocks()), "extra": Payload()}, str(tmp_path / "code.ckpt"))
-    with pytest.raises(ValueError, match="weights-only.*safetensors") as error:
+    with pytest.raises(ValueError, match="weights-only.*tensors only") as error:
         stand_in.load(str(tmp_path / "code.ckpt"))
     assert isinstance(error.value.__cause__, pickle.UnpicklingError)

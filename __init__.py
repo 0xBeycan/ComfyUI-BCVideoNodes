@@ -10,13 +10,13 @@ from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenc
 from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
-from .nodes.wan import BCVWanImageToVideo, BCVWanLongVideoSampler, BCVWanSVIProConditioning
+from .nodes.wan import BCVWanI2VLongVideoSampler, BCVWanT2VSampler
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.color import BCVSegmentColorMatch
 from .nodes.tts import (BCVBreezyVoiceVoice, BCVChatterboxVoice, BCVQwen3TTSVoice, BCVScriptParse, BCVSpeechRouter,
                         BCVVoxCPM2Voice)
 from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader
-from .nodes.stand_in import BCVStandInApply, BCVStandInPreprocess
+from .nodes.stand_in import BCVStandInPreprocess
 from .nodes.prompt_relay import BCVPromptRelay
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateSpeech)
@@ -53,9 +53,8 @@ NODE_CLASS_MAPPINGS = {
     "BCVAudioMix": BCVAudioMix,
     "BCVSpeechSegments": BCVSpeechSegments,
     "BCVSpeechQA": BCVSpeechQA,
-    "BCVWanImageToVideo": BCVWanImageToVideo,
-    "BCVWanSVIProConditioning": BCVWanSVIProConditioning,
-    "BCVWanLongVideoSampler": BCVWanLongVideoSampler,
+    "BCVWanT2VSampler": BCVWanT2VSampler,
+    "BCVWanI2VLongVideoSampler": BCVWanI2VLongVideoSampler,
     "BCVFrameInterpolate": BCVFrameInterpolate,
     "BCVFrameResample": BCVFrameResample,
     "BCVSegmentColorMatch": BCVSegmentColorMatch,
@@ -69,7 +68,6 @@ NODE_CLASS_MAPPINGS = {
     "BCVWanS2VLongVideoSampler": BCVWanS2VLongVideoSampler,
     "BCVBerniniConfig": BCVBerniniConfig,
     "BCVStandInPreprocess": BCVStandInPreprocess,
-    "BCVStandInApply": BCVStandInApply,
     "BCVPromptRelay": BCVPromptRelay,
     "BCVRVCLoader": BCVRVCLoader,
     "BCVRVCConvert": BCVRVCConvert,
@@ -113,9 +111,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVAudioMix": "Audio Mix",
     "BCVSpeechSegments": "Speech Segments",
     "BCVSpeechQA": "Speech QA",
-    "BCVWanImageToVideo": "Wan Image To Video",
-    "BCVWanSVIProConditioning": "Wan SVI Pro Conditioning",
-    "BCVWanLongVideoSampler": "Wan Long Video Sampler",
+    "BCVWanT2VSampler": "Wan T2V Sampler",
+    "BCVWanI2VLongVideoSampler": "Wan I2V Long Video Sampler",
     "BCVFrameInterpolate": "Frame Interpolate",
     "BCVFrameResample": "Frame Resample",
     "BCVSegmentColorMatch": "Segment Color Match",
@@ -129,7 +126,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVWanS2VLongVideoSampler": "Wan S2V Long Video Sampler",
     "BCVBerniniConfig": "Bernini Config",
     "BCVStandInPreprocess": "Stand-In Preprocess",
-    "BCVStandInApply": "Stand-In Apply",
     "BCVPromptRelay": "Prompt Relay",
     "BCVRVCLoader": "RVC Loader",
     "BCVRVCConvert": "RVC Convert",

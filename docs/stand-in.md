@@ -4,24 +4,26 @@ Stand-In (WeChatCV, arXiv 2508.07901, Apache-2.0) keeps one person's identity
 across a Wan 2.2 T2V generation from a single reference face image, with no
 face embedding: the reference runs through the model beside the video and the
 video attends to it. Its weights exist for the T2V A14B experts only; there are
-no I2V weights, so Stand-In Apply refuses an I2V model.
+no I2V weights, so an I2V model is refused.
 
 Wiring: Load Image -> BCNodes' BiRefNet background removal (`mask`) ->
-**Stand-In Preprocess** -> **Stand-In Apply** on the high-noise expert (its
-`HIGH` weights) and again on the low-noise expert (its `LOW` weights, the same
-reference) -> the two-expert sampling as usual.
+**Stand-In Preprocess** -> `stand_in` of the [Wan T2V Sampler](wan.md#wan-t2v-sampler),
+which then runs Stand-In on both experts, each with its own weights.
 
 Status: written and tested against the official code on a toy model; not yet
 run with the real weights.
 
 ## Stand-In Preprocess
 
-The reference image, made as the official preprocessor makes it.
+The reference image, made as the official preprocessor makes it, and the
+strength Stand-In runs with.
 
-- in: `image` (the photo; a batch gives one reference per photo), `mask` (1 on
-  the person, 0 on the background)
-- widgets: `crop_scale` 1.5, `size` 512
-- out: `reference` (IMAGE, `size` x `size`)
+- in: `image` (the photo; a batch gives one reference per photo, and the
+  sampler takes one), `mask` (1 on the person, 0 on the background)
+- widgets: `crop_scale` 1.5, `size` 512, `strength` 1.0 (multiplies Stand-In's
+  LoRA on the reference tokens; 1.0 is the official setting)
+- out: `stand_in` (BCV_STAND_IN: the reference and the strength, for the Wan
+  T2V Sampler), `reference` (IMAGE, `size` x `size`, for a preview)
 
 The background (mask 0) is painted white; a soft mask blends over white. Hair,
 neck and clothes stay, the official preprocessor's and the paper's policy (its
@@ -35,21 +37,17 @@ face fills the photo, which is then padded whole; a photo without a person is
 used whole, padded, with a warning. The detection models are downloaded on
 first use ([Models](models.md)).
 
-## Stand-In Apply
+## Stand-In in the Wan T2V Sampler
 
-- in: `model` (one Wan 2.2 T2V A14B expert), `vae` (the Wan 2.1 VAE),
-  `reference` (one image, from Stand-In Preprocess)
-- widgets: `weights` (from `models/loras`: that expert's Stand-In file),
-  `strength` 1.0 (multiplies Stand-In's LoRA; 1.0 is the official setting)
-- out: `model`
-
-What runs, per block, as in the official code: the reference, encoded as one
-latent frame and patchified by the model's own patch embedding, gets the
-timestep-0 modulation, Stand-In's rank-128 LoRA on its q, k and v, attention to
-the reference keys only, and the FFN, and never the text. The video's queries
-attend to the video keys and the reference keys. RoPE: the reference sits one
-frame before the video's first and at a spatial block right after the video
-grid (the official positions; Kijai's `freq_offset` 0).
+With `stand_in` connected, the sampler patches both experts (clones; the
+models connected stay as they are), the reference encoded once by the VAE as
+one latent frame. What runs, per block, as in the official code: the
+reference, patchified by the model's own patch embedding, gets the timestep-0
+modulation, Stand-In's rank-128 LoRA on its q, k and v (times `strength`),
+attention to the reference keys only, and the FFN, and never the text. The
+video's queries attend to the video keys and the reference keys. RoPE: the
+reference sits one frame before the video's first and at a spatial block right
+after the video grid (the official positions; Kijai's `freq_offset` 0).
 
 The reference's keys and values depend on neither the video, the text nor the
 timestep, so they are computed once per sampling run, when the model is first
@@ -59,15 +57,14 @@ computes its own. They hold about 0.84 GB of VRAM per expert during its run at
 512 px (40 blocks x keys and values of 1024 tokens x 5120, bf16); the reference
 adds 1024 tokens to every self-attention.
 
-Weights: Kijai's fp16 safetensors (`Stand-In_wan2.2_T2V_A14B_HIGH_fp16`,
-`..._LOW_fp16`, from `Kijai/WanVideo_comfy`, `LoRAs/Stand-In/`) or the official
-`.ckpt` files (`BowenXue/Stand-In`), which are read with torch's weights-only
-reader: a checkpoint it refuses (one that would run code) is refused with an
-error, and the safetensors conversion is the file to use. To convert such a
-checkpoint yourself once, from a source you trust (this load runs the
-checkpoint's pickle code):
+Weights: the official `Stand-In_wan2.2_T2V_A14B_high.ckpt` (the high-noise
+expert) and `..._low.ckpt` (the low-noise one) of `BowenXue/Stand-In` (fp32,
+629 MB each), downloaded into `ComfyUI/models/stand_in/` the first time a
+sampler runs Stand-In (a file already there, or in a `stand_in` path of
+ComfyUI's extra model paths, is used as it is). No core loader loads them:
+Stand-In is a patch of the model, not a ComfyUI LoRA. They are read with
+torch's weights-only reader; a checkpoint it refuses (one that would run code)
+is refused with an error. To turn such a checkpoint into one of tensors only,
+once, from a source you trust (this load runs the checkpoint's pickle code):
 
-    python -c "import torch, safetensors.torch as st; sd = torch.load('in.ckpt', weights_only=False); sd = sd.get('state_dict', sd); st.save_file({k: v.contiguous() for k, v in sd.items()}, 'out.safetensors')"
-
-The node takes the files from `models/loras/`; it does not download them. Stand-In is a patch of
-the model, not a ComfyUI LoRA: do not load these files with a LoRA loader.
+    python -c "import torch; sd = torch.load('in.ckpt', weights_only=False); sd = sd.get('state_dict', sd); torch.save({k: v.contiguous() for k, v in sd.items()}, 'out.ckpt')"

@@ -105,18 +105,18 @@ LAST_CHUNK = {
 }
 
 
-def plan_chunks(total_frames, frames_per_chunk, overlap, chunk_length=next_chunk_length):
+def plan_chunks(total_frames, frames_per_chunk, overlap, chunk_length=next_chunk_length, produced=0):
     """Chunk lengths that cover total_frames, as the loop would run them with the length policy
-    `chunk_length` (next_chunk_length, full_chunk_length or min_last_chunk_length)."""
+    `chunk_length` (next_chunk_length, full_chunk_length or min_last_chunk_length). `produced`: the
+    frames already made (a clip being continued), so every planned chunk is a chained one."""
     total_frames = int(total_frames)
     if total_frames < 1:
         raise ValueError("total_frames must be at least 1.")
     plan = []
-    produced = 0
     while produced < total_frames:
         length = chunk_length(produced, total_frames, frames_per_chunk, overlap)
         plan.append(length)
-        produced += length if len(plan) == 1 else length - overlap
+        produced += length if produced == 0 else length - overlap
     return plan
 
 

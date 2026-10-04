@@ -1,18 +1,19 @@
 """The audio-video contract the AV nodes pass between them: the clock (BCV_CLOCK), the parsed script
 (BCV_SCRIPT), the timed speech (BCV_SPEECH), the chunk plan of an audio-driven generation
-(BCV_AV_PLAN) and Bernini's inputs (BCV_BERNINI). Plain dicts at runtime; the TypedDicts are their
-annotations and fix their keys. Standard library only: node modules read the type names at import.
-libs/av_timing.py builds the clock and the plan."""
+(BCV_AV_PLAN), Bernini's inputs (BCV_BERNINI) and Stand-In's identity (BCV_STAND_IN). Plain dicts at
+runtime; the TypedDicts are their annotations and fix their keys. Standard library only: node
+modules read the type names at import. libs/av_timing.py builds the clock and the plan."""
 from typing import Dict, List, Optional, TypedDict
 
 from .video_info import Audio
 
-# ComfyUI's type names of the four values, as the nodes declare them
+# ComfyUI's type names of the values, as the nodes declare them
 CLOCK_TYPE = "BCV_CLOCK"
 SCRIPT_TYPE = "BCV_SCRIPT"
 SPEECH_TYPE = "BCV_SPEECH"
 AV_PLAN_TYPE = "BCV_AV_PLAN"
 BERNINI_TYPE = "BCV_BERNINI"
+STAND_IN_TYPE = "BCV_STAND_IN"
 
 
 class Clock(TypedDict):
@@ -101,3 +102,11 @@ class Bernini(TypedDict):
     reference_video: Optional[object]
     reference_images: Dict[str, object]
     ref_max_size: int
+
+
+class StandIn(TypedDict):
+    """Stand-In's identity, from Stand-In Preprocess to the Wan T2V Sampler: the reference face image,
+    an IMAGE [B, size, size, 3] (one per photo; the sampler takes one), and the strength of Stand-In's
+    LoRA on the reference tokens."""
+    reference: object
+    strength: float
