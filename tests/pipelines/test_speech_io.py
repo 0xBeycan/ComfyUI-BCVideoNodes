@@ -6,6 +6,9 @@ view's payload; Save Speech's folder. ComfyUI's folders are pointed at tmp_path.
 """
 import json
 import logging
+import os
+import re
+import shutil
 import time
 
 import pytest
@@ -133,14 +136,20 @@ def test_the_view_payload(folders):
     first = speech_io.speech_view_payload(original, "bcv.test")
     second = speech_io.speech_view_payload(original, "bcv.test")
     assert list(first) == ["audio", "duration", "sample_rate", "lines"]
-    assert first["audio"] == {"filename": "bcv.test_00001.flac", "subfolder": "", "type": "temp"}
-    assert second["audio"]["filename"] == "bcv.test_00002.flac"
+    assert re.fullmatch(r"bcv\.test\.[0-9a-f]{8}\.flac", first["audio"]["filename"])
+    assert first["audio"] == {"filename": first["audio"]["filename"], "subfolder": "", "type": "temp"}
     assert first["duration"] == SAMPLES / RATE == 2.0 and first["sample_rate"] == RATE
     assert first["lines"] == original["lines"] and all(list(line) == list(speech_io.LINE_KEYS) for line in first["lines"])
     json.dumps(first)  # what ComfyUI sends to the frontend
     # the temp file is a speech file: the view plays it, and it loads back
-    loaded = speech_io.read_speech(str(temp / "bcv.test_00001.flac"))
+    loaded = speech_io.read_speech(str(temp / first["audio"]["filename"]))
     assert torch.equal(loaded["audio"]["waveform"], original["audio"]["waveform"])
+    # ComfyUI empties temp/ when it starts: a run after a restart still gets a name (so a URL) of its own, never
+    # an earlier run's, whose file the frontend's speech view would keep showing
+    shutil.rmtree(temp)
+    third = speech_io.speech_view_payload(original, "bcv.test")
+    names = [payload["audio"]["filename"] for payload in (first, second, third)]
+    assert len(set(names)) == 3 and os.listdir(temp) == [names[2]]
 
 
 def test_save_speech_writes_into_output_speech(folders):

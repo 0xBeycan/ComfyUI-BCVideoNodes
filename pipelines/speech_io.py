@@ -17,6 +17,7 @@ from ..libs import log
 from ..libs.audio import audio_seconds, check_clip
 from ..libs.av_timing import line_spans
 from ..libs.av_types import SpeechLine
+from ..libs.server import temp_file
 
 TAG = "bcv_speech"  # the FLAC tag (a Vorbis comment) that holds the lines
 VERSION = 1
@@ -115,32 +116,24 @@ def read_speech(path):
     return {"audio": audio, "lines": lines}
 
 
-def _write(speech, root, prefix, metadata=None):
-    """(file name, subfolder): `speech` written as <prefix>_<counter>.flac under `root` (ComfyUI's
-    file name rules: subfolders in the prefix, the next free counter, the time tokens %year% to %second%)."""
-    import folder_paths
-
-    folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(prefix, root)
-    filename = f"{name}_{counter:05}.{EXTENSION}"
-    write_speech(speech, os.path.join(folder, filename), metadata)
-    return filename, subfolder
-
-
 def speech_view_payload(speech, prefix):
-    """The speech view's payload of `speech`, written as a speech file into ComfyUI's temp folder
-    (<prefix>_<counter>.flac): Speech Preview's, and the Prompt Timeline's with a speech connected."""
-    import folder_paths
-
-    filename, subfolder = _write(speech, folder_paths.get_temp_directory(), prefix)
-    return view_payload(speech, filename, subfolder, "temp")
+    """The speech view's payload of `speech`, written as a speech file into ComfyUI's temp folder under a
+    name of its own (libs/server.temp_file: <prefix>.<8 hex digits>.flac): Speech Preview's, and the Prompt
+    Timeline's with a speech connected."""
+    path, filename = temp_file(prefix, EXTENSION)
+    write_speech(speech, path)
+    return view_payload(speech, filename, "", "temp")
 
 
 def save_speech(speech, filename_prefix, metadata=None):
-    """Save Speech: `speech` written as output/speech/<filename_prefix>_<counter>.flac (`metadata`, the
-    workflow, as more tags); the speech view's payload of the saved file."""
+    """Save Speech: `speech` written as output/speech/<filename_prefix>_<counter>.flac (ComfyUI's file name
+    rules: subfolders in the prefix, the next free counter, the time tokens %year% to %second%; `metadata`,
+    the workflow, as more tags); the speech view's payload of the saved file."""
     import folder_paths
 
     root = os.path.join(folder_paths.get_output_directory(), SPEECH_FOLDER)
-    filename, subfolder = _write(speech, root, filename_prefix, metadata)
+    folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(filename_prefix, root)
+    filename = f"{name}_{counter:05}.{EXTENSION}"
+    write_speech(speech, os.path.join(folder, filename), metadata)
     return view_payload(speech, filename, os.path.join(SPEECH_FOLDER, subfolder) if subfolder else SPEECH_FOLDER,
                         "output")

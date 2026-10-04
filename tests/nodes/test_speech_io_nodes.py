@@ -112,8 +112,8 @@ def test_speech_preview_writes_a_temp_speech_file(folders):
     original = speech()
     out = speech_io.BCVSpeechPreview().preview(original)
     payload = out["ui"][speech_io.UI_KEY][0]
-    assert list(out) == ["ui"] and payload["audio"] == {"filename": f"{speech_io.PREVIEW_PREFIX}_00001.flac",
-                                                        "subfolder": "", "type": "temp"}
+    assert list(out) == ["ui"] and payload["audio"]["filename"].startswith(f"{speech_io.PREVIEW_PREFIX}.")
+    assert payload["audio"]["subfolder"] == "" and payload["audio"]["type"] == "temp"
     assert payload["lines"] == original["lines"]
     assert speech_io.read_speech(str(folders["temp"] / payload["audio"]["filename"]))["lines"] == original["lines"]
     assert not os.listdir(folders["output"])
