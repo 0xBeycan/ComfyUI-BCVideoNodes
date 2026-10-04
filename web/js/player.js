@@ -28,6 +28,11 @@ import { api } from "../../../scripts/api.js";
 export const TOP_H = 22;
 export const BAR_H = 22;
 const KNOB_R = 5;
+// A seek in a file without a picture (a speech FLAC) stops this many seconds short of its end:
+// Chromium never lands a seek into a FLAC file's last frame once it has read up to the end before
+// (the <video> stays seeking at HAVE_METADATA for good, and every later seek waits behind it), and
+// FFmpeg's FLAC frames last at most about 105 ms.
+const AUDIO_END_GAP = 0.11;
 const TAG_FONT = "bold 12px sans-serif";
 
 export function viewUrl(info) {
@@ -481,7 +486,7 @@ export class Player {
 	seek(t) {
 		const v = this.clip();
 		if (!v) return;
-		t = Math.max(0, t);
+		t = Math.max(0, v.videoWidth ? t : Math.min(t, v.duration - AUDIO_END_GAP));
 		if (v.seeking) this.target = t;
 		else if (t !== v.currentTime) {
 			this.held = !this.step && v.readyState >= 2;
