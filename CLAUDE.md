@@ -565,7 +565,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
 - The speech file (`pipelines/speech_io.py`): Save Speech writes one FLAC,
   `output/speech/<prefix>_<counter>.flac`, the audio at 24 bits (round(x * 2^23), clipped at full
   scale with a warning) with its sample count and rate, the lines as JSON in the tag `bcv_speech`
-  (`{"version": 1, "lines": [...]}`, the SpeechLine keys); Load Speech reads it back (the tag's name
+  (`{"version": 1, "lines": [...]}`, the SpeechLine keys), and a SEEKTABLE, a point per second (FFmpeg's
+  muxer writes none, and Chromium then fails some seeks in it); Load Speech reads it back (the tag's name
   in any case), so every line falls on the same samples; a file without the tag raises "no speech
   lines in this file: load it with Load Audio and run Speech Segments". The speech view's ui
   payload, `bcv_speech` (`UI_KEY` in `nodes/speech_io.py`): a list of one entry {audio {filename,

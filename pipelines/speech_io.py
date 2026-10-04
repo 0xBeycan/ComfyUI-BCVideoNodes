@@ -9,9 +9,16 @@ is the speech on the 24-bit grid (at most 2^-24 from each sample, far below 16-b
 +1.0 becomes the largest 24-bit value, 1 - 2^-23), with its sample count and rate; a file read back and written again is the same, sample for sample. A
 sample beyond full scale is clipped to it, with a warning. The lines' start_s and end_s are written as
 they are (JSON keeps a float exactly), so they fall on the same samples of the audio read back.
+
+The file carries a SEEKTABLE, which FFmpeg's FLAC muxer does not write: without one a browser seeks by
+a binary search over the frames, and Chromium's demuxer fails it at some positions (in a silent tail of
+small frames), after which the player cannot play the file. The table is added to the written file
+(_add_seektable), one point per SEEK_SECONDS of audio; the audio frames stay the encoder's, byte for byte.
 """
+import bisect
 import json
 import os
+import struct
 
 from ..libs import log
 from ..libs.audio import audio_seconds, check_clip
@@ -26,6 +33,8 @@ EXTENSION = "flac"
 BITS = 24  # FLAC's sample size here: PyAV's encoder writes 32-bit samples as their top 24 bits
 LINE_KEYS = tuple(SpeechLine.__annotations__)
 NO_LINES = "no speech lines in this file: load it with Load Audio and run Speech Segments"
+SEEK_SECONDS = 1  # a seek point per second of audio (metaflac's --add-seekpoint default is one per 10 s)
+_PADDING, _SEEKTABLE = 1, 3  # FLAC metadata block types
 
 
 def _lines(lines):
@@ -77,13 +86,56 @@ def write_speech(speech, path, metadata=None):
                                                format="s32", layout=layout)
             frame.sample_rate = rate
             frame.pts = 0
-            container.mux(stream.encode(frame))
-            container.mux(stream.encode(None))
+            frames = []  # (first sample, bytes) of each FLAC frame, which the muxer writes back to back
+            for packets in (stream.encode(frame), stream.encode(None)):
+                # read before muxing, which takes the packet's data; the last packet is empty (the final
+                # STREAMINFO rides on it)
+                frames += [(packet.pts, packet.size) for packet in packets if packet.size]
+                container.mux(packets)
+        _add_seektable(path, frames, wave.shape[-1], rate)
     except BaseException:
         # a half-written file would take the next counter value and not load
         if os.path.exists(path):
             os.remove(path)
         raise
+
+
+def _add_seektable(path, frames, samples, rate):
+    """Puts a SEEKTABLE block into the FLAC file at `path` that FFmpeg wrote, whose `frames` (first sample,
+    bytes) the encoder returned in file order and whose audio holds `samples` samples at `rate`. A point
+    per SEEK_SECONDS: the frame that holds that second's first sample (its first sample, its offset from
+    the first frame's header, its sample count), as libFLAC fills metaflac's --add-seekpoint. The block
+    goes before PADDING and takes its room out of it (PADDING dropped when too small); the frames stay as
+    they are. Raises when the frames are not where the encoder's packets put them."""
+    with open(path, "rb") as file:
+        data = file.read()
+    blocks, at = [], 4  # (type, body) of each metadata block after the "fLaC" marker
+    while True:
+        head, size = data[at], int.from_bytes(data[at + 1:at + 4], "big")
+        blocks.append((head & 0x7F, data[at + 4:at + 4 + size]))
+        at += 4 + size
+        if head & 0x80:  # the last metadata block
+            break
+    audio, offsets, offset = data[at:], [], 0
+    for _, size in frames:
+        offsets.append(offset)
+        offset += size
+    # a frame header starts with the sync code 0xFFF8 (fixed block size) or 0xFFF9 (variable)
+    if offset != len(audio) or any(audio[o:o + 2] not in (b"\xff\xf8", b"\xff\xf9") for o in offsets):
+        raise RuntimeError(f"{os.path.basename(path)}: the FLAC frames are not where the encoder's packets put them "
+                           f"(has PyAV's FLAC muxer changed?), so its seek table cannot be written.")
+    starts = [first for first, _ in frames]
+    ends = starts[1:] + [samples]
+    points = sorted({bisect.bisect_right(starts, t) - 1 for t in range(0, samples, SEEK_SECONDS * rate)})
+    table = b"".join(struct.pack(">QQH", starts[i], offsets[i], ends[i] - starts[i]) for i in points)
+    padding = next((i for i, (kind, _) in enumerate(blocks) if kind == _PADDING), len(blocks))
+    room = len(blocks[padding][1]) - 4 - len(table) if padding < len(blocks) else -1
+    blocks[padding:padding + 1] = [(_SEEKTABLE, table)] + ([(_PADDING, bytes(room))] if room >= 0 else [])
+    with open(path, "wb") as file:
+        file.write(b"fLaC")
+        for i, (kind, body) in enumerate(blocks):
+            file.write(bytes([kind | (0x80 if i == len(blocks) - 1 else 0)]) + len(body).to_bytes(3, "big") + body)
+        file.write(audio)
 
 
 def read_speech(path):

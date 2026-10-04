@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import shutil
+import struct
 import time
 
 import pytest
@@ -33,6 +34,45 @@ def folders(tmp_path, monkeypatch):
 def spans(speech_value):
     audio = speech_value["audio"]
     return speech_io.line_spans(speech_value["lines"], audio["waveform"].shape[-1], audio["sample_rate"])
+
+
+# FLAC metadata block types (the FLAC format specification)
+STREAMINFO, PADDING, SEEKTABLE, VORBIS_COMMENT = 0, 1, 3, 4
+
+
+def flac_blocks(path):
+    """([(type, is last, body)] of a FLAC file's metadata blocks, its audio bytes), read from the format:
+    "fLaC", then blocks of a byte (last flag, type) and a 3-byte length."""
+    data = open(path, "rb").read()
+    assert data[:4] == b"fLaC"
+    blocks, at = [], 4
+    while True:
+        head, size = data[at], int.from_bytes(data[at + 1:at + 4], "big")
+        blocks.append((head & 0x7F, bool(head & 0x80), data[at + 4:at + 4 + size]))
+        at += 4 + size
+        if head & 0x80:
+            return blocks, data[at:]
+
+
+def frame_first_sample(audio, at, block_size):
+    """The first sample of the FLAC frame whose header is at byte `at` of `audio`: the header's coded
+    number (UTF-8-like: the leading ones of its first byte count its bytes), a sample number for a
+    variable block size, else a frame number times the stream's block size."""
+    first = audio[at + 4]
+    ones = 0
+    while first & (0x80 >> ones):
+        ones += 1
+    number = first & (0x7F >> ones)
+    for k in range(1, ones):
+        number = number << 6 | audio[at + 4 + k] & 0x3F
+    return number if audio[at + 1] & 1 else number * block_size
+
+
+def seek_points(blocks):
+    """(sample number, offset from the first frame header, frame samples) of each point of the SEEKTABLE."""
+    table = next(body for kind, _, body in blocks if kind == SEEKTABLE)
+    assert len(table) % 18 == 0
+    return [struct.unpack_from(">QQH", table, at) for at in range(0, len(table), 18)]
 
 
 @pytest.mark.parametrize("channels, rate", [(2, RATE), (1, 48000), (1, 24000)])
@@ -80,6 +120,72 @@ def test_the_file_is_a_24_bit_flac_with_the_lines_in_its_tag(tmp_path):
     assert "你好" in tags[speech_io.TAG]
     assert list(original["lines"][0]) == list(speech_io.LINE_KEYS) == ["line_id", "speaker", "lang", "text", "start_s",
                                                                        "end_s"]
+
+
+def test_the_file_has_a_seek_table_a_point_per_second_on_its_frames(tmp_path):
+    # FFmpeg's FLAC muxer writes no SEEKTABLE; without one Chromium fails some seeks in a speech file
+    rate, samples = 24000, 132000  # 5.5 s: points at 0 to 5 s
+    path = str(tmp_path / "speech.flac")
+    original = speech(on_grid(1, samples), rate, lines_of(rate=rate))
+    speech_io.write_speech(original, path)
+    blocks, audio = flac_blocks(path)
+    kinds = [kind for kind, _, _ in blocks]
+    assert kinds[0] == STREAMINFO and kinds.count(SEEKTABLE) == 1 and VORBIS_COMMENT in kinds
+    assert kinds.index(SEEKTABLE) < kinds.index(PADDING)
+    # only the last block carries the last-block flag
+    assert [last for _, last, _ in blocks] == [False] * (len(blocks) - 1) + [True]
+    info = blocks[0][2]
+    block_size = int.from_bytes(info[2:4], "big")
+    total = int.from_bytes(info[10:18], "big") & (2 ** 36 - 1)
+    assert total == samples
+    points = seek_points(blocks)
+    seconds = range(0, samples, speech_io.SEEK_SECONDS * rate)
+    assert len(points) == len(seconds) == 6
+    assert points[0][:2] == (0, 0)
+    for (sample, offset, count), second in zip(points, seconds):
+        # the frame that holds that second's first sample, its offset counted from the first frame header
+        assert sample <= second < sample + count <= total
+        assert audio[offset:offset + 2] in (b"\xff\xf8", b"\xff\xf9")  # a frame header's sync code
+        assert frame_first_sample(audio, offset, block_size) == sample
+    assert all(a[0] < b[0] and a[1] < b[1] for a, b in zip(points, points[1:]))
+    # an independent reader seeks to each point and decodes that frame first
+    with av.open(path) as container:
+        stream = container.streams.audio[0]
+        for sample, _, _ in points:
+            container.seek(sample, stream=stream)
+            assert next(container.decode(stream)).pts == sample
+    loaded = speech_io.read_speech(path)
+    assert torch.equal(loaded["audio"]["waveform"], original["audio"]["waveform"])
+    assert loaded["lines"] == original["lines"]
+
+
+def test_the_seek_table_leaves_the_encoder_s_frames_and_tags_as_they_are(tmp_path, monkeypatch):
+    original = speech()
+    speech_io.write_speech(original, str(tmp_path / "with.flac"))
+    monkeypatch.setattr(speech_io, "_add_seektable", lambda *args: None)
+    speech_io.write_speech(original, str(tmp_path / "without.flac"))
+    with_blocks, with_audio = flac_blocks(tmp_path / "with.flac")
+    without_blocks, without_audio = flac_blocks(tmp_path / "without.flac")
+    assert with_audio == without_audio
+    kept = [(kind, body) for kind, _, body in without_blocks if kind != PADDING]
+    assert [(kind, body) for kind, _, body in with_blocks if kind not in (PADDING, SEEKTABLE)] == kept
+    # the table takes its room out of the padding: the frames start at the same byte
+    assert os.path.getsize(tmp_path / "with.flac") == os.path.getsize(tmp_path / "without.flac")
+
+
+def test_a_seek_table_larger_than_the_padding_takes_its_place(tmp_path):
+    # 600 points of 18 bytes do not fit into the muxer's 8192 bytes of padding
+    rate, seconds = 8000, 600
+    original = speech(torch.zeros((1, 1, rate * seconds)), rate, lines=[])
+    path = str(tmp_path / "long.flac")
+    speech_io.write_speech(original, path)
+    blocks, _ = flac_blocks(path)
+    kinds = [kind for kind, _, _ in blocks]
+    assert PADDING not in kinds and kinds[-1] == SEEKTABLE and blocks[-1][1]
+    points = seek_points(blocks)
+    assert len(points) == seconds
+    assert all(sample <= k * rate < sample + count for k, (sample, _, count) in enumerate(points))
+    assert torch.equal(speech_io.read_speech(path)["audio"]["waveform"], original["audio"]["waveform"])
 
 
 def test_a_file_without_the_lines_raises_the_contract_message(tmp_path):
