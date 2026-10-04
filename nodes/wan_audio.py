@@ -5,11 +5,12 @@ continued as the official loop continues it) and Bernini Config (Bernini's own i
 code is models/wan_s2v/, the flows pipelines/audio_video.py, pipelines/segment_planner.py and
 pipelines/s2v_long_video.py."""
 
+from ..libs import log
 from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, SPEECH_TYPE
 from ..libs.chunking import FIT, LAST_CHUNK
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, WAN_AUDIO, _config
-from .unused_outputs import LINK_INPUTS, drop_unwanted, heavy_wanted, wants
+from .unused_outputs import LINK_INPUTS, heavy_wanted, wants
 
 NONE = "none"
 # Bernini Config's reference image slots: core BerniniConditioning's autogrow names and its maximum
@@ -107,10 +108,9 @@ class BCVWanS2VLongVideoSampler:
             "hidden": dict(LINK_INPUTS),
         }
 
-    RETURN_TYPES = ("IMAGE", "LATENT", AV_PLAN_TYPE)
-    RETURN_NAMES = ("images", "latent", "plan")
-    # dropped when nothing links it (nodes/unused_outputs.py): every chunk but the last is still decoded (the next
-    # chunk continues from its frames), the last one is not; the latent is sampled either way
+    RETURN_TYPES = ("IMAGE", AV_PLAN_TYPE)
+    RETURN_NAMES = ("images", "plan")
+    # not linked (nodes/unused_outputs.py): nothing is generated, the plan (made before any sampling) is the only output
     HEAVY_OUTPUTS = ("images",)
     FUNCTION = "generate"
     CATEGORY = WAN_AUDIO
@@ -120,7 +120,7 @@ class BCVWanS2VLongVideoSampler:
                    "and motion), sampled by one dense S2V model or a high and a low expert, and continued as the official S2V loop "
                    "does: each chunk decoded behind the motion latents it continues from (the last 73 frames, encoded; the first "
                    "behind the reference), so frame d is driven by the audio of frame d. Outputs the frames (4 x latents - 3, "
-                   "covering the speech), the sampled latent and the plan (for Segment Color Match). Defaults: the official Wan "
+                   "covering the speech) and the plan (for Segment Color Match). Defaults: the official Wan "
                    "S2V-14B (wan_unipc / wan_flow, 40 steps, cfg 4.5, shift 3); ComfyUI's S2V template: uni_pc / simple, 20 "
                    "steps, cfg 6, shift 8; fast: a lightx2v 4-step LoRA, 4 steps, cfg 1 (MoE trunks: euler / simple, shift 5). "
                    "With bernini (Bernini Config, untested): a Bernini-R redub of its source video.")
@@ -139,6 +139,12 @@ class BCVWanS2VLongVideoSampler:
                              "Config, or leave the switch out.")
         speech_audio, lines = audio_video.speech_audio(speech, audio)
         plan = segment_planner.plan_segments(speech_audio, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk)
+        if not wants(wanted, "images"):
+            import torch
+
+            log.info(f"[{type(self).__name__}] images is not linked: the plan only ({len(plan['chunks'])} chunks, "
+                     f"{plan['total_frames']} frames), nothing is sampled")
+            return torch.empty((0, height, width, 3)), plan
         if bernini is not None:
             positive, negative = audio_video.bernini_context(positive, negative, vae, bernini, width, height, plan["total_frames"])
         clip = audio_video.prepare(plan, _config(audio_video.S2VConditioningConfig, widgets), audio_encoder, speech_audio, lines,
@@ -146,11 +152,10 @@ class BCVWanS2VLongVideoSampler:
                                    audio_video.speaker_masks(speaker_mask_1, speaker_mask_2), mapping=switches.pop("mapping"),
                                    audio_prefix=switches.pop("audio_prefix"), padded_encode=switches.pop("padded_encode"),
                                    pose_tail=switches.pop("pose_tail"), resize_kernel=switches.pop("resize_kernel"))
-        images, latent = s2v_long_video.generate(type(self).__name__, model, model_low, split_step, positive, negative, vae, clip,
-                                                 segment_planner.speech_latents(speech_audio, clock), shift, sampler_name,
-                                                 scheduler, steps, denoise, cfg, cfg_low, seed, seed_mode, sigmas_override,
-                                                 decode=wants(wanted, "images"), **switches)
-        return drop_unwanted(type(self), (images, latent, plan), wanted)
+        images = s2v_long_video.generate(type(self).__name__, model, model_low, split_step, positive, negative, vae, clip,
+                                         segment_planner.speech_latents(speech_audio, clock), shift, sampler_name, scheduler,
+                                         steps, denoise, cfg, cfg_low, seed, seed_mode, sigmas_override, **switches)
+        return images, plan
 
 
 class BCVBerniniConfig:

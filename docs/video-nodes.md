@@ -341,4 +341,4 @@ flat segment cannot blow up. The segments are the chunks of an AV plan when one 
 (Wan S2V Long Video Sampler's `plan`; match before Frame Interpolate or Frame Resample, on the
 frames the plan counts), else a first segment of `first_segment_frames` and segments of
 `segment_frames` after it: for the Wan I2V Long Video Sampler on svi_pro from a start image,
-`frames_per_chunk` and `frames_per_chunk` - 1 - 4 x `motion_latents` (the defaults, 81 and 76).
+`frames_per_chunk` and `frames_per_chunk` - 1 - 4 x `continue_motion` (the defaults, 81 and 76).

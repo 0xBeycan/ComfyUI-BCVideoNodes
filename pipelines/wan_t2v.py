@@ -16,7 +16,7 @@ from ..libs.sigmas import T2V_BOUNDARY
 from .sampling import AB_DEFAULTS as SAMPLING_AB_DEFAULTS
 from .sampling import expert_split, sample_experts
 from .stand_in import patched_experts
-from .wan_chunk_loop import decoded, experts, no_images
+from .wan_chunk_loop import decoded, experts
 
 # the T2V sampler's pod harness switches (nodes/ab.py), each at its default, the official behaviour
 AB_DEFAULTS = dict(SAMPLING_AB_DEFAULTS)
@@ -46,4 +46,7 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
     sampled = sample_experts(high, low, split, sigmas, sampler, seed, cfg, positive, negative, {"samples": latent}, "T2V",
                              cfg_low=cfg_low, carry=solver_carry)["samples"]
     del latent
-    return (decoded(vae, sampled, frames) if decode else no_images(vae, sampled)), {"samples": sampled}
+    if not decode:  # nothing reads the frames: 0 frames of the size the latent decodes to
+        scale = vae.spacial_compression_decode()
+        return torch.zeros((0, sampled.shape[-2] * scale, sampled.shape[-1] * scale, 3)), {"samples": sampled}
+    return decoded(vae, sampled, frames), {"samples": sampled}

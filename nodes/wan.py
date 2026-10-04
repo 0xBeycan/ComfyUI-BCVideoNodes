@@ -100,10 +100,9 @@ class BCVWanI2VLongVideoSampler:
                 **_video_inputs("Wan 2.2 I2V A14B high-noise expert (and a lightx2v LoRA for few steps). svi_pro: with the SVI 2.0 Pro HIGH LoRA at 1.0 through core's LoRA loader, Kijai/WanVideo_comfy's SVI_v2_PRO_Wan2.2-I2V-A14B_HIGH_lora_rank_128_fp16 (the official epfl-vita file's keys lack the diffusion_model. prefix: core's loader skips all of them, 'lora key not loaded', and the run has no SVI). standard: without the SVI LoRA. Samples steps 0 to split_step - 1 of every chunk.",
                                 "Wan 2.2 I2V A14B low-noise expert. svi_pro: with the SVI 2.0 Pro LOW LoRA at 1.0 (Kijai's SVI_v2_PRO_Wan2.2-I2V-A14B_LOW_lora_rank_128_fp16, as high_model's). standard: without it. Samples steps split_step to the end of every chunk.", 15.0,
                                 "Seconds of the whole video on the clock (with continue_from, the given clip included): the fewest generated frames whose saved file lasts that long; the output is cut to them."),
-                "conditioning": (list(CONDITIONINGS), {"default": SVI_PRO, "tooltip": "svi_pro: SVI 2.0 Pro, which needs the SVI 2.0 Pro high and low LoRAs on the experts. Every chunk is anchored to the start frame's latent and continues the previous chunk's last motion_latents latents in latent space; each chunk is decoded on its own and joined as the official SVI run joins them. The more consistent long video. standard: the official Wan I2V conditioning (the start image, or the previous chunk's last continue_motion_max_frames frames, each on its own mask rows), run without the SVI LoRAs (they are trained on the svi_pro conditioning only); long video by last-frames continuation, with its known flaws: motion jumps at the seams, colour and sharpness drift from the VAE decode and encode of every chunk, error accumulation and identity drift."}),
-                "frames_per_chunk": ("INT", {"default": 81, "min": 9, "max": MAX_RESOLUTION, "step": 4, "tooltip": "Frames sampled per chunk, rounded down to 4k+1 (Wan 2.2 and SVI 2.0 Pro are trained on 81). Every chunk after the first adds frames_per_chunk minus the overlap: 1 + 4 x motion_latents (svi_pro: 76 for 81 and 1) or continue_motion_max_frames (standard: 80 for 81 and 1)."}),
-                "motion_latents": ("INT", {"default": 1, "min": 1, "max": 64, "tooltip": "svi_pro: latents of the previous chunk carried into the next, after the anchor latent (the official SVI 2.0 Pro run uses 1). Not used by standard."}),
-                "continue_motion_max_frames": ("INT", {"default": 1, "min": 1, "max": MAX_RESOLUTION, "step": 4, "tooltip": "standard: frames of the previous chunk that seed the next one and are trimmed back off: the overlap between chunks. 1 is the official Wan I2V conditioning (one known frame); more gives smoother seams but stiffer motion. Snapped down to the 4k+1 grid; must be smaller than frames_per_chunk. Not used by svi_pro."}),
+                "conditioning": (list(CONDITIONINGS), {"default": SVI_PRO, "tooltip": "svi_pro: SVI 2.0 Pro, which needs the SVI 2.0 Pro high and low LoRAs on the experts. Every chunk is anchored to the start frame's latent and continues the previous chunk's last continue_motion latents in latent space; each chunk is decoded on its own and joined as the official SVI run joins them. The more consistent long video. standard: the official Wan I2V conditioning (the start image, or the previous chunk's last frames (continue_motion), each on its own mask rows), run without the SVI LoRAs (they are trained on the svi_pro conditioning only); long video by last-frames continuation, with its known flaws: motion jumps at the seams, colour and sharpness drift from the VAE decode and encode of every chunk, error accumulation and identity drift."}),
+                "frames_per_chunk": ("INT", {"default": 81, "min": 9, "max": MAX_RESOLUTION, "step": 4, "tooltip": "Frames sampled per chunk, rounded down to 4k+1 (Wan 2.2 and SVI 2.0 Pro are trained on 81). Every chunk after the first adds frames_per_chunk minus the overlap (continue_motion n): 1 + 4n (svi_pro: 76 for 81 and 1) or 4(n - 1) + 1 (standard: 80 for 81 and 1)."}),
+                "continue_motion": ("INT", {"default": 1, "min": 1, "max": 8, "tooltip": "The motion a chunk carries from the previous one, n (1, the default, is the official value of both conditionings). svi_pro: the previous chunk's last n latents after the anchor latent (the chunks overlap 1 + 4n frames: 5 at 1, the official SVI 2.0 Pro run). standard: the previous chunk's last 4(n - 1) + 1 frames (1, 5, 9, ...: the frames n latents decode to) seed the next one, each known on its own mask rows, and are trimmed back off (1: the official Wan I2V conditioning, one known frame). More gives smoother seams but stiffer motion; the overlap must stay below frames_per_chunk."}),
                 **_sampling_inputs(),
                 "seed": CHUNK_SEED,
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official SVI run seeds every clip differently). fixed: every chunk uses seed."}),
@@ -111,19 +110,16 @@ class BCVWanI2VLongVideoSampler:
             },
             "optional": {
                 "start_image": ("IMAGE", {"tooltip": "The video's first frame (the image's first frame); svi_pro: also the anchor of every chunk, encoded alone. Connect this or continue_from."}),
-                "continue_from": ("LATENT", {"tooltip": "A clip's latent to continue (the Wan T2V Sampler's or this node's latent output). The output is the whole video, the clip followed by the new frames, so it can be continued again. svi_pro: its frame 0, decoded alone and encoded again, is the anchor (as the official run encodes an image) and its last motion_latents latents the first new chunk's motion; standard: its last continue_motion_max_frames frames (decoded) start the first new chunk. Connect this or start_image; width and height must be the clip's."}),
                 "end_image": ("IMAGE", {"tooltip": "The video ends on this frame (the image's first frame), in both conditionings: the last chunk runs frames_per_chunk and ends on it (the chunk before it is cut back to its seed), the end frame known on its own mask rows as core's WanFirstLastFrameToVideo has it; last_chunk is not used. svi_pro: the end latent is encoded in sequence after the anchor, and the SVI LoRAs were not trained on an end frame (the landing may be loose)."}),
+                "continue_from": ("LATENT", {"tooltip": "A clip's latent to continue (the Wan T2V Sampler's latent output). The output is the whole video, the clip followed by the new frames. svi_pro: its frame 0, decoded alone and encoded again, is the anchor (as the official run encodes an image) and its last continue_motion latents the first new chunk's motion; standard: its last frames (continue_motion, decoded) start the first new chunk. Connect this or start_image; width and height must be the clip's."}),
                 "sigmas_override": SIGMAS_OVERRIDE_MODELS,
                 "color_anchor_strength": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "0 = off. Above 0, every chunk after the first gets one colour transform (per-channel Lab mean and std), so the colours stay anchored to the first chunk; the value blends it in (1 = the full transform). The chunk that ends on end_image is left as it is, so the video ends on the end image. standard: the transform maps the chunk's regenerated overlap frames onto the frames it was seeded with, applied to the whole chunk before it is trimmed and carried. svi_pro: it moves every later chunk's frames toward the first chunk's (or the continued clip's) after the decode; for MKL or another reference, use Segment Color Match on the output."}),
             },
             "hidden": dict(LINK_INPUTS),
         }
 
-    RETURN_TYPES = ("IMAGE", "LATENT")
-    RETURN_NAMES = ("images", "latent")
-    # svi_pro: images is the decode, a step of its own (unlinked, the chunks are sampled and not
-    # decoded); standard: the chunks are decoded to chain them, the frames are not kept
-    HEAVY_OUTPUTS = ("images",)
+    RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("images",)
     FUNCTION = "generate"
     CATEGORY = WAN
     DESCRIPTION = ("Generates an arbitrarily long Wan 2.2 I2V A14B video of duration seconds on the clock, from start_image or "
@@ -132,20 +128,17 @@ class BCVWanI2VLongVideoSampler:
                    "chained in latent space, each decoded on its own as the official SVI run decodes them. standard: the "
                    "official Wan I2V conditioning, each chunk started from the previous one's last frames. An optional "
                    "end_image the video ends on, in both. The defaults are the lightx2v 4-step preset (shift 5, simple, 4 "
-                   "steps, euler, cfg 1, the official split: 2 there). Outputs the frames and the whole video's latent, "
-                   "which continue_from continues again.")
+                   "steps, euler, cfg 1, the official split: 2 there). Outputs the frames.")
 
     def generate(self, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
-                 frames_per_chunk, motion_latents, continue_motion_max_frames, shift, sampler_name, scheduler, steps,
-                 denoise, split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image=None, continue_from=None,
-                 end_image=None, sigmas_override=None, color_anchor_strength=0.0, prompt_graph=None, unique_id=None):
+                 frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise, split_step, cfg, cfg_low,
+                 seed, seed_mode, last_chunk, start_image=None, end_image=None, continue_from=None, sigmas_override=None,
+                 color_anchor_strength=0.0, prompt_graph=None, unique_id=None):
         from ..pipelines import wan_chunk_loop
 
-        wanted = heavy_wanted(type(self), prompt_graph, unique_id)
         switches = ab_switches(prompt_graph, unique_id, wan_chunk_loop.AB_DEFAULTS)
-        return drop_unwanted(type(self), wan_chunk_loop.generate(
+        return (wan_chunk_loop.generate(
             type(self).__name__, high_model, low_model, positive, negative, vae, clock, width, height, duration,
-            conditioning, frames_per_chunk, motion_latents, continue_motion_max_frames, shift, sampler_name, scheduler,
-            steps, denoise, split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image,
-            None if continue_from is None else continue_from["samples"], end_image, sigmas_override,
-            color_anchor_strength, decode=wants(wanted, "images"), **switches), wanted)
+            conditioning, frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise, split_step,
+            cfg, cfg_low, seed, seed_mode, last_chunk, start_image, None if continue_from is None else continue_from["samples"],
+            end_image, sigmas_override, color_anchor_strength, **switches),)

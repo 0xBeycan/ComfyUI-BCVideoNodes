@@ -251,7 +251,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
   prompt_graph, unique_id)` and return through `drop_unwanted(type(self), outputs, wanted)`.
 - When the output is a step of its own that no other output reads, pass `wants(wanted, name)` down
   so the step does not run (the pose images, the face crops, the driving colored mask, the driving
-  video on black, the WanAnimate SAM track and final mask, the WanAnimate `bg_images` painting);
+  video on black, the WanAnimate SAM track and final mask, the WanAnimate `bg_images` painting, the
+  Wan T2V decode, the whole Wan S2V generation: its `plan` is made before any sampling);
   when another output needs the step (SCAIL-2 Preprocess `mask`, WanAnimate Preprocess `mask`
   under a linked `final_mask` or `bg_images` and `final_mask` under a linked `bg_images`, Load
   Video `images`, the samplers' `images`), it is dropped once nothing reads it any more: at return,

@@ -1,15 +1,17 @@
 """The Wan video path's nodes (nodes/wan.py, nodes/interpolation.py, nodes/color.py): the two Wan
 samplers' surfaces, the AV samplers' shared widgets one spec each, their widgets reach the pipelines, their default preset is lightx2v's 4-step
-schedule on core's own ModelSamplingSD3 and BasicScheduler, their images are kept only when linked,
-the nodes they replace are gone, and Segment Color Match takes its segments from an AV plan or fixed
-lengths."""
+schedule on core's own ModelSamplingSD3 and BasicScheduler, the T2V sampler's images are decoded only when
+linked, the I2V sampler outputs its frames alone and its pod harness saves its latent for a resumed run
+(core's Load Latent into continue_from), the nodes they replace are gone, and Segment Color Match takes its
+segments from an AV plan or fixed lengths."""
 import types
 
 import pytest
 
-from wan_fakes import PixelVAE, core, wan  # noqa: F401  (core is a fixture)
+from wan_fakes import PixelVAE, core, load_latent, wan  # noqa: F401  (core is a fixture)
 
 torch = pytest.importorskip("torch")
+folder_paths = pytest.importorskip("folder_paths")
 model_advanced = pytest.importorskip("comfy_extras.nodes_model_advanced")
 custom_sampler = pytest.importorskip("comfy_extras.nodes_custom_sampler")
 
@@ -44,15 +46,15 @@ class Patcher:
 T2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration", "shift",
               "sampler_name", "scheduler", "steps", "denoise", "split_step", "cfg", "cfg_low", "seed"]
 I2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration",
-              "conditioning", "frames_per_chunk", "motion_latents", "continue_motion_max_frames", "shift", "sampler_name",
-              "scheduler", "steps", "denoise", "split_step", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk"]
+              "conditioning", "frames_per_chunk", "continue_motion", "shift", "sampler_name", "scheduler", "steps",
+              "denoise", "split_step", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk"]
 
 
 def test_the_samplers_surfaces():
     t2v, i2v = wan.BCVWanT2VSampler.INPUT_TYPES(), wan.BCVWanI2VLongVideoSampler.INPUT_TYPES()
     assert list(t2v["required"]) == T2V_INPUTS and list(t2v["optional"]) == ["stand_in", "sigmas_override"]
     assert list(i2v["required"]) == I2V_INPUTS
-    assert list(i2v["optional"]) == ["start_image", "continue_from", "end_image", "sigmas_override", "color_anchor_strength"]
+    assert list(i2v["optional"]) == ["start_image", "end_image", "continue_from", "sigmas_override", "color_anchor_strength"]
     assert t2v["required"]["clock"][0] == i2v["required"]["clock"][0] == wan.CLOCK_TYPE
     assert t2v["optional"]["stand_in"][0] == wan.STAND_IN_TYPE == "BCV_STAND_IN" and i2v["optional"]["continue_from"][0] == "LATENT"
     assert t2v["required"]["duration"][1]["default"] == 5.0 and i2v["required"]["duration"][1]["default"] == 15.0
@@ -62,9 +64,15 @@ def test_the_samplers_surfaces():
     # one frame, the official Wan I2V mask
     assert i2v["required"]["last_chunk"][0] == list(wan.LAST_CHUNK) and i2v["required"]["last_chunk"][1]["default"] == wan.FULL
     defaults = {name: options[1]["default"] for name, options in i2v["required"].items() if len(options) > 1 and "default" in options[1]}
-    assert (defaults["frames_per_chunk"], defaults["motion_latents"], defaults["continue_motion_max_frames"]) == (81, 1, 1)
-    for cls in (wan.BCVWanT2VSampler, wan.BCVWanI2VLongVideoSampler):
-        assert cls.RETURN_NAMES == ("images", "latent") and cls.HEAVY_OUTPUTS == ("images",) and cls.CATEGORY == wan.WAN
+    # one motion widget for both conditionings, 1 the official value of each (one SVI motion latent, one Wan I2V frame)
+    motion = i2v["required"]["continue_motion"][1]
+    assert defaults["frames_per_chunk"] == 81 and (motion["default"], motion["min"], motion["max"]) == (1, 1, 8)
+    t2v_cls, i2v_cls = wan.BCVWanT2VSampler, wan.BCVWanI2VLongVideoSampler
+    assert t2v_cls.RETURN_TYPES == ("IMAGE", "LATENT") and t2v_cls.RETURN_NAMES == ("images", "latent")
+    assert t2v_cls.HEAVY_OUTPUTS == ("images",)
+    # one output: the node runs only when it is linked, so it declares no heavy output (the hidden inputs carry bcv_ab)
+    assert i2v_cls.RETURN_TYPES == ("IMAGE",) and i2v_cls.RETURN_NAMES == ("images",) and not hasattr(i2v_cls, "HEAVY_OUTPUTS")
+    assert t2v_cls.CATEGORY == i2v_cls.CATEGORY == wan.WAN
 
 
 @pytest.mark.parametrize("cls", ["BCVWanT2VSampler", "BCVWanI2VLongVideoSampler"])
@@ -90,16 +98,14 @@ def clock():
     return wan.make_clock(16.0, 1, 16.0)
 
 
-def run_i2v(stamp=None, **overrides):
+def run_i2v(**overrides):
     node = wan.BCVWanI2VLongVideoSampler()
     kwargs = dict(high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]], vae=PixelVAE(),
                   clock=clock(), width=WIDTH, height=HEIGHT, duration=29 / 16, conditioning="svi_pro", frames_per_chunk=17,
-                  motion_latents=1, continue_motion_max_frames=5, shift=5.0, sampler_name="euler", scheduler="simple",
+                  continue_motion=1, shift=5.0, sampler_name="euler", scheduler="simple",
                   steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=3, seed_mode="increment", last_chunk="fit",
                   start_image=torch.rand(1, HEIGHT, WIDTH, 3))
     kwargs.update(overrides)
-    if stamp is not None:
-        kwargs.update(prompt_graph={"9": {"inputs": {wan.STAMP: stamp}}}, unique_id="9")
     return node.generate(**kwargs)
 
 
@@ -114,15 +120,20 @@ def run_t2v(stamp=None, **overrides):
     return node.generate(**kwargs)
 
 
-@pytest.mark.parametrize("conditioning, decodes, unlinked", [("svi_pro", 2, 0), ("standard", 2, 1)])
-@pytest.mark.parametrize("stamp, decoded", [(None, True), ("images", True), ("", False)])
-def test_the_i2v_sampler_keeps_images_only_when_linked(core, conditioning, decodes, unlinked, stamp, decoded):
-    images, latent = run_i2v(stamp, conditioning=conditioning)
-    assert latent["samples"].shape == (1, 16, 5 + 3, 3, 4)
-    # svi_pro decodes each chunk at the end, only for images; standard decodes every chunk to chain them, the
-    # last only for images
-    assert len(core.of("VAEDecode")) == (decodes if decoded else unlinked)
-    assert images.shape == ((17 + 12) if decoded else 0, HEIGHT, WIDTH, 3)
+@pytest.mark.parametrize("conditioning", ["svi_pro", "standard"])
+def test_the_i2v_sampler_outputs_its_frames(core, conditioning):
+    (images,) = run_i2v(conditioning=conditioning)
+    assert len(core.of("VAEDecode")) == 2 and images.shape == (17 + 12, HEIGHT, WIDTH, 3)
+
+
+@pytest.mark.parametrize("conditioning, continue_motion", [("svi_pro", 2), ("standard", 3)])
+def test_the_i2v_sampler_maps_continue_motion_by_conditioning(core, conditioning, continue_motion):
+    # an overlap of 9 frames either way (svi_pro 1 + 4 x 2, standard 4 x (3 - 1) + 1): 26 frames are 17, then 8 more,
+    # then the last frame in a 13-frame chunk (fit: 1 + 9 snapped up to 4k + 1)
+    (images,) = run_i2v(conditioning=conditioning, continue_motion=continue_motion, duration=26 / 16)
+    firsts = [call for call in core.of("SamplerCustom") if call["add_noise"]]
+    assert [wan.frame_count(call["latent_image"]["samples"].shape[2]) for call in firsts] == [17, 17, 13]
+    assert images.shape[0] == 26
 
 
 def test_the_i2v_sampler_reads_its_pod_experiments_off_its_prompt_entry(core):
@@ -132,11 +143,32 @@ def test_the_i2v_sampler_reads_its_pod_experiments_off_its_prompt_entry(core):
     assert len(core.of("VAEDecode")) == 1
     assert wan.i2v_ab_defaults == {"solver_carry": True, "resize_kernel": "official", "svi_decode": "per_chunk",
                                    "continue_anchor": "reencoded", "end_lock": "in_sequence", "end_lock_experts": "both",
-                                   "resume_from_chunk": 0}
+                                   "resume_from_chunk": 0, "save_latent": ""}
     with pytest.raises(ValueError, match="Unknown A/B switch 'decode'"):
         run_i2v(prompt_graph={"9": {"inputs": {"bcv_ab": {"decode": "once"}}}}, unique_id="9")
     with pytest.raises(ValueError, match="svi_decode must be one of per_chunk, once"):
         run_i2v(prompt_graph={"9": {"inputs": {"bcv_ab": {"svi_decode": "twice"}}}}, unique_id="9")
+
+
+def test_the_pod_harness_resumes_an_i2v_run_from_its_saved_latent(core, tmp_path, monkeypatch):
+    """The harness's route for resume_from_chunk, all through the node's bcv_ab: the earlier run saves its latent
+    (save_latent) into ComfyUI's output folder, core's Load Latent reads it back ("latents/<name>.latent [output]")
+    into the next run's continue_from, and that run samples only from chunk 1 on: its frames are the full run's
+    from chunk 1's first new frame on."""
+    monkeypatch.setattr(folder_paths, "output_directory", str(tmp_path))
+
+    def bcv_ab(**switches):
+        return {"prompt_graph": {"9": {"inputs": {"bcv_ab": switches}}}, "unique_id": "9"}
+
+    image = torch.rand(1, HEIGHT, WIDTH, 3, generator=torch.Generator().manual_seed(1))  # both runs' start image
+    (full,) = run_i2v(start_image=image, **bcv_ab(save_latent="earlier"))
+    assert (tmp_path / "latents" / "earlier.latent").is_file()
+    latent = load_latent("latents/earlier.latent [output]")
+    assert latent["samples"].shape == (1, 16, 5 + 3, 3, 4)
+    core.calls.clear()
+    (resumed,) = run_i2v(start_image=image, continue_from=latent, **bcv_ab(resume_from_chunk=1))
+    assert [call["noise_seed"] for call in core.of("SamplerCustom")] == [4, 4]  # chunk 1 only: its high and low pass
+    assert torch.equal(resumed, full[17:])
 
 
 @pytest.mark.parametrize("stamp, decoded", [(None, True), ("images", True), ("", False)])
@@ -155,8 +187,10 @@ def test_the_samplers_hand_their_widgets_on(core):
     assert [len(call["sigmas"]) for call in calls[:2]] == [2, 4]
     assert core.of("BasicScheduler")[0]["denoise"] == 0.5
     latent = {"samples": torch.zeros(1, 16, 5, 3, 4)}
-    _, out = run_i2v(start_image=None, continue_from=latent, duration=21 / 16, conditioning="standard")
-    assert torch.equal(out["samples"][:, :, :5], latent["samples"]) and out["samples"].shape[2] == 6
+    before = len(core.of("VAEDecode"))
+    (images,) = run_i2v(start_image=None, continue_from=latent, duration=21 / 16, conditioning="standard")
+    # the clip decoded first (its frames open the video), then 4 new frames
+    assert torch.equal(core.of("VAEDecode")[before]["samples"]["samples"], latent["samples"]) and images.shape[0] == 21
     _, t2v = run_t2v(seed=9, split_step=0, sigmas_override=torch.tensor([1.0, 0.5, 0.0]))
     (low,) = core.of("SamplerCustom")[-1:]
     assert low["model"][1] == "low" and low["noise_seed"] == 9 and low["sigmas"].tolist() == [1.0, 0.5, 0.0]

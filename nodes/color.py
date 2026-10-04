@@ -27,7 +27,7 @@ class BCVSegmentColorMatch:
                 "method": (list(METHODS), {"default": MKL, "tooltip": "mkl: the Monge-Kantorovich linear transfer of the RGB mean and covariance (corrects casts across channels). reinhard: the Lab mean and std per channel, as the samplers' colour anchor."}),
                 "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "How much of each segment's transfer is applied: 1 = all of it, 0 = none."}),
                 "first_segment_frames": ("INT", {"default": 81, "min": 1, "max": 100000, "tooltip": "Frames of the first segment when no AV plan is connected. Wan I2V Long Video Sampler (svi_pro, from a start image): frames_per_chunk."}),
-                "segment_frames": ("INT", {"default": 76, "min": 1, "max": 100000, "tooltip": "Frames of every later segment when no AV plan is connected. Wan I2V Long Video Sampler (svi_pro): frames_per_chunk - 1 - 4 x motion_latents (76 for 81 and 1)."}),
+                "segment_frames": ("INT", {"default": 76, "min": 1, "max": 100000, "tooltip": "Frames of every later segment when no AV plan is connected. Wan I2V Long Video Sampler (svi_pro): frames_per_chunk - 1 - 4 x continue_motion (76 for 81 and 1)."}),
             },
             "optional": {
                 "av_plan": (AV_PLAN_TYPE, {"tooltip": "The chunks of an audio-driven generation: one segment per chunk (first_segment_frames and segment_frames are then ignored)."}),

@@ -14,19 +14,17 @@ of its place in the clip (pipelines/audio_video.py), as the official Wan2.2 spee
 
 A chunk of L latents so adds 4L frames (the first 4L - 3) and global latent g shows frames 4g-3..4g,
 the frames of a one-pass decode: displayed frame d is still driven by audio bucket d
-(libs/av_timing). The frames are written into one output, allocated once and cut to the speech; every
-chunk but the last is decoded even when `images` is not linked (the next chunk reads its frames); the
-last decodes only the latents that cover the speech.
+(libs/av_timing). The frames are written into one output, allocated once at the speech's frames; the
+last chunk decodes only the latents that cover the speech. (The node runs none of this when its
+`images` is not linked: nothing else it outputs is sampled.)
 
 Continuation LATENT (a pod harness arm): chunk r's motion is the last 19 latents sampled before it
-(core's Extend), the chunks concatenated in latent space and decoded once at the end, behind chunk 0's
-decode prefix.
+(core's Extend), the chunks written into one clip latent, allocated once, and decoded once at the end
+(the speech's latents), behind chunk 0's decode prefix.
 
 Per chunk: its conditioning (its audio window, its pose slice, its motion), sampled by the shared
 sampling stack (pipelines/sampling.py: one dense S2V model, or a high and a low expert of an MoE trunk
-with the S2V module, as a KSamplerAdvanced pair splits them), its latents written into the clip's
-latent, allocated once; the LATENT output is those sampled latents concatenated, cut to the speech (a
-single decode of it is not the official decode). The models get the pack's S2V patches
+with the S2V module, as a KSamplerAdvanced pair splits them). The models get the pack's S2V patches
 (models/wan_s2v/patches.py) when they lack them, so a model core's Load Diffusion Model loaded takes
 the audio gate too, the official audio history as the clip was prepared, and the patches' FramePack
 positions and timestep layout as the A/B switches say (official by default).
@@ -65,16 +63,14 @@ def _trunk_channels(model):
 
 
 def generate(node_name, high, low, split, positive, negative, vae, clip, speech_latents, shift, sampler_name, scheduler, steps,
-             denoise, cfg, cfg_low, seed, seed_mode, sigmas_override=None, decode=True, *, continuation=OFFICIAL,
-             framepack_rope=OFFICIAL, timestep_layout=OFFICIAL, bernini_guidance=V2V, apg_eta=APG_ETA,
-             apg_norm_threshold=APG_NORM_THRESHOLD, solver_carry=True):
-    """(images, latent) of the prepared clip `clip` (audio_video.prepare): the clip's sampled latent cut
-    to the `speech_latents` that cover the speech (segment_planner.speech_latents), {"samples": [1, 16,
-    speech_latents, H / 8, W / 8]}, and its frames (4 x speech_latents - 3) as `continuation` makes
-    them (CONTINUATIONS), or, when `decode` is False (nothing reads them), no frames: [0, H, W, 3].
-    With `low`, split -1 is the trunk's official boundary: I2V A14B's on a 36-channel trunk, else T2V
-    A14B's (Bernini-R's the same). The keywords after `decode` are A/B switches (AB_DEFAULTS;
-    solver_carry: sample_experts' `carry`)."""
+             denoise, cfg, cfg_low, seed, seed_mode, sigmas_override=None, *, continuation=OFFICIAL, framepack_rope=OFFICIAL,
+             timestep_layout=OFFICIAL, bernini_guidance=V2V, apg_eta=APG_ETA, apg_norm_threshold=APG_NORM_THRESHOLD,
+             solver_carry=True):
+    """The frames of the prepared clip `clip` (audio_video.prepare) that cover the speech, 4 x speech_latents
+    - 3 (`speech_latents`: the latents that cover it, segment_planner.speech_latents), as `continuation`
+    makes them (CONTINUATIONS). With `low`, split -1 is the trunk's official boundary: I2V
+    A14B's on a 36-channel trunk, else T2V A14B's (Bernini-R's the same). The keywords are A/B switches
+    (AB_DEFAULTS; solver_carry: sample_experts' `carry`)."""
     import torch
 
     import comfy.model_management
@@ -101,7 +97,8 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
     first_prefix = clip["motion"] if clip["motion"] is not None else clip["reference"]
     shift_buckets = AUDIO_PREFIX_SHIFT if clip["audio_prefix"] else 0
     chunks = plan["chunks"]
-    latent = images = None
+    # official: the frames, which the next chunk's motion reads; latent: the clip latent, its motion and its one decode
+    images = latent = None
     progress = comfy.utils.ProgressBar(len(chunks))
     for chunk in chunks:
         comfy.model_management.throw_exception_if_processing_interrupted()
@@ -116,9 +113,6 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
         # the VAE encodes of the pose slice and the motion buffer leave their features in a reference cycle: collected
         # before sampling
         gc.collect()
-        if latent is None:
-            latent = torch.zeros((1, 16, plan["total_latents"], *empty["samples"].shape[-2:]), dtype=torch.float32,
-                                 device=empty["samples"].device)
         noise_seed = chunk_seed(seed, seed_mode, index)
         first, last = chunk["start_frame"] + 1, chunk["start_frame"] + chunk["frame_count"]
         label = f"chunk {index + 1}/{len(chunks)} (frames {first}-{last}/{plan['total_frames']})"
@@ -127,8 +121,7 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
                      max(window, 0), window + chunk["bucket_count"] - 1, noise_seed)
         sampled = sample_experts(high, low, split, sigmas, sampler, noise_seed, cfg, chunk_positive, chunk_negative, empty, label,
                                  cfg_low=cfg_low, carry=solver_carry)
-        latent[:, :, start:start + count] = sampled["samples"]
-        if official and (decode or index < len(chunks) - 1):
+        if official:
             # the last chunk past the speech (last_chunk full or min29): only the latents that cover it, decoded causally
             keep = min(count, speech_latents - start)
             prefix = first_prefix if index == 0 else motion
@@ -139,20 +132,17 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
             logging.info("%s %s: decoded behind its %d-latent prefix, %d frames kept", log_prefix, label,
                          0 if prefix is None else prefix.shape[2], frames.shape[0])
             del frames, prefix
+        else:
+            if latent is None:
+                latent = torch.zeros((1, 16, plan["total_latents"], *empty["samples"].shape[-2:]), dtype=torch.float32,
+                                     device=empty["samples"].device)
+            latent[:, :, start:start + count] = sampled["samples"]
         del chunk_positive, chunk_negative, empty, sampled, motion
         progress.update(1)
 
-    if speech_latents < plan["total_latents"]:
-        latent = latent[:, :, :speech_latents].clone()
-        logging.info("%s cut the %d latents past the speech's %d", log_prefix, plan["total_latents"] - speech_latents,
-                     speech_latents)
-    out = {"samples": latent}
-    if not decode:
-        scale = vae.spacial_compression_decode()
-        size = (0, latent.shape[-2] * scale, latent.shape[-1] * scale, 3)
-        return torch.zeros(size, dtype=comfy.model_management.intermediate_dtype()), out
     if official:
-        return images, out
-    images = decode_chunk(vae, first_prefix, latent, frame_count(speech_latents))
-    logging.info("%s decoded %d latents to %d frames in one pass", log_prefix, latent.shape[2], images.shape[0])
-    return images, out
+        return images
+    images = decode_chunk(vae, first_prefix, latent[:, :, :speech_latents], frame_count(speech_latents))
+    logging.info("%s decoded the speech's %d latents (of %d sampled) to %d frames in one pass", log_prefix, speech_latents,
+                 latent.shape[2], images.shape[0])
+    return images

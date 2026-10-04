@@ -129,5 +129,6 @@ set off its default is logged as a warning, "A/B switch <name>=<value> (pod expe
 | `end_lock` ("in_sequence") | Wan I2V Long Video Sampler | "standalone": svi_pro's end image encoded alone as the end-locked chunk's last latent, its 4 rows known, that latent never decoded (SA-END) |
 | `end_lock_experts` ("both") | Wan I2V Long Video Sampler | "high": svi_pro's end-locked conditioning on the high expert only, the low expert on the plain SVI Pro chunk (B-HI) |
 | `resume_from_chunk` (0) | Wan I2V Long Video Sampler | j: an svi_pro start_image run resumed at chunk j from an earlier run's latent (`continue_from`) of the same plan: [Wan video](wan.md#pod-experiments) |
+| `save_latent` ("") | Wan I2V Long Video Sampler | a name: svi_pro's whole-video latent saved as `latents/<name>.latent` in ComfyUI's output folder (core Save Latent's format), which core's Load Latent reads as `latents/<name>.latent [output]` into a resumed run's `continue_from`: [Wan video](wan.md#pod-experiments) |
 
 The S2V and CoInteract samplers' own switches: [Wan audio](wan-audio.md#pod-ab-switches).

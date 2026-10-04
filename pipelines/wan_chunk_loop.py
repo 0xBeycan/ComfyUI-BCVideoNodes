@@ -3,22 +3,25 @@ what the Wan samplers share: the two experts and their schedule, the decode.
 
 The video is `duration` long on the clock (libs/av_timing.frames_to_cover). Its chunks of
 `frames_per_chunk` frames (on the 1+4k grid) are planned as the long-video samplers plan theirs
-(libs/chunking.plan_chunks with the `last_chunk` policy) and placed in the video (libs/chunking.placed);
+(libs/chunking.plan_chunks with the `last_chunk` policy) and placed in the video (libs/chunking.placed),
+each chained chunk carrying `continue_motion` n of the video's motion at its start (svi_pro: n latents
+after the anchor, the chunks overlapping 1 + 4n frames; standard: the 4(n - 1) + 1 frames n latents
+decode to; 1, the default, is the official value of both);
 with an `end_image` the plan is end-locked instead (libs/chunking.end_locked: the last chunk runs
 frames_per_chunk and ends on the video's last frame, the chunk before it cut back at its seed;
 last_chunk is not used). Each chunk is sampled by Wan 2.2's two experts
-(pipelines/sampling.sample_experts). The frames are cut to the duration's; the latent is the whole
-video's (the fewest latents that decode to its frames), so a later run can continue it
-(`continue_from`): the given clip first, then the new frames.
+(pipelines/sampling.sample_experts). The frames are cut to the duration's: after a given clip
+(`continue_from`, a Wan T2V Sampler's latent) the clip's frames first, then the new ones.
 
 - svi_pro: SVI 2.0 Pro (pipelines/wan_conditioning.svi_pro). Every chunk is conditioned on the anchor
   latent (the start image fitted with SVI's kernel and encoded alone, or the continued clip's frame 0
-  decoded alone and encoded again) and the `motion_latents` latents the video holds at its seed. The
+  decoded alone and encoded again) and the n (`continue_motion`) latents the video holds at its seed. The
   chunks hand their latents on, never decoded and encoded: the latent is the first chunk's (or the
   given clip's) latents and each later chunk's latents after its anchor and motion latents,
-  preallocated whole on the intermediate device. The frames are decoded as the official SVI run
+  preallocated whole on the intermediate device (the pod's save_latent writes it to a file, which a
+  later resume_from_chunk run continues from). The frames are decoded as the official SVI run
   decodes them: each chunk on its own, the first whole, every later one without its first
-  1 + 4 x motion_latents frames (the given clip on its own). With end_image the last chunk is
+  1 + 4n frames (the given clip on its own). With end_image the last chunk is
   end-locked (wan_conditioning.end_latent: the end image encoded in sequence, known on its own rows).
 - standard: the official Wan I2V conditioning (pipelines/wan_conditioning.image_to_video, every
   given frame on its own pixel rows of the mask). The first chunk starts from the start image, every
@@ -26,7 +29,7 @@ video's (the fewest latents that decode to its frames), so a later run can conti
   trimmed back off, as pipelines/long_video.py chains its chunks; with the colour anchor each such
   chunk is first moved onto them. The end-locked chunk is a first-last-frame clip: those frames
   first, the end image over its last frames (core WanFirstLastFrameToVideo at frames_per_chunk, at
-  one start frame). The latent is each chunk's latents after the ones of its seed frames.
+  one start frame).
 
 The pod harness's A/B experiments (EXPERIMENTS, AB_DEFAULTS; nodes/ab.py reads them off the API
 prompt, never widgets) come in as keyword arguments; each default is the official behaviour.
@@ -39,7 +42,7 @@ import gc
 import logging
 
 from ..libs.av_timing import frame_count, frames_to_cover, latent_count, latent_of_frame, svi_overlap
-from ..libs.chunking import LAST_CHUNK, end_locked, overlap_for_motion_frames, placed, plan_chunks, snap_up
+from ..libs.chunking import LAST_CHUNK, end_locked, placed, plan_chunks, snap_up
 from ..libs.color import REINHARD, apply_transfer, lab_transfer, match_segments
 from ..libs.resize import BICUBIC, BICUBIC_AA, CORE_BILINEAR
 from ..libs.sigmas import I2V_BOUNDARY, SVI_PRO_BOUNDARY
@@ -72,11 +75,15 @@ EXPERIMENTS = {
     "end_lock_experts": (BOTH, HIGH),
 }
 # the I2V sampler's pod harness switches (nodes/ab.py), each at its default, the official behaviour: the
-# sampling stack's, the experiments above and resume_from_chunk (j > 0: an svi_pro start_image run from
+# sampling stack's, the experiments above, resume_from_chunk (j > 0: an svi_pro start_image run from
 # its chunk j on, chunks 0 to j - 1 taken from continue_from, an earlier run's latent of the same plan;
-# the frames from chunk j's on)
+# the frames from chunk j's on) and save_latent (a name: the svi_pro video's latent saved as
+# LATENT_FOLDER/<name>.latent in ComfyUI's output folder, core SaveLatent's format, which core's Load
+# Latent reads back as "latents/<name>.latent [output]" for that later run's continue_from)
 AB_DEFAULTS = {**SAMPLING_AB_DEFAULTS, **{name: values[0] for name, values in EXPERIMENTS.items()},
-               "resume_from_chunk": 0}
+               "resume_from_chunk": 0, "save_latent": ""}
+# the folder of ComfyUI's output save_latent writes into (core SaveLatent's default prefix latents/ComfyUI)
+LATENT_FOLDER = "latents"
 
 
 def experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix):
@@ -93,27 +100,19 @@ def decoded(vae, latent, frames):
     return call_node("VAEDecode", vae=vae, samples={"samples": latent[:, :, :latent_of_frame(frames - 1) + 1]})[0][:frames]
 
 
-def no_images(vae, latent):
-    """The images output when nothing reads it: 0 frames of the size `latent` decodes to."""
-    import torch
-
-    scale = vae.spacial_compression_decode()
-    return torch.zeros((0, latent.shape[-2] * scale, latent.shape[-1] * scale, 3))
-
-
-def _given(latent, vae, width, height, total, conditioning, motion_latents, overlap):
+def _given(latent, vae, width, height, total, conditioning, continue_motion, overlap):
     """The latent of the clip to continue, checked against the video it starts."""
     _check_size(latent, vae, width, height, "continue_from")
     frames = frame_count(latent.shape[2])
     if frames >= total:
         raise ValueError(f"continue_from already holds {frames} frames and duration is {total} frames on the clock: "
                          f"duration is the whole video's length, the clip included. Raise duration above the clip's.")
-    if conditioning == SVI_PRO and latent.shape[2] < motion_latents:
-        raise ValueError(f"continue_from holds {latent.shape[2]} latents; svi_pro continues its last {motion_latents} "
-                         f"(motion_latents). Lower motion_latents.")
+    if conditioning == SVI_PRO and latent.shape[2] < continue_motion:
+        raise ValueError(f"continue_from holds {latent.shape[2]} latents; svi_pro continues its last {continue_motion} "
+                         f"(continue_motion). Lower continue_motion.")
     if conditioning == STANDARD and frames < overlap:
         raise ValueError(f"continue_from holds {frames} frames; standard starts the next chunk from its last {overlap} "
-                         f"(continue_motion_max_frames). Lower continue_motion_max_frames.")
+                         f"(continue_motion {continue_motion}). Lower continue_motion.")
     return latent
 
 
@@ -135,29 +134,38 @@ def _check_experiments(switches):
 
 
 def generate(node_name, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
-             frames_per_chunk, motion_latents, continue_motion_max_frames, shift, sampler_name, scheduler, steps, denoise,
+             frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise,
              split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image=None, continue_from=None, end_image=None,
-             sigmas_override=None, color_anchor_strength=0.0, decode=True, *, solver_carry=True, resize_kernel=OFFICIAL,
+             sigmas_override=None, color_anchor_strength=0.0, *, solver_carry=True, resize_kernel=OFFICIAL,
              svi_decode=PER_CHUNK, continue_anchor=REENCODED, end_lock=IN_SEQUENCE, end_lock_experts=BOTH,
-             resume_from_chunk=0):
-    """(images, latent): the video of `duration` on `clock`, its frames (with `decode` False none: a
-    0-frame tensor of the frames' size) and its latent; `continue_from` (a latent tensor) is the clip
-    it continues, else it starts from `start_image`; with `end_image` it ends on that image. split_step
-    -1: the official boundary, SVI 2.0 Pro's for svi_pro, I2V A14B's for standard. The keywords after
-    `decode` are the pod harness's A/B switches (AB_DEFAULTS; solver_carry: sample_experts' `carry`;
-    the others EXPERIMENTS and resume_from_chunk)."""
+             resume_from_chunk=0, save_latent=""):
+    """The frames of the video of `duration` on `clock`: `continue_from` (a latent tensor) is the clip
+    it continues, else it starts from `start_image`; with `end_image` it ends on that image.
+    `continue_motion` n: the motion a chained chunk carries, svi_pro n latents after the anchor,
+    standard the 4(n - 1) + 1 frames n latents decode to (1: the official value of both). split_step
+    -1: the official boundary, SVI 2.0 Pro's for svi_pro, I2V A14B's for standard. The keywords are the
+    pod harness's A/B switches (AB_DEFAULTS; solver_carry: sample_experts' `carry`; the others
+    EXPERIMENTS, resume_from_chunk and save_latent)."""
     if conditioning not in CONDITIONINGS:
         raise ValueError("conditioning must be one of {}; found {!r}.".format(", ".join(CONDITIONINGS), conditioning))
     if last_chunk not in LAST_CHUNK:
         raise ValueError("last_chunk must be one of {}; found {!r}.".format(", ".join(LAST_CHUNK), last_chunk))
     _check_experiments({"resize_kernel": resize_kernel, "svi_decode": svi_decode, "continue_anchor": continue_anchor,
                         "end_lock": end_lock, "end_lock_experts": end_lock_experts})
+    if save_latent:
+        if conditioning != SVI_PRO:
+            raise ValueError("save_latent (a pod experiment) saves the svi_pro video's latent for resume_from_chunk: set "
+                             "conditioning svi_pro, or leave the switch out.")
+        if save_latent in (".", "..") or any(separator in save_latent for separator in "/\\"):
+            raise ValueError(f"save_latent is a file name (saved as {LATENT_FOLDER}/<name>.latent in ComfyUI's output "
+                             f"folder); found {save_latent!r}.")
     log_prefix = "[{}]".format(node_name)
     total = frames_to_cover(duration, clock)
-    if conditioning == SVI_PRO:
-        overlap = svi_overlap(motion_latents)
-    else:
-        overlap = overlap_for_motion_frames(continue_motion_max_frames)
+    if isinstance(continue_motion, bool) or not isinstance(continue_motion, int) or continue_motion < 1:
+        raise ValueError(f"continue_motion must be a whole number of at least 1, got {continue_motion!r}.")
+    motion_latents = continue_motion  # svi_pro: the latents a chained chunk carries after the anchor
+    # the frames chained chunks share: svi_pro's anchor and motion latents, standard's seed frames
+    overlap = svi_overlap(motion_latents) if conditioning == SVI_PRO else frame_count(continue_motion)
     prefix = None
     if resume_from_chunk:
         if conditioning != SVI_PRO or start_image is None or continue_from is None or color_anchor_strength:
@@ -170,7 +178,7 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
         raise ValueError("Connect start_image (the video starts from it) or continue_from (the video continues that "
                          "clip's latent): exactly one of them.")
     given = None if continue_from is None else _given(continue_from, vae, width, height, total, conditioning,
-                                                      motion_latents, overlap)
+                                                      continue_motion, overlap)
     produced = 0 if given is None else frame_count(given.shape[2])
     if end_image is None:
         chunk_length, _ = LAST_CHUNK[last_chunk]
@@ -198,11 +206,11 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
     if conditioning == SVI_PRO:
         kernel = BICUBIC_AA if resize_kernel == OFFICIAL else resize_kernel
         return _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap,
-                              motion_latents, start_image, given, end_image, color_anchor_strength, decode, kernel,
-                              svi_decode, continue_anchor, end_lock, end_lock_experts, resume_from_chunk, prefix)
+                              motion_latents, start_image, given, end_image, color_anchor_strength, kernel, svi_decode,
+                              continue_anchor, end_lock, end_lock_experts, resume_from_chunk, prefix, save_latent)
     kernel = BICUBIC if resize_kernel == OFFICIAL else resize_kernel
     return _standard_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap, start_image,
-                           given, end_image, color_anchor_strength, decode, kernel)
+                           given, end_image, color_anchor_strength, kernel)
 
 
 def _sample(high, low, split, sigmas, sampler, cfg, cfg_low, carry, seed, seed_mode, log_prefix, index, chunks, kind,
@@ -251,9 +259,27 @@ def _spans(chunks, overlap, total, from_start):
     return spans
 
 
+def _save_latent(latent, name, log_prefix):
+    """`latent` (the svi_pro video's) saved as LATENT_FOLDER/<name>.latent in ComfyUI's output folder, in core
+    SaveLatent's format: core's Load Latent reads it back as "latents/<name>.latent [output]"."""
+    import os
+
+    import torch
+
+    import comfy.utils
+    import folder_paths
+
+    folder = os.path.join(folder_paths.get_output_directory(), LATENT_FOLDER)
+    os.makedirs(folder, exist_ok=True)
+    comfy.utils.save_torch_file({"latent_tensor": latent.contiguous(), "latent_format_version_0": torch.tensor([])},
+                                os.path.join(folder, f"{name}.latent"))
+    logging.warning("%s save_latent (pod experiment): the video's %d latents saved; Load Latent reads them as '%s/%s.latent "
+                    "[output]'", log_prefix, latent.shape[2], LATENT_FOLDER, name)
+
+
 def _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap, motion_latents,
-                   start_image, given, end_image, color_anchor_strength, decode, kernel, svi_decode, continue_anchor,
-                   end_lock, end_lock_experts, resume, prefix):
+                   start_image, given, end_image, color_anchor_strength, kernel, svi_decode, continue_anchor, end_lock,
+                   end_lock_experts, resume, prefix, save_latent):
     import comfy.model_management
     import comfy.utils
 
@@ -324,14 +350,14 @@ def _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, t
         new = sampled[:, :, 1 + motion_latents:] if chained else sampled
         assembled[:, :, written:written + new.shape[2]] = new
         written += new.shape[2]
-        if decode and svi_decode == PER_CHUNK:
+        if svi_decode == PER_CHUNK:
             pieces.append((index, sampled))
         del sampled, new
         progress.update(1)
 
     latent = assembled[:, :, :latent_count(snap_up(total))]
-    if not decode:
-        return no_images(vae, latent), {"samples": latent}
+    if save_latent:
+        _save_latent(latent, save_latent, log_prefix)
     spans = _spans(chunks, overlap, total, given is None)
     origin = spans[resume][0] if resume else 0  # resumed: the frames from the first sampled chunk's on
     if svi_decode == ONCE:
@@ -349,7 +375,7 @@ def _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, t
                                                      color_anchor_strength, images):
             logging.info("%s color anchor %.2f, frames %d-%d: mean dL %+.2f da %+.2f db %+.2f", log_prefix,
                          color_anchor_strength, start + 1, start + count, *(transfer.target_mean - transfer.source_mean).tolist())
-    return images, {"samples": latent}
+    return images
 
 
 def _decoded_per_chunk(vae, given, chunks, spans, pieces, total, origin):
@@ -376,24 +402,21 @@ def _decoded_per_chunk(vae, given, chunks, spans, pieces, total, origin):
 
 
 def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap, start_image, given,
-                    end_image, color_anchor_strength, decode, kernel):
+                    end_image, color_anchor_strength, kernel):
     import torch
     import comfy.model_management
     import comfy.utils
 
-    seed_latents = latent_count(overlap)  # the latents a chained chunk's seed frames take
-    assembled = _assembled(vae, width, height, chunks, given)
     spans = _spans(chunks, overlap, total, given is None)
     # the end image over the end-locked chunk's last frames: the video's last frame and the hold past it
     end = None if end_image is None else end_image[:1].expand(snap_up(total) - total + 1, -1, -1, -1)
-    output = None  # [total, H, W, C] on the CPU, allocated at the first decode when images is wanted
+    output = None  # [total, H, W, C] on the CPU, allocated at the first decode
     seed = None  # the next chunk's first `overlap` frames: the video's frames at its start, as kept
     if given is not None:
         # the whole clip decoded: its frames open the output, its last ones start the first new chunk
         frames = call_node("VAEDecode", vae=vae, samples={"samples": given})[0]
-        if decode:
-            output = torch.empty((total, *frames.shape[1:]), dtype=frames.dtype, device="cpu")
-            output[:frames.shape[0]] = frames
+        output = torch.empty((total, *frames.shape[1:]), dtype=frames.dtype, device="cpu")
+        output[:frames.shape[0]] = frames
         seed = frames[-overlap:].clone()
         del frames
     progress = comfy.utils.ProgressBar(len(chunks))
@@ -410,14 +433,6 @@ def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, 
             if chunk.locked else "")
         sampled = sample(index, len(chunks), kind, chunk_positive, chunk_negative, latent)
         del chunk_positive, chunk_negative, latent
-        # a chained chunk's latents after its seed's, from its seed's place on: a chunk cut back at its
-        # seed loses its later latents
-        written = chunk.start // 4 + seed_latents if trim else 0
-        new = sampled[:, :, seed_latents:] if trim else sampled
-        assembled[:, :, written:written + new.shape[2]] = new
-        del new
-        if last and not decode:
-            break  # nothing reads the last chunk's frames
         first, stop = spans[index]
         images = decoded(vae, sampled, stop - chunk.start)
         del sampled
@@ -430,10 +445,9 @@ def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, 
             logging.info("%s chunk %d/%d color anchor %.2f: mean dL %+.2f da %+.2f db %+.2f, std ratio L %.3f a %.3f "
                          "b %.3f", log_prefix, index + 1, len(chunks), color_anchor_strength,
                          *(transfer.target_mean - transfer.source_mean).tolist(), *transfer.ratio.tolist())
-        if decode:
-            if output is None:
-                output = torch.empty((total, *images.shape[1:]), dtype=images.dtype, device="cpu")
-            output[first:stop] = images[first - chunk.start:]
+        if output is None:
+            output = torch.empty((total, *images.shape[1:]), dtype=images.dtype, device="cpu")
+        output[first:stop] = images[first - chunk.start:]
         if not last:
             # the next chunk's seed: the video's frames at its start, in this chunk's or (when this chunk
             # adds fewer) partly in this chunk's own seed
@@ -442,6 +456,4 @@ def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, 
                 torch.cat((seed[offset:], images[trim:offset + overlap].cpu()))
         del images
         progress.update(1)
-
-    latent = assembled[:, :, :latent_count(snap_up(total))]
-    return (output if decode else no_images(vae, latent)), {"samples": latent}
+    return output
