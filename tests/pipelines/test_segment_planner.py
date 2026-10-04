@@ -1,7 +1,9 @@
-"""The S2V segment planner: chunks of whole latents covering the whole speech on its clock (so Save
-Video's cut to the video never cuts speech), each seam (the next chunk's first latent b, frames
-4b-3..4b) moved into a pause between lines, from the longest chunk down to the shortest; no pause
-in reach: the longest chunk, the seam inside a line. Expected chunks written out by hand.
+"""The S2V segment planner (inside Wan S2V Long Video Sampler): chunks of whole latents covering the
+whole speech on its clock (so Save Video's cut to the video never cuts speech), each seam (the next
+chunk's first latent b, frames 4b-3..4b) moved into a pause between lines, from the longest chunk
+down to the shortest; no pause in reach: the longest chunk, the seam inside a line; a plain audio:
+no pauses known, every chunk the longest; the last chunk as last_chunk says (fit: what remains,
+full: the longest, min29: at least the 8 latents of 29 frames). Expected chunks written out by hand.
 """
 import pytest
 
@@ -24,38 +26,76 @@ def counts(plan):
     return [chunk["latent_count"] for chunk in plan["chunks"]]
 
 
+def plan(talk, last_chunk="fit", max_latents=20, min_latents=12):
+    return planner.plan_segments(talk["audio"], talk["lines"], clock(), max_latents, min_latents, last_chunk)
+
+
 def test_the_seams_move_into_the_pauses():
     """12 s at 15 fps: 181 frames, 46 latents. Chunk 0: latents 20 and 19 put the seam in B's line
     (frames 77-80 at 5.13 s, 73-76 at 4.87 s), 18 in the pause 4.5-4.9 s (frames 69-72, 4.60-4.87 s).
     Chunk 1, from latent 18: 38 down to 32 land in A's line (8.4 s on), 31 in the pause 8.0-8.4 s
     (frames 121-124, 8.07-8.33 s). The 15 latents left are the last chunk."""
     talk = speech(12.0, ("A", 0.0, 4.5), ("B", 4.9, 8.0), ("A", 8.4, 12.0))
-    plan = planner.plan_segments(talk, clock(), 20, 12)
-    assert counts(plan) == [18, 13, 15]
-    assert plan == av.av_plan(clock(), [18, 13, 15])
-    for chunk in plan["chunks"][1:]:
+    the_plan = plan(talk)
+    assert counts(the_plan) == [18, 13, 15]
+    assert the_plan == av.av_plan(clock(), [18, 13, 15])
+    for chunk in the_plan["chunks"][1:]:
         assert planner.in_speech(talk["lines"], *planner.seam_frames(chunk["start_latent"]), 15.0) is None
 
 
 def test_the_plan_covers_the_whole_speech():
     for seconds in (0.5, 5.0, 12.0, 31.7):
-        plan = planner.plan_segments(speech(seconds), clock(), 20, 12)
-        saved = av.output_count(plan["total_frames"], clock())
+        talk = speech(seconds)
+        the_plan = plan(talk)
+        saved = av.output_count(the_plan["total_frames"], clock())
         assert saved / 30.0 >= seconds  # Save Video cuts the audio to the video: never the speech
-        assert plan["total_frames"] - 4 < av.frames_to_cover(seconds, clock())  # the fewest whole latents
-        assert all(1 <= count <= 20 for count in counts(plan))
+        assert the_plan["total_frames"] - 4 < av.frames_to_cover(seconds, clock())  # the fewest whole latents
+        assert the_plan["total_latents"] == planner.speech_latents(talk["audio"], clock())
+        assert all(1 <= count <= 20 for count in counts(the_plan))
 
 
 def test_no_pause_in_reach_runs_the_longest_chunk(caplog):
     talk = speech(12.0, ("A", 0.0, 12.0))
-    plan = planner.plan_segments(talk, clock(), 20, 12)
-    assert counts(plan) == [20, 20, 6]
+    assert counts(plan(talk)) == [20, 20, 6]
     assert "falls in line 0 (A)" in caplog.text
 
 
+def test_a_plain_audio_runs_every_chunk_the_longest(caplog):
+    """No lines: no pause is known, so no seam is moved and none is warned about; the console says why."""
+    caplog.set_level("INFO")
+    talk = speech(12.0, ("A", 0.0, 4.5), ("B", 4.9, 8.0))
+    the_plan = planner.plan_segments(talk["audio"], None, clock(), 20, 12)
+    assert counts(the_plan) == [20, 20, 6]
+    assert "no line timing" in caplog.text and "falls in line" not in caplog.text
+
+
+@pytest.mark.parametrize("last_chunk, expected", [("fit", [20, 20, 6]), ("full", [20, 20, 20]), ("min29", [20, 20, 8])])
+def test_the_last_chunk_runs_as_last_chunk_says(last_chunk, expected):
+    """46 latents in chunks of 20: 6 remain. full runs the longest, min29 the 8 latents of 29 frames
+    (4 x 8 - 3); the speech's latents stay 46, the sampler cuts the rest."""
+    talk = speech(12.0, ("A", 0.0, 12.0))
+    the_plan = plan(talk, last_chunk)
+    assert counts(the_plan) == expected and the_plan == av.av_plan(clock(), expected)
+    assert planner.speech_latents(talk["audio"], clock()) == 46
+
+
+def test_min29_keeps_a_long_enough_last_chunk_and_never_passes_the_longest():
+    assert planner.MIN_LAST_LATENTS == 8 and av.frame_count(8) == 29
+    assert [planner.last_chunk_latents(r, 20, "min29") for r in (1, 8, 9, 20)] == [8, 8, 9, 20]
+    assert planner.last_chunk_latents(3, 6, "min29") == 6  # capped at max_chunk_latents
+    assert [planner.last_chunk_latents(3, 20, name) for name in ("fit", "full")] == [3, 20]
+    with pytest.raises(ValueError, match="last_chunk must be one of fit, full, min29"):
+        planner.last_chunk_latents(3, 20, "longest")
+
+
+def test_a_single_chunk_follows_last_chunk_too():
+    talk = speech(3.0, ("A", 0.2, 2.8))
+    assert [counts(plan(talk, name)) for name in ("fit", "full", "min29")] == [[13], [20], [13]]
+    assert counts(plan(speech(0.5), "min29")) == [8]  # 0.5 s: 3 latents of speech
+
+
 def test_a_short_speech_is_one_chunk():
-    plan = planner.plan_segments(speech(3.0, ("A", 0.2, 2.8)), clock(), 20, 12)
-    assert counts(plan) == [13]  # 3 s: 90 saved frames, 46 generated at 15 fps, 13 latents (12 decode to 45)
+    assert counts(plan(speech(3.0, ("A", 0.2, 2.8)))) == [13]  # 3 s: 90 saved frames, 46 generated at 15 fps, 13 latents (12 decode to 45)
 
 
 def test_the_seam_is_the_next_chunk_s_first_latent():
@@ -65,6 +105,6 @@ def test_the_seam_is_the_next_chunk_s_first_latent():
 
 def test_the_bounds_are_checked():
     with pytest.raises(ValueError, match="min_chunk_latents"):
-        planner.plan_segments(speech(5.0), clock(), 12, 20)
+        plan(speech(5.0), max_latents=12, min_latents=20)
     with pytest.raises(ValueError, match="min_chunk_latents"):
-        planner.plan_segments(speech(5.0), clock(), 12, 0)
+        plan(speech(5.0), max_latents=12, min_latents=0)

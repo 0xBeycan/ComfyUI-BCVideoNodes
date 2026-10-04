@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all fifty-nine nodes, both without
+`tests/test_package.py` the node contract of all fifty-seven nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -50,7 +50,9 @@ The S2V tests (`tests/models/test_wan_s2v.py`, `tests/pipelines/test_audio_video
 `test_segment_planner.py`, `test_s2v_long_video.py`, `tests/nodes/test_wan_audio_nodes.py`) build
 a tiny Wan S2V model with core's own classes (width 128, 2 blocks, random weights), load it
 through core's detection and loading, and compare its forward, the conditioning and the bucket
-math with core's; the audio encoder and the VAE are stand-ins. No real model runs.
+math with core's, Bernini's context latents with core's BerniniConditioning, and the driving
+videos' tail padding with the official indices; the audio encoder and the VAE are stand-ins, the
+S2V module's download is mocked. No real model runs.
 `tests/models/test_stand_in.py` states Stand-In against the official code written out on core's Wan
 model at toy size (the reference's RoPE positions and rotations, the whole forward as one joint
 sequence under the restricted attention mask, the keys computed once per run), and its weights'
@@ -86,6 +88,5 @@ The CoInteract tests (`tests/models/test_cointeract_model.py`, `tests/pipelines/
 tiny S2V model through core's own LoRA loader and patches, compare the MoE's forward with the
 official formula written out (on the target tokens only, off at and above timestep 900, alike for
 every row of a batch), and state the chunk geometry (the 25 Hz windows 4L apart, the +3 phase, the
-pose's doubled first frame, the decode behind the person or motion latents) by hand;
-`tests/pipelines/test_humo.py` compares HuMo Conditioning with core's WanHuMoImageToVideo called
-directly. No model runs.
+pose's doubled first frame, the decode behind the person or motion latents) by hand. No model
+runs.

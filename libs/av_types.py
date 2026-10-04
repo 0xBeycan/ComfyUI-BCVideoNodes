@@ -1,9 +1,9 @@
 """The audio-video contract the AV nodes pass between them: the clock (BCV_CLOCK), the parsed script
-(BCV_SCRIPT), the timed speech (BCV_SPEECH) and the chunk plan of an audio-driven generation
-(BCV_AV_PLAN). Plain dicts at runtime; the TypedDicts are their annotations and fix their keys.
-Standard library only: node modules read the type names at import. libs/av_timing.py builds the
-clock and the plan."""
-from typing import List, TypedDict
+(BCV_SCRIPT), the timed speech (BCV_SPEECH), the chunk plan of an audio-driven generation
+(BCV_AV_PLAN) and Bernini's inputs (BCV_BERNINI). Plain dicts at runtime; the TypedDicts are their
+annotations and fix their keys. Standard library only: node modules read the type names at import.
+libs/av_timing.py builds the clock and the plan."""
+from typing import Dict, List, Optional, TypedDict
 
 from .video_info import Audio
 
@@ -12,6 +12,7 @@ CLOCK_TYPE = "BCV_CLOCK"
 SCRIPT_TYPE = "BCV_SCRIPT"
 SPEECH_TYPE = "BCV_SPEECH"
 AV_PLAN_TYPE = "BCV_AV_PLAN"
+BERNINI_TYPE = "BCV_BERNINI"
 
 
 class Clock(TypedDict):
@@ -88,3 +89,15 @@ class AvPlan(TypedDict):
     total_latents: int
     total_frames: int
     total_buckets: int
+
+
+class Bernini(TypedDict):
+    """Bernini Config's output: the inputs of core's BerniniConditioning that are Bernini's own (its
+    width, height and length are the S2V sampler's). The source video to redub and an optional
+    reference video (IMAGE batches), the reference images by core's slot names (reference_image_0,
+    ...: an IMAGE batch each, every frame its own stream) and the long edge they and the reference
+    video are resized to."""
+    source_video: object
+    reference_video: Optional[object]
+    reference_images: Dict[str, object]
+    ref_max_size: int

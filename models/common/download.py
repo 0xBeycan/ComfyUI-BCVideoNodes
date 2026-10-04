@@ -104,6 +104,21 @@ def download(url, path):
     os.replace(part, path)
 
 
+def model_path(folder, filename, repo):
+    """Full path of `filename` in models/<folder> (or a path mapped to that folder name), downloaded
+    from the Hugging Face repository `repo` into models/<folder> on first use."""
+    from .folders import find_in_folder, model_folder
+
+    found = find_in_folder(folder, filename)
+    if found:
+        return found
+    target = model_folder(folder)
+    os.makedirs(target, exist_ok=True)
+    path = os.path.join(target, filename)
+    download(repo_url(repo) + filename, path)
+    return path
+
+
 def detection_model_path(filename, repo=None):
     """Full path of `filename` in models/detection, downloaded from the Hugging Face repository
     `repo` (None: MODEL_REPO) first when it is not there."""

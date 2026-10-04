@@ -18,18 +18,17 @@ nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
 Video, Wan SVI Pro Conditioning, Wan Long Video Sampler, Frame Interpolate, Frame Resample, Segment
 Color Match, keys 26 to 31), the speech nodes (keys 32 to 37): Script Parse, a voice node per
 TTS engine (Chatterbox, Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the
-audio-driven Wan (S2V) nodes (keys 38 to 41): Wan S2V Model Loader, Wan Audio Conditioning, Wan
-Segment Planner and Wan S2V Long Video Sampler, and Stand-In Preprocess, Stand-In Apply and Prompt
-Relay (`BCVStandInPreprocess`, `BCVStandInApply`, `BCVPromptRelay`, keys 42 to 44), and the voice
-conversion and separation nodes (`nodes/voice.py`, keys 45 to 50): RVC Loader, RVC Convert, RVC
-Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech, the video-to-audio nodes
-(`nodes/v2a.py`, keys 51 to 53): HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and
-Step-Audio-EditX Edit (`BCVStepAudioEdit`, key 54), the speech's edit pass before it is locked, run
+audio-driven Wan (S2V) nodes (keys 38 to 40): Wan S2V Model Loader, Wan S2V Long Video Sampler (the
+segment planner inside) and Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess, Stand-In
+Apply and Prompt Relay (`BCVStandInPreprocess`, `BCVStandInApply`, `BCVPromptRelay`, keys 41 to 43),
+and the voice conversion and separation nodes (`nodes/voice.py`, keys 44 to 49): RVC Loader, RVC
+Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech, the video-to-audio nodes
+(`nodes/v2a.py`, keys 50 to 52): HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and
+Step-Audio-EditX Edit (`BCVStepAudioEdit`, key 53), the speech's edit pass before it is locked, run
 by a worker in Step-Audio-EditX's own venv, and CoInteract Apply, Product Pad Image, CoInteract
-Conditioning, CoInteract Long Video Sampler and HuMo Conditioning (`BCVCoInteractApply`,
-`BCVProductPadImage`, `BCVCoInteractConditioning`, `BCVCoInteractLongVideoSampler`,
-`BCVHuMoConditioning`, keys 55 to 59). The AV nodes are pre-release: their keys, display names and
-widgets are provisional until the owner confirms them.
+Conditioning and CoInteract Long Video Sampler (`BCVCoInteractApply`, `BCVProductPadImage`,
+`BCVCoInteractConditioning`, `BCVCoInteractLongVideoSampler`, keys 54 to 57). The AV nodes are
+pre-release: their keys, display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
 Multiplex. Display names read "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
@@ -52,7 +51,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 59 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 57 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -70,8 +69,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      Mix, Speech Segments, Speech QA), wan (Wan Image To Video, Wan SVI Pro Conditioning,
                      Wan Long Video Sampler), interpolation (Frame Interpolate, Frame Resample), color
                      (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
-                     wan_audio (the S2V nodes: Wan S2V Model Loader, Wan Audio Conditioning, Wan Segment
-                     Planner, Wan S2V Long Video Sampler; HuMo Conditioning),
+                     wan_audio (the S2V nodes: Wan S2V Model Loader, Wan S2V Long Video Sampler, Bernini
+                     Config),
                      stand_in (Stand-In Preprocess, Stand-In Apply), prompt_relay (Prompt Relay),
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
@@ -90,8 +89,9 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
                      (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join),
                      audio_video (the S2V conditioning: the audio buckets of a whole plan, the speaker
-                     gate, a chunk's conditioning at its place in the clip), segment_planner (the S2V
-                     chunks, seams in the speech's pauses), s2v_long_video (the S2V chunk loop),
+                     gate, Bernini's context latents by core's node, a chunk's conditioning at its place
+                     in the clip), segment_planner (the S2V chunks, seams in the speech's pauses, the
+                     last chunk as last_chunk says), s2v_long_video (the S2V chunk loop),
                      stand_in (the Stand-In reference image; the model patched with it), prompt_relay
                      (the one encode, the local prompts' token spans, the patched model), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
@@ -102,8 +102,7 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      speech_edit (Step-Audio-EditX Edit: StepAudioEditConfig, the lines it selects, a
                      paralinguistic edit's texts, the timeline rebuilt around the edited lines),
                      cointeract (CoInteractConfig, the product pad, a chunk's conditioning, the chunk loop
-                     decoded chunk by chunk behind the person or motion latents), humo (HuMo's
-                     conditioning: every reference, the whisper audio on the clock)
+                     decoded chunk by chunk behind the person or motion latents)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
@@ -122,7 +121,8 @@ models/              __init__ (imports the model packages in registration order)
                      not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
                      chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
                      voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
-                     (loader: the S2V module attached to a trunk, core's loading; patches: the per-model
+                     (loader: the S2V module, downloaded on first use, attached to a trunk, core's
+                     loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
                      tokens; in_context: core's S2V forward with those tokens, the timestep layout; not registered:
                      the S2V nodes and pipelines import it); stand_in/ (weights, patch: the reference stream,
@@ -424,7 +424,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 59 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 57 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -479,7 +479,10 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `audio_map_fps` is the generated frames' wall-clock rate: `out_fps / multiplier` when they are
   interpolated and relabelled (`retime` interpolate), `gen_fps` when they are resampled to
   `out_fps` (`retime` resample). The S2V convention: chunks concatenated in latent space and
-  decoded in one pass, so displayed frame d is driven by audio bucket d.
+  decoded in one pass, so displayed frame d is driven by audio bucket d. BCV_BERNINI (Bernini
+  Config's output, `Bernini`, BERNINI_TYPE in `libs/av_types.py`) is a plain dict of core
+  BerniniConditioning's own inputs (the videos, the reference images by core's slot names,
+  ref_max_size); the S2V sampler hands them to core's node at its own size and its plan's frames.
 - The speech stem is never retimed, cut or levelled on its own. Audio Mix resamples it to the
   master rate at its exact length and adds it as it is; only the other stems get gains, fades and
   ducking; the whole mix then gets one uniform gain (loudness target, peak ceiling), so wherever no
@@ -503,7 +506,9 @@ pack adds after that still turns the saving off for that prompt, with a console 
   call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
   model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
   on at call time, since core may apply them to a reloaded copy of the model. BerniniConditioning's
-  `context_latents` ride in the conditioning as core puts them; the S2V chunk conditioning cuts a
+  `context_latents` (the S2V sampler calls core's node with a BCV_BERNINI, the videos extended to
+  the plan's frames by `tail_padding`) ride in the conditioning as core puts them; the S2V chunk
+  conditioning cuts a
   stream of one latent per plan latent to each chunk's window and keeps any other whole, core's
   context-window rule (`context_window`), and the S2V
   forward_orig patch joins their tokens (`models/wan_s2v/in_context.py`), core's own forward
@@ -616,9 +621,8 @@ in the Load Video, Save Video and Video Comparer previews).
   licence. The TTS engines themselves are not vendored: they are installed separately.
 - Stand-In (models/stand_in/, pipelines/stand_in.py) and Prompt Relay (models/prompt_relay/) port the
   logic of WeChatCV/Stand-In and of the GordonChen19/Wan2.2 fork (both Apache-2.0); no code is
-  vendored, so they are MIT like the rest. So do CoInteract (models/cointeract/,
-  pipelines/cointeract.py: luoxyhappy/CoInteract, Apache-2.0) and HuMo Conditioning
-  (pipelines/humo.py: Phantom-video/HuMo, Apache-2.0).
+  vendored, so they are MIT like the rest. So does CoInteract (models/cointeract/,
+  pipelines/cointeract.py: luoxyhappy/CoInteract, Apache-2.0).
 - The files vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8) are MIT
   (`models/rvc/LICENSE`) and keep its copyright lines (liujing04, 源文雨, Ftps) as their header:
   `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.

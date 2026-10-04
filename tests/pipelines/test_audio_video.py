@@ -2,9 +2,11 @@
 whole plan picked by core's get_audio_embed_bucket_fps at the clock's rate (15 fps: feature 2i,
 16 fps: core's rounding) and equal to core's wan_sound_to_video at its own 16 fps; the S2V input
 copy's offset and compression; silence padding up to the plan's last bucket; a chunk's audio
-window, motion and pose slice at its place in the concatenated latent; the start concat equal to
-core's FLF (pixel rows); the start-from-ref motion; the speaker gate's latent weights (the +3 fix:
-libs/av_timing.latent_of_frame) and its two-speaker timeline. The audio encoder and the VAE are
+window, motion and pose slice at its place in the concatenated latent, a pose past its end extended
+as tail_padding says (the official indices, tests/sampler_fakes.py); the start concat equal to core's
+FLF (pixel rows); the start-from-ref motion; the speaker gate's latent weights (the +3 fix:
+libs/av_timing.latent_of_frame) and its two-speaker timeline; Bernini's context latents equal to core's
+BerniniConditioning's on the videos extended to the plan's frames. The audio encoder and the VAE are
 stand-ins (tests/s2v_fakes.py: TimeEncoder, FrameVAE). Runs where ComfyUI is importable.
 """
 import pytest
@@ -15,6 +17,7 @@ cli_args.args.disable_xformers = True
 
 from av_fakes import av  # noqa: E402
 from s2v_fakes import FrameVAE, TimeEncoder, s2v  # noqa: E402
+from sampler_fakes import EXTENDED  # noqa: E402
 from wan_fakes import core  # noqa: E402,F401
 
 
@@ -216,7 +219,7 @@ def cond():
 
 def prepared(the_plan, **kwargs):
     defaults = dict(config=config(), audio_encoder=TimeEncoder(), audio=speech(12.0), lines=None, vae=FrameVAE(),
-                    width=64, height=64)
+                    width=64, height=64, tail_padding="last_frame")
     return s2v.prepare(the_plan, **dict(defaults, **kwargs))
 
 
@@ -281,14 +284,6 @@ def test_a_context_stream_of_another_length_stays_whole_in_every_chunk(nodes_wan
         assert positive[0][1][s2v.CONTEXT_LATENTS][0] is other and negative[0][1][s2v.CONTEXT_LATENTS][0] is other
 
 
-def test_a_later_chunk_needs_the_chunks_before_it(nodes_wan):
-    clip = prepared(plan_of(20, 20))
-    with pytest.raises(ValueError, match="connect video_latent"):
-        s2v.chunk_conditioning(clip, 1, cond(), cond(), FrameVAE(), None)
-    with pytest.raises(ValueError, match="found 19 latents"):
-        s2v.chunk_conditioning(clip, 1, cond(), cond(), FrameVAE(), torch.zeros(1, 16, 19, 8, 8))
-
-
 def test_the_gate_rides_in_the_model_conds_of_both(nodes_wan):
     clip = prepared(plan_of(4, 4), config=config(inject_scale=2.0))
     positive, negative, _ = s2v.chunk_conditioning(clip, 1, cond(), cond(), FrameVAE(), torch.zeros(1, 16, 4, 8, 8))
@@ -297,13 +292,66 @@ def test_the_gate_rides_in_the_model_conds_of_both(nodes_wan):
         assert torch.equal(gate.cond, torch.full((1, 4, 4, 4), 2.0))
 
 
-def test_the_pose_past_its_end_is_core_s_zero(nodes_wan):
+def test_without_a_pose_the_control_is_core_s_zero(nodes_wan):
     import comfy.latent_formats
 
-    clip = prepared(plan_of(5, 5), control_video=torch.full((10, 64, 64, 3), 0.5))
-    positive, _, _ = s2v.chunk_conditioning(clip, 1, cond(), cond(), FrameVAE(), torch.zeros(1, 16, 5, 8, 8))
+    positive, _, _ = s2v.chunk_conditioning(prepared(plan_of(5, 5)), 1, cond(), cond(), FrameVAE(), torch.zeros(1, 16, 5, 8, 8))
     zero = comfy.latent_formats.Wan21().process_out(torch.zeros(1, 16, 5, 8, 8))
     assert torch.equal(positive[0][1]["control_video"], zero)
+
+
+@pytest.mark.parametrize("padding", ["last_frame", "ping_pong"])
+def test_the_pose_past_its_end_is_extended_as_tail_padding_says(nodes_wan, padding):
+    """A 10-frame pose under a plan of 5 + 5 latents: chunk 1 reads frames 20-37, all past the pose's
+    end, as the official padding picks them; its latent q shows frame 4 (5 + q)."""
+    pose = (torch.arange(10, dtype=torch.float32) / 1000)[:, None, None, None].expand(-1, 64, 64, 3)
+    clip = prepared(plan_of(5, 5), control_video=pose, tail_padding=padding)
+    positive, _, _ = s2v.chunk_conditioning(clip, 1, cond(), cond(), FrameVAE(), torch.zeros(1, 16, 5, 8, 8))
+    got = (positive[0][1]["control_video"][0, 0, :, 0, 0] * 1000).round().long().tolist()
+    assert got == [EXTENDED[padding](10, 37)[4 * (5 + q)] for q in range(5)]
+
+
+def bernini_config(source, reference_video=None, images=None, size=848):
+    return {"source_video": source, "reference_video": reference_video, "reference_images": images or {}, "ref_max_size": size}
+
+
+@pytest.mark.parametrize("padding", ["last_frame", "ping_pong"])
+def test_bernini_s_context_is_core_s_on_the_extended_videos(core, padding):
+    """bernini_context through core's own BerniniConditioning: its context latents equal core's node called
+    on the source and reference video extended to the plan's 21 frames (the official padding indices),
+    the reference images as core's slots; positive and negative alike."""
+    from comfy_extras.nodes_bernini import BerniniConditioning
+
+    core.mappings["BerniniConditioning"] = BerniniConditioning
+    torch.manual_seed(5)
+    source, reference, image = torch.rand(9, 48, 80, 3), torch.rand(30, 40, 24, 3), torch.rand(2, 32, 16, 3)
+    vae = FrameVAE()
+    positive, negative = s2v.bernini_context(cond(), cond(), vae, bernini_config(source, reference, {"reference_image_0": image}, 32),
+                                             64, 64, 21, padding)
+    extended = source[EXTENDED[padding](9, 21)]
+    expected = BerniniConditioning.execute(cond(), cond(), FrameVAE(), 64, 64, 21, 1, source_video=extended,
+                                           reference_video=reference, reference_images={"reference_image_0": image},
+                                           ref_max_size=32).args[0][0][1][s2v.CONTEXT_LATENTS]
+    for conditioning in (positive, negative):
+        streams = conditioning[0][1][s2v.CONTEXT_LATENTS]
+        assert len(streams) == len(expected) == 4  # the source, the reference video, a stream per image frame
+        assert all(torch.equal(a, b) for a, b in zip(streams, expected))
+    assert streams[0].shape[2] == 6  # one latent per plan latent: windowed per chunk
+
+
+def test_bernini_s_half_clips_reach_core_requantized(core):
+    """A half-precision source (Load Video at fp16) is handed to core's node as float32 at the 8-bit levels."""
+    seen = {}
+
+    def record(**kwargs):
+        seen.update(kwargs)
+        return kwargs["positive"], kwargs["negative"], {"samples": None}
+
+    core.mappings["BerniniConditioning"] = core.node("BerniniConditioning", record)
+    source = (torch.arange(5, dtype=torch.float32) * 51 / 255)[:, None, None, None].expand(-1, 8, 8, 3).half()
+    s2v.bernini_context(cond(), cond(), FrameVAE(), bernini_config(source), 64, 64, 5, "last_frame")
+    assert seen["source_video"].dtype == torch.float32 and torch.equal(seen["source_video"], source.float().mul(255).round().div(255))
+    assert seen["reference_images"] == {} and "reference_video" not in seen and seen["length"] == 5
 
 
 def test_start_from_ref_needs_the_image():

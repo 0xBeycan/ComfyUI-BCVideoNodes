@@ -10,7 +10,8 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
   be a zero vector, which is the negative's audio, not silence;
 - a chunk's buckets start at 4 x its first latent in the concatenated latent (core Extend's
   frame_offset), its pose slice there too (libs/av_timing.pose_slice; core's Extend reads
-  control_video[:length] for every chunk, ComfyUI issue #9911);
+  control_video[:length] for every chunk, ComfyUI issue #9911), a pose shorter than the plan
+  extended past its end as the sampler's tail_padding says (libs/video.TAIL_PADDING; core: zeros);
 - a later chunk's motion is the last 19 latents of the latent concatenated so far (core Extend);
   the first chunk's, with start_from_ref, the reference image as the official --start_from_ref
   places it: its last 6 of the 73 motion frames (core pads one image with grey, 1 frame of 73);
@@ -19,13 +20,15 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
 - speaker masks and an inject scale become the audio gate the S2V patches apply
   (models/wan_s2v/patches.py), set as a model cond on the positive and the negative alike, so the
   two differ only in their audio, as in core;
-- BerniniConditioning's context latents (a redub's source video) are cut to each chunk's latents
-  when they are as long as the plan, kept whole otherwise, as core cuts them to a context window;
-  the S2V patches join their tokens to the model's.
+- Bernini's context latents (a redub's source video), made by core's BerniniConditioning at the
+  plan's length (`bernini_context`, the source and reference videos extended past their end as
+  tail_padding says), are cut to each chunk's latents when they are as long as the plan, kept
+  whole otherwise, as core cuts them to a context window; the S2V patches join their tokens to the
+  model's.
 
-Once per clip (`prepare`): the audio buckets of the whole plan, the reference latent, the first
-chunk's motion, the gate of every latent. Per chunk (`chunk_conditioning`): the
-conditioning of one plan chunk. The S2V node and the S2V chunk loop both run these.
+Once per clip (`prepare`, and `bernini_context` with a BCV_BERNINI): the audio buckets of the whole
+plan, the reference latent, the first chunk's motion, the gate of every latent. Per chunk
+(`chunk_conditioning`): the conditioning of one plan chunk. The S2V chunk loop runs these.
 
 comfy.*, node_helpers and comfy_extras are imported inside the functions that use them.
 """
@@ -34,10 +37,10 @@ from dataclasses import dataclass
 
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, pad_to, resample, s2v_copy
-from ..libs.av_timing import (FEATURE_RATE, INTERPOLATE, av_plan, bucket_source_index, frame_count, latent_count, latent_frames,
-                              pose_slice)
+from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, latent_frames, pose_slice
 from ..libs.config_widgets import choice, number, widget
-from ..libs.video import requantized
+from ..libs.video import TAIL_PADDING, requantized
+from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import GATE
 from .wan_conditioning import _fitted, image_to_video
 
@@ -56,14 +59,16 @@ MOTION_LATENTS = 19
 START_FROM_REF_FRAMES = 6
 # BerniniConditioning's in-context latents in a conditioning (comfy_extras/nodes_bernini.py)
 CONTEXT_LATENTS = "context_latents"
+# the videos of a BCV_BERNINI, extended to the plan's frames before core's node cuts them to it
+BERNINI_VIDEOS = ("source_video", "reference_video")
 
 
 @dataclass
 class S2VConditioningConfig:
-    """The S2V conditioning widgets, the same on the conditioning node and the S2V sampler."""
+    """The S2V conditioning widgets of the S2V sampler."""
     mapping: str = choice(EXACT, MAPPINGS, "How the audio is mapped to the generated frames. exact: at the clock's audio_map_fps (15 for 16 -> x2 -> 30), the speech as it is: bucket i is the audio at i / 15 s, a whole index on core's 30 Hz feature grid. compressed: at gen_fps (16), the S2V input copy played gen_fps x multiplier / out_fps faster (16/15, resampled: pitch up), so the frames still land on the speech's time; the A/B arm of the 16 fps mapping. Needs a retime interpolate clock. The saved audio is never touched.")
     audio_offset_frames: int = number(0, -32, 32, 1, "Frame d is driven by the audio of frame d + this (at the mapping's rate): above 0 the mouth moves earlier, below 0 later. Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio. 0 is core's alignment (the chunks decoded in one pass: frame d is bucket d); the official reference plays 3 frames early (+3). Set it from a SyncNet measurement.")
-    inject_scale: float = number(1.0, 0.0, 10.0, 0.01, "Scales the audio injection (every audio injector's residual) on the positive and the negative alike. 1.0: core. Needs the model from Wan S2V Model Loader (or the S2V sampler).")
+    inject_scale: float = number(1.0, 0.0, 10.0, 0.01, "Scales the audio injection (every audio injector's residual) on the positive and the negative alike. 1.0: core.")
     crossfade_frames: int = number(4, 0, 64, 1, "With two speaker masks: frames over which a speaker's mask fades in and out at a change of speaker. 0: hard switches.")
     start_from_ref: bool = widget(False, "The first chunk continues from ref_image, as the official --start_from_ref: the image fills the last 6 of the 73 motion frames (the rest grey). Off: the first chunk has no motion frames (the official default), and ref_image is the identity reference only.")
 
@@ -77,16 +82,6 @@ def speech_audio(speech=None, audio=None):
     audio, lines = (speech["audio"], speech["lines"]) if speech is not None else (audio, None)
     check_audio(audio, "the speech audio")
     return audio, lines
-
-
-def clip_plan(clock, plan=None, length=77):
-    """The plan of the clip: `plan` (made on `clock`), or one chunk of `length` frames (rounded down to
-    4k + 1, as core does) on `clock`."""
-    if plan is None:
-        return av_plan(clock, [latent_count(length)])
-    if plan["clock"] != clock:
-        raise ValueError("The plan was made on another clock: wire the same AV Clock to Wan Segment Planner and here.")
-    return plan
 
 
 def speaker_masks(speaker_mask_1=None, speaker_mask_2=None):
@@ -271,30 +266,56 @@ def reference_motion(vae, image, width, height):
     return vae.encode(frames)[:, :, -MOTION_LATENTS:]
 
 
+def _extension_note(name, video, frames, tail_padding):
+    """Logs that the driving video `name` is shorter than the `frames` the plan samples, and how it
+    is extended."""
+    if video is not None and video.shape[0] < frames:
+        log.info(f"S2V: the {name}'s {video.shape[0]} frames are extended to the plan's {frames} "
+                 f"({TAIL_PADDING[tail_padding][1]})")
+
+
 def prepare(plan, config, audio_encoder, audio, lines, vae, width, height, ref_image=None, start_image=None,
-            control_video=None, masks=()):
+            control_video=None, masks=(), *, tail_padding):
     """What every chunk of the clip reads, made once: {plan, width, height, buckets (the audio
     embedding of the whole plan, on the plan's clock), reference (the reference latent or None),
-    motion (the first chunk's motion latent or None), start_image, control_video, gate (the audio
-    gate of every latent or None)}. `config` is an S2VConditioningConfig, `audio` the speech's
-    AUDIO, `lines` its timed lines or None, `masks` the speaker masks given."""
+    motion (the first chunk's motion latent or None), start_image, control_video, pad (the
+    tail_padding function a pose window is read through), gate (the audio gate of every latent or
+    None)}. `config` is an S2VConditioningConfig, `audio` the speech's AUDIO, `lines` its timed
+    lines or None, `masks` the speaker masks given, `tail_padding` a libs/video.TAIL_PADDING value."""
     if config.start_from_ref and ref_image is None:
         raise ValueError("start_from_ref continues the first chunk from ref_image: connect ref_image, or turn start_from_ref off.")
+    _extension_note("pose video", control_video, plan["total_frames"], tail_padding)
     clock = plan["clock"]
-    duration = audio["waveform"].shape[-1] / audio["sample_rate"]
-    covered = plan["total_frames"] / clock["audio_map_fps"]
-    if covered < duration:
-        log.info(f"S2V: the plan's {plan['total_frames']} frames cover {covered:.2f} s of the {duration:.2f} s of audio; "
-                 "the rest is not generated")
     clip = {"plan": plan, "width": width, "height": height,
             "buckets": audio_buckets(audio_encoder, audio, clock, config.mapping, config.audio_offset_frames, plan["total_buckets"]),
             "reference": None if ref_image is None else vae.encode(_fitted(ref_image[:1, :, :, :3], width, height)),
             "motion": reference_motion(vae, ref_image, width, height) if config.start_from_ref else None,
             "start_image": start_image,
             "control_video": control_video,
+            "pad": TAIL_PADDING[tail_padding][0],
             "gate": speaker_gate(list(masks), lines, plan, width, height, config.audio_offset_frames, config.crossfade_frames,
                                  config.inject_scale)}
     return clip
+
+
+def bernini_context(positive, negative, vae, bernini, width, height, frames, tail_padding):
+    """(positive, negative) with Bernini's context latents for `bernini` (a BCV_BERNINI, Bernini
+    Config's) at width x height and `frames` frames (the plan's), made by core's BerniniConditioning
+    (comfy_extras/nodes_bernini.py), which cuts the videos to `frames`: the source and reference
+    videos are extended past their end to it first as `tail_padding` says, and every clip handed
+    over is requantized (libs/video.requantized: a half clip as float32, core resizes in the dtype it
+    gets)."""
+    pad = TAIL_PADDING[tail_padding][0]
+    videos = {}
+    for name in BERNINI_VIDEOS:
+        if bernini[name] is not None:
+            _extension_note(name.replace("_", " "), bernini[name], frames, tail_padding)
+            videos[name] = requantized(pad(bernini[name], 0, frames))
+    images = {name: requantized(image) for name, image in bernini["reference_images"].items()}
+    positive, negative, _ = call_node("BerniniConditioning", positive=positive, negative=negative, vae=vae, width=width,
+                                      height=height, length=frames, batch_size=1, reference_images=images,
+                                      ref_max_size=bernini["ref_max_size"], **videos)
+    return positive, negative
 
 
 def with_model_cond(conditioning, key, value):
@@ -330,10 +351,10 @@ def context_window(conditioning, plan, index):
 def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
     """(positive, negative, latent) of chunk `index` of the clip: its audio buckets (zeros on the
     negative), the reference, its motion (the clip's first-chunk motion, or the last 19 latents of
-    `motion`, the latent of the chunks before it concatenated), its pose slice encoded (core's
-    normalised zeros past the pose's end, and without one), the first chunk's start image concat,
-    the gate of its latents, BerniniConditioning's context latents at its place (context_window);
-    and its empty latent."""
+    `motion`, the latent of the chunks before it concatenated), its pose slice encoded (extended
+    past the pose's end by the clip's pad; core's normalised zeros without a pose), the first
+    chunk's start image concat, the gate of its latents, Bernini's context latents at its place
+    (context_window); and its empty latent."""
     import comfy.conds
     import comfy.latent_formats
     import comfy.model_management
@@ -344,10 +365,6 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
     chunk = plan["chunks"][index]
     start, latents = chunk["start_latent"], chunk["latent_count"]
     height, width = clip["height"] // 8, clip["width"] // 8
-    if index > 0 and (motion is None or motion.shape[2] != start):
-        found = "none" if motion is None else f"{motion.shape[2]} latents"
-        raise ValueError(f"Chunk {index} continues the {start} latents of the chunks before it (found {found}): connect "
-                         f"video_latent, the latents of chunks 0 to {index - 1} joined in order.")
     window = clip["buckets"][..., chunk["bucket_start"]:chunk["bucket_start"] + chunk["bucket_count"]]
     positive, negative = context_window(positive, plan, index), context_window(negative, plan, index)
     positive = node_helpers.conditioning_set_values(positive, {"audio_embed": window})
@@ -360,14 +377,11 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
     if chunk_motion is not None:
         values["reference_motion"] = chunk_motion
     latent = torch.zeros([1, 16, latents, height, width], device=comfy.model_management.intermediate_device())
-    control = comfy.latent_formats.Wan21().process_out(torch.zeros_like(latent))
-    if clip["control_video"] is not None:
-        first, stop = pose_slice(start, latents)
-        frames = clip["control_video"][first:stop]
-        if frames.shape[0] > 0:
-            encoded = vae.encode(_fitted(frames[..., :3], clip["width"], clip["height"]))
-            control[:, :, :encoded.shape[2]] = encoded
-    values["control_video"] = control
+    if clip["control_video"] is None:
+        values["control_video"] = comfy.latent_formats.Wan21().process_out(torch.zeros_like(latent))
+    else:
+        frames = clip["pad"](clip["control_video"], *pose_slice(start, latents))
+        values["control_video"] = vae.encode(_fitted(frames[..., :3], clip["width"], clip["height"])).to(latent)
     positive = node_helpers.conditioning_set_values(positive, values)
     negative = node_helpers.conditioning_set_values(negative, values)
     if index == 0 and clip["start_image"] is not None:

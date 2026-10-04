@@ -1,8 +1,8 @@
 # Models
 
 Everything is downloaded on first use; nothing has to be fetched by hand, but
-the Wan S2V files (the trunk, the S2V module and the wav2vec2 audio encoder), the Stand-In weights,
-HunyuanVideo-Foley's files, Step-Audio-EditX and the CoInteract and HuMo files (below) and the voice
+the Wan S2V trunk and the wav2vec2 audio encoder, the Stand-In weights,
+HunyuanVideo-Foley's files, Step-Audio-EditX and the CoInteract files (below) and the voice
 conversion and separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
 
 - Detection and pose models: from
@@ -45,9 +45,12 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
   there yet). A folder that already holds them, in `models/tts/` or a `tts`
   path of ComfyUI's extra model paths, is used as it is, without network. The
   repositories and files are in [Speech nodes](speech-nodes.md#models).
-- Wan S2V (the audio-driven nodes): nothing is downloaded. The trunk and the S2V module go into
-  `ComfyUI/models/diffusion_models/` (e.g. a Wan 2.2 14B T2V / I2V or Bernini-R expert, int8
-  convrot, and drozbay/Wan2.2-S2V-14B-module's bf16 module; or a full S2V file such as
+- Wan S2V (the audio-driven nodes): the S2V module, which no core loader can attach, is
+  downloaded by Wan S2V Model Loader on first use (its `s2v_module` set to it) from
+  `drozbay/Wan2.2-S2V-14B-module` (`wan22_s2v_module_bf16.safetensors`, 4.0 GB) into
+  `ComfyUI/models/diffusion_models/`; a copy already in a `diffusion_models` path is used as it
+  is. The trunk goes into `ComfyUI/models/diffusion_models/` by hand (e.g. a Wan 2.2 14B T2V / I2V
+  or Bernini-R expert, int8 convrot; or a full S2V file such as
   noctrex/Wan2.2-S2V-14B-int8_convrot), the wav2vec2 audio encoder into
   `ComfyUI/models/audio_encoders/` (Comfy-Org's `wav2vec2_large_english_fp16`), loaded by core's
   Load Audio Encoder.
@@ -72,10 +75,6 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
   `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted once to fp16 safetensors into
   `ComfyUI/models/audio_encoders/` ([the steps](cointeract.md#models)), loaded by core's Load Audio
   Encoder.
-- HuMo (HuMo Conditioning): core's own HuMo model: Comfy-Org/HuMo_ComfyUI's
-  `humo_17B_fp16` (or `fp8_e4m3fn`) into `ComfyUI/models/diffusion_models/`,
-  `whisper_large_v3_fp16` into `ComfyUI/models/audio_encoders/`, the Wan 2.1 VAE and umt5 text
-  encoder, loaded by core's loaders.
 
 ## Voice conversion and separation
 

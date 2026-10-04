@@ -131,7 +131,7 @@ def test_cut_is_the_centred_region_without_resampling(frame_size, out_size, x, y
 
 def test_pad_at_a_scale_with_white_bars():
     """CoInteract's product pad: the contain size / 1.25 (64x64 into 64x64: 51x51, rounded), centred
-    ((64 - 51) // 2 = 6), white bars for HuMo's references."""
+    ((64 - 51) // 2 = 6), white bars (fill 1)."""
     pixels = random_pixels(64, 64, seed=6)
     out = torch.empty((64, 64, 3))
     video.fit(pixels, out, video.PAD, scale=1 / 1.25, fill=1.0)

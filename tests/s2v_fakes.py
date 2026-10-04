@@ -1,6 +1,6 @@
 """The `s2v` Names the audio-driven Wan (S2V) test bodies read pack names through (tests/names.py):
-the S2V model package, the audio-video conditioning, the segment planner, the S2V chunk loop and
-their nodes. Also the tiny synthetic Wan S2V model the model tests build through core's own
+the S2V model package and its module download, the audio-video conditioning, the segment planner,
+the S2V chunk loop and their nodes. Also the tiny synthetic Wan S2V model the model tests build through core's own
 classes: core's WanModel_S2V at width 128 with 2 blocks and random weights, written as the files
 the loader reads (a trunk, the S2V module, a full S2V file), and a CPU-only loading context.
 Standard library only at module level, but pytest."""
@@ -8,11 +8,11 @@ import os
 
 import pytest
 
-from names import Names, refs
+from names import Names, Ref, refs, seams
 
 s2v = Names("s2v", {
-    **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "WEIGHT_DTYPES", "weight_dtype_options", "unet_prefix",
-           "attach_module", "load_s2v_model"),
+    **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "S2V_MODULE", "MODULE_FOLDER", "WEIGHT_DTYPES",
+           "weight_dtype_options", "s2v_module_path", "unet_prefix", "attach_module", "load_s2v_model"),
     **refs("models.wan_s2v.patches", "GATE", "WRAPPER_KEY", "INJECTOR_FORWARD", "FRAMEPACK_FORWARD", "CONTEXT_FORWARD",
            "IMAGE_TO_VIDEO", "token_gate", "is_patched", "s2v_patched", "_gated_injector", "_framepack_forward",
            "_context_forward_orig", "_call"),
@@ -20,10 +20,16 @@ s2v = Names("s2v", {
     **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "MOTION_FRAMES", "MOTION_LATENTS",
            "START_FROM_REF_FRAMES", "S2VConditioningConfig", "map_fps", "s2v_input", "audio_buckets", "token_grid",
            "_per_latent", "speaker_weights", "speaker_gate", "reference_motion", "prepare",
-           "with_model_cond", "CONTEXT_LATENTS", "context_window", "chunk_conditioning"),
-    **refs("pipelines.segment_planner", "plan_segments", "seam_frames", "in_speech"),
+           "with_model_cond", "CONTEXT_LATENTS", "BERNINI_VIDEOS", "bernini_context", "context_window", "chunk_conditioning"),
+    **refs("pipelines.segment_planner", "MIN_LAST_LATENTS", "plan_segments", "speech_latents", "last_chunk_latents",
+           "seam_frames", "in_speech"),
     **refs("pipelines.s2v_long_video", "generate"),
-    **refs("pipelines.audio_video", "speech_audio", "clip_plan", "speaker_masks"),
+    **refs("pipelines.audio_video", "speech_audio", "speaker_masks"),
+    **refs("models.common.download", "model_path", "repo_url"),
+    **seams("models.common.download", "download"),
+    **refs("nodes.wan_audio", "REFERENCE_IMAGES"),
+    "wan_audio": Ref("nodes.wan_audio"),
+    **refs("libs.av_types", "Bernini", "BERNINI_TYPE"),
 })
 
 WIDTH = 128  # the tiny model's width: one 128-wide head, as core detects num_heads = dim // 128

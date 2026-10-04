@@ -10,7 +10,10 @@ the trunk loads exactly as it loads alone: its key prefix, its quantisation meta
 and its config. The module's tensors join under the trunk's prefix; a quantised module brings
 its quantisation along as comfy_quant tensors (core's convert_old_quants on the module alone).
 
-comfy.* is imported inside the functions, so this module imports without ComfyUI.
+The module (S2V_MODULE) is downloaded on first use: no core loader can attach it to a trunk.
+
+comfy.* and the download (folder_paths) are imported inside the functions, so this module imports
+without ComfyUI.
 """
 
 # the S2V-only submodules of core's WanModel_S2V (comfy/ldm/wan/model.py:1289): what the module adds
@@ -20,6 +23,12 @@ S2V_MODULES = ("audio_injector", "casual_audio_encoder", "cond_encoder", "frame_
 DETECTION_KEY = "casual_audio_encoder.encoder.final_linear.weight"
 # a Wan trunk's head (comfy/model_detection.py:770, `head.modulation`: [1, 2, dim])
 HEAD_KEY = "head.modulation"
+
+# the S2V module s2v_module attaches, downloaded on first use: (Hugging Face repository, file), drozbay's
+# bf16 extraction of Wan2.2-S2V-14B's S2V-only tensors
+S2V_MODULE = ("drozbay/Wan2.2-S2V-14B-module", "wan22_s2v_module_bf16.safetensors")
+# the model folder it is read from and downloaded into: the trunk's (core's Load Diffusion Model's)
+MODULE_FOLDER = "diffusion_models"
 
 # Load Diffusion Model's weight_dtype widget values and the model options they set (core nodes.py
 # UNETLoader.load_unet)
@@ -35,6 +44,15 @@ def weight_dtype_options(weight_dtype):
     return {"default": {}, "fp8_e4m3fn": {"dtype": torch.float8_e4m3fn},
             "fp8_e4m3fn_fast": {"dtype": torch.float8_e4m3fn, "fp8_optimizations": True},
             "fp8_e5m2": {"dtype": torch.float8_e5m2}}[weight_dtype]
+
+
+def s2v_module_path():
+    """The S2V module file (S2V_MODULE) in models/diffusion_models or a path mapped to it, downloaded
+    there on first use (models/common/download.model_path)."""
+    from ..common.download import model_path
+
+    repo, filename = S2V_MODULE
+    return model_path(MODULE_FOLDER, filename, repo)
 
 
 def unet_prefix(state_dict):
