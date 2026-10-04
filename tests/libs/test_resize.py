@@ -129,17 +129,17 @@ def test_cut_is_the_centred_region_without_resampling(frame_size, out_size, x, y
     assert video.CUT not in video.FITS  # not one of Conform Video's fits
 
 
-def test_pad_at_a_scale_with_white_bars():
+def test_pad_at_a_scale():
     """CoInteract's product pad: the contain size / 1.25 (64x64 into 64x64: 51x51, rounded), centred
-    ((64 - 51) // 2 = 6), white bars (fill 1)."""
+    ((64 - 51) // 2 = 6), black bars, written over whatever `out` held."""
     pixels = random_pixels(64, 64, seed=6)
-    out = torch.empty((64, 64, 3))
-    video.fit(pixels, out, video.PAD, scale=1 / 1.25, fill=1.0)
+    out = torch.full((64, 64, 3), 0.5)
+    video.fit(pixels, out, video.PAD, scale=1 / 1.25)
     x, y, w, h = video.contain_box(64, 64, 64, 64, 1 / 1.25)
     assert (x, y, w, h) == (6, 6, 51, 51)
     bars = torch.ones_like(out, dtype=torch.bool)
     bars[y:y + h, x:x + w] = False
-    assert torch.all(out[bars] == 1.0)
+    assert torch.all(out[bars] == 0.0)
     assert torch.equal(out[y:y + h, x:x + w], comfy_lanczos(pixels, w, h))
 
 

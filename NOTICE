@@ -101,7 +101,8 @@ CoInteract (the CoInteract nodes)
 ---------------------------------
 
 No CoInteract code or weights are in the pack: models/cointeract/ and pipelines/cointeract.py are the
-pack's own code, written from the logic of luoxyhappy/CoInteract; the user fetches the weights.
+pack's own code, written from the logic of luoxyhappy/CoInteract; the checkpoint is downloaded from its
+repository on first use, the audio encoder is fetched by the user.
 
 - CoInteract (https://github.com/luoxyhappy/CoInteract, https://huggingface.co/georgexin/cointeract):
   the code's LICENSE is Apache-2.0 ("Copyright 2025 Xiangyang Luo and the CoInteract Authors."); the

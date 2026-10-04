@@ -1,7 +1,8 @@
 """CoInteract (luoxyhappy/CoInteract, Apache-2.0: speech-driven human-object interaction video on Wan 2.2 S2V)
-chunk by chunk on core's Wan S2V model, as its batch_infer.py runs it, in our layers: the conditioning
-core's WAN22_S2V reads (audio_embed, reference_latents, reference_motion, control_video), sampled by the
-pack's sampling stack, each chunk decoded behind the latent it continues.
+chunk by chunk on core's Wan S2V model, as its batch_infer.py runs it, in our layers: the checkpoint's
+LoRA and Human-Aware MoE on the model (models/cointeract), the conditioning core's WAN22_S2V reads
+(audio_embed, reference_latents, reference_motion, control_video), sampled by the pack's sampling stack,
+each chunk decoded behind the latent it continues.
 
 The official geometry and conventions (batch_infer.py, diffsynth/pipelines/wan_video_new.py,
 diffsynth/models/wav2vec.py):
@@ -19,8 +20,8 @@ diffsynth/models/wav2vec.py):
   core's with the window started 3 buckets later: audio_offset_frames 3 (latent 0's history,
   replicated audio before the window, differs);
 - the reference: the person image stretched to width x height (PIL resize, its default bicubic) and
-  the product image (Product Pad Image: scaled to fit / 1.25, centred on black, then stretched to the
-  size the same way, a no-op at the same size), each encoded as one frame, joined along time into one
+  the product image (batch_infer.py resize_and_pad: scaled to fit / 1.25, centred on black; its
+  stretch to the size is then a no-op), each encoded as one frame, joined along time into one
   reference latent: core keeps only the last of reference_latents (comfy/model_base.py
   WAN22_S2V.extra_conds), and its RoPE puts a 2-frame reference at temporal positions 30 and 31,
   CoInteract's person and product positions, for chunks up to 21 latents (t_start = max(30, latents
@@ -51,6 +52,8 @@ from ..libs.av_timing import frames_to_cover
 from ..libs.config_widgets import number
 from ..libs.resize import LANCZOS, PAD, PIL_BICUBIC, STRETCH, fit
 from ..libs.video import requantized
+from ..models.cointeract.checkpoint import checkpoint_path, load
+from ..models.cointeract.patch import ROUTING_SIGMA, check_model, cointeract_patched
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import s2v_patched
 from .audio_video import EXACT, MOTION_FRAMES, MOTION_LATENTS, audio_buckets
@@ -68,65 +71,70 @@ MOTION_GREY = 0.5
 
 @dataclass
 class CoInteractConfig:
-    """The CoInteract conditioning widgets, the same on the conditioning node and the sampler."""
+    """Every adjustable CoInteract setting, its default the official value: CoInteract Config's widgets; the
+    sampler runs on these defaults when no config is connected."""
+    lora_strength: float = number(1.0, -4.0, 4.0, 0.01, "Multiplies the checkpoint's LoRA (W + strength x B @ A; the official --lora_alpha 1.0).")
+    routing_sigma: float = number(ROUTING_SIGMA, 0.0, 1.0, 0.001, "The hand and face experts run while sigma is below this (the official 0.9: the model's timestep under 900; at shift 7, 40 steps, from step 18 on). 0: never, and the MoE is not loaded (the LoRA alone).")
+    product_scale: float = number(PRODUCT_SCALE, 0.01, 1.0, 0.001, "The product's size, as a fraction of the size that fits width x height (the official 1 / 1.25 = 0.8): resized with its aspect (lanczos when it shrinks, bilinear when it grows), centred on black.")
     chunk_latents: int = number(20, 1, 21, 1, "Target latents per chunk: 4 x this frames (20: the official 80 frames, 3.2 s at 25 fps). Each chunk's audio window is 4 x this + 1 buckets, started 4 x this apart. Above 21 core moves the reference's RoPE position off CoInteract's 30 / 31.")
     audio_offset_frames: int = number(3, -32, 32, 1, "Frame d is driven by the audio of frame d + this, at 25 fps. 3 (default): the official pairing (its audio encoder ends latent i at bucket 4i + 3, core's at 4i, with the chunk decoded behind the person latent). Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio.")
 
 
 # --- the images --------------------------------------------------------------------------------------
 
-def _images(images, width, height, how, scale=1.0, fill=0.0):
-    """Every frame of `images` (an IMAGE) fitted to width x height by libs/resize.fit, float32 on the
-    CPU: `how` STRETCH (PIL's default bicubic: the official Image.resize((width, height)) with no
-    filter), or PAD at `scale` with `fill` bars, lanczos when the frame shrinks and bilinear when it
-    grows (torchvision's resize of a PIL image, as the official preprocessing runs it)."""
+def _first_frame(image, width, height, how, scale=1.0):
+    """The first frame of `image` (an IMAGE) fitted to width x height by libs/resize.fit, [1, height,
+    width, 3] float32 on the CPU: `how` STRETCH (PIL's default bicubic: the official
+    Image.resize((width, height)) with no filter), or PAD at `scale` on black, lanczos when the frame
+    shrinks and bilinear when it grows (torchvision's resize of a PIL image, as the official
+    preprocessing runs it)."""
     import torch
 
-    out = torch.empty((images.shape[0], height, width, 3))
-    for index in range(images.shape[0]):
-        frame = requantized(images[index, :, :, :3])
-        if how == STRETCH:
-            method = PIL_BICUBIC
-        elif min(width / frame.shape[1], height / frame.shape[0]) * scale >= 1:
-            method = "bilinear"
-        else:
-            method = LANCZOS
-        fit(frame, out[index], how, method, scale=scale, fill=fill)
+    frame = requantized(image[0, :, :, :3])
+    if how == STRETCH:
+        method = PIL_BICUBIC
+    elif min(width / frame.shape[1], height / frame.shape[0]) * scale >= 1:
+        method = "bilinear"
+    else:
+        method = LANCZOS
+    out = torch.empty((1, height, width, 3))
+    fit(frame, out[0], how, method, scale=scale)
     return out
 
 
-def product_pad(images, width, height, scale=PRODUCT_SCALE):
-    """CoInteract's product image (batch_infer.py resize_and_pad): every frame resized with its aspect to
-    `scale` times the size that fits width x height (1 / 1.25: about 80 % of the limiting side; lanczos
-    when it shrinks, bilinear when it grows), centred on black."""
+def product_pad(image, width, height, scale):
+    """CoInteract's product image (batch_infer.py resize_and_pad): the first frame of `image` resized with
+    its aspect to `scale` times the size that fits width x height (the official 1 / 1.25: about 80 % of
+    the limiting side; lanczos when it shrinks, bilinear when it grows), centred on black, [1, height,
+    width, 3]."""
     if not 0 < scale <= 1:
-        raise ValueError(f"scale must be above 0 and at most 1, got {scale!r}.")
-    return _images(images, width, height, PAD, scale=scale)
+        raise ValueError(f"product_scale must be above 0 and at most 1, got {scale!r}.")
+    return _first_frame(image, width, height, PAD, scale)
 
 
 def stretched(image, width, height):
     """The first frame of `image` resized to width x height whatever its aspect (the official person
-    image, and ProductImageEmbedder's product image: PIL resize((width, height)), its default
-    bicubic), [1, height, width, 3]."""
-    return _images(image[:1], width, height, STRETCH)
+    image: PIL resize((width, height)), its default bicubic), [1, height, width, 3]."""
+    return _first_frame(image, width, height, STRETCH)
 
 
 # --- the clip ------------------------------------------------------------------------------------------
 
-def chunk_plan(audio, clock, chunk_latents, max_chunks=0):
+def chunk_plan(audio, clock, chunk_latents):
     """(chunks, frames) of a CoInteract clip of `audio` on `clock`: the frames that cover the whole speech
     (libs/av_timing.frames_to_cover, so Save Video never cuts speech) and the chunks of 4 x
-    chunk_latents frames they take; `max_chunks` above 0 caps the chunks (the official --num_clips),
-    the frames then those chunks' own."""
-    duration = audio["waveform"].shape[-1] / audio["sample_rate"]
-    frames = frames_to_cover(duration, clock)
-    per_chunk = 4 * chunk_latents
-    chunks = math.ceil(frames / per_chunk)
-    if 0 < max_chunks < chunks:
-        log.info(f"CoInteract: {chunks} chunks cover the {duration:.2f} s of speech; max_chunks keeps {max_chunks} "
-                 f"({max_chunks * per_chunk / clock['audio_map_fps']:.2f} s)")
-        chunks, frames = max_chunks, max_chunks * per_chunk
-    return chunks, frames
+    chunk_latents frames they take, the last one sampled whole and cut."""
+    frames = frames_to_cover(audio["waveform"].shape[-1] / audio["sample_rate"], clock)
+    return math.ceil(frames / (4 * chunk_latents)), frames
+
+
+def patched_model(model, variant, config):
+    """`model` (core's Wan 2.2 S2V 14B) with CoInteract's checkpoint `variant` (models/cointeract's
+    checkpoint.VARIANTS, downloaded on first use; the model is checked first) at the config's
+    lora_strength and routing_sigma."""
+    check_model(model)
+    lora, moe = load(checkpoint_path(variant))
+    return cointeract_patched(model, lora, moe, config.lora_strength, config.routing_sigma)
 
 
 def prepare(clock, config, audio_encoder, audio, vae, width, height, person_image, chunks, product_image=None,
@@ -134,7 +142,8 @@ def prepare(clock, config, audio_encoder, audio, vae, width, height, person_imag
     """What every chunk reads, made once: {clock, width, height, latents (per chunk), chunks, buckets (the
     audio embedding of every chunk's window), person (the person latent, chunk 0's decode prefix),
     reference (the person and product latents joined along time), pose_video}. `audio` is the speech's
-    AUDIO; `config` a CoInteractConfig."""
+    AUDIO; `config` a CoInteractConfig; `product_image` the raw product photo, padded here
+    (product_pad at config.product_scale)."""
     import torch
 
     if clock["audio_map_fps"] != TRAINED_FPS:
@@ -146,20 +155,19 @@ def prepare(clock, config, audio_encoder, audio, vae, width, height, person_imag
     person = vae.encode(stretched(person_image, width, height))
     reference = person
     if product_image is not None:
-        reference = torch.cat([person, vae.encode(stretched(product_image, width, height)).to(person.device)], dim=2)
+        product = vae.encode(product_pad(product_image, width, height, config.product_scale))
+        reference = torch.cat([person, product.to(person.device)], dim=2)
     return {"clock": clock, "width": width, "height": height, "latents": config.chunk_latents, "chunks": chunks,
             "buckets": buckets, "person": person, "reference": reference, "pose_video": pose_video}
 
 
 def motion_input(frames, width, height):
-    """The 73 motion frames of a chunk from `frames` (the frames generated before it): their last 73,
-    grey before them while the clip is shorter (core's ref_motion rule; at 80 frames per chunk it is
-    always longer), resized as core resizes them when they are another size (the sampler's own frames
-    are read as they are)."""
+    """The 73 motion frames of a chunk from `frames` (the frames generated before it, width x height):
+    their last 73, grey before them while the clip is shorter (core's ref_motion rule; at 80 frames per
+    chunk it is always longer)."""
     import torch
 
-    frames = frames[-MOTION_FRAMES:, :, :, :3]
-    frames = requantized(frames) if tuple(frames.shape[1:3]) == (height, width) else _fitted(frames, width, height)
+    frames = requantized(frames[-MOTION_FRAMES:, :, :, :3])
     if frames.shape[0] == MOTION_FRAMES:
         return frames
     motion = torch.full((MOTION_FRAMES, height, width, 3), MOTION_GREY, dtype=frames.dtype)
@@ -185,7 +193,7 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion_frames=None)
     """(positive, negative, latent, prefix) of chunk `index` of the prepared clip: its audio window (zeros
     on the negative), the reference, its motion (chunk 1 on: the last 73 of `motion_frames`, the frames
     generated before it, encoded), its pose (normalised zeros without a pose video), its empty latent,
-    and the latent it is decoded behind (the person latent, or its motion latent)."""
+    and the latent it is decoded behind (the person latent, or its motion latents)."""
     import comfy.latent_formats
     import comfy.model_management
     import node_helpers
@@ -193,8 +201,6 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion_frames=None)
 
     latents, per_chunk = clip["latents"], 4 * clip["latents"]
     width, height = clip["width"], clip["height"]
-    if not 0 <= index < clip["chunks"]:
-        raise ValueError(f"chunk_index {index} is outside the clip's {clip['chunks']} chunks.")
     start = index * per_chunk
     window = clip["buckets"][..., start:start + per_chunk + 1]
     positive = node_helpers.conditioning_set_values(positive, {"audio_embed": window})
@@ -204,9 +210,6 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion_frames=None)
     values = {}
     prefix = clip["person"]
     if index > 0:
-        if motion_frames is None or motion_frames.shape[0] == 0:
-            raise ValueError(f"Chunk {index} continues the frames generated before it: connect motion_images (the "
-                             f"decoded frames of chunks 0 to {index - 1}, in order).")
         prefix = vae.encode(motion_input(motion_frames, width, height))[:, :, -MOTION_LATENTS:]
         values["reference_motion"] = prefix
     latent = torch.zeros([1, 16, latents, height // 8, width // 8], device=comfy.model_management.intermediate_device())

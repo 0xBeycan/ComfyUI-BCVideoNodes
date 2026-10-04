@@ -2,7 +2,9 @@
 (BCV_SCRIPT), the timed speech (BCV_SPEECH), the chunk plan of an audio-driven generation
 (BCV_AV_PLAN), Bernini's inputs (BCV_BERNINI) and Stand-In's identity (BCV_STAND_IN). Plain dicts at
 runtime; the TypedDicts are their annotations and fix their keys. Standard library only: node
-modules read the type names at import. libs/av_timing.py builds the clock and the plan."""
+modules read the type names at import. libs/av_timing.py builds the clock and the plan. Also the
+type name of CoInteract Config's output, whose value is its config dataclass (BCV_COINTERACT_CONFIG:
+pipelines/cointeract.CoInteractConfig)."""
 from typing import Dict, List, Optional, TypedDict
 
 from .video_info import Audio
@@ -14,6 +16,8 @@ SPEECH_TYPE = "BCV_SPEECH"
 AV_PLAN_TYPE = "BCV_AV_PLAN"
 BERNINI_TYPE = "BCV_BERNINI"
 STAND_IN_TYPE = "BCV_STAND_IN"
+# CoInteract Config's output: a pipelines/cointeract.CoInteractConfig
+COINTERACT_CONFIG_TYPE = "BCV_COINTERACT_CONFIG"
 
 
 class Clock(TypedDict):

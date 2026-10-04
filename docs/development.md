@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all fifty-five nodes, both without
+`tests/test_package.py` the node contract of all fifty-three nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -89,5 +89,7 @@ The CoInteract tests (`tests/models/test_cointeract_model.py`, `tests/pipelines/
 tiny S2V model through core's own LoRA loader and patches, compare the MoE's forward with the
 official formula written out (on the target tokens only, off at and above timestep 900, alike for
 every row of a batch), and state the chunk geometry (the 25 Hz windows 4L apart, the +3 phase, the
-pose's doubled first frame, the decode behind the person or motion latents) by hand. No model
-runs.
+pose's doubled first frame, the decode behind the person or motion latents) by hand; the checkpoint
+variants' files are fetched with the download mocked, and CoInteract Long Video Sampler, with and
+without CoInteract Config, makes the same core calls with the same tensors as the chain of the nodes
+it replaced (Apply, Product Pad Image, the sampler). No model runs.

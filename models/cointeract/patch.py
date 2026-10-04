@@ -149,13 +149,6 @@ def _moe_ffn(index):
     return forward
 
 
-def has_moe(patcher):
-    """True when `patcher` carries the CoInteract MoE."""
-    import comfy.patcher_extension
-
-    return bool(patcher.get_wrappers(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY))
-
-
 def _lora_patches(patcher, lora):
     """Core's weight patches of the renamed LoRA `lora` on `patcher`'s model, every module checked to
     land on a weight of its shape."""
@@ -176,18 +169,22 @@ def _lora_patches(patcher, lora):
     return patches
 
 
-def cointeract_patched(patcher, lora, moe, lora_strength=1.0, routing_sigma=ROUTING_SIGMA):
-    """A clone of `patcher` (a core WAN22_S2V model) with CoInteract: `lora` and `moe` as
-    checkpoint.split gives them, the LoRA at `lora_strength`, the MoE's experts on while the
-    timestep is below routing_sigma x TIMESTEPS (0: never, the MoE not loaded)."""
+def check_model(patcher):
+    """Raises unless `patcher` is a core WAN22_S2V model."""
     import comfy.model_base
-    import comfy.patcher_extension
 
     if not isinstance(patcher.model, comfy.model_base.WAN22_S2V):
         raise ValueError(f"The model is {type(patcher.model).__name__}, not a Wan S2V model: CoInteract is trained on Wan 2.2 "
                          "S2V 14B (load it with Wan S2V Model Loader).")
-    if has_moe(patcher):
-        raise ValueError("The model already carries CoInteract: apply it once.")
+
+
+def cointeract_patched(patcher, lora, moe, lora_strength=1.0, routing_sigma=ROUTING_SIGMA):
+    """A clone of `patcher` (a core WAN22_S2V model, check_model) with CoInteract: `lora` and `moe` as
+    checkpoint.split gives them, the LoRA at `lora_strength`, the MoE's experts on while the
+    timestep is below routing_sigma x TIMESTEPS (0: never, the MoE not loaded)."""
+    import comfy.patcher_extension
+
+    check_model(patcher)
     patched = patcher.clone()
     patched.add_patches(_lora_patches(patched, lora), lora_strength)
     if routing_sigma <= 0:
