@@ -163,7 +163,8 @@ run `frames_per_chunk` as usual; the last of them is cut back where the end-lock
 (its frames and latents past the lock's seed are the lock's), so the end chunk always has its
 full-length runway: 75 free frames at 81 for svi_pro, 79 for standard at 1 seed frame. It costs as
 many chunks as `last_chunk` full without an end image; the frames cut back are fewer than a chunk
-adds. A video of at most one chunk is that one chunk (core's First-Last-Frame at its length); after
+adds. A video of at most one chunk is that one chunk (standard: core's First-Last-Frame at its
+length; svi_pro: one end-locked SVI Pro chunk, below); after
 a given clip the end chunk never starts before the clip's seed, so it is shorter when the clip ends
 close to the duration, and an end chunk that would add fewer than 8 frames is an error naming the
 duration that fits. `last_chunk` is not used; the console says so.
