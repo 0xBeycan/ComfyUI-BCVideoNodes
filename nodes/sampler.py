@@ -11,6 +11,7 @@ WanAnimate2ToVideo and BCVSCAIL2LongVideoSampler wraps WanSCAILToVideo
 from ..libs.chunking import FIT, FULL, LAST_CHUNK
 from ..libs.sigmas import WAN_BETA
 from ..libs.video import LAST_FRAME, TAIL_PADDING
+from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
 
@@ -83,9 +84,9 @@ class _LongVideoSampler:
                 "sampler_name": (samplers, {"default": _combo_default(samplers, cls.DEFAULT_SAMPLER), "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus wan_dpmpp: the DPM-Solver++ 2M the official Wan pipelines sample with (Wan's FlowDPMSolverMultistepScheduler), run as core's dpmpp_2m_sde with eta 0 (no noise) and the midpoint solver. Its official pairing is scheduler simple at the same shift: the native Wan pipelines' sigmas (evenly spaced, then shifted)."}),
                 "scheduler": (schedulers, {"default": _combo_default(schedulers, cls.DEFAULT_SCHEDULER), "tooltip": "ComfyUI schedulers, plus wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": cls.DEFAULT_STEPS, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with. Ignored when sigmas_override is connected."}),
-                "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
+                "denoise": DENOISE,
                 "cfg": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost."}),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True, "tooltip": "Noise seed of the first chunk; seed_mode says which seed each later chunk uses."}),
+                "seed": CHUNK_SEED,
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i. fixed: every chunk uses seed."}),
                 **required,
                 # after every node's own widgets: saved workflows store widget values by position
@@ -94,7 +95,7 @@ class _LongVideoSampler:
             },
             "optional": {
                 **optional,
-                "sigmas_override": ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the model."}),
+                "sigmas_override": SIGMAS_OVERRIDE,
                 # the last widget: saved workflows store widget values by position
                 "color_anchor_strength": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "0 = off. Above 0, every chunk after the first gets one colour transform (per-channel Lab mean and std) that maps its regenerated overlap frames onto the frames it was seeded with, applied to the whole chunk before it is trimmed and carried, so the colours stay anchored to the first chunk; the value blends it in (1 = the full transform). In replacement mode (Wan Animate with background_video and character_mask, SCAIL-2 with replacement_mode) only the character is measured and corrected, since the background comes from the source every chunk."}),
             },

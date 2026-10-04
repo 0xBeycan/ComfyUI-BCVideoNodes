@@ -55,6 +55,7 @@ __init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
 nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
+                     the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS),
                      _config, _ConfigNode, prompt_server), unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
                      drop_unwanted, drop_unlinked_heavy), sampler, pose (Pose Detection, Pose Config, the

@@ -28,6 +28,9 @@ def test_input_types_shared_widgets(node_module, node):
     required = list(spec["required"])
     assert required[:len(ANIMATE2_REQUIRED_ORDER) - 4] == ANIMATE2_REQUIRED_ORDER[:-4]
     assert spec["required"]["seed"][1]["control_after_generate"] is True
+    # the widgets the AV samplers share with these, one spec each (nodes/common.py)
+    assert spec["required"]["seed"] is node_module.CHUNK_SEED and spec["required"]["denoise"] is node_module.DENOISE
+    assert spec["optional"]["sigmas_override"] is node_module.SIGMAS_OVERRIDE
     assert list(spec["optional"])[-2:] == ["sigmas_override", "color_anchor_strength"]
     # the last widget, off by default: saved workflows store widget values by position
     assert spec["optional"]["color_anchor_strength"] == ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,

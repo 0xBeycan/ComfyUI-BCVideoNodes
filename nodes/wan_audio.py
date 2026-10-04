@@ -8,14 +8,17 @@ pipelines/s2v_long_video.py."""
 from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, SPEECH_TYPE
 from ..libs.chunking import FIT, LAST_CHUNK
 from .ab import ab_switches
-from .common import WAN_AUDIO, _config
+from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, WAN_AUDIO, _config
 from .unused_outputs import LINK_INPUTS, drop_unwanted, heavy_wanted, wants
 
 NONE = "none"
 # Bernini Config's reference image slots: core BerniniConditioning's autogrow names and its maximum
 REFERENCE_IMAGES = tuple(f"reference_image_{index}" for index in range(8))
 
+# the video size of the S2V samplers (this one and CoInteract's)
 _SIZE = {"min": 64, "max": 4096, "step": 16, "tooltip": "Multiples of 16. FramePack's 4x motion tokens (the latent / 8) are whole at multiples of 64; at other sizes (720) their grid is floored, as the official conv floors it."}
+S2V_WIDTH = ("INT", dict(_SIZE, default=720))
+S2V_HEIGHT = ("INT", dict(_SIZE, default=1280))
 
 
 class BCVWanS2VModelLoader:
@@ -72,8 +75,8 @@ class BCVWanS2VLongVideoSampler:
                 "vae": ("VAE",),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): the chunks are planned on it and the audio is mapped to the frames at its audio_map_fps."}),
                 "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "The wav2vec2 audio encoder (core's Load Audio Encoder: wav2vec2_large_english)."}),
-                "width": ("INT", dict(_SIZE, default=720)),
-                "height": ("INT", dict(_SIZE, default=1280)),
+                "width": S2V_WIDTH,
+                "height": S2V_HEIGHT,
                 **config_inputs(S2VConditioningConfig),
                 "max_chunk_latents": ("INT", {"default": 20, "min": 1, "max": 256, "tooltip": "The longest chunk, in latents (4 frames each; 20 = the official 80 frames per chunk, 5.33 s at 15 fps). VRAM grows with it."}),
                 "min_chunk_latents": ("INT", {"default": 12, "min": 1, "max": 256, "tooltip": "The shortest a chunk is cut to put its seam in a pause. Not above max_chunk_latents."}),
@@ -82,10 +85,10 @@ class BCVWanS2VLongVideoSampler:
                 "scheduler": (schedulers, {"default": "wan_flow", "tooltip": "ComfyUI's schedulers, plus wan_flow (the official Wan schedule: steps evenly spaced from 0.999 to 0, shifted, then 0) and wan_beta. wan_flow: the official S2V-14B; ComfyUI's S2V template: simple. Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": 40, "min": 1, "max": 10000, "tooltip": "Steps of the schedule every chunk samples with. 40 (cfg 4.5): the official S2V-14B; 20 (cfg 6): ComfyUI's S2V template, half the time; 4 (cfg 1) with a lightx2v 4-step LoRA: its fast path."}),
                 "split_step": ("INT", {"default": -1, "min": -1, "max": 10000, "tooltip": "With model_low: the high expert samples steps 0 to split_step - 1, the low expert the rest (core KSamplerAdvanced's split). -1: the trunk's official boundary on the schedule sampled (sigmas_override included), logged: the high expert while the timestep is at or above 900 on an I2V trunk, 875 on a T2V or Bernini-R trunk. 0: low only; at or past steps: high only. Ignored without model_low."}),
-                "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one, as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
+                "denoise": DENOISE,
                 "cfg": ("FLOAT", {"default": 4.5, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance (of the high expert with model_low): 4.5 the official S2V-14B; 6 ComfyUI's S2V template; 1 with a distill LoRA (the negative is then not evaluated). The negative's audio is zeros, as in core."}),
                 "cfg_low": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "With model_low: the low expert's guidance. -1: the same as cfg. Ignored without model_low."}),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True, "tooltip": "Noise seed of the first chunk; seed_mode says which seed each later chunk uses."}),
+                "seed": CHUNK_SEED,
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official S2V loop). fixed: every chunk uses seed."}),
                 "last_chunk": (list(LAST_CHUNK), {"default": FIT, "tooltip": "How long the last chunk runs. fit: it runs the latents the speech still needs. full: it runs the full max_chunk_latents. min29: like fit, but never fewer than 29 frames (8 latents, capped at max_chunk_latents), as the official Wan-Animate-2 pads its last clip. The audio past the speech is silence, control_video past its end black, Bernini's videos past their end their last frame. Either way the output covers the speech as fit does; the extra frames are cut."}),
             },
@@ -99,7 +102,7 @@ class BCVWanS2VLongVideoSampler:
                 "speaker_mask_1": ("MASK", {"tooltip": "Where the audio drives the video (the speaker's face or body): the audio injection is gated by the area each token covers. One frame, or one per generated frame. Alone: one speaker, open all the time."}),
                 "speaker_mask_2": ("MASK", {"tooltip": "The second speaker's mask (untested): with speech of two speakers, each mask opens while its speaker talks and in the pauses, by the order the speakers first speak."}),
                 "bernini": (BERNINI_TYPE, {"tooltip": "Bernini Config (untested): a Bernini-R redub. Connected, the sampler builds Bernini's context latents as core's Bernini Conditioning does, at this width, height and the plan's frames (the source and reference video holding their last frame past their end), and each chunk reads its window of the source video. Needs a Bernini-R trunk with the S2V module or a Bernini-R-S2V file."}),
-                "sigmas_override": ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the models."}),
+                "sigmas_override": SIGMAS_OVERRIDE_MODELS,
             },
             "hidden": dict(LINK_INPUTS),
         }

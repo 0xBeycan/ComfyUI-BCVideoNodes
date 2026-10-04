@@ -36,7 +36,8 @@ wan = Names("wan", {
     **refs("", "NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"),
     **refs("nodes.interpolation", "BCVFrameInterpolate", "BCVFrameResample"),
     **refs("nodes.color", "BCVSegmentColorMatch", "plan_segments"),
-    **refs("nodes.common", "WAN", "VIDEO"),
+    **refs("nodes.common", "WAN", "VIDEO", "CHUNK_SEED", "DENOISE", "SIGMAS_OVERRIDE", "SIGMAS_OVERRIDE_MODELS"),
+    **refs("nodes.wan_audio", "S2V_WIDTH", "S2V_HEIGHT"),
     **refs("nodes.unused_outputs", "STAMP"),
     **refs("models.common.core_nodes", "call_node"),
 })
