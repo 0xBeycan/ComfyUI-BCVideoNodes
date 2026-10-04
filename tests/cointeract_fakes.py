@@ -1,8 +1,8 @@
-"""The `ci` Names the CoInteract and HuMo test bodies read pack names through (tests/names.py): the CoInteract
-model package, the CoInteract and HuMo pipelines and their nodes. Also a synthetic CoInteract checkpoint
-for the tiny Wan S2V model of tests/s2v_fakes.py (width 128, 2 blocks): the official layout (no prefix,
-the FFN's LoRA under `ffn.ffn_base.N`, the MoE per block, the HOI branch), rank 4, random values, and a
-fake whisper-large-v3 encoder. Standard library only at module level, but pytest."""
+"""The `ci` Names the CoInteract test bodies read pack names through (tests/names.py): the CoInteract
+model package, the CoInteract pipeline and its nodes. Also a synthetic CoInteract checkpoint for the
+tiny Wan S2V model of tests/s2v_fakes.py (width 128, 2 blocks): the official layout (no prefix, the
+FFN's LoRA under `ffn.ffn_base.N`, the MoE per block, the HOI branch), rank 4, random values.
+Standard library only at module level, but pytest."""
 from names import Names, refs
 
 ci = Names("ci", {
@@ -12,12 +12,9 @@ ci = Names("ci", {
     **refs("pipelines.cointeract", "TRAINED_FPS", "FEATURE_RATE", "PRODUCT_SCALE", "MOTION_GREY", "CoInteractConfig",
            "product_pad", "stretched", "chunk_plan", "prepare", "motion_input", "pose_input", "chunk_conditioning",
            "decode_chunk", "generate"),
-    **refs("pipelines.humo", "WHISPER_LAYERS", "WHISPER_PAIR", "LAYER_GROUPS", "WHISPER_SAMPLES", "references",
-           "reference_latent", "audio_embedding", "humo_conditioning"),
     **refs("libs.resize", "fit", "contain_box", "PAD", "STRETCH", "LANCZOS"),
     **refs("nodes.cointeract", "BCVCoInteractApply", "BCVProductPadImage", "BCVCoInteractConditioning",
            "BCVCoInteractLongVideoSampler"),
-    **refs("nodes.wan_audio", "BCVHuMoConditioning"),
 })
 
 RANK = 4
@@ -64,23 +61,3 @@ def checkpoint(model_state, seed=0, prefix=""):
                 "depth_head.modulation": rand(1, 2, dim), "depth_patch_embedding.weight": rand(dim, 16, 1, 2, 2),
                 "depth_patch_embedding.bias": rand(dim)})
     return {prefix + key: value for key, value in out.items()}
-
-
-class WhisperEncoder:
-    """A stand-in for core's whisper-large-v3 audio encoder: encode_audio(waveform, rate) gives
-    `layers` hidden states of 1500 frames (core's 30 s window) x `dim`, frame f of layer l holding
-    l * 1000 + f + its first sample (so a frame's value says where the audio started); records the
-    waveforms."""
-
-    def __init__(self, layers=33, dim=4):
-        self.layers, self.dim = layers, dim
-        self.waveforms = []
-
-    def encode_audio(self, waveform, sample_rate):
-        import torch
-
-        assert sample_rate == 16000
-        self.waveforms.append(waveform)
-        frames = torch.arange(1500, dtype=torch.float32)[None, :, None].expand(1, 1500, self.dim) + float(waveform[0, 0, 0])
-        return {"encoded_audio": frames, "encoded_audio_all_layers": tuple(frames + 1000 * k for k in range(self.layers)),
-                "audio_samples": waveform.shape[-1]}

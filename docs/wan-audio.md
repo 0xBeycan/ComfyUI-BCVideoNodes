@@ -1,22 +1,20 @@
 # Audio-driven Wan (S2V)
 
 Wan 2.2 S2V on ComfyUI core's own Wan S2V model: the speech drives the mouth (and the body), a
-reference image keeps the identity, an optional pose video drives the motion. Four nodes, in the
+reference image keeps the identity, an optional pose video drives the motion. Three nodes, in the
 `BCVideoNodes/Wan/Audio` category (names provisional):
 
 | Node | Id | Does |
 |------|----|------|
-| **Wan S2V Model Loader** | `BCVWanS2VModelLoader` | a 14B trunk with the S2V module attached, or a full S2V file; the pack's model patches |
-| **Wan Segment Planner** | `BCVWanSegmentPlanner` | the chunks that cover the speech, seams in its pauses |
-| **Wan Audio Conditioning** | `BCVWanAudioConditioning` | one chunk's conditioning, at its place in the clip |
-| **Wan S2V Long Video Sampler** | `BCVWanS2VLongVideoSampler` | every chunk of a plan, decoded in one pass |
+| **Wan S2V Model Loader** | `BCVWanS2VModelLoader` | a 14B trunk with the S2V module attached (downloaded on first use), or a full S2V file; the pack's model patches |
+| **Wan S2V Long Video Sampler** | `BCVWanS2VLongVideoSampler` | the chunks that cover the speech, seams in its pauses, each conditioned at its place in the clip, decoded in one pass |
+| **Bernini Config** | `BCVBerniniConfig` | Bernini's own inputs, for a redub on the sampler (untested) |
 
-Wiring: AV Clock -> Wan Segment Planner (with the speech) -> Wan S2V Long Video Sampler (with the
-model, the prompts, the VAE, core's Load Audio Encoder and the speech) -> Frame Interpolate ->
-Save Video (`fps` from AV Clock's `out_fps`, the speech as its audio). Wan Audio Conditioning is
-the sampler's conditioning as a node of its own, for sampling a chunk with core's samplers.
-[CoInteract](cointeract.md) (a person and a product, on this S2V model at 25 fps) and
-[HuMo](humo.md) (Wan 2.1 based) have pages of their own.
+Wiring: AV Clock and the speech -> Wan S2V Long Video Sampler (with the model, the prompts, the
+VAE and core's Load Audio Encoder) -> Frame Interpolate -> Save Video (`fps` from AV Clock's
+`out_fps`, the speech as its audio). The sampler's `plan` output feeds Segment Color Match.
+[CoInteract](cointeract.md) (a person and a product, on this S2V model at 25 fps) has a page of
+its own.
 
 ## Timing
 
@@ -39,16 +37,19 @@ latent; 20 latents (the official 80 frames) are 5.33 s at 15 fps. Core's own S2V
 
 ## Wan S2V Model Loader
 
-- in: `model_name` (diffusion_models), `s2v_module` (`none`, or the module file),
-  `weight_dtype` (as core's Load Diffusion Model), `framepack_rope_fix` (on)
+- in: `model_name` (diffusion_models), `s2v_module` (`none`, or
+  `wan22_s2v_module_bf16.safetensors`), `weight_dtype` (as core's Load Diffusion Model),
+  `framepack_rope_fix` (on)
 - out: `model`
 
 The trunk is a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit);
 the module is the 165 S2V-only tensors (audio injector, audio encoder, pose encoder, frame packer,
-condition mask: drozbay/Wan2.2-S2V-14B-module, bf16). Core detects and loads the two as one Wan S2V
-model, with the trunk's own key prefix and quantisation. With `s2v_module` none the file is a full
-S2V, IS2V or Bernini-R-S2V model. An MoE trunk is two loaders: the high and the low expert, each
-with the module.
+condition mask: `drozbay/Wan2.2-S2V-14B-module`, bf16, 4.0 GB). No core loader can attach the
+module to a trunk, so the loader downloads it on first use into `ComfyUI/models/diffusion_models/`
+(a copy already in a `diffusion_models` path, `models/unet` included, is used as it is). Core
+detects and loads the two as one Wan S2V model, with the trunk's own key prefix and quantisation.
+With `s2v_module` none the file is a full S2V, IS2V or Bernini-R-S2V model. An MoE trunk is two
+loaders: the high and the low expert, each with the module.
 
 The model's patches (per model, core's classes untouched):
 
@@ -57,66 +58,70 @@ The model's patches (per model, core's classes untouched):
   injector's residual per token (core adds it everywhere at scale 1);
 - `framepack_rope_fix`: FramePack's 4 compressed motion tokens at the official temporal
   positions -19, -14, -9, -4 instead of core's -19, -18, -17, -16 (from the second chunk on);
-- Bernini's in-context tokens: a positive from core's BerniniConditioning carries context latents
-  (a source video, a reference video, reference images), which core's S2V model does not take
+- Bernini's in-context tokens: with Bernini Config the sampler's conditioning carries context
+  latents (a source video, a reference video, reference images), which core's S2V model does not take
   (its sampling fails on them). The patched model joins their tokens as core joins them for a
   Bernini-R trunk without the S2V module (see [Bernini redub](#bernini-redub)); without them it
   runs core's own forward.
 
-## Wan Segment Planner
+## Wan S2V Long Video Sampler
 
-- in: `speech` (BCV_SPEECH), `clock`, `max_chunk_latents` 20, `min_chunk_latents` 12
-- out: `plan` (BCV_AV_PLAN)
+- in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `clock`,
+  `audio_encoder` (core's Load Audio Encoder, wav2vec2), `width` 704, `height` 1280 (multiples of
+  64 keep FramePack's 4x tokens whole), `mapping`, `audio_offset_frames`, `inject_scale` 1.0,
+  `crossfade_frames` 4, `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12,
+  `shift` 8, `sampler_name` uni_pc, `scheduler` simple, `steps` 20, `split_step` 10, `denoise`
+  1.0, `cfg` 6.0, `seed`, `seed_mode` increment, `last_chunk` fit, `tail_padding` last_frame;
+  optional `model_low`, `speech` or `audio`, `ref_image`, `start_image`, `control_video`,
+  `speaker_mask_1`, `speaker_mask_2`, `bernini`, `sigmas_override`
+- out: `images` (covering the speech), `latent` (the whole clip's), `plan` (BCV_AV_PLAN, for
+  Segment Color Match)
+
+The clip is as long as the speech: there is no length widget.
+
+### The plan
 
 Whole latents covering the whole speech, so Save Video, which cuts the audio to the video, never
 cuts speech. A seam is the next chunk's first latent (its 4 frames are driven by one audio
-bucket); each seam is moved into a pause between lines, from `max_chunk_latents` down to
-`min_chunk_latents`. With no pause in reach the chunk runs `max_chunk_latents` and the console
-names the line the seam falls in. The last chunk is what remains. The planner places seams at
-`audio_offset_frames` 0.
+bucket); each seam is moved into a pause between the speech's lines, from `max_chunk_latents`
+down to `min_chunk_latents`. With no pause in reach the chunk runs `max_chunk_latents` and the
+console names the line the seam falls in. A plain `audio` (no line timing) has no pauses: every
+chunk runs `max_chunk_latents`. The planner places seams at `audio_offset_frames` 0.
 
-## Wan Audio Conditioning
+`last_chunk` (the Wan samplers' widget): fit, the last chunk runs the latents the speech still
+needs; full, it runs `max_chunk_latents`; min29, like fit but never under 29 frames (8 latents,
+capped at `max_chunk_latents`). The latents past the speech are sampled (their audio is silence,
+the driving inputs extended), then cut: `images` and `latent` are always the speech's, as with
+fit. The `plan` output is the plan as sampled (Segment Color Match cuts it to the clip).
 
-- in: `positive`, `negative`, `vae`, `clock`, `audio_encoder` (core's Load Audio Encoder,
-  wav2vec2), `width` 704, `height` 1280 (multiples of 64 keep FramePack's 4x tokens whole),
-  `mapping`, `audio_offset_frames`, `inject_scale` 1.0, `crossfade_frames` 4, `start_from_ref`
-  off, `length` 77 (without a plan), `chunk_index` 0; optional `speech` or `audio`, `ref_image`,
-  `start_image`, `control_video`, `speaker_mask_1`, `speaker_mask_2`, `plan`, `video_latent`
-- out: `positive`, `negative`, `latent`
+### Per chunk
 
-The keys core's WanSoundImageToVideo / Extend set, so core samples them as its own, plus:
+Each chunk's conditioning is the keys core's WanSoundImageToVideo / Extend set, so core samples it
+as its own, plus:
 
 - the chunk's audio window, pose slice (chunk k of 20 latents: frames 80k to 80k + 76; core's
-  Extend reads the first frames every chunk) and motion (the last 19 latents of `video_latent`,
-  the chunks before it joined) at its place in the clip;
+  Extend reads the first frames every chunk) and motion (the last 19 latents of the chunks
+  sampled before it) at its place in the clip;
+- `control_video` shorter than the plan: extended past its end as `tail_padding` says (last_frame:
+  held; ping_pong: played back from its end, the official Wan Animate padding), as the other
+  long-video samplers extend their driving videos (core reads zeros past it);
 - `ref_image`: the identity reference. `start_from_ref`: the first chunk continues from it, as
   the official `--start_from_ref` (the image in the last 6 of the 73 motion frames). A 16-channel
   trunk only: an I2V or IS2V trunk's patch embedding takes 36 channels (the video and its image
   concat), so it takes no reference, and the model refuses one (core's would fail in its conv);
-- `start_image`: an I2V trunk's start frame(s), the first chunk's concat as
-  [Wan Image To Video](wan.md#wan-image-to-video) builds it (core FLF's, pixel-row mask);
+- `start_image`: an I2V trunk's start frame(s), the first chunk's concat as the Wan image
+  conditioning builds it (core FLF's, pixel-row mask);
 - `speaker_mask_1`: where the audio drives the video, as the area each token covers (one frame,
   or one per generated frame). With `speaker_mask_2` (untested) and a speech of two speakers, each
   mask opens while its speaker talks and in the pauses, ramped over `crossfade_frames`; the
   speakers are taken in the order they first speak. A mask on a latent takes its frames 4g-3..4g
   (not 4g..4g+3, which would open and close a mask 3 frames late). Masks and `inject_scale` gate
-  the positive and the negative alike, so the two differ only in their audio. They need the model
-  from Wan S2V Model Loader or the S2V sampler: core's loader ignores them.
-- A positive from BerniniConditioning: its source video (and a reference video as long), at the
-  plan's length, is cut to the chunk's latents; its reference images, and a stream of another
-  length, stay whole (see [Bernini redub](#bernini-redub)).
+  the positive and the negative alike, so the two differ only in their audio. The sampler gives
+  any S2V model the pack's patches that apply them.
 
-## Wan S2V Long Video Sampler
-
-- in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `plan`, the
-  conditioning inputs above (without `clock`: the plan's), `shift` 8, `sampler_name` uni_pc,
-  `scheduler` simple, `steps` 20, `split_step` 10, `denoise` 1.0, `cfg` 6.0, `seed`, `seed_mode`
-  increment; optional `model_low`, `sigmas_override`
-- out: `images` (the plan's `total_frames`), `latent` (the whole clip's)
-
-Per chunk: its conditioning, sampled (with `model_low`, the high expert takes steps 0 to
-`split_step`, the low expert the rest, as core's KSamplerAdvanced pair), its latents written into
-the clip's latent; then one decode. `images` not connected: nothing is decoded.
+Then the chunk is sampled (with `model_low`, the high expert takes steps 0 to `split_step`, the
+low expert the rest, as core's KSamplerAdvanced pair) and its latents written into the clip's
+latent; then one decode of the speech's latents. `images` not connected: nothing is decoded.
 
 Presets (every value a widget):
 
@@ -128,17 +133,30 @@ Presets (every value a widget):
 
 No S2V-trained distill exists: a 4-step setup is a quality experiment, not the baseline.
 
+## Bernini Config
+
+- in: `source_video`, `ref_max_size` 848; optional `reference_video`, `reference_image_0` to
+  `reference_image_7`
+- out: `bernini` (BCV_BERNINI), into the sampler's `bernini`
+
+Core Bernini Conditioning's own inputs, under its names: the source video to redub, a reference
+video (moving content to insert) and reference images (each slot a batch, every frame its own
+stream; core grows these slots, here they are fixed, up to core's 8), the long edge the reference
+video and images are resized to. Width, height and length are the sampler's.
+
 ## Bernini redub
 
-A Bernini-R trunk with the S2V module (or a Bernini-R-S2V file) re-renders a source video with new
-speech: core's BerniniConditioning puts the source video (and optional reference video and
-reference images) into the conditioning as in-context latents, the S2V conditioning adds the
-speech.
+Untested: written and tested against core's code on a tiny model, never run on the real weights.
 
-Wiring: Load Video -> core's **Bernini Conditioning** (`source_video`; `width`, `height` the S2V
-sampler's; `length` the plan's `total_frames`) -> its `positive` and `negative` into Wan S2V Long
-Video Sampler (with Wan S2V Model Loader's Bernini-R + module model, the plan, the speech and the
-audio encoder). Bernini Conditioning's `latent` output is not used: the sampler makes its own.
+A Bernini-R trunk with the S2V module (or a Bernini-R-S2V file) re-renders a source video with new
+speech: Bernini's in-context latents (the source video, an optional reference video and reference
+images) join the S2V conditioning, which adds the speech.
+
+Wiring: Load Video -> **Bernini Config** (`source_video`) -> the sampler's `bernini` (with Wan S2V
+Model Loader's Bernini-R + module model, the speech and the audio encoder). Connected, the sampler
+builds the context latents itself by core's BerniniConditioning, at its own `width` and `height`
+and the plan's frames: the source and reference video, when shorter, extended to them first as
+`tail_padding` says (core cuts them to that length). Not connected, nothing changes.
 
 - The model (Wan S2V Model Loader's, or any S2V model the sampler patches) joins the context
   tokens as core does for Bernini-R without the S2V module: each latent embedded by the model's
@@ -147,17 +165,12 @@ audio encoder). Bernini Conditioning's `latent` output is not used: the sampler 
   video tokens attend to them. S2V's reference and motion tokens keep timestep 0 and the audio
   drives the video tokens only.
 - Each chunk reads its own window of the source video: a context stream of one latent per latent
-  of the plan is cut to the chunk's latents, and any other stream (a reference image, a video of
-  another length) stays whole in every chunk, as core's context windows treat them. A source video
-  that should follow the chunks needs Bernini Conditioning's `length` set to the plan's
-  `total_frames`, with a source video at least that long; at another length every chunk attends to
-  the whole of it.
+  of the plan (the source video, and the reference video, both at the plan's length) is cut to the
+  chunk's latents, and any other stream (a reference image) stays whole in every chunk, as core's
+  context windows treat them.
 - An I2V (36-channel) trunk takes no context latents.
 - Memory: core's memory estimate (the VRAM it frees for a step) does not count the context
   tokens. A source video at the video's size doubles the tokens a chunk attends over (a 20-latent
   chunk at 704 x 1280: 70,400 -> 140,800, plus the reference and motion tokens), so a step can run
   out of VRAM where the estimate says it fits. Set the margin by hand: ComfyUI's `--reserve-vram`,
-  shorter chunks (Wan Segment Planner's `max_chunk_latents`) or a lower resolution.
-
-Written and tested against core's code on a tiny model (equal to core's in-context forward applied
-to the S2V model), not run on the real weights yet.
+  shorter chunks (the sampler's `max_chunk_latents`) or a lower resolution.

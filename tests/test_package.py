@@ -64,9 +64,8 @@ AV = {
     "BCVBreezyVoiceVoice": ("BreezyVoice Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVWanS2VModelLoader": ("Wan S2V Model Loader", "BCVideoNodes/Wan/Audio", ("model",)),
-    "BCVWanAudioConditioning": ("Wan Audio Conditioning", "BCVideoNodes/Wan/Audio", ("positive", "negative", "latent")),
-    "BCVWanSegmentPlanner": ("Wan Segment Planner", "BCVideoNodes/Wan/Audio", ("plan",)),
-    "BCVWanS2VLongVideoSampler": ("Wan S2V Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images", "latent")),
+    "BCVWanS2VLongVideoSampler": ("Wan S2V Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images", "latent", "plan")),
+    "BCVBerniniConfig": ("Bernini Config", "BCVideoNodes/Wan/Audio", ("bernini",)),
     "BCVStandInPreprocess": ("Stand-In Preprocess", "BCVideoNodes/Wan/Stand-In", ("reference",)),
     "BCVStandInApply": ("Stand-In Apply", "BCVideoNodes/Wan/Stand-In", ("model",)),
     "BCVPromptRelay": ("Prompt Relay", "BCVideoNodes/Wan", ("model", "positive")),
@@ -84,7 +83,6 @@ AV = {
     "BCVProductPadImage": ("Product Pad Image", "BCVideoNodes/Wan/Audio", ("image",)),
     "BCVCoInteractConditioning": ("CoInteract Conditioning", "BCVideoNodes/Wan/Audio", ("positive", "negative", "latent", "prefix")),
     "BCVCoInteractLongVideoSampler": ("CoInteract Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images",)),
-    "BCVHuMoConditioning": ("HuMo Conditioning", "BCVideoNodes/Wan/Audio", ("positive", "negative", "latent")),
 }
 
 # id -> (display name, category, output names): the video output nodes return nothing

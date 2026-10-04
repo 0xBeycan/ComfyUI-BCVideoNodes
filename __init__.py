@@ -15,8 +15,7 @@ from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.color import BCVSegmentColorMatch
 from .nodes.tts import (BCVBreezyVoiceVoice, BCVChatterboxVoice, BCVQwen3TTSVoice, BCVScriptParse, BCVSpeechRouter,
                         BCVVoxCPM2Voice)
-from .nodes.wan_audio import (BCVHuMoConditioning, BCVWanAudioConditioning, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader,
-                              BCVWanSegmentPlanner)
+from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader
 from .nodes.stand_in import BCVStandInApply, BCVStandInPreprocess
 from .nodes.prompt_relay import BCVPromptRelay
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
@@ -67,9 +66,8 @@ NODE_CLASS_MAPPINGS = {
     "BCVBreezyVoiceVoice": BCVBreezyVoiceVoice,
     "BCVSpeechRouter": BCVSpeechRouter,
     "BCVWanS2VModelLoader": BCVWanS2VModelLoader,
-    "BCVWanAudioConditioning": BCVWanAudioConditioning,
-    "BCVWanSegmentPlanner": BCVWanSegmentPlanner,
     "BCVWanS2VLongVideoSampler": BCVWanS2VLongVideoSampler,
+    "BCVBerniniConfig": BCVBerniniConfig,
     "BCVStandInPreprocess": BCVStandInPreprocess,
     "BCVStandInApply": BCVStandInApply,
     "BCVPromptRelay": BCVPromptRelay,
@@ -87,7 +85,6 @@ NODE_CLASS_MAPPINGS = {
     "BCVProductPadImage": BCVProductPadImage,
     "BCVCoInteractConditioning": BCVCoInteractConditioning,
     "BCVCoInteractLongVideoSampler": BCVCoInteractLongVideoSampler,
-    "BCVHuMoConditioning": BCVHuMoConditioning,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -129,9 +126,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVBreezyVoiceVoice": "BreezyVoice Voice",
     "BCVSpeechRouter": "Speech Router",
     "BCVWanS2VModelLoader": "Wan S2V Model Loader",
-    "BCVWanAudioConditioning": "Wan Audio Conditioning",
-    "BCVWanSegmentPlanner": "Wan Segment Planner",
     "BCVWanS2VLongVideoSampler": "Wan S2V Long Video Sampler",
+    "BCVBerniniConfig": "Bernini Config",
     "BCVStandInPreprocess": "Stand-In Preprocess",
     "BCVStandInApply": "Stand-In Apply",
     "BCVPromptRelay": "Prompt Relay",
@@ -149,7 +145,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVProductPadImage": "Product Pad Image",
     "BCVCoInteractConditioning": "CoInteract Conditioning",
     "BCVCoInteractLongVideoSampler": "CoInteract Long Video Sampler",
-    "BCVHuMoConditioning": "HuMo Conditioning",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

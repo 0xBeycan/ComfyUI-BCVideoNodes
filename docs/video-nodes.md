@@ -267,7 +267,7 @@ The one timing of an audio-video generation, read by the nodes that map audio
 to frames, plan chunks, interpolate, resample, add sound and save.
 
 - widgets: `gen_fps` 16 (the model's generation rate: 16 for Wan 2.2, 25 for
-  CoInteract and HuMo), `multiplier` 2 (how many times the frames are
+  CoInteract), `multiplier` 2 (how many times the frames are
   interpolated), `out_fps` 30 (the saved file's rate), `retime` `interpolate`
   (or `resample`)
 - out: `clock` (BCV_CLOCK), `out_fps` (FLOAT, for Save Video's `fps`)
@@ -327,7 +327,8 @@ the reference's by the symmetric linear map that moves the colours least (Pitie 
 2007), which also corrects casts that mix channels. `reinhard` matches the Lab mean and std per
 channel, as the samplers' colour anchor. The transfer's scales are kept between 0.5 and 2, so a
 flat segment cannot blow up. The segments are the chunks of an AV plan when one is connected
-(match before Frame Interpolate or Frame Resample, on the frames the plan counts), else a first
+(Wan S2V Long Video Sampler's `plan`; match before Frame Interpolate or Frame Resample, on the
+frames the plan counts), else a first
 segment of `first_segment_frames` and segments of `segment_frames` after it: for Wan Long Video
 Sampler, `frames_per_chunk` and `frames_per_chunk` - 1 - 4 x `motion_latents` (the defaults, 81
 and 76).

@@ -48,9 +48,8 @@ it, save the result, compare two videos in the node.
 | [**BreezyVoice Voice**](docs/speech-nodes.md#breezyvoice-voice) | `BCVBreezyVoiceVoice` | `BCVideoNodes/Audio` |
 | [**Speech Router**](docs/speech-nodes.md#speech-router) | `BCVSpeechRouter` | `BCVideoNodes/Audio` |
 | [**Wan S2V Model Loader**](docs/wan-audio.md#wan-s2v-model-loader) | `BCVWanS2VModelLoader` | `BCVideoNodes/Wan/Audio` |
-| [**Wan Segment Planner**](docs/wan-audio.md#wan-segment-planner) | `BCVWanSegmentPlanner` | `BCVideoNodes/Wan/Audio` |
-| [**Wan Audio Conditioning**](docs/wan-audio.md#wan-audio-conditioning) | `BCVWanAudioConditioning` | `BCVideoNodes/Wan/Audio` |
 | [**Wan S2V Long Video Sampler**](docs/wan-audio.md#wan-s2v-long-video-sampler) | `BCVWanS2VLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
+| [**Bernini Config**](docs/wan-audio.md#bernini-config) | `BCVBerniniConfig` | `BCVideoNodes/Wan/Audio` |
 | [**Stand-In Preprocess**](docs/stand-in.md#stand-in-preprocess) | `BCVStandInPreprocess` | `BCVideoNodes/Wan/Stand-In` |
 | [**Stand-In Apply**](docs/stand-in.md#stand-in-apply) | `BCVStandInApply` | `BCVideoNodes/Wan/Stand-In` |
 | [**Prompt Relay**](docs/prompt-relay.md#prompt-relay) | `BCVPromptRelay` | `BCVideoNodes/Wan` |
@@ -68,7 +67,6 @@ it, save the result, compare two videos in the node.
 | [**Product Pad Image**](docs/cointeract.md#product-pad-image) | `BCVProductPadImage` | `BCVideoNodes/Wan/Audio` |
 | [**CoInteract Conditioning**](docs/cointeract.md#cointeract-conditioning) | `BCVCoInteractConditioning` | `BCVideoNodes/Wan/Audio` |
 | [**CoInteract Long Video Sampler**](docs/cointeract.md#cointeract-long-video-sampler) | `BCVCoInteractLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
-| [**HuMo Conditioning**](docs/humo.md#humo-conditioning) | `BCVHuMoConditioning` | `BCVideoNodes/Wan/Audio` |
 
 ## Install
 
@@ -156,13 +154,11 @@ connected.
 
 ### Audio-driven Wan
 
-- [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan S2V Model Loader, Wan Segment Planner, Wan
-  Audio Conditioning, Wan S2V Long Video Sampler; the timing, the model patches and the presets.
+- [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan S2V Model Loader, Wan S2V Long Video Sampler,
+  Bernini Config; the timing, the plan, the model patches, the presets and the Bernini redub.
 - [CoInteract](docs/cointeract.md): CoInteract Apply, Product Pad Image, CoInteract Conditioning,
   CoInteract Long Video Sampler: a person handling a product while speaking, on Wan 2.2 S2V at 25
   fps.
-- [HuMo](docs/humo.md): HuMo Conditioning, core's HuMo (Wan 2.1 based) with several reference
-  images and the whisper audio on the clip's clock.
 
 ### Reference
 
@@ -256,9 +252,9 @@ The model weights keep their own licences:
 | LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | not stated on Hugging Face (the code is Apache-2.0): confirm with StepFun before commercial use |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
+| Wan 2.2 S2V module (Wan S2V Model Loader) | `drozbay/Wan2.2-S2V-14B-module` `wan22_s2v_module_bf16.safetensors` | Apache-2.0 (model card; extracted from `Wan-AI/Wan2.2-S2V-14B`, Apache-2.0) |
 | CoInteract (on Wan 2.2 S2V 14B) | `georgexin/cointeract` `checkpoint.safetensors`, `checkpoint_pose.safetensors` | Apache-2.0 (model card) |
 | wav2vec2 XLSR-53 zh-cn (CoInteract's audio encoder) | `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted | Apache-2.0 |
-| HuMo 17B | `bytedance-research/HuMo` (Comfy-Org/HuMo_ComfyUI's repack) | Apache-2.0 |
 
 The optional audio engines are the user's installs, not part of this package:
 silero-vad and pyloudnorm are MIT.
@@ -285,8 +281,7 @@ The CoInteract checkpoint and its audio encoder are fetched by hand
 checkpoint holds no licence file; its card and the code repository state
 Apache-2.0. The zh-cn audio encoder was fine-tuned on data that includes
 ST-CMDS, whose page gives CC BY-NC-ND 4.0; whether that binds the weights is a
-legal question no licence file answers. HuMo is used through core ComfyUI's
-own HuMo model; whisper-large-v3 (its audio encoder) is listed above.
+legal question no licence file answers.
 
 The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose
