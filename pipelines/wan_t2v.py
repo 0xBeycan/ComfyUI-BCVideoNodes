@@ -2,7 +2,8 @@
 (libs/av_timing.frames_to_cover), sampled on the 1+4k grid by the two experts from an empty latent
 (pipelines/wan_chunk_loop.experts, pipelines/sampling.sample_experts) and decoded, its frames cut to the
 duration's. With a `stand_in` connected both experts run Stand-In first (pipelines/stand_in.py), each
-with its own weights. The latent is the whole clip's, so the Wan I2V Long Video Sampler can continue
+with its own weights; with a Prompt Timeline's positive both run its blocks (pipelines/prompt_timeline.py,
+one chunk from latent 0). The latent is the whole clip's, so the Wan I2V Long Video Sampler can continue
 it. T2V has no image channels: it cannot continue a clip itself.
 
 torch and comfy.* are imported inside the functions that use them.
@@ -13,6 +14,7 @@ import logging
 from ..libs.av_timing import frames_to_cover, latent_count
 from ..libs.chunking import snap_up
 from ..libs.sigmas import T2V_BOUNDARY
+from .prompt_timeline import TimelineRun
 from .sampling import AB_DEFAULTS as SAMPLING_AB_DEFAULTS
 from .sampling import expert_split, sample_experts
 from .stand_in import patched_experts
@@ -37,15 +39,19 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
                  "" if stand_in is None else ", Stand-In (strength {:g})".format(stand_in["strength"]))
     if stand_in is not None:
         high_model, low_model = patched_experts(high_model, low_model, vae, stand_in)
+    timeline = TimelineRun(positive, clock)
+    high_model, low_model = timeline.patched(high_model, low_model)
     high, low, sigmas, sampler = experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise,
                                          sigmas_override, log_prefix)
     scale = vae.spacial_compression_encode()
     latent = torch.zeros((1, vae.latent_channels, latent_count(length), height // scale, width // scale),
                          device=comfy.model_management.intermediate_device())
     split = expert_split(split_step, sigmas, T2V_BOUNDARY, log_prefix)
+    timeline.at_chunk(0, latent.shape[2], log_prefix + " T2V")
     sampled = sample_experts(high, low, split, sigmas, sampler, seed, cfg, positive, negative, {"samples": latent}, "T2V",
                              cfg_low=cfg_low, carry=solver_carry)["samples"]
     del latent
+    timeline.send([])  # one chunk: no seam
     if not decode:  # nothing reads the frames: 0 frames of the size the latent decodes to
         scale = vae.spacial_compression_decode()
         return torch.zeros((0, sampled.shape[-2] * scale, sampled.shape[-1] * scale, 3)), {"samples": sampled}

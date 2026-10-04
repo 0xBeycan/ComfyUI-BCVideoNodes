@@ -11,7 +11,8 @@ first frame doubled and its first latent dropped, so latent i covers the chunk's
 past its end (held: the pod's experiment); the chunks that cover the speech, the last as last_chunk
 says; the product pad's box, bars and resize; the chunk loop: each chunk decoded behind the person
 latent or its motion latents (the last only over the speech), its last 4L frames kept, the next chunk's
-motion read from them, one prompt, seeds per chunk. The audio encoder and the VAE are stand-ins
+motion read from them, one prompt, seeds per chunk; a Prompt Timeline's blocks per chunk on the model's
+grid. The audio encoder and the VAE are stand-ins
 (tests/s2v_fakes.py); core's sampling nodes are stubbed (tests/wan_fakes.py).
 """
 import types
@@ -25,6 +26,7 @@ cli_args.args.disable_xformers = True
 from av_fakes import av  # noqa: E402
 from cointeract_fakes import checkpoint, ci, has_moe, s2v_model, stubs  # noqa: E402,F401
 from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, s2v, tiny_s2v  # noqa: E402,F401
+from timeline_fakes import chunk_bounds, note, server, timeline, timeline_calls  # noqa: E402,F401  (fixtures)
 from wan_fakes import core  # noqa: E402,F401
 
 SIZE = 64
@@ -207,17 +209,17 @@ def test_the_pose_doubles_its_first_frame_and_drops_the_first_latent(core, pose_
 
 # --- the chunks and the product image ---------------------------------------------------------------------
 
-def test_the_chunks_cover_the_speech():
+def test_the_chunks_cover_the_clip():
     """5 s at 30 fps is 150 frames; 25 -> 30 resampling gives floor((n - 1) x 1.2) + 1 of n, so 126
-    generated frames: two chunks of 80, the last full (the official, its frames past the speech cut), fit
-    (46 frames: 12 latents) or min29 (at least 8). No cap: the speech sets the length."""
+    generated frames: two chunks of 80, the last full (the official, its frames past the clip cut), fit
+    (46 frames: 12 latents) or min29 (at least 8). No cap: the clip's seconds set the length."""
     assert av.frames_to_cover(5.0, clock()) == 126
-    assert ci.chunk_plan(ramp(5.0), clock(), 20) == ([20, 20], 126)
-    assert ci.chunk_plan(ramp(5.0), clock(), 20, "fit") == ci.chunk_plan(ramp(5.0), clock(), 20, "min29") == ([20, 12], 126)
-    assert ci.chunk_plan(ramp(5.0), clock(), 10) == ([10] * 4, 126)
-    assert ci.chunk_plan(ramp(5.0), clock(), 10, "fit") == ([10, 10, 10, 2], 126)
-    assert ci.chunk_plan(ramp(5.0), clock(), 10, "min29") == ([10, 10, 10, 8], 126)
-    assert ci.chunk_plan(ramp(30.0), clock(), 20) == ([20] * 10, av.frames_to_cover(30.0, clock()))
+    assert ci.chunk_plan(5.0, clock(), 20) == ([20, 20], 126)
+    assert ci.chunk_plan(5.0, clock(), 20, "fit") == ci.chunk_plan(5.0, clock(), 20, "min29") == ([20, 12], 126)
+    assert ci.chunk_plan(5.0, clock(), 10) == ([10] * 4, 126)
+    assert ci.chunk_plan(5.0, clock(), 10, "fit") == ([10, 10, 10, 2], 126)
+    assert ci.chunk_plan(5.0, clock(), 10, "min29") == ([10, 10, 10, 8], 126)
+    assert ci.chunk_plan(30.0, clock(), 20) == ([20] * 10, av.frames_to_cover(30.0, clock()))
 
 
 def test_the_product_pad_box_bars_and_resize():
@@ -289,3 +291,28 @@ def test_the_audio_history_off_leaves_core_s_encoder(stubs, s2v_model):
     clip = ci.prepare(clock(), config(), TimeEncoder(feature_rate=25), ramp(2.0), vae, SIZE, SIZE, flat(0.25), [2], audio_prefix=False)
     ci.generate("Test", s2v_model, cond(), cond(), vae, clip, 8, 7.0, "euler", "simple", 4, 1.0, 7.0, 7, "increment")
     assert s2v.AUDIO_ENCODER_FORWARD not in stubs.of("ModelSamplingSD3")[0]["model"].object_patches
+
+
+# --- the Prompt Timeline --------------------------------------------------------------------------------------
+
+def test_a_timeline_s_blocks_reach_the_model_chunk_by_chunk(stubs, s2v_model, timeline_calls, server):
+    """Chunks of 2 latents (8 frames) at frames 0, 8, 16 at 25 fps, decoded behind a prefix: latent g shows the
+    chunk's frames 4g..4g+3, so the clip's latent of frame f is f // 4 and chunk r starts at latent 2r. Blocks
+    0-0.32 s and 0.32-0.8 s: frames 0, 8, 20, latents 0, 2, 5; each chunk gets them minus its first latent.
+    The model carries one Prompt Relay (under the stub's shift); the seams sent are frames 8 and 16."""
+    vae = FrameVAE()
+    positive = [[torch.full((1, 4, 8), 1.0), {timeline.NOTE: note((0.0, 0.32, [(1, 2)]), (0.32, 0.8, [(2, 3)]))}]]
+    ci.generate("Test", s2v_model, positive, cond(), vae, prepare(vae=vae), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7,
+                "increment")
+    assert len(timeline_calls) == 1 and s2v.is_patched(timeline_calls[0][0])
+    assert chunk_bounds(stubs) == [([(0, 2), (2, 5)], 1), ([(-2, 0), (0, 3)], 1), ([(-4, -2), (-2, 1)], 1)]
+    assert all(call["model"][1].get_wrappers("diffusion_model", timeline.KEY) for call in stubs.of("SamplerCustom"))
+    assert server.sent == [(timeline.CHUNKS_EVENT, {"node": "7", "seconds": [8 / 25, 16 / 25]})]
+
+
+def test_without_a_timeline_the_model_is_not_patched(stubs, s2v_model, timeline_calls, server):
+    vae = FrameVAE()
+    ci.generate("Test", s2v_model, cond(1.0), cond(), vae, prepare(vae=vae), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7,
+                "increment")
+    assert timeline_calls == [] and server.sent == []
+    assert not any(call["model"][1].get_wrappers("diffusion_model", timeline.KEY) for call in stubs.of("SamplerCustom"))

@@ -23,6 +23,9 @@ are the lightx2v 4-step preset: shift 5, simple, 4 steps, euler, cfg 1, sigmas 1
 0.625 (timesteps 1000, 750, 500, 250), where the official boundary is step 2 for both models.
 `denoise` below 1 samples the last steps of a longer schedule, as BasicScheduler builds it.
 
+`positive` may be a [Prompt Timeline](prompt-timeline.md)'s: both experts then run its blocks, every
+chunk at its place in the video, and link the timeline's `duration` into `duration`.
+
 Beside ComfyUI's samplers and schedulers the combos hold the official Wan solvers and schedule:
 
 - `wan_unipc`: Wan's own FlowUniPC (UniPC order 2, bh2, predicting x0, in the flow half-log-SNR,

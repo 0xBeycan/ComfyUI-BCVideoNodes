@@ -1,10 +1,12 @@
 """The Wan T2V Sampler's clip (pipelines/wan_t2v.py) on stubbed core nodes: its frames from the duration
 and the clock, sampled on the 4k+1 grid from an empty latent by the two experts and cut to the
 duration; the decode skipped when images is not linked; Stand-In on both experts only when stand_in
-is connected, each expert with its own official file (the download mocked), on the toy Wan trunk."""
+is connected, each expert with its own official file (the download mocked), on the toy Wan trunk; a
+Prompt Timeline's blocks on both experts."""
 import pytest
 
 from stand_in_fakes import same_blocks, stand_in, stand_in_files, tiny_wan  # noqa: F401  (stand_in_files is a fixture)
+from timeline_fakes import chunk_bounds, note, positive_with, server, timeline, timeline_calls  # noqa: F401  (fixtures)
 from wan_fakes import PixelVAE, core, wan  # noqa: F401  (core is a fixture)
 
 torch = pytest.importorskip("torch")
@@ -100,3 +102,20 @@ def test_carry_reaches_the_split(core):
     run(sampler_name="wan_unipc")
     run(sampler_name="wan_unipc", solver_carry=False)
     assert labels == ["T2V high", "T2V low", "T2V high", "T2V low (solver restarted)"]
+
+
+def test_a_timeline_s_blocks_on_both_experts(core, timeline_calls, server, monkeypatch):
+    """2.5 s at 16 fps: 40 frames, sampled as 41 (11 latents). Blocks 0-1 s and 1-2.5 s: frames 0, 16, 40,
+    latents 0, 5, 11, set before the experts sample; both experts patched with one Prompt Relay, after
+    Stand-In; one chunk, so no seam: the editor's old seams are cleared."""
+    monkeypatch.setattr(wan, "t2v_patched_experts", lambda *args: ("high+", "low+"))
+    positive = positive_with(note((0.0, 1.0, [(1, 2)]), (1.0, 2.5, [(2, 4)])))
+    run(2.5, positive=positive, stand_in={"reference": torch.rand(1, 16, 16, 3), "strength": 1.0})
+    assert [model for model, _ in timeline_calls] == ["high+", "low+"] and timeline_calls[0][1] is timeline_calls[1][1]
+    assert chunk_bounds(core) == [([(0, 5), (5, 11)], 2)]
+    assert [call["model"][1] for call in core.of("SamplerCustom")] == [("relay", "high+"), ("relay", "low+")]
+    assert server.sent == [(timeline.CHUNKS_EVENT, {"node": "7", "seconds": []})]
+    timeline_calls.clear()
+    server.sent.clear()
+    run(2.5)
+    assert timeline_calls == [] and server.sent == []

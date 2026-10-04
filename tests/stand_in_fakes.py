@@ -25,13 +25,16 @@ stand_in = Names("stand_in", {
 })
 
 relay = Names("relay", {
-    **refs("models.prompt_relay.relay", "sigma", "local_prompts", "full_prompt", "token_spans", "latent_lengths",
-           "segments", "frame_costs"),
+    **refs("models.prompt_relay.relay", "sigma", "full_prompt", "token_spans", "frame_costs"),
     **refs("models.prompt_relay.patch", "KEY", "GRID", "latent_grid", "PromptRelay", "apply"),
-    **refs("pipelines.prompt_relay", "text_tokens", "prompt_relay"),
-    **refs("nodes.prompt_relay", "BCVPromptRelay"),
-    **refs("nodes.common", "WAN"),
 })
+
+def relayed(patcher, spans, bounds, sigma=0.1448):
+    """A clone of `patcher` with Prompt Relay on its text cross-attention: the local prompts at the token
+    `spans`, their segments `bounds` in the window's latent frames."""
+    prompt_relay = relay.PromptRelay(spans, sigma)
+    prompt_relay.bounds = bounds
+    return relay.apply(patcher, prompt_relay)
 
 # the toy trunk: 2 blocks of width 24, 2 heads of 12 (RoPE axes 4 + 4 + 4), patch (1, 2, 2),
 # Wan's 16 latent channels, an 8-token text context of width 8

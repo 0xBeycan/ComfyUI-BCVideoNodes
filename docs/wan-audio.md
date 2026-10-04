@@ -98,33 +98,37 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
 - in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `clock`,
   `audio_encoder` (core's Load Audio Encoder, wav2vec2), `speech` (BCV_SPEECH), `width` 720,
   `height` 1280 (multiples of 16; FramePack's 4x tokens are whole at multiples of 64, elsewhere their
-  grid is floored, as the official conv floors it), `audio_offset_frames`, `inject_scale` 1.0,
+  grid is floored, as the official conv floors it), `duration` -1, `audio_offset_frames`, `inject_scale` 1.0,
   `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12, `shift` 3, `sampler_name`
   wan_unipc, `scheduler` wan_flow, `steps` 40, `split_step` -1, `denoise` 1.0, `cfg` 4.5, `cfg_low`
   -1, `seed`, `seed_mode` increment, `last_chunk` fit; optional `model_low`, `ref_image`,
   `pose_video`, `bernini`, `sigmas_override`
-- out: `images` (covering the speech), `frame_count` (INT, the output's frames), `chunk_plan`
+- out: `images` (the duration's frames), `frame_count` (INT, the output's frames), `chunk_plan`
   (STRING, the chunk plan as text), `av_plan` (BCV_AV_PLAN, for Segment Color Match)
 
-The clip is as long as the speech: there is no length widget. With `images` not connected the node
+The clip is `duration` seconds long on the clock (its frames `frames_to_cover`): -1 (the default) the
+speech's whole length, its trailing silence included; above 0 exactly that long, past the speech's end
+silence (the buckets there come from the silence-padded encode, below), before it the speech cut there
+(logged). A [Prompt Timeline](prompt-timeline.md)'s `duration` links here; with its `positive` every model
+runs its blocks, every chunk at its place in the clip. With `images` not connected the node
 makes the plan only (it comes before any sampling), and with it `frame_count`, `chunk_plan` and
 `av_plan`: nothing is encoded, sampled or decoded, and the console says so (see
 [Unused outputs](unused-outputs.md)).
 
 ### The plan
 
-Whole latents covering the whole speech, so Save Video, which cuts the audio to the video, never
-cuts speech. A seam is the next chunk's first latent (its 4 frames are where the next chunk takes over: the
+Whole latents covering the clip (by default the whole speech, so Save Video, which cuts the audio to
+the video, never cuts speech). A seam is the next chunk's first latent (its 4 frames are where the next chunk takes over: the
 motion from the frames before it, the audio's history replaced by copies of its window's first
 bucket); each seam is moved into a pause between the speech's lines, from `max_chunk_latents`
 down to `min_chunk_latents`. With no pause in reach the chunk runs `max_chunk_latents` and the
 console names the line the seam falls in. The planner places seams at `audio_offset_frames` 0.
 
-`last_chunk` (the Wan samplers' widget): fit, the last chunk runs the latents the speech still
+`last_chunk` (the Wan samplers' widget): fit, the last chunk runs the latents the clip still
 needs; full, it runs `max_chunk_latents`; min29, like fit but never under 29 frames (8 latents,
 capped at `max_chunk_latents`). The latents past the speech are sampled (their audio is silence,
-the pose black, Bernini's videos at their last frame), then cut: `images` is always the speech's, as with
-fit. The `av_plan` output is the plan as sampled (Segment Color Match cuts it to the clip);
+the pose black, Bernini's videos at their last frame), then cut: `images` is always the clip's frames, as
+with fit. The `av_plan` output is the plan as sampled (Segment Color Match cuts it to the clip);
 `chunk_plan` is the same plan as text, in latents: every chunk's latents, the frames they decode to,
 the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (46 latents):
 `20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)`; with full
@@ -268,7 +272,7 @@ logged as a warning). The defaults are the official behaviour above.
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `timestep_layout` | `official` | `core`: core's timestep spans without context latents |
 | Wan S2V Long Video Sampler (with Bernini Config) | `bernini_guidance` | `v2v` | `v2v_apg`: Bernini's APG, at `apg_eta` (0.5) and `apg_norm_threshold` (50.0) |
 | Wan S2V Long Video Sampler (with `model_low`) | `solver_carry` | true | false: `wan_unipc` and `wan_dpmpp` restart at the expert split, as ComfyUI's samplers do |
-| Wan S2V Long Video Sampler | `continuation` | `official` | `latent`: chunk r's motion the last 19 latents sampled (core's Extend), the chunks concatenated in latent space and the speech's latents decoded once (behind chunk 0's prefix) |
+| Wan S2V Long Video Sampler | `continuation` | `official` | `latent`: chunk r's motion the last 19 latents sampled (core's Extend), the chunks concatenated in latent space and the clip's latents decoded once (behind chunk 0's prefix) |
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `audio_prefix` | `true` | `false`: core's audio encoder, no history (S2V: its windows from 4 x the chunk's first latent; CoInteract: its pairing is `audio_offset_frames` 3, set on CoInteract Config in the same job) |
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `padded_encode` | `false` | `true`: one encode of the speech padded with silence, for every bucket |
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `pose_tail` | `black` | `last_frame`: a short pose's last frame held |

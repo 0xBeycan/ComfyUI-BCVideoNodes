@@ -19,8 +19,8 @@ Wan I2V Long Video Sampler, Frame Interpolate, Frame Resample, Segment Color Mat
 30), the speech nodes (keys 31 to 36): Script Parse, a voice node per TTS engine (Chatterbox,
 Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the audio-driven Wan (S2V) nodes (keys
 37 to 39): Wan S2V Model Loader, Wan S2V Long Video Sampler (the segment planner inside) and
-Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess and Prompt Relay
-(`BCVStandInPreprocess`, `BCVPromptRelay`, keys 40 and 41), and the voice conversion and separation
+Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess and Prompt Timeline
+(`BCVStandInPreprocess`, `BCVPromptTimeline`, keys 40 and 41), and the voice conversion and separation
 nodes (`nodes/voice.py`, keys 42 to 47): RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset
 Prep, RVC Train and Separate Audio, the video-to-audio nodes (`nodes/v2a.py`, keys 48 to 50):
 HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and Step-Audio-EditX Edit
@@ -55,11 +55,12 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 __init__.py          registration only: the 56 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
-                     (register_plan_route), the full-clear hook (register_full_clear_hook)
+                     (register_plan_route), the Prompt Timeline's token route (register_token_route),
+                     the full-clear hook (register_full_clear_hook)
 nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
                      the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS);
                      SPEECH_SOURCES, where a speech input's speech comes from (the RVC, S2V and CoInteract
-                     tooltips); _config, _ConfigNode, prompt_server; the loaders' file helpers
+                     tooltips); _config, _ConfigNode; the loaders' file helpers
                      _input_files, _missing_file, _file_changed, and the savers' _workflow_metadata),
                      unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
@@ -76,7 +77,8 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan S2V Long Video Sampler, Bernini
                      Config),
-                     stand_in (Stand-In Preprocess), prompt_relay (Prompt Relay),
+                     stand_in (Stand-In Preprocess), prompt_timeline (Prompt Timeline, the token meter's
+                     route),
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Audio),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
                      speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Long Video Sampler,
@@ -106,8 +108,11 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      S2V chunks, seams in the speech's pauses, the last chunk as last_chunk says, the plan
                      as chunk_plan text), s2v_long_video (the S2V chunk loop: the official pixel
                      continuation),
-                     stand_in (the Stand-In reference image; the two T2V experts patched with it), prompt_relay
-                     (the one encode, the local prompts' token spans, the patched model), rvc (a speech
+                     stand_in (the Stand-In reference image; the two T2V experts patched with it), prompt_timeline
+                     (the timeline's blocks fitted to the duration, the one encode, each block's token spans,
+                     the note on the positive; TimelineRun, the samplers' side: the blocks at each chunk's
+                     place on every model they sample with, the seams sent to the editor; the token
+                     count off a Wan text encoder file's tokenizer), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
                      corpus, per-language held-out split), rvc_train (dataset prep, index, training),
                      separation (the vocals and background stems, the overlap-add),
@@ -146,8 +151,9 @@ models/              __init__ (imports the model packages in registration order)
                      joined at core's S2V blocks (Bernini's source ids), the timestep layout and where core's
                      misplaces a token; guidance: Bernini's v2v_apg, a pod A/B arm; not registered:
                      the S2V nodes and pipelines import it); stand_in/ (weights: the official files, downloaded on
-                     first use, and their two layouts; patch: the reference stream, its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
-                     patch: the cond-only cross-attention mask, the latent grid from the model's input), not
+                     first use, and their two layouts; patch: the reference stream, its keys per sampling run), prompt_relay/ (relay: the token spans and the penalty;
+                     patch: the cond-only cross-attention mask over the window's segments, set per chunk,
+                     the latent grid from the model's input), not
                      registered either: their pipelines
                      import them; the voice packages, not registered either: rvc/ (vendored RVC:
                      synthesizer, rmvpe, hubert, slicer, convert, training; loader), mel_roformer/ (vendored
@@ -191,6 +197,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      script (the script format, the routing table, the voice handle TtsVoice),
                      voice_types (BCV_RVC_MODEL, BCV_RVC_DATASET), mel (librosa's mel banks written out),
                      optional (missing_package: the one error of a missing optional library),
+                     server (prompt_server: ComfyUI's PromptServer, read from sys.modules),
                      pose_utils/ (vendored, with its LICENSE)
 web/js/              player.js (the player the previews share), load_video.js, save_video.js, video_comparer.js,
                      get_video_info.js (the output groups' colours and dividers)
@@ -602,6 +609,14 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   the table has no second copy in JS;
   Save Video's `codec` input carries `bcv_codecs` (codec -> the values of its crf, preset and
   pix_fmt, `libs/video_encode.widget_values`).
+- The Prompt Timeline's note (`pipelines/prompt_timeline.py`): every conditioning entry of its
+  `positive` carries `bcv_prompt_timeline` ({node_id, duration, epsilon, blocks: [{start, end, spans}]},
+  seconds and token spans, the blocks with no text left out); the Wan T2V, I2V, S2V and CoInteract
+  samplers read it off their positive (TimelineRun) and, after sampling, send
+  `bcvideonodes.timeline_chunks` ({node: the timeline's id, seconds: where each chunk's own frames
+  start}). Its token route, `POST /bcvideonodes/prompt_timeline/tokens` (`nodes/prompt_timeline.py`):
+  {"text"} in, {"count" (the words' tokens and the end token), "limit": 512} out; 400 for another
+  body, 503 when no Wan text encoder file is there to read the tokenizer from.
 - Load Video's plan route, `GET /bcvideonodes/load_video/plan` (`nodes/video_input.py`): the eight
   widget values in, `pipelines/video_input.LoadPreview` out ({source {fps, frames, width,
   height, start, audio}, info (VideoInfo, what the loader would output, without `audio`: no

@@ -1,5 +1,5 @@
 """What the nodes share: their categories, the widget specs the samplers share, the config built from
-a node's widget values, the config node base, and ComfyUI's server.
+a node's widget values and the config node base.
 
 The preprocess nodes (pose, SAM 3.1 mask, face crop, guards) each call one function of
 pipelines/ (the pose node also models/common/loader), imported inside the method on first use;
@@ -28,14 +28,6 @@ SIGMAS_OVERRIDE_MODELS = ("SIGMAS", {"tooltip": "Replaces the internal schedule;
 # where a speech input's speech comes from, after what the node does with it ({what}): the speech inputs' tooltip
 SPEECH_SOURCES = ("{what}: from Speech Router, or an outside recording through Load Audio -> (Separate Audio's vocals) "
                   "-> Speech Segments -> speech.")
-
-
-def prompt_server():
-    """ComfyUI's PromptServer instance, read from sys.modules, never imported: importing `server`
-    would load aiohttp with the package. None outside ComfyUI."""
-    import sys
-
-    return getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
 
 
 def _input_files(kind):

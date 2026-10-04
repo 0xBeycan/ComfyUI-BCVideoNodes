@@ -73,22 +73,25 @@ with a console warning.
 - The speech is encoded as it is (16 kHz mono), the official encoder input; the buckets past it
   come from a second encode of the copy padded with real silence (zero samples) up to the last
   window: the official code fills them with zero vectors, which is the negative's audio.
-- The sampler generates the chunks that cover the whole speech, the last as `last_chunk` says
-  (full, the official: sampled whole), and outputs the frames that cover it (so Save Video never
-  cuts speech). The length is the speech's: there is no chunk cap (the official `--num_clips`).
+- The sampler generates the chunks that cover the clip, the last as `last_chunk` says (full, the
+  official: sampled whole), and outputs the frames that cover it. The clip is `duration` seconds
+  long: -1 (the default) the speech's whole length, its trailing silence included (so Save Video
+  never cuts speech); above 0 exactly that long, past the speech's end silence (the padded encode
+  above), before it the speech cut there (logged). There is no chunk cap (the official
+  `--num_clips`).
 
 ## CoInteract Long Video Sampler
 
 - in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `audio_encoder`, `clock`, `speech`
   (BCV_SPEECH: from the Speech Router, or an outside recording through Load Audio -> (Separate
-  Audio's `vocals`) -> Speech Segments), `person_image`, `width` 720, `height` 1280, `shift` 7,
+  Audio's `vocals`) -> Speech Segments), `person_image`, `width` 720, `height` 1280, `duration` -1, `shift` 7,
   `sampler_name` euler, `scheduler` simple, `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode`
   increment, `last_chunk` full; optional `product_image`, `pose_video`, `config`, `sigmas_override`
 - out: `images`, `frame_count` (INT, the output's frames), `chunk_plan` (STRING, the chunk plan as
   text)
 
 `chunk_plan` lists every chunk's latents, the frames they keep (4 x latents each), the frames
-`images` keeps (those that cover the speech) and the last chunk's rule: 10 s of speech at 25 fps,
+`images` keeps (the duration's) and the last chunk's rule: 10 s of speech at 25 fps,
 `20 + 20 + 20 + 20 latents -> 320 produced -> 251 frames (last_chunk full)`. With `images` not
 connected the clip is still generated and `images` comes out empty
 ([Unused outputs](unused-outputs.md)).
@@ -96,10 +99,13 @@ connected the clip is still generated and `images` comes out empty
 What it does, in order: the checkpoint on the model (below), the product padded, the speech's
 chunks, each chunk's conditioning (below), sampled by the pack's sampling stack, decoded behind its
 prefix, its last 4 x `chunk_latents` frames written into one output; the next chunk's motion is read
-from it. One prompt for every chunk (the official per-chunk prompt list, prompt2 and prompt3, is
-not ported). `last_chunk` (the Wan samplers' widget): full, the last chunk runs `chunk_latents`
-(the official); fit, the latents the speech still needs; min29, like fit but never under 29 frames
-(8 latents, capped at `chunk_latents`); the frames past the speech are cut either way. The defaults
+from it. One positive for every chunk (the official per-chunk prompt list, prompt2 and prompt3, is
+not ported); prompts over time come from a [Prompt Timeline](prompt-timeline.md)'s `positive`: the
+model runs its blocks, every chunk at its place (the chunk decoded behind a prefix: its latent i shows
+its frames 4i..4i+3), and its `duration` links into `duration`. `last_chunk` (the Wan samplers'
+widget): full, the last chunk runs `chunk_latents` (the official); fit, the latents the clip still
+needs; min29, like fit but never under 29 frames (8 latents, capped at `chunk_latents`); the frames
+past the clip are cut either way. The defaults
 are the official ones: ModelSamplingSD3 shift 7,
 euler, simple, 40 steps (exactly the official flow-match schedule and Euler step), cfg 7 (the paper
 reports 5), seed = chunk index. The official negative prompt: "Blurry, worst quality, blurred

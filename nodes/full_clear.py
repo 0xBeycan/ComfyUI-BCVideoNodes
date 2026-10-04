@@ -7,7 +7,7 @@ callable that drops that pack's cached models and returns {model name: bytes it 
 the tensors it dropped; {} when nothing was loaded); idempotent, and the next node call loads the
 model again as it does without a clear.
 """
-from .common import prompt_server
+from ..libs.server import prompt_server
 
 FULL_CLEAR_HOOKS = "bc_full_clear_hooks"
 

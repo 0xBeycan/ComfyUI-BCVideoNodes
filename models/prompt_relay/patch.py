@@ -2,17 +2,18 @@
 cross-attention gets the penalty of relay.py on the cond pass (the reference code penalizes the
 positive prompt only; the negative prompt's pass is untouched).
 
-The penalty is built for each sampling window from its own latent frames, so it applies per chunk:
-every chunk is a window of its own. The latent grid is taken from the model's input by a
-DIFFUSION_MODEL wrapper on the same clone (latent_grid: the grid core's WanModel._forward
-patchifies), since only some of core's Wan forwards publish theirs (transformer_options grid_sizes:
-not S2V, HuMo, Animate or Camera). The video queries are the first frames * height * width query
-tokens; any after them (the reference and motion tokens some trunks append) get no penalty. Only
-the text attention is penalized: an I2V cross-attention (core's WanI2VCrossAttention, which has
-image keys) attends to the context's first context_img_len tokens, the CLIP image tokens, in a call
-of its own, told apart by its key count; a text-only cross-attention's keys are the whole context,
-whatever context_img_len its block passes (S2V's blocks pass none, so core's block default, 257,
-reaches it).
+One PromptRelay holds the local prompts' token spans and their segments in the latent frames of the
+window being sampled (`bounds`), which its owner sets before each sampling window (a chunk), so the
+models of one run (Wan 2.2's two experts) share it and are patched once per run. The latent grid is
+taken from the model's input by a DIFFUSION_MODEL wrapper on the same clone (latent_grid: the grid
+core's WanModel._forward patchifies), since only some of core's Wan forwards publish theirs
+(transformer_options grid_sizes: not S2V, HuMo, Animate or Camera). The video queries are the first
+frames * height * width query tokens; any after them (the reference and motion tokens some trunks
+append) get no penalty. Only the text attention is penalized: an I2V cross-attention (core's
+WanI2VCrossAttention, which has image keys) attends to the context's first context_img_len tokens,
+the CLIP image tokens, in a call of its own, told apart by its key count; a text-only
+cross-attention's keys are the whole context, whatever context_img_len its block passes (S2V's
+blocks pass none, so core's block default, 257, reaches it).
 
 The penalized calls run on core's SDPA (attention_pytorch), since sage and flash attention take no
 additive mask; a batch that holds cond and uncond rows runs them apart, the uncond rows on the
@@ -45,13 +46,14 @@ def _grid_wrapper(executor, x, timestep, context, clip_fea=None, time_dim_concat
 
 
 class PromptRelay:
-    """The local prompts' token spans in the context, their segment lengths in latent frames (None:
-    each window split evenly) and the penalty's sigma."""
+    """The local prompts' token spans in the context, the penalty's sigma, and `bounds`: each span's
+    segment [start, end) in the latent frames of the window being sampled, set before the window is
+    sampled (None until then)."""
 
-    def __init__(self, spans, lengths, sigma):
+    def __init__(self, spans, sigma):
         self.spans = spans
-        self.lengths = lengths
         self.sigma = sigma
+        self.bounds = None
 
     def mask(self, queries, keys, grid, dtype, device):
         """[queries, keys] additive mask: minus the cost of each video query's latent frame, 0 for the
@@ -61,8 +63,9 @@ class PromptRelay:
             raise RuntimeError(f"Prompt Relay: the cross-attention has {queries} queries and {keys} text keys; "
                                f"expected at least the {frames * tokens_per_frame} video tokens and the "
                                f"{self.spans[-1][1]} prompt tokens")
-        bounds = relay.segments(frames, self.lengths, len(self.spans))
-        cost = relay.frame_costs(bounds, self.spans, self.sigma, frames, keys).to(device=device, dtype=dtype)
+        if self.bounds is None:
+            raise RuntimeError("Prompt Relay: the window's segments were not set before it was sampled")
+        cost = relay.frame_costs(self.bounds, self.spans, self.sigma, frames, keys).to(device=device, dtype=dtype)
         mask = torch.zeros(queries, keys, dtype=dtype, device=device)
         mask[:frames * tokens_per_frame] = -cost.repeat_interleave(tokens_per_frame, dim=0)
         return mask
@@ -106,16 +109,15 @@ class PromptRelay:
         return override
 
 
-def apply(patcher, spans, lengths, sigma):
-    """A clone of `patcher` (any Wan trunk) with Prompt Relay on every block's text cross-attention and
-    the wrapper that hands it the latent grid."""
+def apply(patcher, prompt_relay):
+    """A clone of `patcher` (any Wan trunk) with `prompt_relay` (a PromptRelay) on every block's text
+    cross-attention and the wrapper that hands it the latent grid."""
     import comfy.patcher_extension
 
     model = patcher.get_model_object("diffusion_model")
     if not hasattr(model, "blocks") or not all(hasattr(block, "cross_attn") for block in model.blocks):
         raise ValueError(f"Prompt Relay needs a Wan model; this one is {type(model).__name__}")
     image_keys = [hasattr(block.cross_attn, "k_img") for block in model.blocks]
-    prompt_relay = PromptRelay(spans, lengths, sigma)
     patched = patcher.clone()
     patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY, _grid_wrapper)
     patch_blocks(patched, "cross_attn", lambda index: prompt_relay.attention(image_keys[index]))

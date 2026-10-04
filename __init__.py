@@ -17,7 +17,7 @@ from .nodes.tts import (BCVBreezyVoiceVoice, BCVChatterboxVoice, BCVQwen3TTSVoic
                         BCVVoxCPM2Voice)
 from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader
 from .nodes.stand_in import BCVStandInPreprocess
-from .nodes.prompt_relay import BCVPromptRelay
+from .nodes.prompt_timeline import BCVPromptTimeline, register_token_route
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateAudio)
 from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
@@ -68,7 +68,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVWanS2VLongVideoSampler": BCVWanS2VLongVideoSampler,
     "BCVBerniniConfig": BCVBerniniConfig,
     "BCVStandInPreprocess": BCVStandInPreprocess,
-    "BCVPromptRelay": BCVPromptRelay,
+    "BCVPromptTimeline": BCVPromptTimeline,
     "BCVRVCLoader": BCVRVCLoader,
     "BCVRVCConvert": BCVRVCConvert,
     "BCVRVCGoldenPack": BCVRVCGoldenPack,
@@ -127,7 +127,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVWanS2VLongVideoSampler": "Wan S2V Long Video Sampler",
     "BCVBerniniConfig": "Bernini Config",
     "BCVStandInPreprocess": "Stand-In Preprocess",
-    "BCVPromptRelay": "Prompt Relay",
+    "BCVPromptTimeline": "Prompt Timeline",
     "BCVRVCLoader": "RVC Loader",
     "BCVRVCConvert": "RVC Convert",
     "BCVRVCGoldenPack": "RVC Golden Pack",
@@ -152,6 +152,8 @@ register_link_stamp(NODE_CLASS_MAPPINGS)
 register_full_clear_hook()
 # what Load Video will load, for its preview (nodes/video_input.py)
 register_plan_route()
+# the Prompt Timeline editor's token meter (nodes/prompt_timeline.py)
+register_token_route()
 
 # the frontend: the video player of Save Video, Video Comparer and Load Video; the speech view of
 # Speech Preview, Save Speech and Load Speech

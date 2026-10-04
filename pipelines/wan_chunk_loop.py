@@ -10,7 +10,8 @@ decode to; 1, the default, is the official value of both);
 with an `end_image` the plan is end-locked instead (libs/chunking.end_locked: the last chunk runs
 frames_per_chunk and ends on the video's last frame, the chunk before it cut back at its seed;
 last_chunk is not used). Each chunk is sampled by Wan 2.2's two experts
-(pipelines/sampling.sample_experts). The frames are cut to the duration's: after a given clip
+(pipelines/sampling.sample_experts), with a Prompt Timeline's positive on its blocks at the chunk's place
+(pipelines/prompt_timeline.py: chunk latent i is the video's latent start / 4 + i). The frames are cut to the duration's: after a given clip
 (`continue_from`, a Wan T2V Sampler's latent) the clip's frames first, then the new ones.
 
 - svi_pro: SVI 2.0 Pro (pipelines/wan_conditioning.svi_pro). Every chunk is conditioned on the anchor
@@ -47,6 +48,7 @@ from ..libs.color import REINHARD, apply_transfer, lab_transfer, match_segments
 from ..libs.resize import BICUBIC, BICUBIC_AA, CORE_BILINEAR
 from ..libs.sigmas import I2V_BOUNDARY, SVI_PRO_BOUNDARY
 from ..models.common.core_nodes import call_node
+from .prompt_timeline import TimelineRun
 from .sampling import AB_DEFAULTS as SAMPLING_AB_DEFAULTS
 from .sampling import chunk_seed, expert_split, sample_experts, sampling_stack
 from .wan_conditioning import _fitted, end_latent, image_to_video, svi_pro
@@ -201,11 +203,12 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
     logging.info("%s chunk plan: %s; chunks at frames %s, %.3f s on the clock", log_prefix, plan_text,
                  ", ".join(str(chunk.start) for chunk in chunks), duration)
 
-    high, low, sigmas, sampler = experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise,
-                                         sigmas_override, log_prefix)
+    timeline = TimelineRun(positive, clock)
+    high, low, sigmas, sampler = experts(*timeline.patched(high_model, low_model), shift, sampler_name, scheduler, steps,
+                                         denoise, sigmas_override, log_prefix)
     split = expert_split(split_step, sigmas, SVI_PRO_BOUNDARY if conditioning == SVI_PRO else I2V_BOUNDARY, log_prefix)
     sample = functools.partial(_sample, high, low, split, sigmas, sampler, cfg, cfg_low, solver_carry, seed, seed_mode,
-                               log_prefix)
+                               log_prefix, timeline)
     if conditioning == SVI_PRO:
         kernel = BICUBIC_AA if resize_kernel == OFFICIAL else resize_kernel
         images = _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap,
@@ -215,17 +218,19 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
         kernel = BICUBIC if resize_kernel == OFFICIAL else resize_kernel
         images = _standard_chain(log_prefix, sample, positive, negative, vae, width, height, total, chunks, overlap,
                                  start_image, given, end_image, color_anchor_strength, kernel)
+    timeline.send([first for first, _ in _spans(chunks, overlap, total, given is None) if first > 0])
     return images, int(images.shape[0]), plan_text
 
 
-def _sample(high, low, split, sigmas, sampler, cfg, cfg_low, carry, seed, seed_mode, log_prefix, index, chunks, kind,
-            positive, negative, latent, low_conditioning=None):
-    """Chunk `index`'s latent, sampled by both experts on its conditioning (the low expert on
-    `low_conditioning`, a (positive, negative), when given); `kind` says what it is conditioned on,
-    for the log."""
+def _sample(high, low, split, sigmas, sampler, cfg, cfg_low, carry, seed, seed_mode, log_prefix, timeline, index, chunks,
+            kind, positive, negative, latent, low_conditioning=None):
+    """The latent of chunk `index` of `chunks`, sampled by both experts on its conditioning (the low
+    expert on `low_conditioning`, a (positive, negative), when given), the timeline's segments set at
+    its place; `kind` says what it is conditioned on, for the log."""
     noise_seed = chunk_seed(seed, seed_mode, index)
-    label = "chunk {}/{}".format(index + 1, chunks)
+    label = "chunk {}/{}".format(index + 1, len(chunks))
     logging.info("%s %s: %s, seed %d", log_prefix, label, kind, noise_seed)
+    timeline.at_chunk(chunks[index].start // 4, latent["samples"].shape[2], "{} {}".format(log_prefix, label))
     sampled = sample_experts(high, low, split, sigmas, sampler, noise_seed, cfg, positive, negative, latent, label,
                              cfg_low=cfg_low, low_conditioning=low_conditioning, carry=carry)["samples"]
     if sampled.shape[1:] != latent["samples"].shape[1:]:
@@ -348,7 +353,7 @@ def _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, t
             chunk.length, chunk.start, " and the last {} latents".format(motion_latents) if chained else "",
             "" if not chunk.locked else ", ending on the end image ({}{})".format(
                 end_lock, "" if low_conditioning is None else ", high expert only"))
-        sampled = sample(index, len(chunks), kind, chunk_positive, chunk_negative, latent, low_conditioning)
+        sampled = sample(index, chunks, kind, chunk_positive, chunk_negative, latent, low_conditioning)
         del chunk_positive, chunk_negative, latent, low_conditioning  # nothing reads the conditioning after sampling
         if chunk.locked and end_lock == STANDALONE:
             sampled = sampled[:, :, :-1]  # the standalone end latent is dropped before anything decodes it
@@ -436,7 +441,7 @@ def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, 
         kind = "I2V, {} frames at frame {}, {} given at the start{}".format(
             chunk.length, chunk.start, start.shape[0], ", the end image over the last {}".format(end.shape[0])
             if chunk.locked else "")
-        sampled = sample(index, len(chunks), kind, chunk_positive, chunk_negative, latent)
+        sampled = sample(index, chunks, kind, chunk_positive, chunk_negative, latent)
         del chunk_positive, chunk_negative, latent
         first, stop = spans[index]
         images = decoded(vae, sampled, stop - chunk.start)

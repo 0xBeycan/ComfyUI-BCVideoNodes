@@ -8,7 +8,7 @@ from ..libs.chunking import FULL, LAST_CHUNK
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE, SPEECH_SOURCES, WAN_AUDIO, _ConfigNode
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
-from .wan_audio import S2V_HEIGHT, S2V_WIDTH
+from .wan_audio import S2V_DURATION, S2V_HEIGHT, S2V_WIDTH
 
 
 class BCVCoInteractConfig(_ConfigNode):
@@ -40,10 +40,11 @@ class BCVCoInteractLongVideoSampler:
                 "vae": ("VAE",),
                 "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "CoInteract's audio encoder: jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn, converted to fp16 safetensors (docs/cointeract.md), loaded by core's Load Audio Encoder. Not the S2V English encoder: CoInteract's audio layers are trained on the zh-cn features."}),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): CoInteract is trained at 25 fps, gen_fps 25, retime resample (Frame Resample takes it to out_fps)."}),
-                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech the video covers whole")}),
+                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech that drives the video")}),
                 "person_image": ("IMAGE", {"tooltip": "The person (the first frame is used), stretched to width x height as the official code does: give it the video's aspect. The identity reference, and the frame chunk 0 is decoded behind."}),
                 "width": S2V_WIDTH,
                 "height": S2V_HEIGHT,
+                "duration": S2V_DURATION,
                 "shift": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the model before the schedule is built. 7: the official --sigma_shift."}),
                 "sampler_name": (samplers, {"default": "euler", "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus the official Wan solvers: wan_unipc, Wan's FlowUniPC (UniPC order 2, bh2, in the flow half-log-SNR), and wan_dpmpp, the DPM-Solver++ 2M of the official Wan pipelines (core's dpmpp_2m_sde at eta 0, midpoint). euler: CoInteract's official flow-match Euler step."}),
                 "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_flow: the official Wan schedule (steps evenly spaced from 0.999 to 0, shifted, then 0), and wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. simple: CoInteract's official schedule (linspace(1, 0, steps + 1), shifted). Ignored when sigmas_override is connected."}),
@@ -52,7 +53,7 @@ class BCVCoInteractLongVideoSampler:
                 "cfg": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost. 7: the official (the paper reports 5); the negative's audio is zeros."}),
                 "seed": CHUNK_SEED,
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official loop: seed = chunk index, so seed 0 with increment). fixed: every chunk uses seed."}),
-                "last_chunk": (list(LAST_CHUNK), {"default": FULL, "tooltip": "How long the last chunk runs. full (the official): chunk_latents latents. fit: the latents the speech still needs. min29: like fit, but never fewer than 29 frames (8 latents, capped at chunk_latents). The audio past the speech is silence, pose_video past its end black. Either way the output covers the speech; the extra frames are cut."}),
+                "last_chunk": (list(LAST_CHUNK), {"default": FULL, "tooltip": "How long the last chunk runs. full (the official): chunk_latents latents. fit: the latents the clip still needs. min29: like fit, but never fewer than 29 frames (8 latents, capped at chunk_latents). The audio past the speech is silence, pose_video past its end black. Either way the output is the duration's frames; the extra frames are cut."}),
             },
             "optional": {
                 "product_image": ("IMAGE", {"tooltip": "The product photo as it is (the first frame is used; the official recommendation: a clean white-background photo): padded to width x height here, resized with its aspect to CoInteract Config's product_scale of the size that fits and centred on black. Without it: speech-driven only."}),
@@ -69,7 +70,7 @@ class BCVCoInteractLongVideoSampler:
     HEAVY_OUTPUTS = ("images",)
     FUNCTION = "generate"
     CATEGORY = WAN_AUDIO
-    DESCRIPTION = ("Generates a CoInteract clip of the whole speech at 25 fps on Wan 2.2 S2V 14B: the checkpoint's LoRA and "
+    DESCRIPTION = ("Generates a CoInteract clip duration long (-1: the whole speech) at 25 fps on Wan 2.2 S2V 14B: the checkpoint's LoRA and "
                    "Human-Aware MoE put on the model (the pose checkpoint with pose_video, else the standard one; per model, "
                    "core's classes untouched), then chunk by chunk as the official batch_infer.py: each chunk's audio window "
                    "(the official audio history on the model), the person and the padded product as one reference, the motion "
@@ -77,19 +78,20 @@ class BCVCoInteractLongVideoSampler:
                    "motion latents, its last 4 x chunk_latents frames kept. The audio windows are batched back to back as the "
                    "official code does (4 x chunk_latents + 1 buckets each), so the audio runs a frame further ahead of the video "
                    "every chunk. Defaults: the official euler / simple, 40 steps, cfg 7, shift 7, the last chunk run whole; "
-                   "CoInteract Config holds the other settings. Outputs the frames that cover the speech (Frame Resample takes "
-                   "them to out_fps), their count and the chunk plan as text.")
+                   "CoInteract Config holds the other settings. With a Prompt Timeline's positive the model runs its blocks, chunk "
+                   "by chunk. Outputs the duration's frames (Frame Resample takes them to out_fps), their count and the chunk "
+                   "plan as text.")
 
-    def generate(self, model, positive, negative, vae, audio_encoder, clock, speech, person_image, width, height, shift,
-                 sampler_name, scheduler, steps, denoise, cfg, seed, seed_mode, last_chunk, product_image=None, pose_video=None,
-                 config=None, sigmas_override=None, prompt_graph=None, unique_id=None):
+    def generate(self, model, positive, negative, vae, audio_encoder, clock, speech, person_image, width, height, duration,
+                 shift, sampler_name, scheduler, steps, denoise, cfg, seed, seed_mode, last_chunk, product_image=None,
+                 pose_video=None, config=None, sigmas_override=None, prompt_graph=None, unique_id=None):
         from ..pipelines import audio_video, cointeract
 
         switches = ab_switches(prompt_graph, unique_id, cointeract.AB_DEFAULTS)
-        speech_audio, _ = audio_video.speech_audio(speech)
+        speech_audio, _, seconds = audio_video.clip_speech(speech, duration)
         if config is None:
             config = cointeract.CoInteractConfig()
-        latents, frames = cointeract.chunk_plan(speech_audio, clock, config.chunk_latents, last_chunk)
+        latents, frames = cointeract.chunk_plan(seconds, clock, config.chunk_latents, last_chunk)
         model = cointeract.patched_model(model, config, pose=pose_video is not None)
         clip = cointeract.prepare(clock, config, audio_encoder, speech_audio, vae, width, height, person_image, latents,
                                   product_image, pose_video, audio_prefix=switches.pop("audio_prefix"),

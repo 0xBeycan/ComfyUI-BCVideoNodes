@@ -9,13 +9,14 @@ standard; the chunk before the lock cut back; the colour anchor skipping the loc
 both (svi_pro's anchor re-encoded from the clip's frame 0); the pod experiments (SA-END, B-HI, resume,
 the sampled anchor, core's resize, save_latent: the svi_pro video's latent saved as core's .latent,
 read back by core's own Load Latent, which is how the svi_pro tests read the latent); the experts, the
-seeds and the colour anchor. A fake sampler writes seed and latent index into every latent it samples;
+seeds and the colour anchor; a Prompt Timeline's blocks at each chunk's place. A fake sampler writes seed and latent index into every latent it samples;
 the frame-placement faithful PixelVAE decodes them. Two VAE facts the loop relies on are checked on
 core's own WanVAE with tiny random weights."""
 import logging
 
 import pytest
 
+from timeline_fakes import chunk_bounds, note, positive_with, server, timeline, timeline_calls  # noqa: F401  (fixtures)
 from wan_fakes import PixelVAE, core, load_latent, wan  # noqa: F401  (core is a fixture)
 
 torch = pytest.importorskip("torch")
@@ -654,3 +655,29 @@ def test_latent_0_decodes_alone_to_frame_0_and_the_last_latent_only_to_the_last_
         assert bool(torch.isfinite(whole).all()) and whole.shape[2] == 21
         assert torch.equal(vae.decode(latents[:, :, :1]), whole[:, :, :1])
         assert torch.allclose(vae.decode(latents[:, :, :5]), whole[:, :, :-4], rtol=0, atol=1e-12)
+
+
+# --- the Prompt Timeline --------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("conditioning", ["svi_pro", "standard"])
+@pytest.mark.parametrize("start", [True, False])
+def test_a_timeline_s_blocks_reach_each_chunk_at_its_place(loop, timeline_calls, server, conditioning, start):
+    """41 frames in chunks of 17 overlapping 5: from a start image chunks at frames 0, 12 and 24 (global latents
+    0, 3, 6); after a given clip of 17 frames chunks at 12 and 24. Blocks 0-1 s and 1-2.5625 s at 16 fps: frames
+    0, 16, 41, global latents 0, 5, 11; each chunk gets them minus its first latent before both experts sample
+    it, both experts patched once with one shared Prompt Relay. The seams sent are where each chunk's own frames
+    start (17 and 29: after the given clip, its end too)."""
+    positive = positive_with(note((0.0, 1.0, [(1, 2)]), (1.0, 41 / 16, [(2, 4)])))
+    outputs(conditioning=conditioning, positive=positive, start=start, continue_from=None if start else given_clip(5))
+    assert [model for model, _ in timeline_calls] == ["high", "low"] and timeline_calls[0][1] is timeline_calls[1][1]
+    chunks = [([(0, 5), (5, 11)], 2), ([(-3, 2), (2, 8)], 2), ([(-6, -1), (-1, 5)], 2)]
+    assert chunk_bounds(loop) == (chunks if start else chunks[1:])
+    assert [call["model"][1] for call in loop.of("SamplerCustom")] == [("relay", "high"), ("relay", "low")] * len(
+        chunk_bounds(loop))
+    assert server.sent == [(timeline.CHUNKS_EVENT, {"node": "7", "seconds": [17 / 16, 29 / 16]})]
+
+
+def test_without_a_timeline_nothing_is_patched_or_sent(loop, timeline_calls, server):
+    outputs()
+    assert timeline_calls == [] and chunk_bounds(loop) == [] and server.sent == []
+    assert [call["model"][1] for call in loop.of("SamplerCustom")] == ["high", "low"] * 3
