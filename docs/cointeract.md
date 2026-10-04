@@ -174,7 +174,7 @@ Each chunk is decoded as [prefix, its sampled latent] in one pass, and its last 
 `chunk_latents` frames are kept: the prefix is the person latent for chunk 0 (81 frames decoded,
 the first dropped) and the chunk's 19 motion latents after (153 decoded, the 73 motion frames
 dropped). Not the official Wan S2V's 3-frame trim. The last chunk decodes only the latents that
-cover the speech.
+show the clip's frames.
 
 The pod A/B switches (not widgets: `audio_window_stride` chunk, `audio_prefix`, `padded_encode`,
 `pose_tail`, `framepack_rope`, `timestep_layout`) are listed in
