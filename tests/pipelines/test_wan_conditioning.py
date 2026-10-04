@@ -90,36 +90,12 @@ def test_the_partial_latent_rows_by_hand():
     assert concat_cond(core_two[0], (1, 16, 6, 3, 4))[0, :4, 1, 0, 0].tolist() == [0, 0, 0, 0]
 
 
-def test_ref_pad_image_fills_the_frames_between_unpinned():
-    vae = PixelVAE()
-    start, end, pad = frames(2, 7), frames(1, 8), frames(3, 9, 48, 40)
-    out = wan.image_to_video(cond(1), cond(2), vae, WIDTH, HEIGHT, 17, 1, start_images=start, end_images=end, ref_pad_image=pad)
-    encoded = vae.encoded[-1]
-    import comfy.utils
-
-    fitted = comfy.utils.common_upscale(pad[:1].movedim(-1, 1), WIDTH, HEIGHT, "bilinear", "center").movedim(1, -1)
-    assert torch.equal(encoded[:2], start)
-    assert torch.equal(encoded[16:], end)
-    assert all(torch.equal(encoded[f], fitted[0]) for f in range(2, 16))
-    # the padding is not known: only the start and end rows are
-    no_pad = wan.image_to_video(cond(1), cond(2), PixelVAE(), WIDTH, HEIGHT, 17, 1, start_images=start, end_images=end)
-    assert torch.equal(out[0][0][1]["concat_mask"], no_pad[0][0][1]["concat_mask"])
-
-
 def test_gray_padding_without_images_and_the_length_on_the_latent_grid():
     vae = PixelVAE()
     positive, _, latent = wan.image_to_video(cond(1), cond(2), vae, WIDTH, HEIGHT, 80, 2)
     assert vae.encoded[-1].shape[0] == 77 and bool((vae.encoded[-1] == 0.5).all())
     assert latent["samples"].shape == (2, 16, 20, 3, 4)
     assert bool((positive[0][1]["concat_mask"] == 1).all())
-
-
-def test_clip_vision_output_is_set_as_it_is():
-    marker = object()
-    positive, negative, _ = wan.image_to_video(cond(1), cond(2), PixelVAE(), WIDTH, HEIGHT, 9, 1, start_images=frames(1, 1),
-                                               clip_vision_output=marker)
-    assert positive[0][1]["clip_vision_output"] is marker and negative[0][1]["clip_vision_output"] is marker
-    assert positive[0][1]["tag"] == 1 and negative[0][1]["tag"] == 2
 
 
 def test_a_half_start_is_requantized_to_the_float32_load():
@@ -166,6 +142,10 @@ def test_svi_pro_is_the_official_layout_after_core_normalisation(motion_latents,
 
 def test_svi_pro_errors():
     with pytest.raises(ValueError, match="motion latents"):
-        wan.svi_pro(cond(1), cond(2), latents_of(1, 1), None, 2, 9)  # 3 latents: anchor + 2 leaves none
+        wan.svi_pro(cond(1), cond(2), latents_of(1, 1), latents_of(2, 5), 2, 9)  # 3 latents: anchor + 2 leaves none
+    with pytest.raises(ValueError, match="motion latents"):
+        wan.svi_pro(cond(1), cond(2), latents_of(1, 1), None, 2, 1)  # 1 latent: the anchor alone
+    # the first chunk carries no motion latents: the anchor and padding, as the official first clip
+    assert wan.svi_pro(cond(1), cond(2), latents_of(1, 1), None, 2, 5)[2]["samples"].shape[2] == 2
     with pytest.raises(ValueError, match="previous chunk"):
         wan.svi_pro(cond(1), cond(2), latents_of(1, 1), latents_of(2, 1), 2, 81)

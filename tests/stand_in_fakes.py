@@ -12,13 +12,15 @@ from names import Names, refs, seams
 stand_in = Names("stand_in", {
     **refs("models.stand_in.patch", "KEY", "video_extent", "reference_positions", "StandIn", "check", "apply"),
     **seams("models.stand_in.patch", "reference_kv"),
-    **refs("models.stand_in.weights", "parse", "load"),
+    **refs("models.stand_in.weights", "parse", "load", "REPO", "HIGH", "LOW", "FOLDER"),
     **refs("pipelines.stand_in", "CROP_SCALE", "SIZE", "BORDER", "white_background", "pad_square", "square_crop"),
-    **seams("pipelines.stand_in", "reference_face", "stand_in"),
+    **seams("pipelines.stand_in", "reference_face", "patched_experts"),
+    **refs("libs.av_types", "STAND_IN_TYPE", "StandIn"),
+    **seams("models.common.download", "model_path", "download"),
     **seams("pipelines.pose", "detect"),
     **refs("pipelines.face", "face_bboxes_from_pose"),
     **refs("models.common.attention", "OVERRIDE", "scoped", "call_next", "patch_blocks"),
-    **refs("nodes.stand_in", "BCVStandInPreprocess", "BCVStandInApply"),
+    **refs("nodes.stand_in", "BCVStandInPreprocess"),
     **refs("nodes.common", "WAN_STAND_IN"),
 })
 
@@ -107,3 +109,30 @@ def forward(patcher, x, timestep, context, cond_or_uncond, **options):
     model = patcher.get_model_object("diffusion_model")
     return model(x, timestep, context, transformer_options={"wrappers": patcher.wrappers,
                                                              "cond_or_uncond": list(cond_or_uncond), **options})
+
+
+@pytest.fixture
+def stand_in_files(tmp_path, monkeypatch):
+    """The official weights of the two experts as plain checkpoints of different LoRAs (seed 1: HIGH,
+    seed 2: LOW), returned by a mocked models/common/download.model_path, which records what it was
+    asked for (nothing is downloaded): {"calls": [(folder, filename, repo)], file name: its blocks}."""
+    torch = pytest.importorskip("torch")
+    files = {"calls": []}
+    paths = {}
+    for filename, seed in ((stand_in.HIGH, 1), (stand_in.LOW, 2)):
+        files[filename] = lora_blocks(seed=seed)
+        paths[filename] = str(tmp_path / filename)
+        torch.save(state_dict(files[filename]), paths[filename])
+
+    def model_path(folder, filename, repo):
+        files["calls"].append((folder, filename, repo))
+        return paths[filename]
+
+    monkeypatch.setattr(stand_in, "model_path", model_path)
+    return files
+
+
+def same_blocks(a, b):
+    """Two LoRA block lists (weights.parse's form) hold equal tensors."""
+    torch = pytest.importorskip("torch")
+    return len(a) == len(b) and all(torch.equal(x[p][i], y[p][i]) for x, y in zip(a, b) for p in "qkv" for i in (0, 1))

@@ -1,83 +1,124 @@
 # Wan video
 
-Wan 2.2 generation nodes for the silent video path of an audio-video generation: image-to-video
-conditioning with any number of start and end frames, SVI 2.0 Pro's chunk conditioning, and a
-sampler that chains SVI Pro chunks into a video of any length. Category `BCVideoNodes/Wan`. Their
-keys, names and widgets are provisional.
+The Wan 2.2 A14B samplers of the silent video path of an audio-video generation: one T2V clip
+(with Stand-In's identity when a reference is connected) and an arbitrarily long I2V video, chunked,
+from a start image or after a given clip. The conditioning is built inside the samplers. Category
+`BCVideoNodes/Wan`. Their keys, names and widgets are provisional.
 
-## Wan Image To Video
+Both take their length as `duration` in seconds on the AV Clock: the fewest generated frames whose
+saved file lasts that long (`frames_to_cover`; 5 s at 16 -> x2 -> 30 fps is 76 frames, at 16 fps
+saved at 16 it is 80). The frames are cut to that count; the `latent` output holds the whole video,
+the fewest latents that decode to its frames (up to 3 frames more, the 4k+1 grid), and is what
+the I2V sampler's `continue_from` continues.
 
-Wan image-to-video conditioning, built as core's First-Last-Frame node builds it: a clip of
-`length` frames (gray, or `ref_pad_image`), the start images first and the end images last,
-VAE-encoded, with a mask that marks the given frames known.
+Both sample every chunk with the two experts, as a pair of core KSamplerAdvanced: the high expert
+for steps 0 to `split_step` - 1 with the noise added, the low expert from `split_step` on its
+leftover noise. `split_step` 0 runs the low expert alone, `steps` or more the high expert alone. The
+schedule is read from the high expert after ModelSamplingSD3 at `shift` (or `sigmas_override`). The
+defaults are the lightx2v 4-step preset: shift 5, simple, 4 steps, split 2, euler, cfg 1, sigmas
+1, 0.9375, 0.8333, 0.625 (timesteps 1000, 750, 500, 250); split 2 is also Wan 2.2's own expert
+boundary (timestep 900 for I2V, 875 for T2V). `denoise` below 1 samples the last steps of a longer schedule, as
+BasicScheduler builds it.
 
-- in: `positive`, `negative`, `vae`, `width` 832, `height` 480, `length` 81 (rounded down to
-  4k+1), `batch_size` 1; optional `start_images`, `end_images`, `ref_pad_image` (IMAGE),
-  `clip_vision_output`
-- out: `positive`, `negative` (with `concat_latent_image` and `concat_mask`), `latent` (empty)
+When `images` is not connected it is not kept (see [Unused outputs](unused-outputs.md)).
 
-Every start frame is known on its own row of the mask, for any count (the pixel-row layout of
-core's First-Last-Frame node and of the official Wan `get_i2v_mask`). Core's Wan Image To Video
-marks whole latents instead, so a start of 2, 3, 4, 6, ... frames leaves the frames of its last,
-partial latent unknown although they are in the encoded clip. For 1, 5, 9, ... start frames the
-two are equal, and with one start and one end frame this node equals core's First-Last-Frame node.
+## Wan T2V Sampler
 
-`ref_pad_image` fills the frames between the start and the end with its first frame instead of
-gray, unpinned (SVI 2.0's anti-drift padding; core's `ref_pad_image`). `clip_vision_output` is
-set as it is: Wan 2.1 I2V and FLF models read it, Wan 2.2 A14B has no image branch and ignores it.
+One Wan 2.2 T2V A14B clip from an empty latent. T2V has no image channels: it cannot continue a
+clip; the I2V sampler continues its `latent`.
 
-## Wan SVI Pro Conditioning
+- in: `high_model`, `low_model` (the T2V A14B experts), `positive`, `negative`, `vae`, `clock`
+  (AV Clock), `width` 832, `height` 480, `duration` 5.0 s, `shift` 5, `sampler_name` euler,
+  `scheduler` simple, `steps` 4, `denoise` 1, `split_step` 2, `cfg` 1, `seed`; optional
+  `stand_in` (Stand-In Preprocess), `sigmas_override`
+- out: `images`, `latent` (the clip's)
 
-One chunk of SVI 2.0 Pro (the SVI 2.0 Pro LoRAs on Wan 2.2 I2V A14B).
+The clip is sampled on the 4k+1 grid (the duration's frames rounded up) and cut to the duration.
+Wan 2.2 T2V A14B is trained at 81 frames (5 s at 16 fps); a longer clip is not capped.
 
-- in: `positive`, `negative`, `anchor_samples` (LATENT: the start image encoded alone; its first
-  latent is used), `length` 81, `motion_latents` 1; optional `prev_samples` (the previous chunk's
-  sampled latent)
-- out: `positive`, `negative`, `latent` (empty)
+With `stand_in` connected, both experts run [Stand-In](stand-in.md) with its reference face and
+strength: the official HIGH weights on `high_model`, LOW on `low_model`, downloaded into
+`ComfyUI/models/stand_in/` on first use. Not connected, the clip is plain T2V. Stand-In has T2V
+weights only: an I2V expert is refused.
 
-`concat_latent_image` is the anchor latent, the previous chunk's last `motion_latents` latents
-(none for the first chunk) and padding; `concat_mask` marks the anchor latent known, the motion
-latents not, as the official SVI 2.0 Pro pipeline does. The padding is zero in the model's
-normalised latent space (Wan 2.1's latent mean as a raw latent), not an encoded image: core
-normalises the concat latent before the model reads it. Every chunk after the first adds
-`length` - 1 - 4 x `motion_latents` new frames (76 for 81 and 1): its first latents decode the
-anchor and the previous chunk's motion and are dropped.
+When `images` is not connected the clip is sampled and the decode is skipped.
 
-## Wan Long Video Sampler
+## Wan I2V Long Video Sampler
 
-An arbitrarily long Wan 2.2 video from SVI 2.0 Pro chunks.
+An arbitrarily long Wan 2.2 I2V A14B video in chunks, on one of two conditionings.
 
-- in: `high_model`, `low_model` (the I2V A14B experts with the SVI 2.0 Pro LoRAs), `positive`,
-  `negative`, `vae`, `width` 832, `height` 480, `frames_per_chunk` 81, `chunks` 3, `total_frames`
-  0, `motion_latents` 1, `shift` 5, `sampler_name` euler, `scheduler` simple, `steps` 4,
-  `split_step` 2, `cfg` 1, `seed`, `seed_mode` increment; optional `start_image`,
-  `t2v_high_model`, `t2v_low_model`, `color_anchor_strength` 0
-- out: `images`, `latent` (the latent of the whole video)
+- in: `high_model`, `low_model` (the I2V A14B experts; with the SVI 2.0 Pro LoRAs for `svi_pro`),
+  `positive`, `negative`, `vae`, `clock`, `width` 832, `height` 480, `duration` 15.0 s,
+  `conditioning` svi_pro / standard, `frames_per_chunk` 81, `motion_latents` 1 (svi_pro),
+  `continue_motion_max_frames` 5 (standard), `shift` 5, `sampler_name` euler, `scheduler` simple,
+  `steps` 4, `denoise` 1, `split_step` 2, `cfg` 1, `seed`, `seed_mode` increment, `last_chunk`
+  fit; optional `start_image`, `continue_from` (LATENT), `end_image`, `sigmas_override`,
+  `color_anchor_strength` 0
+- out: `images`, `latent` (the whole video's)
 
-Each chunk is conditioned as Wan SVI Pro Conditioning does it, on the anchor latent and the
-previous chunk's last latents, and the chunks hand their latents on: nothing is decoded and encoded
-between chunks. The output latent is the first chunk's latents and every later chunk's latents
-after its anchor and motion latents; it is decoded once, at the end. `total_frames` above 0 runs
-as many full chunks as it needs and cuts the output to it; 0 runs `chunks` chunks and keeps every
-frame (`frames_per_chunk` + (`chunks` - 1) x new frames: 81, 157, 233, ... for 81 and 1).
+The video starts from `start_image` (its first frame) or continues the clip of `continue_from`:
+connect exactly one. `duration` is the whole video's length: with `continue_from`, the given clip
+followed by the new frames (an error when the clip is already as long), so the output can be
+continued again; `width` and `height` must be the clip's.
 
-The first chunk starts from `start_image` (its first frame, encoded alone, is the anchor of every
-chunk), or, with no start image, is a T2V clip from the T2V experts: its first latent, frame 0
-encoded alone (the Wan VAE is causal), is then the anchor of the SVI Pro chunks after it.
-Connect one of the two.
+The chunks are planned as the long-video samplers plan theirs: every chunk samples
+`frames_per_chunk` frames (rounded down to 4k+1), every chunk after the first (all of them after a
+given clip) adds that minus the overlap, and `last_chunk` says how long the last one runs (`fit`:
+the frames still needed, snapped up to 4k+1; `full`: the full `frames_per_chunk`; `min29`: `fit`,
+at least 29 frames); the output is cut to the duration either way. `seed_mode` increment seeds
+chunk i with `seed` + i (the first new chunk after a given clip is chunk 0).
 
-Every chunk samples with both experts, as a pair of core KSamplerAdvanced: the high expert for
-steps 0 to `split_step` - 1 with the noise added, the low expert from `split_step` on its leftover
-noise. `split_step` 0 runs the low expert alone, `steps` or more the high expert alone. The
-schedule is read from the high expert after ModelSamplingSD3 at `shift`. The defaults are the
-lightx2v 4-step preset: shift 5, simple, 4 steps, split 2, euler, cfg 1, sigmas 1, 0.9375, 0.8333,
-0.625 (timesteps 1000, 750, 500, 250); split 2 is also Wan 2.2 I2V's own expert boundary (timestep
-900). `seed_mode` increment seeds chunk i with `seed` + i.
+### svi_pro
 
-`color_anchor_strength` above 0 moves the frames of every chunk after the first toward the first
-chunk's colours after the decode, one Lab mean and std transform per chunk (Segment Color Match's
-`reinhard`). For MKL or another reference, use Segment Color Match on `images` with
-`first_segment_frames` = `frames_per_chunk` and `segment_frames` = the new frames per chunk.
+SVI 2.0 Pro (needs the SVI 2.0 Pro high and low LoRAs on the experts; there is no check). Every
+chunk's conditioning is the anchor latent, the previous chunk's last `motion_latents` latents and
+padding, the anchor known, the motion latents not, as the official SVI 2.0 Pro pipeline builds it;
+the padding is zero in the model's normalised latent space (Wan 2.1's latent mean as a raw latent),
+not an encoded image. The first chunk is the anchor and padding only. The anchor is `start_image`
+encoded alone, or the given clip's latent 0 (frame 0 encoded alone: the Wan VAE is causal); after a
+given clip the first new chunk continues its last `motion_latents` latents.
 
-When `images` is not connected the chunks are sampled and the decode is skipped (see
-[Unused outputs](unused-outputs.md)).
+The chunks hand their latents on: nothing is decoded and encoded between chunks. The latent is the
+first chunk's (or the given clip's) latents and every later chunk's latents after its anchor and
+motion latents; the whole video is decoded once, at the end. The overlap is 1 + 4 x
+`motion_latents` frames: 81-frame chunks add 76 frames each for 1 (81, 157, 233, ...).
+
+`end_image` on svi_pro is not implemented yet: it is an error.
+
+### standard
+
+The official Wan I2V conditioning: a clip of gray frames with the given frames first, VAE-encoded,
+every given frame known on its own pixel rows of the mask (the pixel-row layout of core's
+First-Last-Frame node and the official Wan `get_i2v_mask`; core's WanImageToVideo marks whole
+latents, so a start of 2, 3, 4, 6, ... frames leaves the frames of its partial latent unknown).
+The first chunk starts from `start_image`; every later one from the previous frames' last
+`continue_motion_max_frames` (snapped down to 4k+1) as decoded, which it regenerates and which are
+trimmed back off, as the Wan Animate samplers chain their chunks; after a given clip, from the
+clip's last frames (the clip decoded once). The latent is each chunk's latents after the ones its
+seed frames take.
+
+`end_image` (its first frame): the last chunk is a first-last-frame clip, the end frame known on its
+own pixel row at the clip's end as core's WanFirstLastFrameToVideo has it. The output's last frame
+is the end image: when the last chunk runs past the duration (`fit`'s snap-up, `full`, `min29`),
+the frames past it hold the end image too, so it lands on the duration's last frame.
+
+Long video by last-frames continuation has known flaws: motion jumps at the seams, colour and
+sharpness drift from every chunk's VAE decode and encode, error accumulation and identity drift.
+svi_pro gives the more consistent long video.
+
+### The colour anchor
+
+`color_anchor_strength` above 0 gives every chunk after the first one colour transform (Lab mean
+and std), blended in by the value (1 = the full transform), so the colours stay anchored to the
+first chunk:
+
+- standard: the transform maps the chunk's regenerated seed frames onto the frames it was seeded
+  with and is applied to the whole chunk before it is trimmed and carried, as the Wan Animate
+  samplers do it.
+- svi_pro (decoded once): after the decode, every later chunk's frames move toward the first
+  chunk's (or the given clip's), Segment Color Match's `reinhard`. For MKL or another reference,
+  use Segment Color Match on `images` with `first_segment_frames` = the first chunk's frames and
+  `segment_frames` = the new frames per chunk.
+
+When `images` is not connected, svi_pro samples the chunks and skips the decode; standard still
+decodes the chunks it chains (not the last) but keeps none of the frames.

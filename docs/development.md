@@ -7,7 +7,7 @@ python -m pytest tests
 ```
 
 `tests/libs/test_chunking.py` covers the length math and
-`tests/test_package.py` the node contract of all fifty-seven nodes, both without
+`tests/test_package.py` the node contract of all fifty-five nodes, both without
 torch or ComfyUI:
 `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
 `tests/pipelines/test_long_video*.py` run the samplers' chunk loop against
@@ -35,9 +35,10 @@ VAD, the transformers objects of Qwen3-ASR and Whisper) put into
 The Wan video path's tests state it against core and the official layouts: the conditioning
 (`tests/pipelines/test_wan_conditioning.py`) against core WanImageToVideo and
 WanFirstLastFrameToVideo, Wan2.2's get_i2v_mask and SVI 2.0 Pro's y, through core's own
-WAN21.concat_cond; the chunk loop (`test_wan_chunk_loop.py`) and the two-expert split
-(`test_sampling.py`) on stubbed core nodes; the retiming (`test_frame_resample.py`) with small
-random-weight RIFE and FILM models run by core's FrameInterpolate on the CPU; the colour transfers
+WAN21.concat_cond; the I2V chunk loop in both conditionings (`test_wan_chunk_loop.py`), the T2V clip
+(`test_wan_t2v.py`) and the two-expert split (`test_sampling.py`) on stubbed core nodes; the
+retiming (`test_frame_resample.py`) with small random-weight RIFE and FILM models run by core's
+FrameInterpolate on the CPU; the colour transfers
 (`tests/libs/test_color_mkl.py`) against hand-written expectations.
 The speech tests (`tests/libs/test_script.py`, `tests/models/test_tts_*.py`,
 `tests/pipelines/test_speech_router.py`, `tests/nodes/test_tts_nodes.py`) run the TTS engines
@@ -57,7 +58,7 @@ S2V module's download is mocked. No real model runs.
 model at toy size (the reference's RoPE positions and rotations, the whole forward as one joint
 sequence under the restricted attention mask, the keys computed once per run), and its weights'
 two layouts; `tests/pipelines/test_stand_in_*.py` the reference image against the official
-preprocessor's geometry and the Apply flow; `tests/models/test_prompt_relay.py` Prompt Relay's
+preprocessor's geometry and the two experts patched with their own files (the download mocked); `tests/models/test_prompt_relay.py` Prompt Relay's
 penalty, segments and windows against the reference code written out, its token ranges, and the
 patch's cond-only masking on the toy model.
 The voice tests (`tests/models/test_rvc_model.py`, `tests/models/test_mel_roformer.py`,

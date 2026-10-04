@@ -14,20 +14,20 @@ the owner. `tests/test_package.py` and the gate's
 The audio-video (AV) layer is being added on top: the AV contract (the types and timing every AV
 node shares, Contracts below), its first node, AV Clock (`BCVAVClock`, the 22nd key), the audio
 nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
-`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), the silent Wan video path (Wan Image To
-Video, Wan SVI Pro Conditioning, Wan Long Video Sampler, Frame Interpolate, Frame Resample, Segment
-Color Match, keys 26 to 31), the speech nodes (keys 32 to 37): Script Parse, a voice node per
-TTS engine (Chatterbox, Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the
-audio-driven Wan (S2V) nodes (keys 38 to 40): Wan S2V Model Loader, Wan S2V Long Video Sampler (the
-segment planner inside) and Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess, Stand-In
-Apply and Prompt Relay (`BCVStandInPreprocess`, `BCVStandInApply`, `BCVPromptRelay`, keys 41 to 43),
-and the voice conversion and separation nodes (`nodes/voice.py`, keys 44 to 49): RVC Loader, RVC
-Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train and Separate Speech, the video-to-audio nodes
-(`nodes/v2a.py`, keys 50 to 52): HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and
-Step-Audio-EditX Edit (`BCVStepAudioEdit`, key 53), the speech's edit pass before it is locked, run
-by a worker in Step-Audio-EditX's own venv, and CoInteract Apply, Product Pad Image, CoInteract
-Conditioning and CoInteract Long Video Sampler (`BCVCoInteractApply`, `BCVProductPadImage`,
-`BCVCoInteractConditioning`, `BCVCoInteractLongVideoSampler`, keys 54 to 57). The AV nodes are
+`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), the silent Wan video path (Wan T2V Sampler,
+Wan I2V Long Video Sampler, Frame Interpolate, Frame Resample, Segment Color Match, keys 26 to
+30), the speech nodes (keys 31 to 36): Script Parse, a voice node per TTS engine (Chatterbox,
+Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the audio-driven Wan (S2V) nodes (keys
+37 to 39): Wan S2V Model Loader, Wan S2V Long Video Sampler (the segment planner inside) and
+Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess and Prompt Relay
+(`BCVStandInPreprocess`, `BCVPromptRelay`, keys 40 and 41), and the voice conversion and separation
+nodes (`nodes/voice.py`, keys 42 to 47): RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset
+Prep, RVC Train and Separate Speech, the video-to-audio nodes (`nodes/v2a.py`, keys 48 to 50):
+HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and Step-Audio-EditX Edit
+(`BCVStepAudioEdit`, key 51), the speech's edit pass before it is locked, run by a worker in
+Step-Audio-EditX's own venv, and CoInteract Apply, Product Pad Image, CoInteract Conditioning and
+CoInteract Long Video Sampler (`BCVCoInteractApply`, `BCVProductPadImage`,
+`BCVCoInteractConditioning`, `BCVCoInteractLongVideoSampler`, keys 52 to 55). The AV nodes are
 pre-release: their keys, display names and widgets are provisional until the owner confirms them.
 
 SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
@@ -51,7 +51,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 57 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 55 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -66,19 +66,21 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      video_input (Load Video, Get Video Info, Load Reference Image, Conform Video),
                      video_output (Save Video, Video Comparer), full_clear (drop_cached_models: the hook
                      ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock), audio (Audio
-                     Mix, Speech Segments, Speech QA), wan (Wan Image To Video, Wan SVI Pro Conditioning,
-                     Wan Long Video Sampler), interpolation (Frame Interpolate, Frame Resample), color
+                     Mix, Speech Segments, Speech QA), wan (Wan T2V Sampler, Wan I2V Long Video
+                     Sampler), interpolation (Frame Interpolate, Frame Resample), color
                      (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan S2V Long Video Sampler, Bernini
                      Config),
-                     stand_in (Stand-In Preprocess, Stand-In Apply), prompt_relay (Prompt Relay),
+                     stand_in (Stand-In Preprocess), prompt_relay (Prompt Relay),
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
                      speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Apply, Product Pad Image,
                      CoInteract Conditioning, CoInteract Long Video Sampler)
 pipelines/           long_video (the chunk loop), sampling (the schedule, sampler, their combos, step logger,
                      chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
-                     SVI 2.0 Pro conditioning), wan_chunk_loop (the SVI Pro chunk loop, decoded once),
+                     SVI 2.0 Pro conditioning), wan_chunk_loop (the Wan I2V chunk loop: svi_pro chained in
+                     latent space and decoded once, standard chained on the last decoded frames; the two
+                     shifted experts and their schedule, the decode), wan_t2v (the Wan T2V clip),
                      frame_resample (Frame Interpolate and Frame Resample on the clock), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
                      on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
@@ -92,7 +94,7 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      gate, Bernini's context latents by core's node, a chunk's conditioning at its place
                      in the clip), segment_planner (the S2V chunks, seams in the speech's pauses, the
                      last chunk as last_chunk says), s2v_long_video (the S2V chunk loop),
-                     stand_in (the Stand-In reference image; the model patched with it), prompt_relay
+                     stand_in (the Stand-In reference image; the two T2V experts patched with it), prompt_relay
                      (the one encode, the local prompts' token spans, the patched model), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
                      corpus, per-language held-out split), rvc_train (dataset prep, index, training),
@@ -125,8 +127,8 @@ models/              __init__ (imports the model packages in registration order)
                      loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
                      tokens; in_context: core's S2V forward with those tokens, the timestep layout; not registered:
-                     the S2V nodes and pipelines import it); stand_in/ (weights, patch: the reference stream,
-                     its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
+                     the S2V nodes and pipelines import it); stand_in/ (weights: the official files, downloaded on
+                     first use, and their two layouts; patch: the reference stream, its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
                      patch: the cond-only cross-attention mask, the latent grid from the model's input), not
                      registered either: their pipelines
                      import them; the voice packages, not registered either: rvc/ (vendored RVC:
@@ -424,7 +426,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
   subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 57 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 55 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -470,11 +472,12 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `Detection`) are annotations only, and `tests/pipelines/test_pose_data.py` ties them to the keys
   the pose pipeline writes. The guard rows and the SAM counts work the same way
   (`test_guard_rows.py`, `test_sam3_1_multiplex_counts.py`).
-- The AV types, BCV_CLOCK, BCV_SCRIPT, BCV_SPEECH and BCV_AV_PLAN, are plain dicts at runtime;
-  `libs/av_types.py` holds their annotations (Clock, Script and ScriptLine, Speech and SpeechLine,
-  AvPlan and AvChunk), which fix their keys, and their type names (CLOCK_TYPE, SCRIPT_TYPE,
-  SPEECH_TYPE, AV_PLAN_TYPE). A clock is built only by `libs/av_timing.make_clock` and a plan only
-  by `av_plan`; `tests/libs/test_av_timing.py` ties the annotations to the keys they write. The
+- The AV types, BCV_CLOCK, BCV_SCRIPT, BCV_SPEECH, BCV_AV_PLAN and BCV_STAND_IN, are plain dicts at
+  runtime; `libs/av_types.py` holds their annotations (Clock, Script and ScriptLine, Speech and
+  SpeechLine, AvPlan and AvChunk, StandIn), which fix their keys, and their type names (CLOCK_TYPE,
+  SCRIPT_TYPE, SPEECH_TYPE, AV_PLAN_TYPE, STAND_IN_TYPE). A clock is built only by
+  `libs/av_timing.make_clock` and a plan only by `av_plan`; `tests/libs/test_av_timing.py` ties the
+  annotations to the keys they write (Stand-In Preprocess's test ties StandIn to its output). The
   AV nodes import the types and `libs/av_timing.py` and never redefine them. The clock's
   `audio_map_fps` is the generated frames' wall-clock rate: `out_fps / multiplier` when they are
   interpolated and relabelled (`retime` interpolate), `gen_fps` when they are resampled to

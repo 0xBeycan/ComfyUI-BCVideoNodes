@@ -427,13 +427,13 @@ def test_resample_count_needs_a_frame():
 
 # --- the long-video and audio stems' lengths -------------------------------------------------------------------
 
-def test_svi_new_frames():
-    assert av.svi_new_frames(81) == 76
-    assert av.svi_new_frames(81, 2) == 72
-    assert av.svi_new_frames(9) == 4
-    for args in ((80,), (5,), (9, 2), (81, 0)):
+def test_svi_overlap():
+    # the official num_overlap_frame: 5 for one motion latent, so an 81-frame chunk adds 76
+    assert av.svi_overlap() == av.svi_overlap(1) == 5 and 81 - av.svi_overlap(1) == 76
+    assert av.svi_overlap(2) == 9
+    for value in (0, -1, 1.0, True):
         with pytest.raises(ValueError):
-            av.svi_new_frames(*args)
+            av.svi_overlap(value)
 
 
 @pytest.mark.parametrize("count, rate_in, rate_out, expected", [

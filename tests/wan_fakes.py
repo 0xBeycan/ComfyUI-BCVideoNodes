@@ -1,6 +1,6 @@
 """The `wan` Names the Wan video path's test bodies read pack names through (tests/names.py): the
-shared sampling stack, the Wan conditioning, the Wan chunk loop, the frame retiming and the colour
-match, and their nodes. Also the `core` fixture: ComfyUI's `nodes` module stubbed with recording
+shared sampling stack, the Wan conditioning, the Wan I2V chunk loop and the T2V clip, the chunk plan,
+the frame retiming and the colour match, and their nodes. Also the `core` fixture: ComfyUI's `nodes` module stubbed with recording
 stand-ins for the core nodes the pack calls (comfy.* stays ComfyUI's own), a frame-placement
 faithful VAE, and core's own WAN21.concat_cond to compare conditionings as the model reads them.
 Standard library only at module level, but pytest."""
@@ -9,19 +9,24 @@ import types
 
 import pytest
 
-from names import Names, refs
+from names import Names, Ref, Seam, refs
 
 wan = Names("wan", {
     **refs("pipelines.sampling", "sampling_stack", "sample_experts", "chunk_seed", "_StepLogger"),
     **refs("pipelines.wan_conditioning", "image_to_video", "svi_pro", "concat_mask"),
-    **refs("pipelines.wan_chunk_loop", "generate", "chunk_count"),
+    **refs("pipelines.wan_chunk_loop", "generate", "experts", "decoded", "SVI_PRO", "STANDARD", "CONDITIONINGS"),
+    "t2v": Ref("pipelines.wan_t2v", "generate"),
+    "t2v_patched_experts": Seam(Ref("pipelines.wan_t2v", "patched_experts")),
+    **refs("libs.chunking", "plan_chunks", "LAST_CHUNK", "FIT", "FULL", "MIN29", "snap_up"),
     **refs("pipelines.frame_resample", "interpolate", "resample"),
     **refs("libs.color", "moments", "mkl_transfer", "reinhard_transfer", "lab_transfer", "apply_transfer", "LinearTransfer",
            "LabTransfer", "match_segments", "fixed_segments", "srgb_to_lab", "RATIO_LIMITS", "REINHARD", "MKL", "METHODS",
            "BATCH"),
-    **refs("libs.av_timing", "frame_count", "latent_count", "known_rows", "svi_new_frames", "interpolated_count",
-           "resample_count", "resample_source", "make_clock", "av_plan", "INTERPOLATE", "RESAMPLE"),
-    **refs("nodes.wan", "BCVWanImageToVideo", "BCVWanSVIProConditioning", "BCVWanLongVideoSampler"),
+    **refs("libs.av_timing", "frame_count", "latent_count", "known_rows", "interpolated_count",
+           "resample_count", "resample_source", "make_clock", "av_plan", "frames_to_cover", "INTERPOLATE", "RESAMPLE"),
+    **refs("libs.av_types", "CLOCK_TYPE", "STAND_IN_TYPE"),
+    **refs("nodes.wan", "BCVWanT2VSampler", "BCVWanI2VLongVideoSampler"),
+    **refs("", "NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"),
     **refs("nodes.interpolation", "BCVFrameInterpolate", "BCVFrameResample"),
     **refs("nodes.color", "BCVSegmentColorMatch", "plan_segments"),
     **refs("nodes.common", "WAN", "VIDEO"),

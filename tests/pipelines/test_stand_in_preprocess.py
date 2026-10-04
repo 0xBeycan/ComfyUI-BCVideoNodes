@@ -148,8 +148,13 @@ def test_the_node_loads_the_detection_models_and_crops(monkeypatch):
 
     monkeypatch.setattr(stand_in, "reference_face", reference_face)
     node = stand_in.BCVStandInPreprocess()
-    (out,) = node.preprocess(torch.zeros(1, 8, 8, 3), torch.ones(1, 8, 8), 1.5, 512)
-    assert out.shape == (1, 512, 512, 3) and loaded == [True]
+    identity, reference = node.preprocess(torch.zeros(1, 8, 8, 3), torch.ones(1, 8, 8), 1.5, 512, 0.8)
+    assert reference.shape == (1, 512, 512, 3) and loaded == [True]
+    # BCV_STAND_IN: the reference itself (not a copy) and the strength, the keys of its annotation
+    assert identity == {"reference": reference, "strength": 0.8} and identity["reference"] is reference
+    assert list(identity) == list(stand_in.StandIn.__annotations__)
     assert seen == {"detector": "det", "pose_model": "pose", "crop_scale": 1.5, "size": 512}
     spec = node.INPUT_TYPES()["required"]
     assert spec["crop_scale"][1]["default"] == stand_in.CROP_SCALE and spec["size"][1]["default"] == stand_in.SIZE
+    assert spec["strength"][1]["default"] == 1.0 and list(spec)[-1] == "strength"
+    assert node.RETURN_TYPES == (stand_in.STAND_IN_TYPE, "IMAGE") and node.RETURN_NAMES == ("stand_in", "reference")

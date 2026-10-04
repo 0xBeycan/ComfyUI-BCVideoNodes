@@ -38,9 +38,8 @@ it, save the result, compare two videos in the node.
 | [**Frame Interpolate**](docs/video-nodes.md#frame-interpolate) | `BCVFrameInterpolate` | `BCVideoNodes/Video` |
 | [**Frame Resample**](docs/video-nodes.md#frame-resample) | `BCVFrameResample` | `BCVideoNodes/Video` |
 | [**Segment Color Match**](docs/video-nodes.md#segment-color-match) | `BCVSegmentColorMatch` | `BCVideoNodes/Video` |
-| [**Wan Image To Video**](docs/wan.md#wan-image-to-video) | `BCVWanImageToVideo` | `BCVideoNodes/Wan` |
-| [**Wan SVI Pro Conditioning**](docs/wan.md#wan-svi-pro-conditioning) | `BCVWanSVIProConditioning` | `BCVideoNodes/Wan` |
-| [**Wan Long Video Sampler**](docs/wan.md#wan-long-video-sampler) | `BCVWanLongVideoSampler` | `BCVideoNodes/Wan` |
+| [**Wan T2V Sampler**](docs/wan.md#wan-t2v-sampler) | `BCVWanT2VSampler` | `BCVideoNodes/Wan` |
+| [**Wan I2V Long Video Sampler**](docs/wan.md#wan-i2v-long-video-sampler) | `BCVWanI2VLongVideoSampler` | `BCVideoNodes/Wan` |
 | [**Script Parse**](docs/speech-nodes.md#script-parse) | `BCVScriptParse` | `BCVideoNodes/Audio` |
 | [**Chatterbox Voice**](docs/speech-nodes.md#chatterbox-voice) | `BCVChatterboxVoice` | `BCVideoNodes/Audio` |
 | [**Qwen3-TTS Voice**](docs/speech-nodes.md#qwen3-tts-voice) | `BCVQwen3TTSVoice` | `BCVideoNodes/Audio` |
@@ -51,7 +50,6 @@ it, save the result, compare two videos in the node.
 | [**Wan S2V Long Video Sampler**](docs/wan-audio.md#wan-s2v-long-video-sampler) | `BCVWanS2VLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
 | [**Bernini Config**](docs/wan-audio.md#bernini-config) | `BCVBerniniConfig` | `BCVideoNodes/Wan/Audio` |
 | [**Stand-In Preprocess**](docs/stand-in.md#stand-in-preprocess) | `BCVStandInPreprocess` | `BCVideoNodes/Wan/Stand-In` |
-| [**Stand-In Apply**](docs/stand-in.md#stand-in-apply) | `BCVStandInApply` | `BCVideoNodes/Wan/Stand-In` |
 | [**Prompt Relay**](docs/prompt-relay.md#prompt-relay) | `BCVPromptRelay` | `BCVideoNodes/Wan` |
 | [**RVC Loader**](docs/voice.md#rvc-loader) | `BCVRVCLoader` | `BCVideoNodes/Audio` |
 | [**RVC Convert**](docs/voice.md#rvc-convert) | `BCVRVCConvert` | `BCVideoNodes/Audio` |
@@ -97,10 +95,11 @@ nodes' engines are optional too, each imported only by the node that needs it (`
   Video, Save Video, Video Comparer, and the player in the node; AV Clock, the timing of an
   audio-video generation; Frame Interpolate and Frame Resample, which retime the generated frames
   on it; Segment Color Match.
-- [Wan video](docs/wan.md): Wan Image To Video, Wan SVI Pro Conditioning, Wan Long Video Sampler
-  (SVI 2.0 Pro chunks chained in latent space).
-- [Stand-In](docs/stand-in.md): Stand-In Preprocess and Stand-In Apply, one person's identity from a
-  reference face on Wan 2.2 T2V.
+- [Wan video](docs/wan.md): Wan T2V Sampler (one T2V clip, Stand-In when a reference is connected)
+  and Wan I2V Long Video Sampler (SVI 2.0 Pro chunks chained in latent space, or the official I2V
+  conditioning chained on the last frames; from a start image or after a given clip).
+- [Stand-In](docs/stand-in.md): Stand-In Preprocess, one person's identity from a reference face on
+  the Wan T2V Sampler.
 - [Prompt Relay](docs/prompt-relay.md): local prompts that each hold a stretch of the window's frames.
 
 ### Audio nodes
@@ -240,7 +239,7 @@ The model weights keep their own licences:
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |
-| Stand-In (Wan 2.2 T2V A14B) | `Stand-In_wan2.2_T2V_A14B_{HIGH,LOW}_fp16.safetensors` (or the official `.ckpt`) | Apache-2.0 (model card) |
+| Stand-In (Wan 2.2 T2V A14B) | `BowenXue/Stand-In` `Stand-In_wan2.2_T2V_A14B_{high,low}.ckpt` | Apache-2.0 (model card) |
 | RVC pretrained_v2 (RVC Train) | `f0G*.pth`, `f0D*.pth` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
 | ContentVec (RVC's hubert_base) | `hubert_base/pytorch_model.bin` | MIT card (lj1995)*; ContentVec MIT |
 | RMVPE | `rmvpe.pt` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
@@ -269,8 +268,8 @@ detector.
 SAM 3.1 is fetched by ComfyUI from `Comfy-Org/sam3.1` under Meta's SAM
 License; this package does not redistribute it.
 
-The Stand-In weights are fetched by hand into `models/loras/` (Kijai's
-conversion or `BowenXue/Stand-In`); their model card states Apache-2.0, and the
+The Stand-In weights are downloaded from `BowenXue/Stand-In` into
+`models/stand_in/` on first use; their model card states Apache-2.0, and the
 repository holds no licence file. Stand-In Preprocess uses neither the official
 preprocessors' face models (insightface antelopev2 and BiSeNet: research-only
 terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
