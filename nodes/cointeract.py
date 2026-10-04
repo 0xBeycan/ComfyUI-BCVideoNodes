@@ -31,7 +31,7 @@ class BCVCoInteractLongVideoSampler:
         from ..models.cointeract.checkpoint import VARIANTS
         from ..pipelines.sampling import sampler_choices
 
-        samplers, schedulers = sampler_choices()
+        samplers, schedulers = sampler_choices(av=True)
         return {
             "required": {
                 "model": ("MODEL", {"tooltip": "Wan 2.2 S2V 14B (Wan S2V Model Loader: the full S2V file, or a trunk with the S2V module), the only model CoInteract runs on. The checkpoint and shift are applied here."}),
@@ -42,11 +42,11 @@ class BCVCoInteractLongVideoSampler:
                 "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "CoInteract's audio encoder: jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn, converted to fp16 safetensors (docs/cointeract.md), loaded by core's Load Audio Encoder. Not the S2V English encoder: CoInteract's audio layers are trained on the zh-cn features."}),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): CoInteract is trained at 25 fps, gen_fps 25, retime resample (Frame Resample takes it to out_fps)."}),
                 "person_image": ("IMAGE", {"tooltip": "The person (the first frame is used), stretched to width x height as the official code does: give it the video's aspect. The identity reference, and the frame chunk 0 is decoded behind."}),
-                "width": ("INT", dict(_SIZE, default=480)),
-                "height": ("INT", dict(_SIZE, default=832)),
+                "width": ("INT", dict(_SIZE, default=720)),
+                "height": ("INT", dict(_SIZE, default=1280)),
                 "shift": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the model before the schedule is built. 7: the official --sigma_shift."}),
-                "sampler_name": (samplers, {"default": "euler", "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus wan_dpmpp: the DPM-Solver++ 2M the official Wan pipelines sample with (Wan's FlowDPMSolverMultistepScheduler), run as core's dpmpp_2m_sde with eta 0 (no noise) and the midpoint solver. euler: CoInteract's official flow-match Euler step."}),
-                "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. simple: CoInteract's official schedule (linspace(1, 0, steps + 1), shifted). Ignored when sigmas_override is connected."}),
+                "sampler_name": (samplers, {"default": "euler", "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus the official Wan solvers: wan_unipc, Wan's FlowUniPC (UniPC order 2, bh2, in the flow half-log-SNR), and wan_dpmpp, the DPM-Solver++ 2M of the official Wan pipelines (core's dpmpp_2m_sde at eta 0, midpoint). euler: CoInteract's official flow-match Euler step."}),
+                "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_flow: the official Wan schedule (steps evenly spaced from 0.999 to 0, shifted, then 0), and wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. simple: CoInteract's official schedule (linspace(1, 0, steps + 1), shifted). Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": 40, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with (official 40). Ignored when sigmas_override is connected."}),
                 "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
                 "cfg": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost. 7: the official (the paper reports 5); the negative's audio is zeros."}),

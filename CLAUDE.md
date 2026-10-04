@@ -266,10 +266,12 @@ A setting that only brings back core's old behaviour, or picks one of our own ca
 until a pod run decides, is not a widget. The pod harness sets it per job in the node's own entry of
 the API prompt, as the input `bcv_ab` ({switch: value}): undeclared, so ComfyUI never passes it, but
 part of the node's cache key like every input key. The node takes the hidden `LINK_INPUTS`, reads
-`ab_switches(prompt_graph, unique_id, {switch: default})` (`nodes/ab.py`: unknown switches and wrong
-value types raise naming the allowed ones; every non-default switch is logged as a warning) and hands
-the values to its pipeline as keyword arguments (no globals, no environment variables). Defaults are
-the official behaviour; real user knobs stay widgets.
+`ab_switches(prompt_graph, unique_id, pipeline.AB_DEFAULTS)` (`nodes/ab.py`: unknown switches and
+wrong value types raise naming the allowed ones; every non-default switch is logged as a warning) and
+hands them to its pipeline as keyword-only arguments of the same names (`**switches`; no globals, no
+environment variables). Each pipeline's `AB_DEFAULTS` holds its switches at their defaults, the
+official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFAULTS`,
+`solver_carry`); real user knobs stay widgets. The switches are listed in docs/development.md.
 
 ## How to add a model
 

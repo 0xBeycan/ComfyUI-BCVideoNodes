@@ -36,9 +36,14 @@ The Wan video path's tests state it against core and the official layouts: the c
 (`tests/pipelines/test_wan_conditioning.py`) against core WanImageToVideo and
 WanFirstLastFrameToVideo, Wan2.2's get_i2v_mask and SVI 2.0 Pro's y, through core's own
 WAN21.concat_cond; the I2V chunk loop in both conditionings (`test_wan_chunk_loop.py`), the T2V clip
-(`test_wan_t2v.py`) and the two-expert split (`test_sampling.py`) on stubbed core nodes; the
-retiming (`test_frame_resample.py`) with small random-weight RIFE and FILM models run by core's
-FrameInterpolate on the CPU; the colour transfers
+(`test_wan_t2v.py`) and the two-expert split (`test_sampling.py`) on stubbed core nodes;
+`test_sampling.py` also states the pack's solvers on an analytic Gaussian denoiser, `wan_unipc`
+against Wan2.2's FlowUniPC written out and `wan_dpmpp` against core's own dpmpp_2m_sde, bit for bit,
+and their state carried across the split (bit for bit an unsplit run), and `tests/libs/test_sigmas.py`
+`wan_flow` against the official set_timesteps written out and the official boundary's split on core's
+own schedule; the retiming (`test_frame_resample.py`) with small random-weight RIFE and FILM models,
+RIFE run by core's FrameInterpolate on the CPU, FILM's recursive midpoints against the official
+interpolator written out; the colour transfers
 (`tests/libs/test_color_mkl.py`) against hand-written expectations.
 The speech tests (`tests/libs/test_script.py`, `tests/models/test_tts_*.py`,
 `tests/pipelines/test_speech_router.py`, `tests/nodes/test_tts_nodes.py`) run the TTS engines
@@ -93,3 +98,26 @@ pose's doubled first frame, the decode behind the person or motion latents) by h
 variants' files are fetched with the download mocked, and CoInteract Long Video Sampler, with and
 without CoInteract Config, makes the same core calls with the same tensors as the chain of the nodes
 it replaced (Apply, Product Pad Image, the sampler). No model runs.
+
+## Pod A/B experiment switches
+
+A setting that only brings back core's old behaviour, or picks one of the pack's own candidate
+variants until a pod run decides, is not a widget: the pod harness sets it per job, in the node's own
+entry of the API prompt, as the input `bcv_ab`, a dict {switch: value}:
+
+```
+{"12": {"class_type": "BCVWanI2VLongVideoSampler", "inputs": {..., "bcv_ab": {"solver_carry": false}}}}
+```
+
+ComfyUI never passes an undeclared input to the node, but every input key is part of the node's
+cache key, so jobs that differ only in a switch never share a cached output. The node reads it
+through its hidden PROMPT and UNIQUE_ID inputs (`nodes/ab.py` `ab_switches`): an unknown switch or a
+value of another type than the default's is an error naming the allowed switches, and every switch
+set off its default is logged as a warning, "A/B switch <name>=<value> (pod experiment)".
+
+| switch (default) | nodes | experiment |
+|---|---|---|
+| `solver_carry` (true) | Wan T2V Sampler, Wan I2V Long Video Sampler, Wan S2V Long Video Sampler | false: `wan_unipc` and `wan_dpmpp` restart at the expert split, as core's samplers do |
+| `film_direct_t` (false) | Frame Interpolate, Frame Resample | true: FILM at core's direct fractional t on unpadded frames, instead of its official recursive midpoints |
+
+The S2V and CoInteract samplers' own switches: [Wan audio](wan-audio.md#pod-ab-switches).

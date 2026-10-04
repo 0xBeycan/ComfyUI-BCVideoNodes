@@ -12,13 +12,43 @@ the fewest latents that decode to its frames (up to 3 frames more, the 4k+1 grid
 the I2V sampler's `continue_from` continues.
 
 Both sample every chunk with the two experts, as a pair of core KSamplerAdvanced: the high expert
-for steps 0 to `split_step` - 1 with the noise added, the low expert from `split_step` on its
-leftover noise. `split_step` 0 runs the low expert alone, `steps` or more the high expert alone. The
-schedule is read from the high expert after ModelSamplingSD3 at `shift` (or `sigmas_override`). The
-defaults are the lightx2v 4-step preset: shift 5, simple, 4 steps, split 2, euler, cfg 1, sigmas
-1, 0.9375, 0.8333, 0.625 (timesteps 1000, 750, 500, 250); split 2 is also Wan 2.2's own expert
-boundary (timestep 900 for I2V, 875 for T2V). `denoise` below 1 samples the last steps of a longer schedule, as
-BasicScheduler builds it.
+for steps 0 to `split_step` - 1 with the noise added, at `cfg`, the low expert from `split_step` on
+its leftover noise, at `cfg_low` (-1: the same as `cfg`). `split_step` -1 (the default) is the
+model's official boundary on the schedule sampled (`sigmas_override` included): the high expert
+while the timestep (sigma x 1000) is at or above 875 (T2V A14B, Stand-In, SVI 2.0 Pro's
+`switch_DiT_boundary`) or 900 (I2V A14B, conditioning standard); the split it gives is logged.
+`split_step` 0 runs the low expert alone, `steps` or more the high expert alone. The schedule is
+read from the high expert after ModelSamplingSD3 at `shift` (or `sigmas_override`). The defaults
+are the lightx2v 4-step preset: shift 5, simple, 4 steps, euler, cfg 1, sigmas 1, 0.9375, 0.8333,
+0.625 (timesteps 1000, 750, 500, 250), where the official boundary is step 2 for both models.
+`denoise` below 1 samples the last steps of a longer schedule, as BasicScheduler builds it.
+
+Beside ComfyUI's samplers and schedulers the combos hold the official Wan solvers and schedule:
+
+- `wan_unipc`: Wan's own FlowUniPC (UniPC order 2, bh2, predicting x0, in the flow half-log-SNR,
+  the corrector on every step after the first, the step to sigma 0 first order), the full-step
+  solver of the official Wan T2V, I2V and S2V; ComfyUI's `uni_pc` steps in another lambda, at order
+  3, and stops at sigma 0.001.
+- `wan_dpmpp`: the DPM-Solver++ 2M of the official Wan pipelines, as core's dpmpp_2m_sde runs it at
+  eta 0 with the midpoint solver.
+- `wan_flow`: the official Wan schedule, `steps` sigmas evenly spaced from 0.999 to 0, shifted, then
+  0. `simple` starts at 1.0, which is the DiffSynth models' own (SVI, Stand-In, CoInteract).
+- `wan_beta`: the sigmas WanVideoWrapper's euler/beta samples with.
+
+`wan_unipc` and `wan_dpmpp` keep their state across the expert split: the low expert's first step
+goes on with the history the high expert's steps left (one solver run, as official Wan steps one
+scheduler through both experts and only swaps the model at the boundary). ComfyUI's samplers start
+again at the split (two KSamplerAdvanced runs), which the step log says ("low (solver restarted)");
+so do the pack's solvers under the pod experiment `solver_carry` false (see
+[Pod A/B experiment switches](development.md#pod-ab-experiment-switches)).
+
+The official full-step settings (the model authors' configs; production runs the lightx2v preset):
+
+| model | steps | `shift` | sampler / scheduler | `cfg` / `cfg_low` | boundary (`split_step` -1) |
+|---|---|---|---|---|---|
+| Wan 2.2 T2V A14B | 40 | 12 | wan_unipc / wan_flow | 4.0 / 3.0 | 875: split 26 |
+| Wan 2.2 I2V A14B (standard) | 40 | 5 | wan_unipc / wan_flow | 3.5 / 3.5 | 900: split 15 |
+| lightx2v 4-step (the defaults) | 4 | 5 | euler / simple | 1 / 1 | split 2 |
 
 When `images` is not connected it is not kept (see [Unused outputs](unused-outputs.md)).
 
@@ -28,8 +58,8 @@ One Wan 2.2 T2V A14B clip from an empty latent. T2V has no image channels: it ca
 clip; the I2V sampler continues its `latent`.
 
 - in: `high_model`, `low_model` (the T2V A14B experts), `positive`, `negative`, `vae`, `clock`
-  (AV Clock), `width` 832, `height` 480, `duration` 5.0 s, `shift` 5, `sampler_name` euler,
-  `scheduler` simple, `steps` 4, `denoise` 1, `split_step` 2, `cfg` 1, `seed`; optional
+  (AV Clock), `width` 720, `height` 1280, `duration` 5.0 s, `shift` 5, `sampler_name` euler,
+  `scheduler` simple, `steps` 4, `denoise` 1, `split_step` -1, `cfg` 1, `cfg_low` -1, `seed`; optional
   `stand_in` (Stand-In Preprocess), `sigmas_override`
 - out: `images`, `latent` (the clip's)
 
@@ -48,10 +78,10 @@ When `images` is not connected the clip is sampled and the decode is skipped.
 An arbitrarily long Wan 2.2 I2V A14B video in chunks, on one of two conditionings.
 
 - in: `high_model`, `low_model` (the I2V A14B experts; with the SVI 2.0 Pro LoRAs for `svi_pro`),
-  `positive`, `negative`, `vae`, `clock`, `width` 832, `height` 480, `duration` 15.0 s,
+  `positive`, `negative`, `vae`, `clock`, `width` 720, `height` 1280, `duration` 15.0 s,
   `conditioning` svi_pro / standard, `frames_per_chunk` 81, `motion_latents` 1 (svi_pro),
   `continue_motion_max_frames` 5 (standard), `shift` 5, `sampler_name` euler, `scheduler` simple,
-  `steps` 4, `denoise` 1, `split_step` 2, `cfg` 1, `seed`, `seed_mode` increment, `last_chunk`
+  `steps` 4, `denoise` 1, `split_step` -1, `cfg` 1, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk`
   fit; optional `start_image`, `continue_from` (LATENT), `end_image`, `sigmas_override`,
   `color_anchor_strength` 0
 - out: `images`, `latent` (the whole video's)

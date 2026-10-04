@@ -53,7 +53,7 @@ def run(frames=41, conditioning="svi_pro", motion_latents=1, continue_motion_max
                   vae=vae or PixelVAE(), clock=clock(), width=WIDTH, height=HEIGHT, duration=frames / 16,
                   conditioning=conditioning, frames_per_chunk=LENGTH, motion_latents=motion_latents,
                   continue_motion_max_frames=continue_motion_max_frames, shift=5.0, sampler_name="euler",
-                  scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, seed=seed, seed_mode=seed_mode,
+                  scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=seed, seed_mode=seed_mode,
                   last_chunk=last_chunk, start_image=start_image() if start else None,
                   color_anchor_strength=color_anchor_strength, decode=decode)
     kwargs.update(overrides)
@@ -254,6 +254,24 @@ def test_sigmas_override_replaces_the_schedule(loop):
     run(sigmas_override=torch.tensor([1.0, 0.5, 0.0]), split_step=1)
     assert loop.of("BasicScheduler") == []
     assert [call["sigmas"].tolist() for call in loop.of("SamplerCustom")[:2]] == [[1.0, 0.5], [0.5, 0.0]]
+
+
+@pytest.mark.parametrize("conditioning, split", [("svi_pro", 2), ("standard", 1)])
+def test_split_step_minus_1_is_the_conditioning_s_official_boundary(loop, conditioning, split):
+    """svi_pro: SVI 2.0 Pro's switch_DiT_boundary 0.875; standard: I2V A14B's 0.900. 0.89 lies between."""
+    run(conditioning=conditioning, split_step=-1, sigmas_override=torch.tensor([1.0, 0.89, 0.5, 0.0]), cfg=3.5, cfg_low=2.0)
+    calls = loop.of("SamplerCustom")[:2]
+    assert [len(call["sigmas"]) - 1 for call in calls] == [split, 3 - split]
+    assert [call["cfg"] for call in calls] == [3.5, 2.0]
+
+
+@pytest.mark.parametrize("conditioning", ["svi_pro", "standard"])
+def test_split_step_minus_1_at_the_lightx2v_preset_is_split_2(loop, conditioning):
+    run(conditioning=conditioning, split_step=2)
+    preset = [(call["sigmas"].tolist(), call["cfg"]) for call in loop.of("SamplerCustom")]
+    loop.calls.clear()
+    run(conditioning=conditioning, split_step=-1)
+    assert [(call["sigmas"].tolist(), call["cfg"]) for call in loop.of("SamplerCustom")] == preset
 
 
 @pytest.mark.parametrize("conditioning", ["svi_pro", "standard"])

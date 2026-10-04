@@ -12,7 +12,10 @@ import pytest
 from names import Names, Ref, Seam, refs
 
 wan = Names("wan", {
-    **refs("pipelines.sampling", "sampling_stack", "sample_experts", "chunk_seed", "_StepLogger"),
+    **refs("pipelines.sampling", "sampling_stack", "sample_experts", "chunk_seed", "_StepLogger", "expert_split",
+           "sampler_choices", "SOLVERS", "AB_DEFAULTS", "_wan_dpmpp", "_wan_unipc"),
+    **refs("libs.sigmas", "wan_flow_sigmas", "boundary_split", "WAN_UNIPC", "WAN_DPMPP", "WAN_FLOW", "T2V_BOUNDARY",
+           "I2V_BOUNDARY", "SVI_PRO_BOUNDARY"),
     **refs("pipelines.wan_conditioning", "image_to_video", "svi_pro", "concat_mask"),
     **refs("pipelines.wan_chunk_loop", "generate", "experts", "decoded", "SVI_PRO", "STANDARD", "CONDITIONINGS"),
     "t2v": Ref("pipelines.wan_t2v", "generate"),

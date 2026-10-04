@@ -12,16 +12,21 @@ import logging
 
 from ..libs.av_timing import frames_to_cover, latent_count
 from ..libs.chunking import snap_up
-from .sampling import sample_experts
+from ..libs.sigmas import T2V_BOUNDARY
+from .sampling import AB_DEFAULTS as SAMPLING_AB_DEFAULTS
+from .sampling import expert_split, sample_experts
 from .stand_in import patched_experts
 from .wan_chunk_loop import decoded, experts, no_images
 
+# the T2V sampler's pod harness switches (nodes/ab.py), each at its default, the official behaviour
+AB_DEFAULTS = dict(SAMPLING_AB_DEFAULTS)
 
 def generate(node_name, high_model, low_model, positive, negative, vae, clock, width, height, duration, shift,
-             sampler_name, scheduler, steps, denoise, split_step, cfg, seed, stand_in=None, sigmas_override=None,
-             decode=True):
+             sampler_name, scheduler, steps, denoise, split_step, cfg, cfg_low, seed, stand_in=None, sigmas_override=None,
+             decode=True, *, solver_carry=True):
     """(images, latent): the clip's frames (with `decode` False none: a 0-frame tensor of the frames'
-    size) and its latent."""
+    size) and its latent. split_step -1: the T2V A14B boundary's (Stand-In's the same). The keywords
+    after `decode` are A/B switches (AB_DEFAULTS; solver_carry: sample_experts' `carry`)."""
     import torch
     import comfy.model_management
 
@@ -37,7 +42,8 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
     scale = vae.spacial_compression_encode()
     latent = torch.zeros((1, vae.latent_channels, latent_count(length), height // scale, width // scale),
                          device=comfy.model_management.intermediate_device())
-    sampled = sample_experts(high, low, split_step, sigmas, sampler, seed, cfg, positive, negative,
-                             {"samples": latent}, "T2V")["samples"]
+    split = expert_split(split_step, sigmas, T2V_BOUNDARY, log_prefix)
+    sampled = sample_experts(high, low, split, sigmas, sampler, seed, cfg, positive, negative, {"samples": latent}, "T2V",
+                             cfg_low=cfg_low, carry=solver_carry)["samples"]
     del latent
     return (decoded(vae, sampled, frames) if decode else no_images(vae, sampled)), {"samples": sampled}
