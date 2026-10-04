@@ -1,10 +1,12 @@
 """The CoInteract nodes' surface: their widgets and defaults (the official presets: euler / simple, 40
-steps, cfg 7, shift 7; CoInteract Config's routing at sigma 0.9, the product at 1 / 1.25, 20 latents per
-chunk, the +3 audio phase), what each hands its pipeline, and the inputs they refuse. CoInteract Long
-Video Sampler, with and without CoInteract Config, against the chain of the nodes it replaces
-(CoInteract Apply -> Product Pad Image -> the sampler as it ran): the same core calls with the same
-tensors, on the tiny S2V model of tests/s2v_fakes.py, a synthetic checkpoint per variant (its file
-mocked), core's sampling nodes stubbed. Runs where ComfyUI is importable.
+steps, cfg 7, shift 7, the last chunk full; CoInteract Config's routing at sigma 0.9, the product at
+1 / 1.25, 20 latents per chunk, the 0 audio phase of the official audio history), what each hands its
+pipeline (the pose checkpoint exactly when a pose video is connected; the pod's experiments from the
+node's bcv_ab switches), and the inputs they refuse. CoInteract Long Video Sampler, with and without
+CoInteract Config, against its pipeline's steps called by hand (the checkpoint applied, the product
+padded, the chunks prepared and generated): the same core calls with the same tensors, on the tiny S2V
+model of tests/s2v_fakes.py, a synthetic checkpoint per variant (its file mocked), core's sampling nodes
+stubbed. Runs where ComfyUI is importable.
 """
 import pytest
 
@@ -15,14 +17,14 @@ cli_args.args.disable_xformers = True
 from av_fakes import av  # noqa: E402
 from cointeract_fakes import checkpoint, ci, has_moe, s2v_model, stubs  # noqa: E402,F401
 from names import nodes, spec  # noqa: E402
-from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, tiny_s2v  # noqa: E402,F401
+from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, s2v, tiny_s2v  # noqa: E402,F401
 from wan_fakes import core  # noqa: E402,F401
 
 SIZE = 64
 CONFIG = ["lora_strength", "routing_sigma", "product_scale", "chunk_latents", "audio_offset_frames"]
-SAMPLER = ["model", "checkpoint", "positive", "negative", "vae", "audio_encoder", "clock", "person_image", "width", "height",
-           "shift", "sampler_name", "scheduler", "steps", "denoise", "cfg", "seed", "seed_mode"]
-SAMPLER_OPTIONAL = ["positive_2", "positive_3", "product_image", "speech", "audio", "pose_video", "config", "sigmas_override"]
+SAMPLER = ["model", "positive", "negative", "vae", "audio_encoder", "clock", "person_image", "width", "height", "shift",
+           "sampler_name", "scheduler", "steps", "denoise", "cfg", "seed", "seed_mode", "last_chunk"]
+SAMPLER_OPTIONAL = ["product_image", "speech", "audio", "pose_video", "config", "sigmas_override"]
 
 
 def clock():
@@ -47,7 +49,7 @@ def test_the_config_node_shows_every_setting_at_its_official_default():
     node = nodes.NODE_CLASS_MAPPINGS["BCVCoInteractConfig"]
     assert list(spec("BCVCoInteractConfig")["required"]) == CONFIG and "optional" not in spec("BCVCoInteractConfig")
     assert defaults("BCVCoInteractConfig", CONFIG) == {"lora_strength": 1.0, "routing_sigma": 0.9, "product_scale": 0.8,
-                                                       "chunk_latents": 20, "audio_offset_frames": 3}
+                                                       "chunk_latents": 20, "audio_offset_frames": 0}
     assert node.RETURN_TYPES == (ci.COINTERACT_CONFIG_TYPE,) == ("BCV_COINTERACT_CONFIG",) and node.RETURN_NAMES == ("config",)
     (config,) = ci.BCVCoInteractConfig().build(**defaults("BCVCoInteractConfig", CONFIG))
     assert config == ci.CoInteractConfig()
@@ -58,22 +60,17 @@ def test_the_config_node_shows_every_setting_at_its_official_default():
 def test_the_sampler_node_surface():
     required = spec("BCVCoInteractLongVideoSampler")["required"]
     assert list(required) == SAMPLER and list(spec("BCVCoInteractLongVideoSampler")["optional"]) == SAMPLER_OPTIONAL
-    assert required["checkpoint"][0] == ["standard", "pose"] and required["checkpoint"][1]["default"] == "standard"
-    assert defaults("BCVCoInteractLongVideoSampler", SAMPLER[8:]) == {
+    assert defaults("BCVCoInteractLongVideoSampler", SAMPLER[7:]) == {
         "width": 720, "height": 1280, "shift": 7.0, "sampler_name": "euler", "scheduler": "simple", "steps": 40, "denoise": 1.0,
-        "cfg": 7.0, "seed": 0, "seed_mode": "increment"}
+        "cfg": 7.0, "seed": 0, "seed_mode": "increment", "last_chunk": "full"}
+    assert required["last_chunk"][0] == ["fit", "full", "min29"]
     assert spec("BCVCoInteractLongVideoSampler")["optional"]["config"][0] == "BCV_COINTERACT_CONFIG"
-    assert spec("BCVCoInteractLongVideoSampler")["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
-    with pytest.raises(ValueError, match="positive_3 is connected without positive_2"):
-        ci.BCVCoInteractLongVideoSampler().generate(None, "standard", cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0,
-                                                    "euler", "simple", 40, 1.0, 7.0, 0, "increment", positive_3=cond(),
-                                                    audio=speech())
     # the pod harness's switches (hidden PROMPT / UNIQUE_ID): read from the node's own entry, its switches only
     assert spec("BCVCoInteractLongVideoSampler")["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
     prompt = {"4": {"class_type": "BCVCoInteractLongVideoSampler", "inputs": {"bcv_ab": {"mapping": "exact"}}}}
-    with pytest.raises(ValueError, match="Unknown A/B switch 'mapping'.*framepack_rope.*timestep_layout"):
-        ci.BCVCoInteractLongVideoSampler().generate(None, "standard", cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0,
-                                                    "euler", "simple", 40, 1.0, 7.0, 0, "increment", audio=speech(),
+    with pytest.raises(ValueError, match="Unknown A/B switch 'mapping'.*audio_window_stride.*framepack_rope.*timestep_layout"):
+        ci.BCVCoInteractLongVideoSampler().generate(None, cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0, "euler",
+                                                    "simple", 40, 1.0, 7.0, 0, "increment", "full", audio=speech(),
                                                     prompt_graph=prompt, unique_id="4")
 
 
@@ -128,7 +125,7 @@ CUSTOM = ci.CoInteractConfig(lora_strength=0.5, routing_sigma=0.5, product_scale
 
 
 @pytest.mark.parametrize("config, variant", [(None, "standard"), (CUSTOM, "pose")])
-def test_the_sampler_equals_the_apply_pad_sampler_chain(stubs, s2v_model, tmp_path, monkeypatch, config, variant):
+def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monkeypatch, config, variant):
     from safetensors.torch import save_file
 
     files = {}
@@ -140,28 +137,26 @@ def test_the_sampler_equals_the_apply_pad_sampler_chain(stubs, s2v_model, tmp_pa
     generator = torch.Generator().manual_seed(5)
     person = torch.rand(1, 40, 80, 3, generator=generator)
     product = torch.rand(2, 30, 50, 3, generator=generator)
-    pose = torch.rand(30, SIZE, SIZE, 3, generator=generator)
+    pose = torch.rand(30, SIZE, SIZE, 3, generator=generator) if variant == "pose" else None
     audio = speech()
-    positives = [cond(1.0), cond(2.0)]
     sampling = (7.0, "euler", "simple", 4, 1.0, 7.0, 3, "increment")
 
     def sampler(vae, encoder):
         (images,) = ci.BCVCoInteractLongVideoSampler().generate(
-            s2v_model, variant, positives[0], cond(), vae, encoder, clock(), person, SIZE, SIZE, *sampling,
-            positive_2=positives[1], product_image=product, audio=audio, pose_video=pose, config=config)
+            s2v_model, cond(1.0), cond(), vae, encoder, clock(), person, SIZE, SIZE, *sampling, "full", product_image=product,
+            audio=audio, pose_video=pose, config=config)
         return images
 
     def removed_chain(vae, encoder):
-        # CoInteract Apply: the variant's file from its folder, at lora_strength and routing_sigma
+        # the checkpoint: the variant's file from its folder, at lora_strength and routing_sigma
         lora, moe = ci.load(files[variant])
         applied = ci.cointeract_patched(s2v_model, lora, moe, settings.lora_strength, settings.routing_sigma)
-        # Product Pad Image: the product padded to the video size at scale
+        # the product padded to the video size at scale, then stretched to the video size (as it is), after the person
         padded = ci.product_pad(product, SIZE, SIZE, settings.product_scale)
-        # the sampler (max_chunks 0): the product stretched to the video size (as it is), after the person
-        chunks, frames = ci.chunk_plan(audio, clock(), settings.chunk_latents)
-        clip = ci.prepare(clock(), settings, encoder, audio, vae, SIZE, SIZE, person, chunks, None, pose)
+        latents, frames = ci.chunk_plan(audio, clock(), settings.chunk_latents)
+        clip = ci.prepare(clock(), settings, encoder, audio, vae, SIZE, SIZE, person, latents, None, pose)
         clip["reference"] = torch.cat([clip["person"], vae.encode(ci.stretched(padded, SIZE, SIZE))], dim=2)
-        return ci.generate("BCVCoInteractLongVideoSampler", applied, positives, cond(), vae, clip, frames, *sampling)
+        return ci.generate("BCVCoInteractLongVideoSampler", applied, cond(1.0), cond(), vae, clip, frames, *sampling)
 
     new = run_sampler(stubs, sampler)
     old = run_sampler(stubs, removed_chain)
@@ -185,19 +180,53 @@ def test_the_sampler_equals_the_apply_pad_sampler_chain(stubs, s2v_model, tmp_pa
     assert len(sampled) == -(-av.frames_to_cover(1.0, clock()) // (4 * settings.chunk_latents))
 
 
-def test_without_a_config_the_sampler_runs_on_the_config_s_defaults(monkeypatch):
-    """The pipeline receives CoInteractConfig() itself when nothing is connected, a connected one as it is."""
+def stopped_at_the_checkpoint(monkeypatch, **inputs):
+    """What the sampler hands patched_model (model, config, pose), run up to it."""
     seen = []
 
-    def patched(model, variant, config):
-        seen.append(config)
+    def patched(model, config, pose=False):
+        seen.append((config, pose))
         raise StopIteration
 
     monkeypatch.setattr(ci, "patched_model", patched)
-    for config in (None, CUSTOM):
-        with pytest.raises(StopIteration):
-            ci.BCVCoInteractLongVideoSampler().generate(None, "standard", cond(), cond(), None, None, clock(), None, SIZE, SIZE,
-                                                        7.0, "euler", "simple", 40, 1.0, 7.0, 0, "increment", audio=speech(),
-                                                        config=config)
-    assert seen == [ci.CoInteractConfig(), CUSTOM]
+    with pytest.raises(StopIteration):
+        ci.BCVCoInteractLongVideoSampler().generate(None, cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0, "euler",
+                                                    "simple", 40, 1.0, 7.0, 0, "increment", "full", audio=speech(), **inputs)
+    return seen[0]
+
+
+def test_without_a_config_the_sampler_runs_on_the_config_s_defaults(monkeypatch):
+    """The pipeline receives CoInteractConfig() itself when nothing is connected, a connected one as it is."""
+    assert stopped_at_the_checkpoint(monkeypatch)[0] == ci.CoInteractConfig()
+    assert stopped_at_the_checkpoint(monkeypatch, config=CUSTOM)[0] == CUSTOM
+
+
+def test_a_connected_pose_video_picks_the_pose_checkpoint(monkeypatch):
+    assert stopped_at_the_checkpoint(monkeypatch)[1] is False
+    assert stopped_at_the_checkpoint(monkeypatch, pose_video=torch.zeros(4, SIZE, SIZE, 3))[1] is True
+
+
+def test_the_node_s_experiments_are_its_bcv_ab_switches(stubs, s2v_model, tmp_path, monkeypatch):
+    """The pod harness flips them in the node's own prompt entry: the windows 4 x chunk_latents apart, core's
+    encoder (no audio history patch), one padded encode; an unknown switch raises naming the allowed ones."""
+    from safetensors.torch import save_file
+
+    path = str(tmp_path / "standard.safetensors")
+    save_file(checkpoint(tiny_s2v()), path)
+    monkeypatch.setattr(ci, "checkpoint_path", lambda variant: path)
+    encoder = TimeEncoder(feature_rate=25)
+
+    def generate(switches, config=CUSTOM, audio=speech(1.0)):
+        prompt = {"5": {"class_type": "BCVCoInteractLongVideoSampler", "inputs": {nodes.AB_KEY: switches}}}
+        return ci.BCVCoInteractLongVideoSampler().generate(
+            s2v_model, cond(), cond(), FrameVAE(), encoder, clock(), torch.rand(1, SIZE, SIZE, 3), SIZE, SIZE, 7.0, "euler",
+            "simple", 4, 1.0, 7.0, 0, "increment", "full", audio=audio, config=config, prompt_graph=prompt, unique_id="5")
+
+    generate({"audio_window_stride": "chunk", "audio_prefix": False, "padded_encode": True})
+    windows = [call["positive"][0][1]["audio_embed"][0, 0, 0].round().long().tolist() for call in stubs.of("SamplerCustom")]
+    assert [window[0] for window in windows] == [8 * index for index in range(len(windows))] and len(windows) > 1
+    assert len(encoder.waveforms) == 1
+    assert all(s2v.AUDIO_ENCODER_FORWARD not in call["model"].object_patches for call in stubs.of("ModelSamplingSD3"))
+    with pytest.raises(ValueError, match="Unknown A/B switch 'stride'.*audio_window_stride"):
+        generate({"stride": 8})
 

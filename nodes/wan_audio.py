@@ -1,13 +1,12 @@
 """The audio-driven Wan (S2V) nodes: Wan S2V Model Loader (a trunk with the S2V module attached, the
 module downloaded on first use, the pack's per-model patches), Wan S2V Long Video Sampler (the
-chunks that cover a speech planned, seams in its pauses, each conditioned at its place in the clip,
-decoded in one pass) and Bernini Config (Bernini's own inputs, for a redub on the sampler). The model
+chunks that cover a speech planned, seams in its pauses, each conditioned at its place in the clip and
+continued as the official loop continues it) and Bernini Config (Bernini's own inputs, for a redub on the sampler). The model
 code is models/wan_s2v/, the flows pipelines/audio_video.py, pipelines/segment_planner.py and
 pipelines/s2v_long_video.py."""
 
 from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, SPEECH_TYPE
 from ..libs.chunking import FIT, LAST_CHUNK
-from ..libs.video import LAST_FRAME, TAIL_PADDING
 from .ab import ab_switches
 from .common import WAN_AUDIO, _config
 from .unused_outputs import LINK_INPUTS, drop_unwanted, heavy_wanted, wants
@@ -88,8 +87,7 @@ class BCVWanS2VLongVideoSampler:
                 "cfg_low": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "With model_low: the low expert's guidance. -1: the same as cfg. Ignored without model_low."}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True, "tooltip": "Noise seed of the first chunk; seed_mode says which seed each later chunk uses."}),
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official S2V loop). fixed: every chunk uses seed."}),
-                "last_chunk": (list(LAST_CHUNK), {"default": FIT, "tooltip": "How long the last chunk runs. fit: it runs the latents the speech still needs. full: it runs the full max_chunk_latents. min29: like fit, but never fewer than 29 frames (8 latents, capped at max_chunk_latents), as the official Wan-Animate-2 pads its last clip. Driving inputs the last chunk runs past are extended as tail_padding says, the audio past the speech is silence. Either way the output covers the speech as fit does; the extra frames are cut."}),
-                "tail_padding": (list(TAIL_PADDING), {"default": LAST_FRAME, "tooltip": "How the driving inputs (control_video; Bernini's source and reference video) are extended past their last frame when the plan samples frames beyond them (a speech longer than the input, last_chunk full or min29). last_frame: the last frame is repeated (the motion stops). ping_pong: the input plays backwards from its end, as the official Wan Animate code pads (the motion continues along the same path in reverse). Padded frames past the speech are cut from the output; they only affect the real frames of the same chunk. When the speech is longer than the input, the output past the input's end is the padding."}),
+                "last_chunk": (list(LAST_CHUNK), {"default": FIT, "tooltip": "How long the last chunk runs. fit: it runs the latents the speech still needs. full: it runs the full max_chunk_latents. min29: like fit, but never fewer than 29 frames (8 latents, capped at max_chunk_latents), as the official Wan-Animate-2 pads its last clip. The audio past the speech is silence, control_video past its end black, Bernini's videos past their end their last frame. Either way the output covers the speech as fit does; the extra frames are cut."}),
             },
             "optional": {
                 "model_low": ("MODEL", {"tooltip": "The low-noise expert of an MoE trunk with the S2V module, for the steps from split_step on. Leave empty for a dense S2V model."}),
@@ -97,10 +95,10 @@ class BCVWanS2VLongVideoSampler:
                 "audio": ("AUDIO", {"tooltip": "The speech as a plain AUDIO, one speaker: no pauses are known, every chunk runs max_chunk_latents. Connect this or speech."}),
                 "ref_image": ("IMAGE", {"tooltip": "The identity reference (the first frame is used), resized and centre-cropped to the video. Not a start frame: with start_from_ref the first chunk continues from it. A 16-channel trunk only: an I2V or IS2V trunk (36 channels) takes no reference, and the model refuses it."}),
                 "start_image": ("IMAGE", {"tooltip": "The first frame(s) of the video, for an I2V trunk (36 channels): core's I2V concat, its mask on the frames' pixel rows. A 16-channel trunk (T2V, Bernini-R, S2V) has no concat: the sampler refuses it there."}),
-                "control_video": ("IMAGE", {"tooltip": "A pose video, one frame per generated frame (at the clock's audio_map_fps: 15 for 16 -> x2 -> 30): each chunk reads its own frames (chunk k of 20 latents frames 80k to 80k + 76; core's Extend reads the first frames every chunk), extended past its end as tail_padding says."}),
+                "control_video": ("IMAGE", {"tooltip": "A pose video, one frame per generated frame (at the clock's audio_map_fps: 15 for 16 -> x2 -> 30): each chunk reads its own frames (chunk k of 20 latents frames 80k to 80k + 76; core's Extend reads the first frames every chunk). Past its end black frames, as the official S2V pads a short pose: the body moves freely there."}),
                 "speaker_mask_1": ("MASK", {"tooltip": "Where the audio drives the video (the speaker's face or body): the audio injection is gated by the area each token covers. One frame, or one per generated frame. Alone: one speaker, open all the time."}),
                 "speaker_mask_2": ("MASK", {"tooltip": "The second speaker's mask (untested): with speech of two speakers, each mask opens while its speaker talks and in the pauses, by the order the speakers first speak."}),
-                "bernini": (BERNINI_TYPE, {"tooltip": "Bernini Config (untested): a Bernini-R redub. Connected, the sampler builds Bernini's context latents as core's Bernini Conditioning does, at this width, height and the plan's frames (the source and reference video extended as tail_padding says), and each chunk reads its window of the source video. Needs a Bernini-R trunk with the S2V module or a Bernini-R-S2V file."}),
+                "bernini": (BERNINI_TYPE, {"tooltip": "Bernini Config (untested): a Bernini-R redub. Connected, the sampler builds Bernini's context latents as core's Bernini Conditioning does, at this width, height and the plan's frames (the source and reference video holding their last frame past their end), and each chunk reads its window of the source video. Needs a Bernini-R trunk with the S2V module or a Bernini-R-S2V file."}),
                 "sigmas_override": ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the models."}),
             },
             "hidden": dict(LINK_INPUTS),
@@ -115,16 +113,17 @@ class BCVWanS2VLongVideoSampler:
     DESCRIPTION = ("Generates an audio-driven Wan clip as long as the speech: the chunks planned on the clock (whole latents covering "
                    "the speech, each seam moved into a pause between lines, from max_chunk_latents down to min_chunk_latents; the "
                    "last chunk as last_chunk says), every chunk conditioned at its place in the clip (its audio window, pose slice "
-                   "and motion), sampled by one dense S2V model or a high and a low expert, the latents joined and decoded once, so "
-                   "frame d is driven by the audio of frame d. Outputs the frames (4 x latents - 3, covering the speech), the "
-                   "latent and the plan (for Segment Color Match). Defaults: the official Wan S2V-14B (wan_unipc / wan_flow, 40 "
-                   "steps, cfg 4.5, shift 3); ComfyUI's S2V template: uni_pc / simple, 20 steps, cfg 6, shift 8; fast: a "
-                   "lightx2v 4-step LoRA, 4 steps, cfg 1 (MoE trunks: euler / simple, shift 5). With bernini (Bernini "
-                   "Config, untested): a Bernini-R redub of its source video.")
+                   "and motion), sampled by one dense S2V model or a high and a low expert, and continued as the official S2V loop "
+                   "does: each chunk decoded behind the motion latents it continues from (the last 73 frames, encoded; the first "
+                   "behind the reference), so frame d is driven by the audio of frame d. Outputs the frames (4 x latents - 3, "
+                   "covering the speech), the sampled latent and the plan (for Segment Color Match). Defaults: the official Wan "
+                   "S2V-14B (wan_unipc / wan_flow, 40 steps, cfg 4.5, shift 3); ComfyUI's S2V template: uni_pc / simple, 20 "
+                   "steps, cfg 6, shift 8; fast: a lightx2v 4-step LoRA, 4 steps, cfg 1 (MoE trunks: euler / simple, shift 5). "
+                   "With bernini (Bernini Config, untested): a Bernini-R redub of its source video.")
 
     def generate(self, model, positive, negative, vae, clock, audio_encoder, width, height, max_chunk_latents, min_chunk_latents,
                  shift, sampler_name, scheduler, steps, split_step, denoise, cfg, cfg_low, seed, seed_mode, last_chunk,
-                 tail_padding, model_low=None, speech=None, audio=None, ref_image=None, start_image=None, control_video=None,
+                 model_low=None, speech=None, audio=None, ref_image=None, start_image=None, control_video=None,
                  speaker_mask_1=None, speaker_mask_2=None, bernini=None, sigmas_override=None, prompt_graph=None,
                  unique_id=None, **widgets):
         from ..pipelines import audio_video, s2v_long_video, segment_planner
@@ -137,12 +136,12 @@ class BCVWanS2VLongVideoSampler:
         speech_audio, lines = audio_video.speech_audio(speech, audio)
         plan = segment_planner.plan_segments(speech_audio, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk)
         if bernini is not None:
-            positive, negative = audio_video.bernini_context(positive, negative, vae, bernini, width, height, plan["total_frames"],
-                                                             tail_padding)
+            positive, negative = audio_video.bernini_context(positive, negative, vae, bernini, width, height, plan["total_frames"])
         clip = audio_video.prepare(plan, _config(audio_video.S2VConditioningConfig, widgets), audio_encoder, speech_audio, lines,
                                    vae, width, height, ref_image, start_image, control_video,
-                                   audio_video.speaker_masks(speaker_mask_1, speaker_mask_2), tail_padding=tail_padding,
-                                   mapping=switches.pop("mapping"))
+                                   audio_video.speaker_masks(speaker_mask_1, speaker_mask_2), mapping=switches.pop("mapping"),
+                                   audio_prefix=switches.pop("audio_prefix"), padded_encode=switches.pop("padded_encode"),
+                                   pose_tail=switches.pop("pose_tail"), resize_kernel=switches.pop("resize_kernel"))
         images, latent = s2v_long_video.generate(type(self).__name__, model, model_low, split_step, positive, negative, vae, clip,
                                                  segment_planner.speech_latents(speech_audio, clock), shift, sampler_name,
                                                  scheduler, steps, denoise, cfg, cfg_low, seed, seed_mode, sigmas_override,
@@ -155,11 +154,11 @@ class BCVBerniniConfig:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "source_video": ("IMAGE", {"tooltip": "The video to redub (Bernini's source video, its in-context stream 1): resized to the sampler's width x height and cut to its plan's frames, extended past its end as the sampler's tail_padding says."}),
+                "source_video": ("IMAGE", {"tooltip": "The video to redub (Bernini's source video, its in-context stream 1): resized to the sampler's width x height and cut to its plan's frames; shorter, its last frame is held up to them."}),
                 "ref_max_size": ("INT", {"default": 848, "min": 16, "max": 8192, "step": 16, "tooltip": "The long edge of reference_video and the reference images: resized with their aspect, snapped to 16 px (core Bernini Conditioning's ref_max_size)."}),
             },
             "optional": {
-                "reference_video": ("IMAGE", {"tooltip": "Moving content to insert into the source video (Bernini's ads2v), at its own aspect (long edge ref_max_size), cut to the plan's frames and extended as the sampler's tail_padding says."}),
+                "reference_video": ("IMAGE", {"tooltip": "Moving content to insert into the source video (Bernini's ads2v), at its own aspect (long edge ref_max_size), cut to the plan's frames; shorter, its last frame is held up to them."}),
                 **{name: ("IMAGE", {"tooltip": "A reference image (Bernini's rv2v): every frame of the batch is an in-context stream of its own, at its own aspect (long edge ref_max_size), after the videos, in slot order. Past 5 streams in all (videos and frames), their rope source ids are spread over the 1 to 5 Bernini was trained on, as the official code does. Core's Bernini Conditioning grows these slots; here they are fixed, up to its 8."})
                    for name in REFERENCE_IMAGES},
             },

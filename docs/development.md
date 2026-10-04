@@ -56,9 +56,12 @@ The S2V tests (`tests/models/test_wan_s2v.py`, `tests/pipelines/test_audio_video
 `test_segment_planner.py`, `test_s2v_long_video.py`, `tests/nodes/test_wan_audio_nodes.py`) build
 a tiny Wan S2V model with core's own classes (width 128, 2 blocks, random weights), load it
 through core's detection and loading, and compare its forward, the conditioning and the bucket
-math with core's, Bernini's context latents with core's BerniniConditioning, and the driving
-videos' tail padding with the official indices; the audio encoder and the VAE are stand-ins, the
-S2V module's download is mocked. No real model runs.
+math with core's, the official audio history with the official cal_audio_emb written out (and its
+read buckets traced), the continuation with the official speech2video.py loop (the rolling motion
+buffer, the decode behind the motion latents, also on core's own Wan VAE network at width 8),
+Bernini's context latents with core's BerniniConditioning, and the pose's black tail and Bernini's
+held videos with the official padding; the audio encoder and the VAE are stand-ins, the S2V
+module's download is mocked. No real model runs.
 `tests/models/test_stand_in.py` states Stand-In against the official code written out on core's Wan
 model at toy size (the reference's RoPE positions and rotations, the whole forward as one joint
 sequence under the restricted attention mask, the keys computed once per run), and its weights'
@@ -93,11 +96,12 @@ The CoInteract tests (`tests/models/test_cointeract_model.py`, `tests/pipelines/
 `tests/nodes/test_cointeract_nodes.py`) apply a synthetic checkpoint in the official layout to the
 tiny S2V model through core's own LoRA loader and patches, compare the MoE's forward with the
 official formula written out (on the target tokens only, off at and above timestep 900, alike for
-every row of a batch), and state the chunk geometry (the 25 Hz windows 4L apart, the +3 phase, the
-pose's doubled first frame, the decode behind the person or motion latents) by hand; the checkpoint
-variants' files are fetched with the download mocked, and CoInteract Long Video Sampler, with and
-without CoInteract Config, makes the same core calls with the same tensors as the chain of the nodes
-it replaced (Apply, Product Pad Image, the sampler). No model runs.
+every row of a batch), and state the chunk geometry (the 25 Hz windows back to back, 4L + 1 apart,
+the 0 phase of the official audio history, the pose's doubled first frame and black tail, the decode
+behind the person or motion latents, the last chunk as last_chunk says) by hand; the checkpoint
+variants' files are fetched with the download mocked (the pose one when a pose video is connected),
+and CoInteract Long Video Sampler, with and without CoInteract Config, makes the same core calls with
+the same tensors as its pipeline's steps called by hand. No model runs.
 
 ## Pod A/B experiment switches
 
@@ -119,7 +123,7 @@ set off its default is logged as a warning, "A/B switch <name>=<value> (pod expe
 |---|---|---|
 | `solver_carry` (true) | Wan T2V Sampler, Wan I2V Long Video Sampler, Wan S2V Long Video Sampler | false: `wan_unipc` and `wan_dpmpp` restart at the expert split, as core's samplers do |
 | `film_direct_t` (false) | Frame Interpolate, Frame Resample | true: FILM at core's direct fractional t on unpadded frames, instead of its official recursive midpoints |
-| `resize_kernel` ("official") | Wan I2V Long Video Sampler | "core_bilinear": the images resized as core's Wan nodes resize them (bilinear, no antialias), not with the conditioning's official kernel |
+| `resize_kernel` ("official") | Wan I2V Long Video Sampler, Wan S2V Long Video Sampler | "core_bilinear": the images resized as core's Wan nodes resize them (bilinear, no antialias), not with the conditioning's official kernel |
 | `svi_decode` ("per_chunk") | Wan I2V Long Video Sampler | "once": svi_pro's assembled latent decoded in one pass, not each chunk on its own (the official SVI stitching) |
 | `continue_anchor` ("reencoded") | Wan I2V Long Video Sampler | "sampled": svi_pro after continue_from anchored on the clip's sampled latent 0, not on its frame 0 decoded and encoded again |
 | `end_lock` ("in_sequence") | Wan I2V Long Video Sampler | "standalone": svi_pro's end image encoded alone as the end-locked chunk's last latent, its 4 rows known, that latent never decoded (SA-END) |

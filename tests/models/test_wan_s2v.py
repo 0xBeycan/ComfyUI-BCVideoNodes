@@ -4,7 +4,10 @@ module. The trunk with the module attached loads through core's own detection an
 as core loads the full file (with the trunk's key prefix and its quantisation metadata); the
 patched model's forward equals core's where the patches change nothing, gates the audio
 injector's residual per token, takes image_to_video on an I2V trunk, puts the FramePack 4x
-motion tokens at the official temporal positions, and with Bernini's context latents equals core's
+motion tokens at the official temporal positions, runs the official audio history (the official
+cal_audio_emb written out: latent i reads buckets 4i-5..4i+3 of its window, and a window
+front-padded with 3 copies of its first bucket gives core's own output), and with Bernini's context
+latents equals core's
 in-context forward applied to the S2V model (written out with one timestep per token), its
 timestep layout checked through core's own repeat_e, a block's own dit replace patch run inside
 the context tokens' one. Runs where ComfyUI is importable.
@@ -165,7 +168,7 @@ def forward(patcher, audio=True, motion=False, x=None, options=None, given=None,
 
 def test_without_a_gate_the_patched_model_is_core(files):
     core = core_load(files["full"])
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     assert s2v.is_patched(patched) and not s2v.is_patched(core)
     assert torch.equal(forward(patched), forward(core))
     assert torch.equal(forward(patched, motion=True), forward(core, motion=True))
@@ -173,7 +176,7 @@ def test_without_a_gate_the_patched_model_is_core(files):
 
 def test_a_gate_of_one_is_core_and_a_gate_of_zero_is_no_audio(files):
     core = core_load(files["full"])
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     ones = torch.ones(1, T, H // 2, W // 2)
     assert torch.equal(forward(patched, **{s2v.GATE: ones}), forward(core))
     assert torch.equal(forward(patched, **{s2v.GATE: ones * 0}), forward(core, audio=False))
@@ -280,7 +283,7 @@ def test_the_framepack_fix_is_on_unless_a_pod_arm_turns_it_off(files):
     """A model patched first gets the official positions (the loader's, or a core-loaded model in a
     sampler); the pod arms set temporal or core; None keeps an already-patched model's choice."""
     core = core_load(files["full"])
-    first = s2v.s2v_patched(core_load(files["full"]))
+    first = s2v.s2v_patched(core_load(files["full"]), audio_prefix=False)
     assert first.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
     temporal = s2v.s2v_patched(first, framepack_rope="temporal")
     off = s2v.s2v_patched(first, framepack_rope="core")
@@ -308,6 +311,99 @@ def test_the_framepack_fix_refuses_a_changed_core():
 
     with pytest.raises(RuntimeError, match="no longer encodes its motion tokens as the pack expects"):
         s2v._framepack_forward(None, Model())
+
+
+# --- the official audio history ---------------------------------------------------------------------
+
+def audio_window(buckets, seed=9):
+    torch.manual_seed(seed)
+    return torch.randn(1, 25, 1024, buckets)
+
+
+def official_cal_audio_emb(encoder, audio_input, motion_frames=(73, 19)):
+    """Wan2.2 model_s2v.py:683-694 (CoInteract wan_video_dit_s2v.py:1135-1141 the same), written out on
+    core's encoder: the window's first bucket repeated motion_frames[0] times before it, the encoder
+    run, the first motion_frames[1] latents of both outputs dropped."""
+    audio_input = torch.cat([audio_input[..., 0:1].repeat(1, 1, 1, motion_frames[0]), audio_input], dim=-1)
+    audio_emb_global, audio_emb = type(encoder).forward(encoder, audio_input)
+    return audio_emb_global[:, motion_frames[1]:], audio_emb[:, motion_frames[1]:]
+
+
+def prefixed(model, features):
+    """The patched audio encoder on `features`, as the model call in progress."""
+    s2v._call.current = (model, None)
+    try:
+        return s2v._prefixed_audio_encoder(features)
+    finally:
+        s2v._call.current = None
+
+
+@pytest.mark.parametrize("buckets", [80, 81])
+def test_the_audio_history_is_the_official_cal_audio_emb(files, buckets):
+    """80 buckets (an S2V chunk of 20 latents) and 81 (CoInteract's window): 20 latents either way."""
+    model = s2v.s2v_patched(ours(files)).model.diffusion_model
+    window = audio_window(buckets)
+    with torch.no_grad():
+        got = prefixed(model, window)
+        expected = official_cal_audio_emb(model.casual_audio_encoder, window)
+    assert [part.shape[1] for part in got] == [20, 20]
+    assert all(torch.equal(a, b) for a, b in zip(got, expected))
+    assert s2v.MOTION_FRAMES == 73 and s2v.MOTION_LATENTS == 19
+
+
+def read_buckets(encode, buckets):
+    """For each output latent of `encode` on a window of `buckets` buckets, the buckets its two outputs
+    depend on (non-zero gradient)."""
+    window = audio_window(buckets).requires_grad_(True)
+    out = encode(window)
+    reads = []
+    for latent in range(out[0].shape[1]):
+        grad, = torch.autograd.grad(sum(part[:, latent].sum() for part in out), window, retain_graph=True)
+        reads.append(grad.abs().sum(dim=(0, 1, 2)).nonzero().flatten().tolist())
+    return reads
+
+
+def test_audio_latent_i_reads_buckets_4i_minus_5_to_4i_plus_3(files):
+    """The official history: latent i ends at bucket 4i + 3 of its window and reads 4i - 5 .. 4i + 3, the
+    window's first bucket standing in for those before it. Core's encoder: latent i ends at 4i."""
+    model = s2v.s2v_patched(ours(files)).model.diffusion_model
+    encoder = model.casual_audio_encoder
+    official = read_buckets(lambda window: prefixed(model, window), 80)
+    core = read_buckets(lambda window: type(encoder).forward(encoder, window), 80)
+    assert len(official) == len(core) == 20
+    assert official == [list(range(max(0, 4 * i - 5), 4 * i + 4)) for i in range(20)]
+    assert core == [list(range(max(0, 4 * i - 8), 4 * i + 1)) for i in range(20)]
+
+
+def test_a_window_front_padded_with_its_first_bucket_three_times_is_core_s(files):
+    """The S2V first chunk: its window starts 3 buckets before bucket 0, bucket 0 in their place
+    (pipelines/audio_video.py): the patched model's output is core's on the unpadded window, exactly."""
+    core = core_load(files["full"])
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    audio = inputs()["audio_embed"]
+    padded = torch.cat([audio[..., :1].repeat(1, 1, 1, 3), audio], dim=-1)  # core cuts it to 4 x T
+    assert torch.equal(forward(patched, audio=False, audio_embed=padded), forward(core))
+    assert not torch.equal(forward(patched), forward(core))
+
+
+def test_the_audio_history_is_on_unless_a_pod_arm_turns_it_off(files):
+    """A model patched first gets the official audio history; the pod arm audio_prefix False takes it off;
+    None keeps an already-patched model's choice."""
+    core = core_load(files["full"])
+    on = s2v.s2v_patched(ours(files), framepack_rope="core")
+    off = s2v.s2v_patched(on, audio_prefix=False)
+    assert on.object_patches[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
+    assert s2v.AUDIO_ENCODER_FORWARD not in off.object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD not in s2v.s2v_patched(off).object_patches  # kept
+    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(off, audio_prefix=True).object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(on).object_patches
+    assert torch.equal(forward(off), forward(core))
+    assert torch.equal(forward(on, audio=False), forward(core, audio=False))  # no audio: nothing to prefix
+
+
+def test_the_audio_encoder_patch_needs_the_model_call():
+    with pytest.raises(RuntimeError, match="outside the model's forward"):
+        s2v._prefixed_audio_encoder(None)
 
 
 def test_only_an_s2v_model_is_patched(comfy_cpu, tmp_path):
@@ -459,7 +555,7 @@ def test_the_context_tokens_are_core_s_in_context_forward(files, case):
         conds = reference = {"reference_latent": torch.randn(1, 16, 2, H // 2, W // 2)}
     else:
         latents, motion = [image], False
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     core = core_load(files["full"]).model.diffusion_model
     got = forward(patched, motion=motion, context_latents=latents, **conds)
     expected = in_context_reference(core, latents, motion=motion, **reference)
@@ -468,7 +564,7 @@ def test_the_context_tokens_are_core_s_in_context_forward(files, case):
 
 
 def test_the_audio_gate_works_with_the_context_tokens(files):
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     core = core_load(files["full"]).model.diffusion_model
     latents = [source_video()]
     torch.manual_seed(7)
@@ -482,7 +578,7 @@ def test_the_audio_gate_works_with_the_context_tokens(files):
 
 def test_without_context_latents_the_patched_model_is_core(files):
     core = core_load(files["full"])
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
     assert patched.object_patches[s2v.HEAD_FORWARD] is s2v._context_head
     reference = {"reference_latent": torch.randn(1, 16, 1, H, W)}
@@ -518,7 +614,7 @@ def test_an_i2v_trunk_takes_no_reference_latent(comfy_cpu, tmp_path):
 def test_a_block_s_own_dit_patch_runs_inside_the_context_tokens(files):
     """A dit replace patch the call brings (core's skip layer guidance, another pack's) runs inside the
     context tokens' patch, on the joined sequence and its rope; the call's options keep their own."""
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     latents = [source_video()]
     seen = []
 
@@ -617,7 +713,7 @@ def test_core_s_misplaced_timesteps_are_fixed(files, latents, references, motion
     torch.manual_seed(9)
     reference = {"reference_latent": torch.randn(1, 16, references, 20, 20)}
     core = core_load(files["full"])
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     arm = s2v.s2v_patched(patched, timestep_layout="core")
     got = forward(patched, motion=motion, given=given, **reference)
     expected = in_context_reference(core.model.diffusion_model, [], motion=motion, given=given, **reference)
@@ -740,7 +836,7 @@ def test_more_than_five_streams_share_bernini_s_trained_ids(files, count):
     """Past 5 context streams the rope source ids are Bernini's: linspace(1, 5, n) (wan_diffusion.py,
     max_trained_src_id 5), recorded through the model's rope_encode after core's own 1..n; the output
     equals the in-context forward written out at those ids."""
-    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
     latents = images(count)
     model = patched.model.diffusion_model
     seen = []

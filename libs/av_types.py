@@ -71,11 +71,12 @@ class Speech(TypedDict):
 
 
 class AvChunk(TypedDict):
-    """One chunk of an audio-driven generation whose chunks are concatenated in latent space and
-    decoded in one pass: its index, its first latent in the concatenated latent and its latent
-    count, the first frame it decodes to and how many (4L - 3 for the first chunk, 4L for the
-    others), and the audio buckets it is conditioned on (core's frame_offset and batch_frames:
-    4 * start_latent, 4L). Displayed frame d is driven by bucket d."""
+    """One chunk of an audio-driven generation: its index, its first latent in the concatenated
+    latent and its latent count, the first frame it shows and how many (4L - 3 for the first chunk,
+    4L for the others: the frames a one-pass decode of the concatenated latent gives it, and the
+    frames the official loop keeps of it), and the audio buckets its latents end at (core's
+    frame_offset and batch_frames: 4 * start_latent, 4L; the official audio history reads the
+    window from 3 buckets before, libs/av_timing). Displayed frame d is driven by bucket d."""
     index: int
     start_latent: int
     latent_count: int

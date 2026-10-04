@@ -7,10 +7,14 @@ repository by file.
 Pure Python, standard library only: no torch, no ComfyUI. Counts and positions are exact (integer
 or Fraction arithmetic) wherever a rate can be fractional.
 
-The S2V frame <-> audio convention: core S2V chunks concatenated in latent space and decoded in
-one VAE pass (latent g >= 1 decodes to frames 4g-3..4g, latent 0 to frame 0) put audio bucket d
-under displayed frame d (core comfy/ldm/wan/model.py WanModel_S2V.forward_orig: latent q of a
-chunk reads buckets up to 4q of its window). Bucket i is the audio at i / audio_map_fps seconds.
+The S2V frame <-> audio convention: displayed frame d is driven by audio bucket d. Global latent g
+(the chunks' latents in a row) shows frames 4g-3..4g (latent 0 frame 0), as one VAE pass over the
+concatenated latents decodes them and as the official loop keeps them (each chunk decoded behind
+the latents it continues, its last 4L frames: pipelines/s2v_long_video.py), and its audio ends at
+bucket 4g, the last of its frames: under the official audio history audio latent q ends at bucket
+4q + 3 of its chunk's window, which starts 3 buckets before 4 x the chunk's first latent
+(pipelines/audio_video.py; core's encoder ends it at 4q of a window from there, comfy/ldm/wan/
+model.py WanModel_S2V.forward_orig). Bucket i is the audio at i / audio_map_fps seconds.
 """
 import math
 from fractions import Fraction
@@ -151,10 +155,11 @@ def known_rows(latents, start_frames=0, end_frames=0):
 # --- S2V chunks and audio buckets ------------------------------------------------------------------------
 
 def s2v_chunk_frames(latents, first):
-    """The frames an S2V chunk of `latents` latents adds to the concatenated decode: 4L - 3 for the
-    first chunk, 4L for every later one (each latent past the first is 4 frames), so K chunks of L
-    give 4KL - 3 frames (the official reference's 77 + 80 (K - 1) for L = 20). Core S2V Extend
-    starts each chunk's audio 4 * (the latents before it) buckets in (comfy_extras/nodes_wan.py:1014
+    """The frames an S2V chunk of `latents` latents adds to the clip: 4L - 3 for the first chunk, 4L
+    for every later one (each latent past the first is 4 frames), so K chunks of L give 4KL - 3
+    frames (the official reference's 77 + 80 (K - 1) for L = 20: its first chunk decoded behind the
+    reference, 3 frames dropped, every later one's last 80 kept). Core S2V Extend starts each
+    chunk's audio 4 * (the latents before it) buckets in (comfy_extras/nodes_wan.py:1014
     `frame_offset = video_latent.shape[-3] * 4`) and gives it 4L buckets (:897)."""
     if latents < 1:
         raise ValueError(f"latents must be at least 1, got {latents!r}.")
@@ -162,10 +167,13 @@ def s2v_chunk_frames(latents, first):
 
 
 def av_plan(clock, latent_counts):
-    """The AV plan (libs/av_types.AvPlan) of S2V chunks of `latent_counts` latents each, in order,
-    concatenated in latent space and decoded in one pass: per chunk its first latent, the frames it
-    adds (s2v_chunk_frames) from the frame after the previous chunks', and its audio buckets, 4 per
-    latent from 4 * its first latent (core Extend's frame_offset and batch_frames)."""
+    """The AV plan (libs/av_types.AvPlan) of S2V chunks of `latent_counts` latents each, in order:
+    per chunk its first latent, the frames it adds (s2v_chunk_frames) from the frame after the
+    previous chunks', and its audio buckets, 4 per latent from 4 * its first latent (core Extend's
+    frame_offset and batch_frames): the bucket its first latent's audio ends at is 4 * its first
+    latent. Under the official audio history the model reads the window from 3 buckets before
+    bucket_start (pipelines/audio_video.py pads the clip's buckets with 3 in front, so the window
+    is still read from bucket_start)."""
     if not latent_counts:
         raise ValueError("An AV plan needs at least one chunk.")
     chunks = []

@@ -2,8 +2,9 @@
 the S2V model package and its module download, the audio-video conditioning, the segment planner,
 the S2V chunk loop and their nodes. Also the tiny synthetic Wan S2V model the model tests build through core's own
 classes: core's WanModel_S2V at width 128 with 2 blocks and random weights, written as the files
-the loader reads (a trunk, the S2V module, a full S2V file), and a CPU-only loading context.
-Standard library only at module level, but pytest."""
+the loader reads (a trunk, the S2V module, a full S2V file), and a CPU-only loading context; the
+stand-in audio encoder and VAEs (TimeEncoder, FrameVAE) and core's own Wan VAE network at width 8
+(TinyWanVAE). Standard library only at module level, but pytest."""
 import os
 
 import pytest
@@ -16,17 +17,19 @@ s2v = Names("s2v", {
     **refs("models.wan_s2v.patches", "GATE", "WRAPPER_KEY", "INJECTOR_FORWARD", "FRAMEPACK_FORWARD", "CONTEXT_FORWARD",
            "HEAD_FORWARD", "IMAGE_TO_VIDEO", "OFFICIAL", "TEMPORAL", "CORE", "FRAMEPACK_ROPES", "TIMESTEP_LAYOUTS",
            "token_gate", "is_patched", "s2v_patched", "_gated_injector", "_framepack_forward", "_framepack_temporal_forward",
-           "_context_forward_orig", "_core_layout_forward_orig", "_context_head", "_call"),
+           "_context_forward_orig", "_core_layout_forward_orig", "_context_head", "_call", "AUDIO_ENCODER_FORWARD",
+           "MOTION_FRAMES", "MOTION_LATENTS", "_prefixed_audio_encoder"),
     **refs("models.wan_s2v.in_context", "MAX_TRAINED_SOURCE_ID", "timestep_entries", "still_tokens", "core_misplaces",
            "ContextTokens"),
     **refs("models.wan_s2v.guidance", "V2V", "V2V_APG", "GUIDANCES", "APG_ETA", "APG_NORM_THRESHOLD", "apg", "guided"),
-    **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "MOTION_FRAMES", "MOTION_LATENTS",
-           "START_FROM_REF_FRAMES", "S2VConditioningConfig", "map_fps", "s2v_input", "audio_buckets", "token_grid",
-           "_per_latent", "speaker_weights", "speaker_gate", "reference_motion", "prepare",
-           "with_model_cond", "CONTEXT_LATENTS", "BERNINI_VIDEOS", "bernini_context", "context_window", "chunk_conditioning"),
+    **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "MOTION_GREY", "AUDIO_PREFIX_SHIFT",
+           "START_FROM_REF_FRAMES", "BLACK", "POSE_TAILS", "S2VConditioningConfig", "map_fps", "s2v_input", "audio_buckets",
+           "token_grid", "_per_latent", "speaker_weights", "speaker_gate", "motion_frames", "decode_chunk",
+           "checked_pose_tail", "pose_window", "prepare", "with_model_cond", "CONTEXT_LATENTS", "BERNINI_VIDEOS",
+           "bernini_context", "context_window", "chunk_conditioning"),
     **refs("pipelines.segment_planner", "MIN_LAST_LATENTS", "plan_segments", "speech_latents", "last_chunk_latents",
            "seam_frames", "in_speech"),
-    **refs("pipelines.s2v_long_video", "AB_DEFAULTS", "generate"),
+    **refs("pipelines.s2v_long_video", "AB_DEFAULTS", "generate", "LATENT", "CONTINUATIONS"),
     **refs("pipelines.audio_video", "speech_audio", "speaker_masks"),
     **refs("models.common.download", "model_path", "repo_url"),
     **seams("models.common.download", "download"),
@@ -98,10 +101,11 @@ class TimeEncoder:
     """A stand-in for core's audio encoder (encode_audio(waveform, sample_rate)) with wav2vec2's frame
     count, whose features are a ramp that core's 50 Hz -> `feature_rate` (30: core's grid; 25:
     CoInteract's) linear interpolation turns into each feature's own index: a bucket's value is the
-    feature index it picked. `layers` x `dim` wide; it records the waveforms it was handed."""
+    feature index it picked (plus, with `length_tag`, the samples of the input it came from / 1e6,
+    which tells two encodes apart). `layers` x `dim` wide; it records the waveforms it was handed."""
 
-    def __init__(self, layers=2, dim=3, feature_rate=30):
-        self.layers, self.dim, self.feature_rate = layers, dim, feature_rate
+    def __init__(self, layers=2, dim=3, feature_rate=30, length_tag=False):
+        self.layers, self.dim, self.feature_rate, self.length_tag = layers, dim, feature_rate, length_tag
         self.waveforms = []
 
     def encode_audio(self, waveform, sample_rate):
@@ -112,6 +116,8 @@ class TimeEncoder:
         frames = wav2vec_frames(waveform.shape[-1])
         grid = int(frames / 50.0 * self.feature_rate)
         ramp = torch.arange(frames, dtype=torch.float64) * (grid - 1) / (frames - 1)
+        if self.length_tag:
+            ramp += waveform.shape[-1] / 1e6
         layer = ramp.float()[None, :, None].expand(1, frames, self.dim)
         return {"encoded_audio_all_layers": tuple(layer + 1000 * k for k in range(self.layers))}
 
@@ -140,3 +146,43 @@ class FrameVAE:
         latents = (frames - 1) // 4 + 1
         values = torch.stack([images[min(4 * q, frames - 1)].float().mean() for q in range(latents)])
         return values[None, None, :, None, None].expand(1, 16, latents, height // 8, width // 8).clone()
+
+
+class TinyWanVAE:
+    """Core's own Wan VAE network (comfy/ldm/wan/vae.py WanVAE: causal in time, the first frame alone, then
+    4 frames per latent, 8x spatially) at width 8, 16 latent channels, random weights, as a VAE:
+    encode(images [frames, H, W, 3] in 0..1) -> [1, 16, latents, H / 8, W / 8], decode(latent) ->
+    [frames, H, W, 3]. It records what it encoded and decoded."""
+
+    latent_channels = 16
+
+    def __init__(self, seed=0):
+        import comfy.ldm.wan.vae
+        import torch
+
+        torch.manual_seed(seed)
+        self.net = comfy.ldm.wan.vae.WanVAE(dim=8, z_dim=16, num_res_blocks=1, temperal_downsample=[False, True, True])
+        with torch.no_grad():
+            for parameter in self.net.parameters():
+                parameter.copy_(torch.randn_like(parameter) * 0.3)
+        self.encoded, self.decoded = [], []
+
+    def spacial_compression_encode(self):
+        return 8
+
+    def spacial_compression_decode(self):
+        return 8
+
+    def encode(self, images):
+        import torch
+
+        self.encoded.append(images)
+        with torch.no_grad():
+            return self.net.encode(images.movedim(-1, 0).unsqueeze(0) * 2 - 1)
+
+    def decode(self, latent):
+        import torch
+
+        self.decoded.append(latent)
+        with torch.no_grad():
+            return (self.net.decode(latent)[0].movedim(0, -1) + 1) / 2

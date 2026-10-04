@@ -69,7 +69,7 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
 - LTX Foley downloads nothing: it takes the LTX-2.x model (with the Foley LoRA applied by a LoRA
   loader), text encoder, video VAE and audio VAE that ComfyUI's own loaders load.
 - CoInteract (CoInteract Long Video Sampler): `georgexin/cointeract`'s `checkpoint.safetensors`
-  (`checkpoint` standard) or `checkpoint_pose.safetensors` (pose), 2.8 GB each, downloaded into
+  (standard) or `checkpoint_pose.safetensors` (with a pose video), 2.8 GB each, downloaded into
   `ComfyUI/models/cointeract/` on first use (no core loader reads them), put on Wan 2.2 S2V 14B as
   Wan S2V Model Loader loads it; its audio encoder,
   `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted once to fp16 safetensors into
