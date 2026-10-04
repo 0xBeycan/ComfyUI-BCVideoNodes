@@ -106,7 +106,8 @@ class BCVWanS2VLongVideoSampler:
 
     RETURN_TYPES = ("IMAGE", "LATENT", AV_PLAN_TYPE)
     RETURN_NAMES = ("images", "latent", "plan")
-    # not decoded when nothing links it (nodes/unused_outputs.py): the latent is sampled either way
+    # dropped when nothing links it (nodes/unused_outputs.py): every chunk but the last is still decoded (the next
+    # chunk continues from its frames), the last one is not; the latent is sampled either way
     HEAVY_OUTPUTS = ("images",)
     FUNCTION = "generate"
     CATEGORY = WAN_AUDIO
