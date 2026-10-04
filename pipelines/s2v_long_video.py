@@ -9,7 +9,13 @@ the latent concatenated so far, as core's Extend takes them), sampled by the sha
 (pipelines/sampling.py: one dense S2V model, or a high and a low expert of an MoE trunk with the
 S2V module, as a KSamplerAdvanced pair splits them), its latents written into the clip's latent,
 allocated once. The models get the pack's S2V patches (models/wan_s2v/patches.py) when they
-lack them, so a model core's Load Diffusion Model loaded takes the audio gate too.
+lack them, so a model core's Load Diffusion Model loaded takes the audio gate too, and the patches'
+FramePack positions and timestep layout as the A/B switches say (official by default).
+
+AB_DEFAULTS: the S2V sampler's pod harness switches (nodes/ab.py), each at its default, the
+official behaviour: the audio `mapping` (audio_video.prepare), the models' `framepack_rope` and
+`timestep_layout`, and with Bernini Config `bernini_guidance` (models/wan_s2v/guidance.py: v2v,
+core's CFG; v2v_apg, Bernini's APG at `apg_eta` and `apg_norm_threshold`).
 
 comfy.* is imported inside the functions that use it.
 """
@@ -17,9 +23,13 @@ import gc
 import logging
 
 from ..models.common.core_nodes import call_node
-from ..models.wan_s2v.patches import s2v_patched
-from .audio_video import chunk_conditioning
+from ..models.wan_s2v.guidance import APG_ETA, APG_NORM_THRESHOLD, V2V, guided
+from ..models.wan_s2v.patches import OFFICIAL, s2v_patched
+from .audio_video import EXACT, chunk_conditioning
 from .sampling import chunk_seed, sample_experts, sampling_stack
+
+AB_DEFAULTS = {"mapping": EXACT, "framepack_rope": OFFICIAL, "timestep_layout": OFFICIAL, "bernini_guidance": V2V,
+               "apg_eta": APG_ETA, "apg_norm_threshold": APG_NORM_THRESHOLD}
 
 
 def _trunk_channels(model):
@@ -27,11 +37,13 @@ def _trunk_channels(model):
 
 
 def generate(node_name, high, low, split, positive, negative, vae, clip, speech_latents, shift, sampler_name, scheduler, steps,
-             denoise, cfg, seed, seed_mode, sigmas_override=None, decode=True):
+             denoise, cfg, seed, seed_mode, sigmas_override=None, decode=True, *, framepack_rope=OFFICIAL,
+             timestep_layout=OFFICIAL, bernini_guidance=V2V, apg_eta=APG_ETA, apg_norm_threshold=APG_NORM_THRESHOLD):
     """(images, latent) of the prepared clip `clip` (audio_video.prepare): the clip's latent cut to
     the `speech_latents` that cover the speech (segment_planner.speech_latents), {"samples": [1, 16,
     speech_latents, H / 8, W / 8]}, and its frames decoded in one pass, or, when `decode` is False
-    (nothing reads them), no frames: [0, H, W, 3] of the VAE's output dtype."""
+    (nothing reads them), no frames: [0, H, W, 3] of the VAE's output dtype. The keywords after
+    `decode` are A/B switches (AB_DEFAULTS)."""
     import torch
 
     import comfy.model_management
@@ -39,11 +51,13 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
 
     log_prefix = f"[{node_name}]"
     plan = clip["plan"]
-    models = [s2v_patched(model) for model in (high, low) if model is not None]
+    models = [s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout)
+              for model in (high, low) if model is not None]
     if clip["start_image"] is not None and any(_trunk_channels(model) == 16 for model in models):
         raise ValueError("start_image is an I2V concat, and the model is a 16-channel trunk (T2V, Bernini-R or S2V), which has "
                          "none: disconnect start_image, or load an I2V trunk with the S2V module.")
-    shifted = [call_node("ModelSamplingSD3", model=model, shift=shift)[0] for model in models]
+    shifted = [guided(call_node("ModelSamplingSD3", model=model, shift=shift)[0], bernini_guidance, apg_eta, apg_norm_threshold)
+               for model in models]
     high, low = shifted[0], (shifted[1] if len(shifted) > 1 else None)
     sigmas, sampler = sampling_stack(high, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
 

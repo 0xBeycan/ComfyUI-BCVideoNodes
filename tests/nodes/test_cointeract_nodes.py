@@ -67,6 +67,13 @@ def test_the_sampler_node_surface():
         ci.BCVCoInteractLongVideoSampler().generate(None, "standard", cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0,
                                                     "euler", "simple", 40, 1.0, 7.0, 0, "increment", positive_3=cond(),
                                                     audio=speech())
+    # the pod harness's switches (hidden PROMPT / UNIQUE_ID): read from the node's own entry, its switches only
+    assert spec("BCVCoInteractLongVideoSampler")["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
+    prompt = {"4": {"class_type": "BCVCoInteractLongVideoSampler", "inputs": {"bcv_ab": {"mapping": "exact"}}}}
+    with pytest.raises(ValueError, match="Unknown A/B switch 'mapping'.*framepack_rope.*timestep_layout"):
+        ci.BCVCoInteractLongVideoSampler().generate(None, "standard", cond(), cond(), None, None, clock(), None, SIZE, SIZE, 7.0,
+                                                    "euler", "simple", 40, 1.0, 7.0, 0, "increment", audio=speech(),
+                                                    prompt_graph=prompt, unique_id="4")
 
 
 # --- the sampler against the chain it replaces ------------------------------------------------------------

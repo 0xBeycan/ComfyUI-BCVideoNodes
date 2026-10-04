@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, pad_to, resample, s2v_copy
 from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, latent_frames, pose_slice
-from ..libs.config_widgets import choice, number, widget
+from ..libs.config_widgets import number, widget
 from ..libs.video import TAIL_PADDING, requantized
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import GATE
@@ -47,7 +47,10 @@ from .wan_conditioning import _fitted, image_to_video
 EXACT = "exact"
 COMPRESSED = "compressed"
 # how the audio is mapped to the generated frames: at the clock's audio_map_fps, the audio as it
-# is; or at gen_fps, the S2V copy time-compressed by gen_fps x multiplier / out_fps (the A/B arm)
+# is (the default: bucket i is the audio at i / audio_map_fps, a whole index on core's 30 Hz feature
+# grid at 15 fps); or at gen_fps, the S2V copy time-compressed by gen_fps x multiplier / out_fps,
+# resampled (pitch up), so the frames still land on the speech's time (a pod harness arm, the A/B
+# switch `mapping`; needs a retime interpolate clock; the saved audio is never touched)
 MAPPINGS = (EXACT, COMPRESSED)
 # wav2vec2's frame rate (20 ms frames), the rate core interpolates from to FEATURE_RATE
 # (comfy_extras/nodes_wan.py:896 linear_interpolation(feat, input_fps=50, ...))
@@ -66,8 +69,7 @@ BERNINI_VIDEOS = ("source_video", "reference_video")
 @dataclass
 class S2VConditioningConfig:
     """The S2V conditioning widgets of the S2V sampler."""
-    mapping: str = choice(EXACT, MAPPINGS, "How the audio is mapped to the generated frames. exact: at the clock's audio_map_fps (15 for 16 -> x2 -> 30), the speech as it is: bucket i is the audio at i / 15 s, a whole index on core's 30 Hz feature grid. compressed: at gen_fps (16), the S2V input copy played gen_fps x multiplier / out_fps faster (16/15, resampled: pitch up), so the frames still land on the speech's time; the A/B arm of the 16 fps mapping. Needs a retime interpolate clock. The saved audio is never touched.")
-    audio_offset_frames: int = number(0, -32, 32, 1, "Frame d is driven by the audio of frame d + this (at the mapping's rate): above 0 the mouth moves earlier, below 0 later. Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio. 0 is core's alignment (the chunks decoded in one pass: frame d is bucket d); the official reference plays 3 frames early (+3). Set it from a SyncNet measurement.")
+    audio_offset_frames: int = number(0, -32, 32, 1, "Frame d is driven by the audio of frame d + this (at the clock's audio_map_fps): above 0 the mouth moves earlier, below 0 later. Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio. 0 is core's alignment (the chunks decoded in one pass: frame d is bucket d); the official reference plays 3 frames early (+3). Set it from a SyncNet measurement.")
     inject_scale: float = number(1.0, 0.0, 10.0, 0.01, "Scales the audio injection (every audio injector's residual) on the positive and the negative alike. 1.0: core.")
     crossfade_frames: int = number(4, 0, 64, 1, "With two speaker masks: frames over which a speaker's mask fades in and out at a change of speaker. 0: hard switches.")
     start_from_ref: bool = widget(False, "The first chunk continues from ref_image, as the official --start_from_ref: the image fills the last 6 of the 73 motion frames (the rest grey). Off: the first chunk has no motion frames (the official default), and ref_image is the identity reference only.")
@@ -275,19 +277,20 @@ def _extension_note(name, video, frames, tail_padding):
 
 
 def prepare(plan, config, audio_encoder, audio, lines, vae, width, height, ref_image=None, start_image=None,
-            control_video=None, masks=(), *, tail_padding):
+            control_video=None, masks=(), *, tail_padding, mapping=EXACT):
     """What every chunk of the clip reads, made once: {plan, width, height, buckets (the audio
     embedding of the whole plan, on the plan's clock), reference (the reference latent or None),
     motion (the first chunk's motion latent or None), start_image, control_video, pad (the
     tail_padding function a pose window is read through), gate (the audio gate of every latent or
     None)}. `config` is an S2VConditioningConfig, `audio` the speech's AUDIO, `lines` its timed
-    lines or None, `masks` the speaker masks given, `tail_padding` a libs/video.TAIL_PADDING value."""
+    lines or None, `masks` the speaker masks given, `tail_padding` a libs/video.TAIL_PADDING value,
+    `mapping` one of MAPPINGS (the A/B switch)."""
     if config.start_from_ref and ref_image is None:
         raise ValueError("start_from_ref continues the first chunk from ref_image: connect ref_image, or turn start_from_ref off.")
     _extension_note("pose video", control_video, plan["total_frames"], tail_padding)
     clock = plan["clock"]
     clip = {"plan": plan, "width": width, "height": height,
-            "buckets": audio_buckets(audio_encoder, audio, clock, config.mapping, config.audio_offset_frames, plan["total_buckets"]),
+            "buckets": audio_buckets(audio_encoder, audio, clock, mapping, config.audio_offset_frames, plan["total_buckets"]),
             "reference": None if ref_image is None else vae.encode(_fitted(ref_image[:1, :, :, :3], width, height)),
             "motion": reference_motion(vae, ref_image, width, height) if config.start_from_ref else None,
             "start_image": start_image,

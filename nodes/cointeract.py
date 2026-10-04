@@ -4,7 +4,9 @@ on the S2V model, the product image padded, every chunk of the speech conditione
 code is models/cointeract/, the flow pipelines/cointeract.py."""
 
 from ..libs.av_types import CLOCK_TYPE, COINTERACT_CONFIG_TYPE, SPEECH_TYPE
+from .ab import ab_switches
 from .common import WAN_AUDIO, _ConfigNode
+from .unused_outputs import LINK_INPUTS
 from .wan_audio import _SIZE
 
 
@@ -61,6 +63,7 @@ class BCVCoInteractLongVideoSampler:
                 "config": (COINTERACT_CONFIG_TYPE, {"tooltip": "CoInteract Config's settings; without it the official defaults (the values CoInteract Config shows)."}),
                 "sigmas_override": ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the model."}),
             },
+            "hidden": dict(LINK_INPUTS),
         }
 
     RETURN_TYPES = ("IMAGE",)
@@ -78,8 +81,11 @@ class BCVCoInteractLongVideoSampler:
 
     def generate(self, model, checkpoint, positive, negative, vae, audio_encoder, clock, person_image, width, height, shift,
                  sampler_name, scheduler, steps, denoise, cfg, seed, seed_mode, positive_2=None, positive_3=None,
-                 product_image=None, speech=None, audio=None, pose_video=None, config=None, sigmas_override=None):
+                 product_image=None, speech=None, audio=None, pose_video=None, config=None, sigmas_override=None,
+                 prompt_graph=None, unique_id=None):
         from ..pipelines import audio_video, cointeract
+
+        switches = ab_switches(prompt_graph, unique_id, cointeract.AB_DEFAULTS)
 
         if positive_3 is not None and positive_2 is None:
             raise ValueError("positive_3 is connected without positive_2: connect chunk 1's prompt first.")
@@ -92,4 +98,4 @@ class BCVCoInteractLongVideoSampler:
         clip = cointeract.prepare(clock, config, audio_encoder, speech_audio, vae, width, height, person_image, chunks,
                                   product_image, pose_video)
         return (cointeract.generate(type(self).__name__, model, positives, negative, vae, clip, frames, shift, sampler_name,
-                                    scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override),)
+                                    scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override, **switches),)

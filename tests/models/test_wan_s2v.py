@@ -15,6 +15,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from cointeract_fakes import checkpoint, ci  # noqa: E402
 from s2v_fakes import comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
 
 T, H, W = 3, 8, 8  # the latent the forward tests sample: latents, height, width (FramePack's 4x needs 8)
@@ -135,17 +136,17 @@ def test_the_weight_dtype_options_are_core_s_unet_loader_s():
 
 # --- the patches -----------------------------------------------------------------------------------
 
-def inputs(seed=1):
+def inputs(seed=1, latents=T, height=H, width=W):
     torch.manual_seed(seed)
-    return {"x": torch.randn(1, 16, T, H, W), "t": torch.tensor([500.0]), "context": torch.randn(1, 8, 4096),
-            "audio_embed": torch.randn(1, 25, 1024, 4 * T), "reference_motion": torch.randn(1, 16, 19, H, W)}
+    return {"x": torch.randn(1, 16, latents, height, width), "t": torch.tensor([500.0]), "context": torch.randn(1, 8, 4096),
+            "audio_embed": torch.randn(1, 25, 1024, 4 * latents), "reference_motion": torch.randn(1, 16, 19, height, width)}
 
 
-def forward(patcher, audio=True, motion=False, x=None, options=None, **conds):
+def forward(patcher, audio=True, motion=False, x=None, options=None, given=None, **conds):
     """The diffusion model's forward, as core's sampling calls it: the patcher's object patches
     applied and its wrappers in transformer_options, with `options`; `x` the latent (default:
-    inputs()'s)."""
-    given = inputs()
+    `given`'s, inputs() when None)."""
+    given = inputs() if given is None else given
     if x is not None:
         given["x"] = x
     kwargs = dict(conds)
@@ -164,7 +165,7 @@ def forward(patcher, audio=True, motion=False, x=None, options=None, **conds):
 
 def test_without_a_gate_the_patched_model_is_core(files):
     core = core_load(files["full"])
-    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
     assert s2v.is_patched(patched) and not s2v.is_patched(core)
     assert torch.equal(forward(patched), forward(core))
     assert torch.equal(forward(patched, motion=True), forward(core, motion=True))
@@ -172,7 +173,7 @@ def test_without_a_gate_the_patched_model_is_core(files):
 
 def test_a_gate_of_one_is_core_and_a_gate_of_zero_is_no_audio(files):
     core = core_load(files["full"])
-    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
     ones = torch.ones(1, T, H // 2, W // 2)
     assert torch.equal(forward(patched, **{s2v.GATE: ones}), forward(core))
     assert torch.equal(forward(patched, **{s2v.GATE: ones * 0}), forward(core, audio=False))
@@ -267,23 +268,31 @@ def test_the_framepack_fix_puts_the_4x_tokens_at_the_official_positions(files):
     f_o, t_f, seq_f = -19, 16, 16 // 4
     official = sorted((-np.linspace(-f_o, (-t_f - f_o) + 1, seq_f).astype(int)).tolist())
     assert official == [-19, -14, -9, -4]
-    plain = rope_positions(s2v.s2v_patched(ours(files), framepack_rope_fix=False))
-    fixed = rope_positions(s2v.s2v_patched(ours(files), framepack_rope_fix=True))
+    plain = rope_positions(s2v.s2v_patched(ours(files), framepack_rope="core"))
+    fixed = rope_positions(s2v.s2v_patched(ours(files), framepack_rope="official"))
     # the calls: the main tokens, then the motion tokens' 1x, 2x and 4x
     assert plain[1:] == [[-1.0], [-3.0], [-19.0, -18.0, -17.0, -16.0]]
     assert fixed[1:] == [[-1.0], [-3.0], [float(p) for p in official]]
     assert plain[0] == fixed[0] == [0.0, 1.0, 2.0]
 
 
-def test_the_framepack_fix_is_a_toggle(files):
+def test_the_framepack_fix_is_on_unless_a_pod_arm_turns_it_off(files):
+    """A model patched first gets the official positions (the loader's, or a core-loaded model in a
+    sampler); the pod arms set temporal or core; None keeps an already-patched model's choice."""
     core = core_load(files["full"])
-    on = s2v.s2v_patched(ours(files), framepack_rope_fix=True)
-    off = s2v.s2v_patched(on, framepack_rope_fix=False)
-    kept = s2v.s2v_patched(on)
-    assert s2v.FRAMEPACK_FORWARD in kept.object_patches and s2v.FRAMEPACK_FORWARD not in off.object_patches
+    first = s2v.s2v_patched(core_load(files["full"]))
+    assert first.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+    temporal = s2v.s2v_patched(first, framepack_rope="temporal")
+    off = s2v.s2v_patched(first, framepack_rope="core")
+    assert temporal.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+    assert s2v.FRAMEPACK_FORWARD not in off.object_patches
+    assert s2v.s2v_patched(off).object_patches.get(s2v.FRAMEPACK_FORWARD) is None  # kept
+    assert s2v.s2v_patched(temporal).object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
     assert torch.equal(forward(off, motion=True), forward(core, motion=True))
-    assert not torch.equal(forward(on, motion=True), forward(core, motion=True))
-    assert torch.equal(forward(on), forward(core))  # no motion tokens: nothing to place
+    assert not torch.equal(forward(first, motion=True), forward(core, motion=True))
+    assert torch.equal(forward(first), forward(core))  # no motion tokens (chunk 0): nothing to place
+    with pytest.raises(ValueError, match="framepack_rope must be one of official, temporal, core"):
+        s2v.s2v_patched(first, framepack_rope="on")
 
 
 def test_the_framepack_fix_refuses_a_changed_core():
@@ -297,7 +306,7 @@ def test_the_framepack_fix_refuses_a_changed_core():
         def rope_encode(self, t, h, w, t_start=0, steps_t=None, **kwargs):
             return t
 
-    with pytest.raises(RuntimeError, match="turn framepack_rope_fix off"):
+    with pytest.raises(RuntimeError, match="no longer encodes its motion tokens as the pack expects"):
         s2v._framepack_forward(None, Model())
 
 
@@ -366,23 +375,26 @@ def source_video(seed=4, frames=T, height=H, width=W):
 
 
 def in_context_reference(model, context_latents, audio=True, motion=False, reference_latent=None, control_video=None,
-                         gate=None):
+                         gate=None, given=None, source_ids=None):
     """Core's in-context forward (comfy/ldm/wan/model.py WanModel._forward and forward_orig: each
     context latent padded to whole patches, embedded by the patch embedding, its tokens right after
-    the video's, its rope block with source_id i + 1, the call's timestep) applied to core's S2V
-    forward (WanModel_S2V.forward_orig), written out with one timestep per token: the video and
-    context tokens t, the reference and motion tokens 0; the audio injector on the video tokens,
-    its residual times `gate` per token; the video tokens unpatchified."""
+    the video's, its rope block with source_id i + 1 (or `source_ids`), the call's timestep) applied
+    to core's S2V forward (WanModel_S2V.forward_orig), written out with one timestep per token, as the
+    official S2V model splits them (Wan2.2 model_s2v.py): the video and context tokens t, the
+    reference and motion tokens 0; the audio injector on the video tokens, its residual times `gate`
+    per token; the video tokens unpatchified. `given`: the call's inputs (default inputs())."""
     import comfy.ldm.common_dit
     from comfy.ldm.wan.model import sinusoidal_embedding_1d
 
-    given = inputs()
+    given = inputs() if given is None else given
+    source_ids = [i + 1 for i in range(len(context_latents))] if source_ids is None else source_ids
     x, t = given["x"], given["t"]
     frames, height, width = x.shape[-3:]
     x = comfy.ldm.common_dit.pad_to_patch_size(x, model.patch_size)
     latents = [comfy.ldm.common_dit.pad_to_patch_size(latent, model.patch_size) for latent in context_latents]
     rope = [model.rope_encode(frames, height, width, device=x.device, dtype=x.dtype)]
-    rope += [model.rope_encode(*latent.shape[-3:], device=x.device, dtype=x.dtype, source_id=i + 1) for i, latent in enumerate(latents)]
+    rope += [model.rope_encode(*latent.shape[-3:], device=x.device, dtype=x.dtype, source_id=source_id)
+             for latent, source_id in zip(latents, source_ids)]
     with torch.no_grad():
         if audio:
             audio_global, audio_emb = model.casual_audio_encoder(given["audio_embed"][..., :x.shape[-3] * 4])
@@ -447,7 +459,7 @@ def test_the_context_tokens_are_core_s_in_context_forward(files, case):
         conds = reference = {"reference_latent": torch.randn(1, 16, 2, H // 2, W // 2)}
     else:
         latents, motion = [image], False
-    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
     core = core_load(files["full"]).model.diffusion_model
     got = forward(patched, motion=motion, context_latents=latents, **conds)
     expected = in_context_reference(core, latents, motion=motion, **reference)
@@ -456,7 +468,7 @@ def test_the_context_tokens_are_core_s_in_context_forward(files, case):
 
 
 def test_the_audio_gate_works_with_the_context_tokens(files):
-    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
     core = core_load(files["full"]).model.diffusion_model
     latents = [source_video()]
     torch.manual_seed(7)
@@ -470,7 +482,7 @@ def test_the_audio_gate_works_with_the_context_tokens(files):
 
 def test_without_context_latents_the_patched_model_is_core(files):
     core = core_load(files["full"])
-    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
     assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
     assert patched.object_patches[s2v.HEAD_FORWARD] is s2v._context_head
     reference = {"reference_latent": torch.randn(1, 16, 1, H, W)}
@@ -506,7 +518,7 @@ def test_an_i2v_trunk_takes_no_reference_latent(comfy_cpu, tmp_path):
 def test_a_block_s_own_dit_patch_runs_inside_the_context_tokens(files):
     """A dit replace patch the call brings (core's skip layer guidance, another pack's) runs inside the
     context tokens' patch, on the joined sequence and its rope; the call's options keep their own."""
-    patched = s2v.s2v_patched(ours(files), framepack_rope_fix=False)
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
     latents = [source_video()]
     seen = []
 
@@ -533,3 +545,288 @@ def test_the_forward_orig_and_head_patches_need_the_model_call():
         s2v._context_forward_orig(None, None, None, context_latents=[None])
     with pytest.raises(RuntimeError, match="outside the model's forward"):
         s2v._context_head(None, None)
+
+
+# --- the timestep layout without context latents ---------------------------------------------------
+
+def core_counts(model, height, width, references, motion):
+    """Core's own token counts (its patch embedding and FramePackMotioner on zeros): the video's per
+    latent (padded to whole patches) and the reference and motion tokens' (the reference unpadded)."""
+    import comfy.ldm.common_dit
+
+    with torch.no_grad():
+        frame = comfy.ldm.common_dit.pad_to_patch_size(torch.zeros(1, 16, 1, height, width), model.patch_size)
+        per_latent = model.patch_embedding(frame).flatten(2).shape[-1]
+        still = model.patch_embedding(torch.zeros(1, 16, references, height, width)).flatten(2).shape[-1] if references else 0
+        if motion:
+            still += type(model.frame_packer).forward(model.frame_packer, torch.zeros(1, 16, 19, height, width), model)[0].shape[1]
+    return per_latent, still
+
+
+def core_spans_misplace(latents, per_latent, still, references, motion):
+    """Brute force: core's own t layout (forward_orig: an entry per latent and per reference latent,
+    with motion each doubled and 3 zeros more) spread by core's repeat_e over the tokens: whether
+    some video token gets a zero entry or some reference / motion token the video's."""
+    video = latents * per_latent
+    entries = [1.0] * latents + [0.0] * references
+    if motion:
+        entries = [value for value in entries for _ in range(2)] + [0.0] * 3
+    got = repeat_e_values(entries, video + still)
+    return got[:video] != [1.0] * video or got[video:] != [0.0] * still
+
+
+def meta(*shape):
+    return torch.empty(*shape, device="meta")
+
+
+# the latents whose chunks with motion core's spans misplace (rd2 pass-2 timestep_layout_check: S2V 1
+# reference latent, CoInteract 2), per size (width, height); chunks without motion never
+MISPLACED = {(1280, 720): {1: range(1, 18), 2: range(1, 17)}, (720, 1280): {1: range(1, 18), 2: range(1, 17)},
+             (832, 480): {1: range(1, 11), 2: range(1, 10)}, (960, 544): {1: range(1, 13), 2: range(1, 12)},
+             (704, 1280): {1: range(0), 2: range(0)}}
+
+
+@pytest.mark.parametrize("size", list(MISPLACED))
+def test_the_gate_is_core_s_own_layout(files, size):
+    """core_misplaces (the integer gate) equals a brute-force count of core's layout for 1 to 21
+    latents, S2V's 1 and CoInteract's 2 reference latents, with and without motion; misplaced exactly
+    at the latents the R&D pass measured, and never without motion."""
+    model = core_load(files["full"]).model.diffusion_model
+    width, height = size
+    lh, lw = height // 8, width // 8
+    for references in (1, 2):
+        for motion in (True, False):
+            found = [latents for latents in range(1, 22)
+                     if s2v.core_misplaces(model, meta(1, 16, latents, lh, lw), meta(1, 16, references, lh, lw),
+                                           meta(1, 16, 19, lh, lw) if motion else None)]
+            per_latent, still = core_counts(model, lh, lw, references, motion)
+            assert still == s2v.still_tokens(model, meta(1, 16, references, lh, lw), meta(1, 16, 19, lh, lw) if motion else None)
+            brute = [latents for latents in range(1, 22) if core_spans_misplace(latents, per_latent, still, references, motion)]
+            assert found == brute, (size, references, motion)
+            assert found == (list(MISPLACED[size][references]) if motion else []), (size, references, motion)
+
+
+@pytest.mark.parametrize("latents", [1, 2])
+@pytest.mark.parametrize("references", [1, 2])
+@pytest.mark.parametrize("motion", [True, False])
+def test_core_s_misplaced_timesteps_are_fixed(files, latents, references, motion):
+    """A misaligned latent (20 x 20: FramePack gives 141 motion tokens, the official 150): the patched
+    model equals the forward written out with one timestep per token (the official split), core
+    differs where its spans misplace a video token; the pod arm timestep_layout core is core."""
+    given = inputs(latents=latents, height=20, width=20)
+    torch.manual_seed(9)
+    reference = {"reference_latent": torch.randn(1, 16, references, 20, 20)}
+    core = core_load(files["full"])
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    arm = s2v.s2v_patched(patched, timestep_layout="core")
+    got = forward(patched, motion=motion, given=given, **reference)
+    expected = in_context_reference(core.model.diffusion_model, [], motion=motion, given=given, **reference)
+    torch.testing.assert_close(got, expected, rtol=1e-4, atol=1e-5)
+    model = core.model.diffusion_model
+    misplaced = s2v.core_misplaces(model, given["x"], reference["reference_latent"], given["reference_motion"] if motion else None)
+    assert misplaced == (motion and (latents, references) != (2, 2))
+    core_out = forward(core, motion=motion, given=given, **reference)
+    assert torch.equal(forward(arm, motion=motion, given=given, **reference), core_out)
+    if misplaced:
+        assert not torch.allclose(core_out, expected, atol=1e-3)
+    else:  # core's own forward ran
+        assert torch.equal(got, core_out)
+
+
+def test_the_cointeract_moe_runs_on_the_fixed_layout(files, monkeypatch):
+    """CoInteract's checkpoint on the model (its MoE an object patch on every block's FFN), then the S2V
+    patches: at a misplacing size the per-token route runs the MoE in every block."""
+    state = tiny_s2v()
+    lora, moe = ci.split(checkpoint(state))
+    patched = s2v.s2v_patched(ci.cointeract_patched(ours(files), lora, moe), framepack_rope="core")
+    calls = []
+    for index in range(2):
+        inner = patched.object_patches[ci.FFN_FORWARD.format(index)]
+        patched.add_object_patch(ci.FFN_FORWARD.format(index), lambda x, inner=inner: calls.append(x.shape[1]) or inner(x))
+    given = inputs(latents=1, height=20, width=20)
+    reference = torch.randn(1, 16, 2, 20, 20)
+    model = patched.model.diffusion_model
+    assert s2v.core_misplaces(model, given["x"], reference, given["reference_motion"])
+    tokens = []
+    real = s2v.ContextTokens.__init__
+
+    def recording(self, *args, **kwargs):
+        tokens.append(len(args[3]))
+        real(self, *args, **kwargs)
+
+    monkeypatch.setattr(s2v.ContextTokens, "__init__", recording)
+    forward(patched, motion=True, given=given, reference_latent=reference)
+    assert tokens == [0]  # the route, without context latents
+    assert calls == [100 + 200 + 141] * 2  # every block's FFN on the whole sequence (video, references, motion)
+
+
+# --- the FramePack positions -----------------------------------------------------------------------
+
+def official_motion_rope(model, height, width, spatial=True):
+    """The motion tokens' rope as the official FramePackMotioner builds it (Wan2.2 motioner.py grids
+    and s2v_utils.rope_precompute, written out): per bucket (1x, 2x, 4x) the temporal positions
+    linspace(-f_o, -t_f - f_o + 1, seq_f).astype(int) conjugated (-1; -3; -19, -14, -9, -4) and the
+    spatial ones linspace(0, t_h - 1, seq_h).astype(int) with t_h = height // 2 (core's float
+    linspace without the truncation when not `spatial`); rope_params' complex frequencies, the head
+    dim split as the model's rope embedder splits it. [tokens, head_dim / 2] complex128."""
+    import numpy as np
+
+    d = model.dim // model.num_heads
+    sizes = [d - 4 * (d // 6), 2 * (d // 6), 2 * (d // 6)]
+    freqs = [torch.outer(torch.arange(1024, dtype=torch.float64), 1.0 / torch.pow(10000, torch.arange(0, n, 2).to(torch.float64) / n))
+             for n in sizes]
+    out = []
+    for f_o, t_f, seq_f, cut in ((-1, 1, 1, 2), (-3, 2, 1, 4), (-19, 16, 4, 8)):
+        f_sam = np.linspace(-f_o, (-t_f - f_o) + 1, seq_f).astype(int)
+        seq_h, seq_w = height // cut, width // cut
+        rows = np.linspace(0, height // 2 - 1, seq_h)
+        columns = np.linspace(0, width // 2 - 1, seq_w)
+        if spatial or cut == 2:
+            rows, columns = rows.astype(int), columns.astype(int)
+        for f in f_sam:
+            for row in rows:
+                for column in columns:
+                    angles = torch.cat([-float(f) * freqs[0][1], float(row) * freqs[1][1], float(column) * freqs[2][1]])
+                    out.append(torch.polar(torch.ones_like(angles), angles))
+    return torch.stack(out)
+
+
+def as_complex(rope):
+    """Core's rope [1, tokens, 1, head_dim / 2, 2, 2] ([[cos, -sin], [sin, cos]]) as cos + i sin."""
+    return torch.complex(rope[0, :, 0, :, 0, 0].double(), rope[0, :, 0, :, 1, 0].double())
+
+
+@pytest.mark.parametrize("size", [(832, 480), (704, 1280), (720, 1280)])
+def test_the_framepack_rope_is_the_official_one(files, size):
+    """The motion tokens' rope at the official grids, written out from rope_precompute: the official
+    positions (temporal and whole spatial ones), the pod arm temporal (core's fractional spatial
+    positions), and core's (neither), which differs from it where the spatial positions are fractional."""
+    model = core_load(files["full"]).model.diffusion_model
+    width, height = size
+    motion = torch.zeros(1, 16, 19, height // 8, width // 8)
+    with torch.no_grad():
+        _, official = s2v._framepack_forward(motion, model)
+        _, temporal = s2v._framepack_temporal_forward(motion, model)
+        _, core = type(model.frame_packer).forward(model.frame_packer, motion, model)
+    lh, lw = height // 8, width // 8
+    torch.testing.assert_close(as_complex(official), official_motion_rope(model, lh, lw), rtol=0, atol=1e-5)
+    torch.testing.assert_close(as_complex(temporal), official_motion_rope(model, lh, lw, spatial=False), rtol=0, atol=1e-5)
+    assert official.shape == temporal.shape == core.shape and not torch.allclose(core, temporal, atol=1e-3)
+    assert not torch.allclose(official, temporal, atol=1e-3)
+
+
+def test_a_core_loaded_model_gets_the_official_patches(files):
+    """A model core's Load Diffusion Model loaded (the S2V sampler, the CoInteract sampler) is patched
+    by the sampler: the FramePack fix and the timestep layout, official."""
+    patched = s2v.s2v_patched(core_load(files["full"]))
+    assert patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    arm = s2v.s2v_patched(patched, timestep_layout="core")
+    assert arm.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+    assert s2v.s2v_patched(arm).object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig  # kept
+    with pytest.raises(ValueError, match="timestep_layout must be one of official, core"):
+        s2v.s2v_patched(patched, timestep_layout="per_token")
+
+
+# --- Bernini's source ids --------------------------------------------------------------------------
+
+def images(count, seed=11):
+    torch.manual_seed(seed)
+    return [torch.randn(1, 16, 1, 4, 6) for _ in range(count)]
+
+
+@pytest.mark.parametrize("count", [6, 7, 8, 9, 10])
+def test_more_than_five_streams_share_bernini_s_trained_ids(files, count):
+    """Past 5 context streams the rope source ids are Bernini's: linspace(1, 5, n) (wan_diffusion.py,
+    max_trained_src_id 5), recorded through the model's rope_encode after core's own 1..n; the output
+    equals the in-context forward written out at those ids."""
+    patched = s2v.s2v_patched(ours(files), framepack_rope="core")
+    latents = images(count)
+    model = patched.model.diffusion_model
+    seen = []
+    real = type(model).rope_encode
+
+    def recording(*args, source_id=0, **kwargs):
+        seen.append(source_id)
+        return real(model, *args, source_id=source_id, **kwargs)
+
+    model.rope_encode = recording
+    try:
+        got = forward(patched, context_latents=latents)
+    finally:
+        del model.rope_encode
+    official = torch.linspace(1.0, 5.0, count).tolist()
+    assert seen == [0] + list(range(1, count + 1)) + official
+    expected = in_context_reference(core_load(files["full"]).model.diffusion_model, latents, source_ids=official)
+    torch.testing.assert_close(got, expected, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("count", [1, 5])
+def test_up_to_five_streams_keep_core_s_rope(files, count):
+    model = core_load(files["full"]).model.diffusion_model
+    x = torch.zeros(1, 16, T, H, W)
+    latents = images(count)
+    freqs = torch.cat([model.rope_encode(T, H, W)] + [model.rope_encode(*latent.shape[-3:], source_id=i + 1)
+                                                      for i, latent in enumerate(latents)], dim=1)
+    tokens = s2v.ContextTokens(model, x, torch.tensor([500.0]), latents, freqs)
+    assert torch.equal(tokens.rope, freqs[:, T * (H // 2) * (W // 2):])
+
+
+# --- Bernini's APG ---------------------------------------------------------------------------------
+
+def bernini_v2v_apg(x0_cond, x0_uncond, scale, eta, norm_threshold):
+    """Bernini's v2v_apg on the x0 predictions, written out from bytedance/Bernini wan_diffusion.py
+    (_normalize_diff with a momentum buffer of momentum 0, normalized_guidance)."""
+    import torch.nn.functional as F
+
+    diff = x0_cond - x0_uncond  # momentum 0: the buffer's running average is the diff itself
+    if norm_threshold > 0:
+        ones = torch.ones_like(diff)
+        diff_norm = diff.norm(p=2, dim=[-1, -2, -4], keepdim=True)
+        diff = diff * torch.minimum(ones, norm_threshold / diff_norm)
+    v0, v1 = diff.double(), x0_cond.double()
+    v1 = F.normalize(v1, dim=[-1, -2, -4])
+    v0_parallel = (v0 * v1).sum(dim=[-1, -2, -4], keepdim=True) * v1
+    v0_orthogonal = v0 - v0_parallel
+    return x0_uncond + scale * (v0_orthogonal.to(diff.dtype) + eta * v0_parallel.to(diff.dtype))
+
+
+class Patcher:
+    """The two ModelPatcher calls guidance makes: clone, set_model_sampler_cfg_function."""
+
+    def __init__(self):
+        self.model_options = {}
+
+    def clone(self):
+        return Patcher()
+
+    def set_model_sampler_cfg_function(self, function, disable_cfg1_optimization=False):
+        self.model_options["sampler_cfg_function"] = function
+        self.model_options["disable_cfg1_optimization"] = disable_cfg1_optimization
+
+
+@pytest.mark.parametrize("threshold", [50.0, 2.0, 0.0])
+def test_v2v_apg_is_bernini_s(threshold):
+    """On random [B, C, T, H, W] predictions, at each expert's scale: core's CFG gets input - x0 back,
+    x0 Bernini's APG, normalised per frame (core's APG node's per-channel norm is another result)."""
+    torch.manual_seed(12)
+    x = torch.randn(2, 16, 5, 6, 10)
+    cond, uncond = x + torch.randn_like(x) * 3, x + torch.randn_like(x) * 3
+    patched = s2v.guided(Patcher(), s2v.V2V_APG, 0.5, threshold)
+    function = patched.model_options["sampler_cfg_function"]
+    assert patched.model_options["disable_cfg1_optimization"] is True
+    for scale in (4.0, 3.2, 1.0):  # Bernini-R's high and low expert (omega_txt 4.0, x0.8), and 1
+        args = {"cond_denoised": cond, "uncond_denoised": uncond, "cond_scale": scale, "input": x}
+        expected = bernini_v2v_apg(cond, uncond, scale, 0.5, threshold)
+        torch.testing.assert_close(x - function(args), expected, rtol=1e-5, atol=1e-5)
+        assert not torch.allclose(expected, uncond + scale * (cond - uncond), atol=1e-3)
+    per_channel = torch.nn.functional.normalize(cond.double(), dim=[-1, -2, -3])
+    assert not torch.allclose(per_channel, torch.nn.functional.normalize(cond.double(), dim=[-1, -2, -4]))
+
+
+def test_v2v_is_core_s_cfg():
+    plain = Patcher()
+    assert s2v.guided(plain, s2v.V2V) is plain and not plain.model_options
+    assert (s2v.APG_ETA, s2v.APG_NORM_THRESHOLD) == (0.5, 50.0)  # Bernini's cli.py defaults
+    with pytest.raises(ValueError, match="bernini_guidance must be one of v2v, v2v_apg"):
+        s2v.guided(plain, "rv2v")

@@ -40,10 +40,9 @@ def model_folders(tmp_path, monkeypatch):
 
 def test_the_loader_s_widgets():
     required = spec("BCVWanS2VModelLoader")["required"]
-    assert list(required) == ["model_name", "s2v_module", "weight_dtype", "framepack_rope_fix"]
+    assert list(required) == ["model_name", "s2v_module", "weight_dtype"]  # the FramePack RoPE fix: always on (a pod A/B switch)
     assert s2v.S2V_MODULE == ("drozbay/Wan2.2-S2V-14B-module", "wan22_s2v_module_bf16.safetensors")
     assert required["s2v_module"][0] == ["none", s2v.S2V_MODULE[1]] and required["s2v_module"][1]["default"] == "none"
-    assert required["framepack_rope_fix"][1]["default"] is True
 
 
 def test_the_module_is_downloaded_once_into_diffusion_models(model_folders, monkeypatch, tmp_path):
@@ -88,10 +87,12 @@ def test_the_loader_returns_the_patched_s2v_model(model_folders, monkeypatch, tm
 
     monkeypatch.setattr(comfy.model_management, "get_torch_device", lambda: torch.device("cpu"))
     loader = nodes.BCVWanS2VModelLoader()
-    (model,) = loader.load("trunk.safetensors", s2v.S2V_MODULE[1], "default", True)
-    assert s2v.is_patched(model) and s2v.FRAMEPACK_FORWARD in model.object_patches and len(fetched) == 1
-    (full,) = loader.load("full.safetensors", "none", "default", False)
-    assert s2v.is_patched(full) and s2v.FRAMEPACK_FORWARD not in full.object_patches and len(fetched) == 1
+    (model,) = loader.load("trunk.safetensors", s2v.S2V_MODULE[1], "default")
+    (full,) = loader.load("full.safetensors", "none", "default")
+    for patched in (model, full):  # the official FramePack positions and timestep layout
+        assert s2v.is_patched(patched) and patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+        assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    assert len(fetched) == 1
 
 
 def test_bernini_config_holds_core_s_own_bernini_inputs():

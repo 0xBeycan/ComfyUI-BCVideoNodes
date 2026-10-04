@@ -113,6 +113,33 @@ def test_the_models_get_the_s2v_patches(stubs, model):
     assert s2v.is_patched(stubs.of("ModelSamplingSD3")[0]["model"])
 
 
+def test_the_models_get_the_switches_patches(stubs, model):
+    """The A/B switches reach the S2V patches: official by default (the FramePack fix, the per-token
+    timestep layout), the pod arms as given, on both experts; Bernini's APG on the shifted experts."""
+    low = model.clone()
+    run(model, av.av_plan(clock(), [5]), low=low, split=2)
+    for called in stubs.of("ModelSamplingSD3"):
+        assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+        assert called["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    assert all("sampler_cfg_function" not in call["model"].model_options for call in stubs.of("SamplerCustom"))
+    before = len(stubs.of("ModelSamplingSD3"))
+    s2v.generate("Test", model, low, 2, cond(), cond(), FrameVAE(), clip(av.av_plan(clock(), [5])), 5, 8.0, "euler", "simple", 4,
+                 1.0, 6.0, 100, "increment", framepack_rope="temporal", timestep_layout="core", bernini_guidance="v2v_apg",
+                 apg_eta=0.25, apg_norm_threshold=10.0)
+    for called in stubs.of("ModelSamplingSD3")[before:]:
+        assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+        assert called["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+    guided = stubs.of("SamplerCustom")[-2:]  # the chunk's high and low pass
+    assert guided[0]["model"] is not guided[1]["model"]
+    for call in guided:
+        options = call["model"].model_options
+        assert options["disable_cfg1_optimization"] is True
+        torch.manual_seed(3)
+        x, cond_x0, uncond_x0 = torch.randn(3, 1, 16, 2, 4, 4)
+        args = {"input": x, "cond_denoised": cond_x0, "uncond_denoised": uncond_x0, "cond_scale": 4.0}
+        assert torch.equal(options["sampler_cfg_function"](args), x - s2v.apg(cond_x0, uncond_x0, 4.0, 0.25, 10.0))
+
+
 def test_a_start_image_needs_an_i2v_trunk(stubs, model):
     with pytest.raises(ValueError, match="16-channel trunk"):
         run(model, av.av_plan(clock(), [5]), start_image=torch.rand(1, SIZE, SIZE, 3))
@@ -134,7 +161,7 @@ def test_the_latents_past_the_speech_are_sampled_then_cut(stubs, model):
     assert decoded["samples"]["samples"] is latent["samples"] and images.shape == (25, SIZE, SIZE, 3)
 
 
-REQUIRED = ["model", "positive", "negative", "vae", "clock", "audio_encoder", "width", "height", "mapping", "audio_offset_frames",
+REQUIRED = ["model", "positive", "negative", "vae", "clock", "audio_encoder", "width", "height", "audio_offset_frames",
             "inject_scale", "crossfade_frames", "start_from_ref", "max_chunk_latents", "min_chunk_latents", "shift", "sampler_name",
             "scheduler", "steps", "split_step", "denoise", "cfg", "seed", "seed_mode", "last_chunk", "tail_padding"]
 OPTIONAL = ["model_low", "speech", "audio", "ref_image", "start_image", "control_video", "speaker_mask_1", "speaker_mask_2",
@@ -191,6 +218,35 @@ def test_the_sampler_node_plans_samples_and_cuts(stubs, model):
     dropped, kept, kept_plan = node.generate(prompt_graph=prompt, unique_id="9", **node_args(model))
     assert dropped.shape == (0, SIZE, SIZE, 3) and torch.equal(kept["samples"], latent["samples"]) and kept_plan == plan
     assert len(stubs.of("VAEDecode")) == decodes  # the unlinked run decoded nothing
+
+
+def ab_prompt(**switches):
+    """The API prompt entry of node 9 with the pod harness's A/B switches."""
+    return {"9": {"class_type": "BCVWanS2VLongVideoSampler", "inputs": {"bcv_ab": switches}}}
+
+
+def test_the_sampler_node_takes_the_pod_switches(stubs, model):
+    """No widget for the experiments: the harness's bcv_ab reaches the audio mapping and the patches;
+    the defaults are the official behaviour (exact mapping, the FramePack fix, per-token timesteps, v2v)."""
+    assert s2v.AB_DEFAULTS == {"mapping": "exact", "framepack_rope": "official", "timestep_layout": "official",
+                               "bernini_guidance": "v2v", "apg_eta": 0.5, "apg_norm_threshold": 50.0}
+    node = nodes.BCVWanS2VLongVideoSampler()
+    node.generate(prompt_graph=ab_prompt(mapping="compressed", framepack_rope="core", timestep_layout="core"), unique_id="9",
+                  **node_args(model))
+    patched = stubs.of("ModelSamplingSD3")[0]["model"]
+    assert s2v.FRAMEPACK_FORWARD not in patched.object_patches
+    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+    plan = s2v.plan_segments(talk()["audio"], talk()["lines"], clock(), 5, 3, "fit")
+    compressed = s2v.prepare(plan, s2v.S2VConditioningConfig(), TimeEncoder(), talk()["audio"], talk()["lines"], FrameVAE(), SIZE,
+                             SIZE, tail_padding="last_frame", mapping=s2v.COMPRESSED)["buckets"]
+    exact = s2v.prepare(plan, s2v.S2VConditioningConfig(), TimeEncoder(), talk()["audio"], talk()["lines"], FrameVAE(), SIZE,
+                        SIZE, tail_padding="last_frame")["buckets"]
+    first = stubs.of("SamplerCustom")[0]["positive"][0][1]["audio_embed"]
+    assert torch.equal(first, compressed[..., :20]) and not torch.equal(first, exact[..., :20])
+    with pytest.raises(ValueError, match="Unknown A/B switch 'mapping_mode'"):
+        node.generate(prompt_graph=ab_prompt(mapping_mode="exact"), unique_id="9", **node_args(model))
+    with pytest.raises(ValueError, match="connect Bernini Config"):
+        node.generate(prompt_graph=ab_prompt(bernini_guidance="v2v_apg"), unique_id="9", **node_args(model))
 
 
 def test_a_plain_audio_is_one_speaker_without_pauses(stubs, model):
@@ -251,6 +307,11 @@ def test_bernini_config_wires_the_redub_into_the_sampler(stubs, model):
         for conditioning in (call["positive"], call["negative"]):
             window, whole = conditioning[0][1]["context_latents"]
             assert torch.equal(window, source_latent[:, :, start:start + count]) and whole is image_latent
+        assert "sampler_cfg_function" not in call["model"].model_options  # v2v: core's CFG
+    # the pod arm bernini_guidance v2v_apg: Bernini's APG on the sampled model
+    nodes.BCVWanS2VLongVideoSampler().generate(prompt_graph=ab_prompt(bernini_guidance="v2v_apg"), unique_id="9",
+                                               **node_args(model, bernini=config))
+    assert all("sampler_cfg_function" in call["model"].model_options for call in stubs.of("SamplerCustom")[5:])
 
 
 def test_without_bernini_core_s_node_is_not_called(stubs, model):

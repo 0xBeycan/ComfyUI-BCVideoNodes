@@ -24,10 +24,11 @@ chunk of L latents adds 4L frames (the first 4L - 3) and reads 4L buckets from 4
 latent; 20 latents (the official 80 frames) are 5.33 s at 15 fps. Core's own S2V maps at a fixed
 16 fps, so a 15 fps clip needs this conditioning.
 
-- `mapping` exact (default): buckets at `audio_map_fps`, the speech as it is (15 fps: feature 2i
-  of core's 30 Hz grid, exact). compressed: buckets at `gen_fps` (16) and the S2V input copy
-  played `gen_fps x multiplier / out_fps` (16/15) faster, resampled (pitch up), so the frames land
-  on the speech's times again: the A/B arm of 16 fps mapping. The saved audio is never touched.
+- The mapping: buckets at `audio_map_fps`, the speech as it is (15 fps: feature 2i of core's 30 Hz
+  grid, exact). The 16 fps arm (buckets at `gen_fps` and the S2V input copy played
+  `gen_fps x multiplier / out_fps` = 16/15 faster, resampled, so the frames land on the speech's
+  times again) is a pod A/B switch, not a widget (`mapping` compressed, [below](#pod-ab-switches)).
+  The saved audio is never touched.
 - `audio_offset_frames` (default 0): frame d is driven by the audio of frame d + offset. Applied
   to the S2V input copy (its start cut, or silence put before it). 0 is core's alignment; the
   official reference plays its video 3 frames early (+3). To be set from a SyncNet measurement.
@@ -38,8 +39,7 @@ latent; 20 latents (the official 80 frames) are 5.33 s at 15 fps. Core's own S2V
 ## Wan S2V Model Loader
 
 - in: `model_name` (diffusion_models), `s2v_module` (`none`, or
-  `wan22_s2v_module_bf16.safetensors`), `weight_dtype` (as core's Load Diffusion Model),
-  `framepack_rope_fix` (on)
+  `wan22_s2v_module_bf16.safetensors`), `weight_dtype` (as core's Load Diffusion Model)
 - out: `model`
 
 The trunk is a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit);
@@ -51,13 +51,25 @@ detects and loads the two as one Wan S2V model, with the trunk's own key prefix 
 With `s2v_module` none the file is a full S2V, IS2V or Bernini-R-S2V model. An MoE trunk is two
 loaders: the high and the low expert, each with the module.
 
-The model's patches (per model, core's classes untouched):
+The model's patches (per model, core's classes untouched; the S2V and CoInteract samplers add them
+to a model core's Load Diffusion Model loaded, so it samples the same):
 
 - an I2V (36-channel) trunk samples like core's I2V model (core's S2V model lacks the I2V flag);
 - the audio gate: the speaker masks and `inject_scale` of the conditioning scale each audio
   injector's residual per token (core adds it everywhere at scale 1);
-- `framepack_rope_fix`: FramePack's 4 compressed motion tokens at the official temporal
-  positions -19, -14, -9, -4 instead of core's -19, -18, -17, -16 (from the second chunk on);
+- FramePack's motion tokens at the official positions (always on; from the second chunk on, and the
+  first with `start_from_ref`): the 4 compressed 4x tokens at the temporal positions -19, -14, -9, -4
+  (core: -19, -18, -17, -16), and the 2x and 4x tokens at whole spatial positions, as the official
+  Wan2.2 and CoInteract code truncate them (`np.linspace(...).astype(int)`; core spreads them as
+  fractions, a mean gap of 0.42 to 0.46 tokens at 704 x 1280, 1280 x 720 and 832 x 480);
+- every token at its own timestep: core lays the timesteps out in spans of one size, which assume a
+  reference at the video's size and 1.5 latents of motion tokens; where they do not fit (a chunk
+  with motion frames at a size not a multiple of 64: S2V chunks of 1 to 17 latents at 720 x 1280 or
+  1280 x 720, 1 to 10 at 832 x 480, 1 to 12 at 960 x 544; CoInteract's 2-latent reference one
+  latent less), core gives the last video tokens timestep 0 in every block and the head (the
+  bottom-right corner of the frame). The patched model then gives every token its own timestep, as
+  the official S2V and CoInteract models split them; where they fit (704 x 1280, chunk 0, no
+  motion) it runs core's own forward unchanged;
 - Bernini's in-context tokens: with Bernini Config the sampler's conditioning carries context
   latents (a source video, a reference video, reference images), which core's S2V model does not take
   (its sampling fails on them). The patched model runs core's own S2V forward on them, their
@@ -68,7 +80,7 @@ The model's patches (per model, core's classes untouched):
 
 - in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `clock`,
   `audio_encoder` (core's Load Audio Encoder, wav2vec2), `width` 704, `height` 1280 (multiples of
-  64 keep FramePack's 4x tokens whole), `mapping`, `audio_offset_frames`, `inject_scale` 1.0,
+  64 keep FramePack's 4x tokens whole), `audio_offset_frames`, `inject_scale` 1.0,
   `crossfade_frames` 4, `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12,
   `shift` 8, `sampler_name` uni_pc, `scheduler` simple, `steps` 20, `split_step` 10, `denoise`
   1.0, `cfg` 6.0, `seed`, `seed_mode` increment, `last_chunk` fit, `tail_padding` last_frame;
@@ -161,19 +173,40 @@ and the plan's frames: the source and reference video, when shorter, extended to
 - The model (Wan S2V Model Loader's, or any S2V model the sampler patches) joins the context
   tokens as core does for Bernini-R without the S2V module: each latent embedded by the model's
   patch embedding, its own rope block (source 1, 2, ... in Bernini Conditioning's order: source
-  video, reference video, reference images), the step's timestep, dropped before the output; the
-  video tokens attend to them. S2V's reference and motion tokens keep timestep 0 and the audio
-  drives the video tokens only. Every token gets its own timestep, in the blocks and the head,
-  also where core's own S2V timestep spans do not fit the tokens (at 720 x 720 with motion frames
-  they give the last 21 video tokens of a 21-latent chunk timestep 0).
+  video, reference video, reference images; each frame of a reference image batch is a stream of its
+  own), the step's timestep, dropped before the output; the video tokens attend to them. More than
+  5 streams share the source ids Bernini was trained on, spread over 1 to 5 (the official
+  `linspace(1, 5, n)`: a source video and 5 images get 1, 1.8, 2.6, 3.4, 4.2, 5; core counts on to
+  6). S2V's reference and motion tokens keep timestep 0 and the audio drives the video tokens only.
+  Every token gets its own timestep, in the blocks and the head.
 - Each chunk reads its own window of the source video: a context stream of one latent per latent
   of the plan (the source video, and the reference video, both at the plan's length) is cut to the
   chunk's latents, and any other stream (a reference image) stays whole in every chunk, as core's
   context windows treat them.
 - An I2V (36-channel) trunk takes no context latents.
+- The guidance is Bernini's official mode `v2v`: plain CFG, the context latents on the positive and
+  the negative alike (core's Bernini Conditioning sets both), the speech on the positive. Bernini's
+  own default for its video-editing tasks, `v2v_apg` (APG on the x0 predictions, normalised per
+  frame, eta 0.5, norm threshold 50; core's APG node normalises per channel, so it is not that one),
+  is a pod A/B switch, not a widget. The official low-noise expert samples at 0.8 x the high one's
+  scale (Bernini-R: cfg 4.0 / cfg_low 3.2).
 - Memory: core's memory estimate (the VRAM it frees for a step) does not count the context
   tokens. A source video at the video's size doubles the tokens a chunk attends over (a 20-latent
   chunk at 704 x 1280: 70,400 -> 140,800, plus the reference and motion tokens), and the first block
   also holds core's own tokens (video, reference, motion) once more beside the joined ones, so a
   step can run out of VRAM where the estimate says it fits. Set the margin by hand: ComfyUI's `--reserve-vram`,
   shorter chunks (the sampler's `max_chunk_latents`) or a lower resolution.
+
+## Pod A/B switches
+
+Experiments that only bring back core's behaviour or pick one of the pack's own variants are not
+widgets: the pod harness sets them per job in the sampler's entry of the API prompt, `bcv_ab`
+({switch: value}; unknown switches and wrong types raise, every switch away from its default is
+logged as a warning). The defaults are the official behaviour above.
+
+| Sampler | Switch | Default | Arm |
+|---------|--------|---------|-----|
+| Wan S2V Long Video Sampler | `mapping` | `exact` | `compressed`: the 16 fps mapping (an interpolate clock only) |
+| Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `framepack_rope` | `official` | `temporal`: core's fractional spatial positions; `core`: core's positions on both axes |
+| Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `timestep_layout` | `official` | `core`: core's timestep spans without context latents |
+| Wan S2V Long Video Sampler (with Bernini Config) | `bernini_guidance` | `v2v` | `v2v_apg`: Bernini's APG, at `apg_eta` (0.5) and `apg_norm_threshold` (50.0) |
