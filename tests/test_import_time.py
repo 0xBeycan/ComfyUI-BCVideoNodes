@@ -199,6 +199,7 @@ CHECK3_MODULES = [
     "models.wan_s2v.loader",
     "models.wan_s2v.patches",
     "models.wan_s2v.in_context",
+    "models.wan_s2v.guidance",
     "pipelines.audio_video",
     "pipelines.segment_planner",
     "pipelines.s2v_long_video",

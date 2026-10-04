@@ -245,3 +245,16 @@ def test_each_chunk_is_decoded_behind_its_prefix_and_its_last_frames_kept(stubs,
     # chunk 2's motion: the 16 frames before it, grey in front (FrameVAE's latent q is frame 4q's mean)
     motion = sampled[2]["positive"][0][1]["reference_motion"][0, 0, :, 0, 0]
     assert motion[-1].item() == pytest.approx(8.01) and motion[0].item() == pytest.approx(ci.MOTION_GREY)
+    # the S2V patches official: the FramePack fix and the per-token timestep layout (CoInteract splits per token too)
+    assert shifted["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+    assert shifted["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+
+
+def test_the_pod_switches_reach_the_s2v_patches(stubs, s2v_model):
+    assert ci.AB_DEFAULTS == {"framepack_rope": "official", "timestep_layout": "official"}
+    vae = FrameVAE()
+    ci.generate("Test", s2v_model, [cond()], cond(), vae, prepare(vae=vae), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7, "increment",
+                framepack_rope="temporal", timestep_layout="core")
+    patched = stubs.of("ModelSamplingSD3")[0]["model"]
+    assert patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig

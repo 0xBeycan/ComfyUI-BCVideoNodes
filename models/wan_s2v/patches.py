@@ -15,14 +15,23 @@ DIFFUSION_MODEL wrapper on a clone, never a change to core's classes.
   temporal positions -19, -18, -17, -16 (rope_encode(4, ..., t_start=-19),
   comfy/ldm/wan/model.py:1283); the official Wan2.2 code spreads them over the 16 oldest motion
   latents they cover: -19, -14, -9, -4 (motioner.py, s2v_utils.py), which is
-  rope_encode(16, ..., t_start=-19, steps_t=4) (libs/av_timing.FRAMEPACK_4X_ROPE). The object
-  patch runs core's own forward with that one call rewritten.
-- Bernini's context tokens: core's S2V forward_orig ignores BerniniConditioning's context latents,
-  whose rope core's _forward still adds (core fails on them). The object patch on forward_orig runs
-  core's own forward_orig; on a call that has them, with the video's rope and a dit replace patch
-  on every block that joins their tokens as core's WanModel joins them (in_context.ContextTokens),
-  their call's tokens on this thread's slot while it runs. The head's object patch runs core's head
-  at the joined sequence's timesteps on such a call, core's own otherwise.
+  rope_encode(16, ..., t_start=-19, steps_t=4) (libs/av_timing.FRAMEPACK_4X_ROPE). The 2x and 4x
+  tokens' spatial positions: core spreads them as floats over the latent's token grid
+  (linspace(0, n - 1, steps)), the official code truncates those to whole positions
+  (rope_precompute: np.linspace(...).astype(int); CoInteract's alike). The object patch runs core's
+  own forward with those calls rewritten: the 4x call's temporal arguments, and the 2x and 4x
+  calls' rope read off the whole grid at the official positions. On by default; the pod harness's
+  A/B switch framepack_rope gives `temporal` (core's spatial positions) or `core` (no fix).
+- Bernini's context tokens and the timestep layout: core's S2V forward_orig ignores
+  BerniniConditioning's context latents, whose rope core's _forward still adds (core fails on
+  them), and lays its timesteps out in spans that give some video tokens timestep 0 at some sizes
+  (in_context.core_misplaces). The object patch on forward_orig runs core's own forward_orig; on a
+  call with context latents, or one core's spans misplace, with the video's rope and a dit replace
+  patch on every block that joins their tokens as core's WanModel joins them and gives every token
+  its own timestep (in_context.ContextTokens), the call's tokens on this thread's slot while it
+  runs. The head's object patch runs core's head at those timesteps on such a call, core's own
+  otherwise. The pod harness's A/B switch timestep_layout `core` keeps core's spans without
+  context latents.
 - The latents the patch embedding embeds beside the video: the same object patch first checks the
   reference latent and the context latents against the trunk's channels (in_context.check_embedded):
   an I2V trunk takes neither, and core's conv would fail on the reference with a channel mismatch.
@@ -32,8 +41,10 @@ core hands it), never at patch time: core may apply the patches to a reloaded co
 """
 import threading
 
+import numpy as np
+
 from ...libs.av_timing import FRAMEPACK_4X_ROPE
-from .in_context import ContextTokens, check_embedded
+from .in_context import ContextTokens, check_embedded, core_misplaces
 
 # the model cond the audio gate travels in: [batch, latents, token rows, token columns]
 GATE = "bcv_audio_gate"
@@ -46,6 +57,16 @@ HEAD_FORWARD = "diffusion_model.head.forward"
 IMAGE_TO_VIDEO = "image_to_video"
 # core's own FramePack 4x call (comfy/ldm/wan/model.py:1283): rope_encode(4, ..., t_start=-19)
 _CORE_4X = {"t": 4, "t_start": FRAMEPACK_4X_ROPE["t_start"]}
+
+OFFICIAL = "official"
+TEMPORAL = "temporal"
+CORE = "core"
+# the FramePack RoPE positions: official (temporal and spatial), the official temporal ones with
+# core's spatial ones, core's (the last two: pod harness arms, nodes/ab.py)
+FRAMEPACK_ROPES = (OFFICIAL, TEMPORAL, CORE)
+# the timesteps without context latents: every token its own where core's spans misplace one
+# (official), or core's spans (a pod harness arm)
+TIMESTEP_LAYOUTS = (OFFICIAL, CORE)
 
 # the model call in progress on this thread: current = (the diffusion model, the per-token gate or None);
 # context = its Bernini context tokens (in_context.ContextTokens) while core's forward_orig runs with them
@@ -92,15 +113,29 @@ def _gated_injector(x, block_id, audio_emb, audio_emb_global, seq_len, scale=1.0
 
 
 def _context_forward_orig(x, t, context, context_latents=None, **kwargs):
-    """forward_orig's object patch: the reference and context latents checked against the trunk
-    (in_context.check_embedded), then core's own forward_orig; with Bernini context latents, on the
-    video's rope and with their tokens joined at the blocks (in_context.ContextTokens)."""
+    """forward_orig's object patch (timestep_layout official): the reference and context latents
+    checked against the trunk (in_context.check_embedded), then core's own forward_orig; with
+    Bernini context latents, or where core's timestep spans misplace a video token, on the video's
+    rope with the context tokens joined and every token at its own timestep (in_context.ContextTokens)."""
+    return _forward_orig(x, t, context, context_latents, kwargs, official_layout=True)
+
+
+def _core_layout_forward_orig(x, t, context, context_latents=None, **kwargs):
+    """forward_orig's object patch for the pod arm timestep_layout core: as _context_forward_orig, but
+    without context latents core's forward_orig at core's own timestep spans."""
+    return _forward_orig(x, t, context, context_latents, kwargs, official_layout=False)
+
+
+def _forward_orig(x, t, context, context_latents, kwargs, official_layout):
     model, _ = _current("forward_orig")
-    check_embedded(model, kwargs.get("reference_latent"), context_latents or ())
-    if not context_latents:
+    reference = kwargs.get("reference_latent")
+    check_embedded(model, reference, context_latents or ())
+    if not context_latents and not (official_layout and t.ndim == 1
+                                    and core_misplaces(model, x, reference, kwargs.get("reference_motion"))):
         return type(model).forward_orig(model, x, t, context, **kwargs)
-    tokens = ContextTokens(model, x, t, context_latents, kwargs["freqs"])
-    kwargs["freqs"], kwargs["transformer_options"] = tokens.video_freqs, tokens.options(kwargs.get("transformer_options", {}))
+    options = kwargs.get("transformer_options", {})
+    tokens = ContextTokens(model, x, t, context_latents or (), kwargs["freqs"], options)
+    kwargs["freqs"], kwargs["transformer_options"] = tokens.video_freqs, tokens.options(options)
     outer, _call.context = getattr(_call, "context", None), tokens
     try:
         return type(model).forward_orig(model, x, t, context, **kwargs)
@@ -116,35 +151,77 @@ def _context_head(x, e):
     return type(head).forward(head, x, e if tokens is None else tokens.embedding)
 
 
-class _FramePack4xRope:
-    """The rope embedder FramePackMotioner.forward is handed, with its 4x motion call rewritten to the
-    official positions; every other call is the model's own."""
+def _official_positions(size, steps, patch):
+    """The official whole positions of `steps` tokens over a latent side of `size` in patches of
+    `patch`: rope_precompute's np.linspace(0, size // patch - 1, steps).astype(int) (Wan2.2
+    s2v_utils.py; CoInteract wan_video_dit_s2v.py)."""
+    return np.linspace(0, size // patch - 1, steps).astype(int).tolist()
 
-    def __init__(self, model):
-        self._model = model
-        self.placed = False  # the 4x tokens got the official positions (rewritten, or core already passes them)
+
+class _FramePackRope:
+    """The rope embedder FramePackMotioner.forward is handed: its 4x call's temporal positions
+    rewritten to the official ones and, with `spatial`, its 2x and 4x calls' spatial positions (the
+    calls given steps_h / steps_w) to the official whole ones: core's rope of the whole token grid,
+    the official rows and columns picked. Every other call is the model's own."""
+
+    def __init__(self, model, spatial):
+        self._model, self._spatial = model, spatial
+        self.temporal_placed = False  # the 4x tokens got the official temporal positions (rewritten, or core passes them)
+        self.spatial_placed = 0  # the calls whose spatial positions were rewritten
 
     def __getattr__(self, name):
         return getattr(self._model, name)
 
-    def rope_encode(self, t, h, w, t_start=0, steps_t=None, **kwargs):
+    def rope_encode(self, t, h, w, t_start=0, steps_t=None, steps_h=None, steps_w=None, **kwargs):
+        model = self._model
         if t == _CORE_4X["t"] and t_start == _CORE_4X["t_start"] and steps_t is None:
             t, steps_t = FRAMEPACK_4X_ROPE["t"], FRAMEPACK_4X_ROPE["steps_t"]
         if (t, t_start, steps_t) == (FRAMEPACK_4X_ROPE["t"], FRAMEPACK_4X_ROPE["t_start"], FRAMEPACK_4X_ROPE["steps_t"]):
-            self.placed = True
-        return self._model.rope_encode(t, h, w, t_start=t_start, steps_t=steps_t, **kwargs)
+            self.temporal_placed = True
+        if not self._spatial or (steps_h is None and steps_w is None):
+            return model.rope_encode(t, h, w, t_start=t_start, steps_t=steps_t, steps_h=steps_h, steps_w=steps_w, **kwargs)
+        self.spatial_placed += 1
+        _, patch_h, patch_w = model.patch_size
+        rows, columns = (h + patch_h // 2) // patch_h, (w + patch_w // 2) // patch_w  # rope_encode's whole grid
+        rows_at = range(rows) if steps_h is None else _official_positions(h, steps_h, patch_h)
+        columns_at = range(columns) if steps_w is None else _official_positions(w, steps_w, patch_w)
+        grid = model.rope_encode(t, h, w, t_start=t_start, steps_t=steps_t, **kwargs).unflatten(1, (-1, rows, columns))
+        return grid[:, :, list(rows_at)][:, :, :, list(columns_at)].flatten(1, 3)
+
+
+def _framepack(motion_latents, rope_embedder, add_last_motion, spatial):
+    """Core's FramePackMotioner.forward with the official positions (_FramePackRope). Core calls the
+    packer as frame_packer(reference_motion, self): `rope_embedder` is the model it belongs to."""
+    packer = rope_embedder.frame_packer
+    rope = _FramePackRope(rope_embedder, spatial)
+    out = type(packer).forward(packer, motion_latents, rope, add_last_motion)
+    if not rope.temporal_placed or (spatial and rope.spatial_placed != 2):
+        raise RuntimeError("The FramePack RoPE fix: core's FramePackMotioner no longer encodes its motion tokens as the pack "
+                           "expects (the 4x tokens as rope_encode(4, ..., t_start=-19), the 2x and 4x calls with steps_h and "
+                           "steps_w). Update ComfyUI-BCVideoNodes.")
+    return out
 
 
 def _framepack_forward(motion_latents, rope_embedder, add_last_motion=2):
-    """The frame packer's object patch: core's forward with the official 4x positions. Core calls
-    the packer as frame_packer(reference_motion, self): `rope_embedder` is the model it belongs to."""
-    packer = rope_embedder.frame_packer
-    rope = _FramePack4xRope(rope_embedder)
-    out = type(packer).forward(packer, motion_latents, rope, add_last_motion)
-    if not rope.placed:
-        raise RuntimeError("framepack_rope_fix: core's FramePackMotioner no longer encodes its 4x motion tokens as "
-                           "rope_encode(4, ..., t_start=-19); turn framepack_rope_fix off.")
-    return out
+    """The frame packer's object patch (framepack_rope official): the official temporal and spatial positions."""
+    return _framepack(motion_latents, rope_embedder, add_last_motion, spatial=True)
+
+
+def _framepack_temporal_forward(motion_latents, rope_embedder, add_last_motion=2):
+    """The frame packer's object patch for the pod arm framepack_rope temporal: the official temporal
+    positions, core's fractional spatial ones."""
+    return _framepack(motion_latents, rope_embedder, add_last_motion, spatial=False)
+
+
+# the object patch of each switch value; None: none (core's own)
+_FRAMEPACK_PATCHES = {OFFICIAL: _framepack_forward, TEMPORAL: _framepack_temporal_forward, CORE: None}
+_FORWARD_PATCHES = {OFFICIAL: _context_forward_orig, CORE: _core_layout_forward_orig}
+
+
+def _patch_of(name, value, patches):
+    if value not in patches:
+        raise ValueError(f"{name} must be one of {', '.join(patches)}, got {value!r}.")
+    return patches[value]
 
 
 def is_patched(patcher):
@@ -154,10 +231,11 @@ def is_patched(patcher):
     return bool(patcher.get_wrappers(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, WRAPPER_KEY))
 
 
-def s2v_patched(patcher, framepack_rope_fix=None):
+def s2v_patched(patcher, framepack_rope=None, timestep_layout=None):
     """A clone of `patcher` (a core WAN22_S2V model) with the pack's S2V patches: image_to_video on a
     trunk wider than 16 channels, the audio gate and Bernini's context tokens, once; the FramePack
-    RoPE fix on (True), off (False), or as the model has it (None)."""
+    RoPE positions (FRAMEPACK_ROPES) and the timestep layout (TIMESTEP_LAYOUTS) as given, or None:
+    the model's own choice when it is patched already, official when it is patched here first."""
     import comfy.model_base
     import comfy.patcher_extension
 
@@ -170,10 +248,14 @@ def s2v_patched(patcher, framepack_rope_fix=None):
             patched.add_object_patch(IMAGE_TO_VIDEO, True)
         patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, WRAPPER_KEY, _gated_model_call)
         patched.add_object_patch(INJECTOR_FORWARD, _gated_injector)
-        patched.add_object_patch(CONTEXT_FORWARD, _context_forward_orig)
         patched.add_object_patch(HEAD_FORWARD, _context_head)
-    if framepack_rope_fix:
-        patched.add_object_patch(FRAMEPACK_FORWARD, _framepack_forward)
-    elif framepack_rope_fix is not None:
-        patched.object_patches.pop(FRAMEPACK_FORWARD, None)
+        framepack_rope, timestep_layout = framepack_rope or OFFICIAL, timestep_layout or OFFICIAL
+    if framepack_rope is not None:
+        patch = _patch_of("framepack_rope", framepack_rope, _FRAMEPACK_PATCHES)
+        if patch is None:
+            patched.object_patches.pop(FRAMEPACK_FORWARD, None)
+        else:
+            patched.add_object_patch(FRAMEPACK_FORWARD, patch)
+    if timestep_layout is not None:
+        patched.add_object_patch(CONTEXT_FORWARD, _patch_of("timestep_layout", timestep_layout, _FORWARD_PATCHES))
     return patched

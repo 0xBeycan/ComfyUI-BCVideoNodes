@@ -127,7 +127,9 @@ models/              __init__ (imports the model packages in registration order)
                      (loader: the S2V module, downloaded on first use, attached to a trunk, core's
                      loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
-                     tokens; in_context: those tokens joined at core's S2V blocks, the timestep layout; not registered:
+                     tokens, the per-token timesteps; in_context: those tokens joined at core's S2V blocks
+                     (Bernini's source ids), the timestep layout and where core's misplaces a token;
+                     guidance: Bernini's v2v_apg, a pod A/B arm; not registered:
                      the S2V nodes and pipelines import it); stand_in/ (weights: the official files, downloaded on
                      first use, and their two layouts; patch: the reference stream, its keys per sampling run), prompt_relay/ (relay: the token spans, segments and penalty;
                      patch: the cond-only cross-attention mask, the latent grid from the model's input), not

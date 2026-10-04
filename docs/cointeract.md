@@ -92,7 +92,8 @@ euler, simple, 40 steps (exactly the official flow-match schedule and Euler step
 reports 5), seed = chunk index. The official negative prompt: "Blurry, worst quality, blurred
 details, static frame, violent emotions, rapid hand shaking, subtitles, ugly, deformed, extra
 fingers, poorly drawn hands, poorly drawn face". The model gets the pack's S2V patches when it lacks
-them (the FramePack RoPE fix as Wan S2V Model Loader set it). Without `config` the sampler runs on
+them (the FramePack positions and the per-token timesteps official; the pod A/B switches
+`framepack_rope` and `timestep_layout`, [docs/wan-audio.md](wan-audio.md#pod-ab-switches)). Without `config` the sampler runs on
 CoInteract Config's defaults.
 
 ### The checkpoint on the model

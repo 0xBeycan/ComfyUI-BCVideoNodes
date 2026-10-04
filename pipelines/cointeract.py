@@ -55,7 +55,7 @@ from ..libs.video import requantized
 from ..models.cointeract.checkpoint import checkpoint_path, load
 from ..models.cointeract.patch import ROUTING_SIGMA, check_model, cointeract_patched
 from ..models.common.core_nodes import call_node
-from ..models.wan_s2v.patches import s2v_patched
+from ..models.wan_s2v.patches import OFFICIAL, s2v_patched
 from .audio_video import EXACT, MOTION_FRAMES, MOTION_LATENTS, audio_buckets
 from .sampling import chunk_seed, sample_experts, sampling_stack
 from .wan_conditioning import _fitted
@@ -67,6 +67,9 @@ FEATURE_RATE = 25
 PRODUCT_SCALE = 1 / 1.25
 # core's grey for motion frames the clip does not have yet (comfy_extras/nodes_wan.py:931)
 MOTION_GREY = 0.5
+# the CoInteract sampler's pod harness switches (nodes/ab.py), each at its default, the official
+# behaviour: the S2V patches' FramePack positions and timestep layout (models/wan_s2v/patches.py)
+AB_DEFAULTS = {"framepack_rope": OFFICIAL, "timestep_layout": OFFICIAL}
 
 
 @dataclass
@@ -233,17 +236,19 @@ def decode_chunk(vae, prefix, sampled, frames):
 # --- the chunk loop --------------------------------------------------------------------------------------
 
 def generate(node_name, model, positives, negative, vae, clip, frames, shift, sampler_name, scheduler, steps, denoise, cfg,
-             seed, seed_mode, sigmas_override=None):
+             seed, seed_mode, sigmas_override=None, *, framepack_rope=OFFICIAL, timestep_layout=OFFICIAL):
     """The `frames` frames of the prepared clip `clip`, chunk by chunk: chunk r conditioned on
     positives[min(r, count - 1)], sampled by `model` (a Wan S2V model; the pack's S2V patches added when
-    it lacks them, then ModelSamplingSD3 at `shift`), decoded behind its prefix, its last 4 x latents
-    frames written into the output, allocated once; the next chunk's motion read from it."""
+    it lacks them, at the FramePack positions and timestep layout the A/B switches say, then
+    ModelSamplingSD3 at `shift`), decoded behind its prefix, its last 4 x latents frames written into
+    the output, allocated once; the next chunk's motion read from it."""
     import comfy.model_management
     import comfy.utils
     import torch
 
     log_prefix = f"[{node_name}]"
-    shifted = call_node("ModelSamplingSD3", model=s2v_patched(model), shift=shift)[0]
+    patched = s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout)
+    shifted = call_node("ModelSamplingSD3", model=patched, shift=shift)[0]
     sigmas, sampler = sampling_stack(shifted, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
     per_chunk, chunks = 4 * clip["latents"], clip["chunks"]
     out = None

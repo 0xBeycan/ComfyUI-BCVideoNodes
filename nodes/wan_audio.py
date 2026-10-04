@@ -8,6 +8,7 @@ pipelines/s2v_long_video.py."""
 from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, SPEECH_TYPE
 from ..libs.chunking import FIT, LAST_CHUNK
 from ..libs.video import LAST_FRAME, TAIL_PADDING
+from .ab import ab_switches
 from .common import WAN_AUDIO, _config
 from .unused_outputs import LINK_INPUTS, drop_unwanted, heavy_wanted, wants
 
@@ -30,7 +31,6 @@ class BCVWanS2VModelLoader:
                 "model_name": (folder_paths.get_filename_list("diffusion_models"), {"tooltip": "The trunk: a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit), with s2v_module; or a full S2V, IS2V or Bernini-R-S2V file, with s2v_module none."}),
                 "s2v_module": ([NONE, S2V_MODULE[1]], {"default": NONE, "tooltip": f"The S2V module (the 165 S2V-only tensors: audio injector, audio encoder, pose encoder, frame packer, condition mask, bf16, 4.0 GB), attached to the trunk: {S2V_MODULE[0]}'s, downloaded into models/diffusion_models on first use. none: model_name is a full S2V model."}),
                 "weight_dtype": (list(WEIGHT_DTYPES), {"default": WEIGHT_DTYPES[0], "advanced": True, "tooltip": "As core's Load Diffusion Model. default keeps the files' own (an int8 convrot trunk stays int8)."}),
-                "framepack_rope_fix": ("BOOLEAN", {"default": True, "tooltip": "Places the 4 compressed motion tokens of FramePack's 4x bucket at the official temporal positions -19, -14, -9, -4 (core: -19, -18, -17, -16). Matters wherever a chunk has motion frames: every chunk after the first (and the first with start_from_ref). Off: core."}),
             }
         }
 
@@ -41,10 +41,11 @@ class BCVWanS2VModelLoader:
     DESCRIPTION = ("Loads a Wan 2.2 S2V model: a 14B trunk (T2V, I2V or Bernini-R expert) with the S2V module attached (downloaded "
                    "on first use), or a full S2V file. Core detects and loads it as its own Wan S2V; the trunk's quantisation is "
                    "kept. The model gets the pack's patches: an I2V trunk's concat, the audio gate (speaker masks and inject "
-                   "scale), Bernini's in-context tokens (a Bernini-R redub) and, as the toggle says, the FramePack RoPE fix. For "
-                   "MoE trunks load the high and the low expert, each with the module.")
+                   "scale), Bernini's in-context tokens (a Bernini-R redub), every token at its own timestep where core's "
+                   "timestep spans misplace video tokens, and FramePack's motion tokens at the official temporal and spatial "
+                   "positions. For MoE trunks load the high and the low expert, each with the module.")
 
-    def load(self, model_name, s2v_module, weight_dtype, framepack_rope_fix):
+    def load(self, model_name, s2v_module, weight_dtype):
         import folder_paths
 
         from ..models.wan_s2v.loader import load_s2v_model, s2v_module_path, weight_dtype_options
@@ -53,7 +54,7 @@ class BCVWanS2VModelLoader:
         trunk = folder_paths.get_full_path_or_raise("diffusion_models", model_name)
         module = None if s2v_module == NONE else s2v_module_path()
         model = load_s2v_model(trunk, module, weight_dtype_options(weight_dtype))
-        return (s2v_patched(model, framepack_rope_fix=framepack_rope_fix),)
+        return (s2v_patched(model),)
 
 
 class BCVWanS2VLongVideoSampler:
@@ -127,6 +128,10 @@ class BCVWanS2VLongVideoSampler:
         from ..pipelines import audio_video, s2v_long_video, segment_planner
 
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
+        switches = ab_switches(prompt_graph, unique_id, s2v_long_video.AB_DEFAULTS)
+        if switches["bernini_guidance"] != s2v_long_video.AB_DEFAULTS["bernini_guidance"] and bernini is None:
+            raise ValueError(f"A/B switch bernini_guidance {switches['bernini_guidance']} is Bernini's guidance: connect Bernini "
+                             "Config, or leave the switch out.")
         speech_audio, lines = audio_video.speech_audio(speech, audio)
         plan = segment_planner.plan_segments(speech_audio, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk)
         if bernini is not None:
@@ -134,11 +139,12 @@ class BCVWanS2VLongVideoSampler:
                                                              tail_padding)
         clip = audio_video.prepare(plan, _config(audio_video.S2VConditioningConfig, widgets), audio_encoder, speech_audio, lines,
                                    vae, width, height, ref_image, start_image, control_video,
-                                   audio_video.speaker_masks(speaker_mask_1, speaker_mask_2), tail_padding=tail_padding)
+                                   audio_video.speaker_masks(speaker_mask_1, speaker_mask_2), tail_padding=tail_padding,
+                                   mapping=switches.pop("mapping"))
         images, latent = s2v_long_video.generate(type(self).__name__, model, model_low, split_step, positive, negative, vae, clip,
                                                  segment_planner.speech_latents(speech_audio, clock), shift, sampler_name,
                                                  scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override,
-                                                 decode=wants(wanted, "images"))
+                                                 decode=wants(wanted, "images"), **switches)
         return drop_unwanted(type(self), (images, latent, plan), wanted)
 
 
@@ -152,7 +158,7 @@ class BCVBerniniConfig:
             },
             "optional": {
                 "reference_video": ("IMAGE", {"tooltip": "Moving content to insert into the source video (Bernini's ads2v), at its own aspect (long edge ref_max_size), cut to the plan's frames and extended as the sampler's tail_padding says."}),
-                **{name: ("IMAGE", {"tooltip": "A reference image (Bernini's rv2v): every frame of the batch is an in-context stream of its own, at its own aspect (long edge ref_max_size), after the videos, in slot order. Core's Bernini Conditioning grows these slots; here they are fixed, up to its 8."})
+                **{name: ("IMAGE", {"tooltip": "A reference image (Bernini's rv2v): every frame of the batch is an in-context stream of its own, at its own aspect (long edge ref_max_size), after the videos, in slot order. Past 5 streams in all (videos and frames), their rope source ids are spread over the 1 to 5 Bernini was trained on, as the official code does. Core's Bernini Conditioning grows these slots; here they are fixed, up to its 8."})
                    for name in REFERENCE_IMAGES},
             },
         }
