@@ -1,32 +1,28 @@
-# Derived from ComfyUI (https://github.com/Comfy-Org/ComfyUI, commit 79be670e2d9be63e238785af307369d2b9039ed1):
-# forward_with_context is comfy/ldm/wan/model.py WanModel_S2V.forward_orig written out, its block loop,
-# block patches, audio injector call, head and unpatchify ComfyUI's lines. ComfyUI is licensed under the
-# GNU General Public License v3.0 (GPL-3.0; LICENSE-comfyui in this directory), and so is this file. Changed
-# by ComfyUI-BCVideoNodes: Bernini's context latents embedded and joined to the token sequence after the
-# reference and motion tokens, their rope blocks joined to the video's, the timesteps laid out per token
-# (timestep_entries), the latents' channels checked against the trunk (check_embedded). The pack's other
-# files are MIT (LICENSE at the repository root) unless their own header says otherwise.
-"""Bernini's in-context tokens in core's Wan S2V forward: BerniniConditioning's context latents (a
+"""Bernini's in-context tokens on core's Wan S2V forward: BerniniConditioning's context latents (a
 source video, a reference video, reference images) joined to the S2V model's token sequence as core's
-WanModel joins them for a non-S2V model (comfy/ldm/wan/model.py WanModel._forward and forward_orig:
-each latent padded to whole patches, embedded by the model's own patch embedding, its rope block with
-source_id 1, 2, ... in its stream order, the call's timestep, no conditioning mask, dropped before
-unpatchify). Core's S2V forward (WanModel_S2V.forward_orig) ignores them while the inherited
-_forward still extends the rope for them, so core fails on them (the rope and the tokens differ in
-length).
+WanModel joins them for a non-S2V model (comfy/ldm/wan/model.py WanModel._forward and forward_orig):
+each latent padded to whole patches, embedded by the model's own patch embedding, its rope block
+with source_id 1, 2, ... in its stream order, the call's timestep, no conditioning mask, left out of
+the output. Core's S2V forward_orig ignores them while the inherited _forward still extends the rope
+for them, so core fails on them (the rope and the tokens differ in length).
 
-`forward_with_context` is core's S2V forward_orig written out with those tokens; the S2V patches
-(patches.py) run it only when the call carries context latents, core's own forward otherwise. The
-main (video) tokens stay first, so the audio injector (x[:, :seq_len]) and unpatchify read them
-alone. The context tokens go after S2V's reference and motion tokens, their rope blocks moved with
-them: attention is the same for any order of the tokens, given each token's rope and timestep.
+The S2V model runs core's own forward on them, through the extension points that forward offers.
+Core's _forward pads the latents and hands their rope blocks over after the video's. The S2V patches
+(patches.py) take both off core's S2V forward_orig and run it with the video's rope and, for that
+call only, a dit replace patch on every block (`ContextTokens.block`): the first block's joins the
+context tokens to the sequence core built ([video, reference, motion]) after its last token, their
+rope blocks after core's; every block runs on the joined sequence, a block's own dit replace patch
+(core's skip layer guidance, another pack's) inside ours. Core's audio injector reads the video
+tokens alone (x[:, :seq_len]) and unpatchify the first ones, so the context tokens are left out of
+the output. Core's forward keeps its own sequence until the first block returns, so that block holds
+it beside the joined one: core's tokens once more (video, reference, motion), at the first block only.
 
 The timesteps: core's S2V gives its reference and motion tokens timestep 0 and the video tokens the
-call's, one timestep per span of tokens, which core's blocks spread with repeat_e (one span size for
-the whole sequence). The context tokens take the call's timestep as in core's in-context forward.
-Inserted after the timesteps are laid out (drozbay's block-0 insert) they would shift the timestep-0
-span over the last context tokens; here the timesteps are laid out for the whole sequence
-(`timestep_entries`), so every token gets its own.
+call's, one timestep per span of tokens, spread by repeat_e (one span size for the whole sequence).
+The context tokens take the call's timestep, as in core's in-context forward. Core's spans fit
+neither the joined sequence nor, at some sizes, its own (they assume a reference at the video's size
+and 1.5 frames of motion tokens), so the blocks and the head (an object patch, patches.py) get the
+timesteps laid out for the joined sequence (`timestep_entries`), every token its own.
 
 torch at module level; comfy.* inside the functions.
 """
@@ -79,100 +75,66 @@ def check_embedded(model, reference_latent=None, context_latents=()):
                          "(or T2V) expert with the S2V module, or a Bernini-R-S2V file.")
 
 
-def forward_with_context(model, x, t, context, context_latents, audio_embed=None, reference_latent=None, control_video=None,
-                         reference_motion=None, clip_fea=None, freqs=None, transformer_options={}, **kwargs):
-    """Core's WanModel_S2V.forward_orig (comfy/ldm/wan/model.py:1354) with the context latents' tokens:
-    `context_latents` padded and `freqs` holding their rope blocks after the video's, as core's
-    WanModel._forward hands them over (their channels checked by the caller, check_embedded). The
-    order of the tokens is [video, reference, motion, context]; the timesteps per token are the
-    video's and the context's t and the rest 0. Every other line is core's."""
-    import comfy.model_management
-    from comfy.ldm.wan.model import sinusoidal_embedding_1d
+class ContextTokens:
+    """The context tokens of one call of core's S2V forward_orig of `model` on the latent `x` (padded) at
+    the timesteps `t`: `latents` padded to whole patches, their rope blocks after the video's in
+    `freqs`, as core's _forward hands them over. `video_freqs` is the rope core's forward runs with,
+    `options` its transformer options, `embedding` the head's time embedding (once the blocks ran)."""
 
-    if t.ndim != 1:
-        raise ValueError(f"The S2V model was called with per-frame timesteps {tuple(t.shape)}; Bernini's context tokens take the "
-                         "call's one timestep per batch row, as core's in-context forward gives them.")
-    if audio_embed is not None:
-        num_embeds = x.shape[-3] * 4
-        audio_emb_global, audio_emb = model.casual_audio_encoder(audio_embed[:, :, :, :num_embeds])
-    else:
-        audio_emb = None
+    def __init__(self, model, x, t, latents, freqs):
+        if t.ndim != 1:
+            raise ValueError(f"The S2V model was called with per-frame timesteps {tuple(t.shape)}; Bernini's context tokens take "
+                             "the call's one timestep per batch row, as core's in-context forward gives them.")
+        self.model, self.t, self.latents = model, t, latents
+        self.video = math.prod(x.shape[2:]) // math.prod(model.patch_size)  # the video's tokens
+        self.video_freqs, self.rope = freqs[:, :self.video], freqs[:, self.video:]
+        self.inner = {}  # block index -> the dit replace patch the block had, or None
+        self.freqs = self.modulation = self.embedding = None  # the joined sequence's rope, the blocks' and the head's timesteps
 
-    # embeddings
-    time = x.shape[2]
-    x_input = x
-    x = model.patch_embedding(x.float()).to(x.dtype)
-    if control_video is not None:
-        x = x + model.cond_encoder(control_video)
-    grid_sizes = x.shape[2:]
-    x = x.flatten(2).transpose(1, 2)
-    seq_len = x.size(1)
+    def options(self, transformer_options):
+        """A copy of `transformer_options` whose dit replace patch on every block is `block`."""
+        replace = transformer_options.get("patches_replace", {})
+        dit = dict(replace.get("dit", {}))
+        for index in range(len(self.model.blocks)):
+            self.inner[index] = dit.get(("double_block", index))
+            dit[("double_block", index)] = self.block
+        return {**transformer_options, "patches_replace": {**replace, "dit": dit}}
 
-    cond_mask_weight = comfy.model_management.cast_to(model.trainable_cond_mask.weight, dtype=x.dtype,
-                                                      device=x.device).unsqueeze(1).unsqueeze(1)
-    tokens, rope = [x + cond_mask_weight[0]], [freqs[:, :seq_len]]
-    if reference_latent is not None:
-        ref = model.patch_embedding(reference_latent.float()).to(x.dtype).flatten(2).transpose(1, 2)
-        tokens.append(ref + cond_mask_weight[1])
-        rope.append(model.rope_encode(reference_latent.shape[-3], reference_latent.shape[-2], reference_latent.shape[-1],
-                                      t_start=max(30, time + 9), device=x.device, dtype=x.dtype))
-        del ref
-    if reference_motion is not None:
-        motion_encoded, freqs_motion = model.frame_packer(reference_motion, model)
-        tokens.append(motion_encoded + cond_mask_weight[2])
-        rope.append(freqs_motion)
-        del motion_encoded, freqs_motion
-    still = sum(part.shape[1] for part in tokens[1:])
-    for latent in context_latents:
-        tokens.append(model.patch_embedding(latent.float().to(x.device)).to(x.dtype).flatten(2).transpose(1, 2))
-    rope.append(freqs[:, seq_len:])
-    x = torch.cat(tokens, dim=1)
-    freqs = torch.cat(rope, dim=1)
-    del tokens, rope
-    if freqs.shape[1] != x.shape[1]:
-        raise RuntimeError(f"The rope has {freqs.shape[1]} positions for {x.shape[1]} tokens: core's WanModel._forward no longer "
-                           "hands the context latents' rope over after the video's.")
+    def block(self, args, extra):
+        """A block's dit replace patch: the block (or its own patch) on the joined sequence, joined at
+        the first block."""
+        index = args["transformer_options"]["block_index"]
+        x = self._join(args["img"], args["pe"]) if index == 0 else args["img"]
+        args = {**args, "img": x, "pe": self.freqs, "vec": self.modulation}
+        inner = self.inner[index]
+        return extra["original_block"](args) if inner is None else inner(args, extra)
 
-    # time embeddings: the video's and the context's timestep t, the reference's and the motion's 0
-    video, zero, in_context = timestep_entries(seq_len, still, x.shape[1] - seq_len - still)
-    batch = t.shape[0]
-    steps = torch.cat((t[:, None].expand(batch, video), t.new_zeros(batch, zero), t[:, None].expand(batch, in_context)), dim=1)
-    e = model.time_embedding(sinusoidal_embedding_1d(model.freq_dim, steps.flatten()).to(dtype=x[0].dtype))
-    e = e.reshape(batch, -1, e.shape[-1])
-    e0 = model.time_projection(e).unflatten(2, (6, model.dim))
+    def _join(self, x, freqs):
+        """Core's sequence `x` with the context tokens after it; the joined sequence's rope (theirs
+        after core's `freqs`) and timesteps kept for every block and the head."""
+        model = self.model
+        tokens = [model.patch_embedding(latent.float().to(x.device)).to(x.dtype).flatten(2).transpose(1, 2)
+                  for latent in self.latents]
+        still = x.shape[1] - self.video
+        x = torch.cat((x, *tokens), dim=1)
+        del tokens
+        self.freqs = torch.cat((freqs, self.rope), dim=1)
+        if self.freqs.shape[1] != x.shape[1]:
+            raise RuntimeError(f"The rope has {self.freqs.shape[1]} positions for {x.shape[1]} tokens: core's WanModel._forward no "
+                               "longer hands the context latents' rope over after the video's.")
+        self._timesteps(still, x.shape[1] - self.video - still, x.dtype)
+        return x
 
-    # context
-    context = model.text_embedding(context)
+    def _timesteps(self, still, context, dtype):
+        """The time embedding of the joined sequence (the head's) and its projection (the blocks'): the
+        video's and the context's timestep t, the reference's and the motion's 0, laid out by
+        timestep_entries."""
+        from comfy.ldm.wan.model import sinusoidal_embedding_1d
 
-    patches_replace = transformer_options.get("patches_replace", {})
-    patches = transformer_options.get("patches", {})
-    blocks_replace = patches_replace.get("dit", {})
-    transformer_options["total_blocks"] = len(model.blocks)
-    transformer_options["block_type"] = "double"
-    for i, block in enumerate(model.blocks):
-        transformer_options["block_index"] = i
-        if ("double_block", i) in blocks_replace:
-            def block_wrap(args, block=block):
-                out = {}
-                out["img"] = block(args["img"], context=args["txt"], e=args["vec"], freqs=args["pe"],
-                                   transformer_options=args["transformer_options"])
-                return out
-            out = blocks_replace[("double_block", i)]({"img": x, "txt": context, "vec": e0, "pe": freqs,
-                                                       "transformer_options": transformer_options}, {"original_block": block_wrap})
-            x = out["img"]
-        else:
-            x = block(x, e=e0, freqs=freqs, context=context, transformer_options=transformer_options)
-
-        if "double_block" in patches:
-            for p in patches["double_block"]:
-                out = p({"img": x, "x": x_input, "vec": e, "block_index": i, "img_offset": 0, "transformer_options": transformer_options})
-                x = out["img"]
-
-        if audio_emb is not None:
-            x = model.audio_injector(x, i, audio_emb, audio_emb_global, seq_len)
-    # head
-    x = model.head(x, e)
-
-    # unpatchify: the video tokens only (the first seq_len)
-    x = model.unpatchify(x, grid_sizes)
-    return x
+        model, t = self.model, self.t
+        video, zero, context = timestep_entries(self.video, still, context)
+        batch = t.shape[0]
+        steps = torch.cat((t[:, None].expand(batch, video), t.new_zeros(batch, zero), t[:, None].expand(batch, context)), dim=1)
+        embedding = model.time_embedding(sinusoidal_embedding_1d(model.freq_dim, steps.flatten()).to(dtype=dtype))
+        self.embedding = embedding.reshape(batch, -1, embedding.shape[-1])
+        self.modulation = model.time_projection(self.embedding).unflatten(2, (6, model.dim))

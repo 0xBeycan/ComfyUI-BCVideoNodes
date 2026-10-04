@@ -113,12 +113,3 @@ pack's own code, written from the logic of luoxyhappy/CoInteract; the user fetch
   (https://www.openslr.org/38/) states "License: Creative Common BY-NC-ND 4.0
   (Attribution-NonCommercial-NoDerivatives 4.0 International)". Whether that binds the fine-tuned
   weights is a legal question that no licence file answers.
-
-ComfyUI (models/wan_s2v/in_context.py)
---------------------------------------
-
-models/wan_s2v/in_context.py is derived from ComfyUI (https://github.com/Comfy-Org/ComfyUI, commit
-79be670e2d9be63e238785af307369d2b9039ed1): its forward_with_context is comfy/ldm/wan/model.py
-WanModel_S2V.forward_orig written out with Bernini's context tokens. ComfyUI is licensed under the
-GNU General Public License v3.0, and so is this file; models/wan_s2v/LICENSE-comfyui is the licence
-text, and the file's header names the source and what was changed.
