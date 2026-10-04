@@ -176,8 +176,10 @@ connected.
   for most cases", and keeps pose-driven for extremely challenging inputs. It
   would be added only if a need for it appears.
 - **Multi-person** (all nodes): multi-person pose and mask are on the roadmap, to be
-  implemented and tested later. Today everything is optimised for one person; future
-  multi-person changes will take effect in multi-person mode only.
+  implemented and tested later. This includes multi-speaker S2V: one speaker mask per
+  person on the Wan S2V Long Video Sampler, the spatial mask from the SAM 3.1 Multiplex
+  track node, the timing from the speech lines' speakers. Today everything is optimised
+  for one person; future multi-person changes will take effect in multi-person mode only.
 
 ## Licences
 

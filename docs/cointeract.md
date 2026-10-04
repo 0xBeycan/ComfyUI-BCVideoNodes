@@ -79,11 +79,19 @@ with a console warning.
 
 ## CoInteract Long Video Sampler
 
-- in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `audio_encoder`, `clock`,
-  `person_image`, `width` 720, `height` 1280, `shift` 7, `sampler_name` euler, `scheduler` simple,
-  `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode` increment, `last_chunk` full; optional
-  `product_image`, `speech` or `audio`, `pose_video`, `config`, `sigmas_override`
-- out: `images`
+- in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `audio_encoder`, `clock`, `speech`
+  (BCV_SPEECH: from the Speech Router, or an outside recording through Load Audio -> (Separate
+  Audio's `vocals`) -> Speech Segments), `person_image`, `width` 720, `height` 1280, `shift` 7,
+  `sampler_name` euler, `scheduler` simple, `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode`
+  increment, `last_chunk` full; optional `product_image`, `pose_video`, `config`, `sigmas_override`
+- out: `images`, `frame_count` (INT, the output's frames), `chunk_plan` (STRING, the chunk plan as
+  text)
+
+`chunk_plan` lists every chunk's latents, the frames they keep (4 x latents each), the frames
+`images` keeps (those that cover the speech) and the last chunk's rule: 10 s of speech at 25 fps,
+`20 + 20 + 20 + 20 latents -> 320 produced -> 251 frames (last_chunk full)`. With `images` not
+connected the clip is still generated and `images` comes out empty
+([Unused outputs](unused-outputs.md)).
 
 What it does, in order: the checkpoint on the model (below), the product padded, the speech's
 chunks, each chunk's conditioning (below), sampled by the pack's sampling stack, decoded behind its

@@ -116,7 +116,7 @@ def frame_count(latents):
 
 def latent_of_frame(frame):
     """The latent that decodes pixel frame `frame`: 0 for frame 0, (frame + 3) // 4 after it. A
-    per-latent mask (the S2V speaker masks) takes frame f's value at this latent. rzgar's IS2V and
+    per-latent mask takes frame f's value at this latent. rzgar's IS2V and
     Bernini v2 audio_mask.py use frame // 4 (vf0 = latent_idx * 4), 3 frames off."""
     if frame < 0:
         raise ValueError(f"frame must not be negative, got {frame!r}.")

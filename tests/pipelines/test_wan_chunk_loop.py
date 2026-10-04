@@ -58,8 +58,9 @@ def start_image():
     return torch.rand(1, 40, 36, 3, generator=torch.Generator().manual_seed(0))
 
 
-def run(frames=41, conditioning="svi_pro", continue_motion=None, seed=7,
-        seed_mode="increment", last_chunk="fit", color_anchor_strength=0.0, start=True, vae=None, **overrides):
+def outputs(frames=41, conditioning="svi_pro", continue_motion=None, seed=7,
+            seed_mode="increment", last_chunk="fit", color_anchor_strength=0.0, start=True, vae=None, **overrides):
+    """(images, frame_count, chunk_plan) of a run."""
     kwargs = dict(node_name="Test", high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]],
                   vae=vae or PixelVAE(), clock=clock(), width=WIDTH, height=HEIGHT, duration=frames / 16,
                   conditioning=conditioning, frames_per_chunk=LENGTH,
@@ -71,6 +72,11 @@ def run(frames=41, conditioning="svi_pro", continue_motion=None, seed=7,
                   color_anchor_strength=color_anchor_strength)
     kwargs.update(overrides)
     return wan.generate(**kwargs)
+
+
+def run(**kwargs):
+    """The frames of a run."""
+    return outputs(**kwargs)[0]
 
 
 def saved(name="video"):
@@ -119,11 +125,15 @@ def given_clip(latents=5):
 def test_the_frames_and_the_chunks_come_from_the_duration_the_clock_and_last_chunk(loop, conditioning, make_clock, duration,
                                                                                    last_chunk, plan, total):
     svi_pro = conditioning == "svi_pro"  # standard chains on frames: it keeps no latent to save
-    images = run(conditioning=conditioning, last_chunk=last_chunk, clock=wan.make_clock(*make_clock), duration=duration,
-                 save_latent="video" if svi_pro else "")
+    images, frame_count, chunk_plan = outputs(conditioning=conditioning, last_chunk=last_chunk, clock=wan.make_clock(*make_clock),
+                                              duration=duration, save_latent="video" if svi_pro else "")
     assert total == wan.frames_to_cover(duration, wan.make_clock(*make_clock))
     assert chunk_lengths(loop) == plan
-    assert images.shape == (total, HEIGHT, WIDTH, 3)
+    assert images.shape == (total, HEIGHT, WIDTH, 3) and frame_count == total
+    # the chunks, the frames they cover (each later one overlapping the one before by 5), the frames kept
+    produced = sum(plan) - 5 * (len(plan) - 1)
+    assert chunk_plan == (f"{' + '.join(map(str, plan))} -> {produced} produced -> {total} frames ({conditioning}, from start_image, "
+                          f"overlap 5, last_chunk {last_chunk})")
     if svi_pro:  # the saved latent: the fewest latents the frames decode from
         assert saved().shape[2] == wan.latent_count(wan.snap_up(total))
 
@@ -285,6 +295,16 @@ def test_last_chunk_is_not_used_with_an_end_image(loop, last_chunk, caplog):
         images = run(frames=30, last_chunk=last_chunk, end_image=end_image())
     assert chunk_lengths(loop) == [17, 17, 17] and images.shape[0] == 30
     assert "last_chunk {} is not used".format(last_chunk) in caplog.text
+
+
+def test_the_chunk_plan_names_the_given_clip_and_the_end_image(loop):
+    """30 frames ending on the end image: the lock ends on frame 32 (the 4k + 1 grid past 30), the chunks
+    cover 33; after a given clip of 17 frames, the one lock from its seed (12) to 28."""
+    _, _, ending = outputs(frames=30, end_image=end_image())
+    assert ending == "17 + 17 + 17 -> 33 produced -> 30 frames (svi_pro, from start_image, overlap 5, ending on end_image)"
+    _, count, after = outputs(frames=29, start=False, continue_from=given_clip(5), end_image=end_image())
+    assert after == "17 -> 29 produced -> 29 frames (svi_pro, after the given 17 frames, overlap 5, ending on end_image)"
+    assert count == 29
 
 
 def test_svi_pro_end_lock_after_a_given_clip(loop):

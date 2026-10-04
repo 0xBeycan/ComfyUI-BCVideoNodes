@@ -9,10 +9,12 @@ connected; no final mask unless `final_mask` or `bg_images` is; no painting unle
 is), SCAIL-2 Colored Mask `pose_video_mask` (not
 rendered), SCAIL-2 Preprocess `pose_video` and `pose_video_mask` (not computed) and `mask`
 (computed, since the colored masks are cut by it, then dropped), Load Video's and the
-samplers' `images` (dropped), the Wan T2V Sampler's `images` (the clip is sampled, the decode is
-skipped) and the Wan S2V Long Video Sampler's `images` (nothing is generated: its other output,
-`plan`, is made before any sampling; the console says so). Connecting such an output later runs
-the node again.
+samplers' `images` (dropped; the Wan I2V and CoInteract Long Video Samplers' too, their
+`frame_count` and `chunk_plan` counted on the generated frames), the Wan T2V Sampler's `images`
+(the clip is sampled, the decode is skipped) and the Wan S2V Long Video Sampler's `images` (nothing
+is generated: its other outputs, `frame_count`, `chunk_plan` and `av_plan`, come from the plan,
+made before any sampling; the console says so). Connecting such an output later runs the node
+again.
 
 When a prompt is queued, the pack writes which of these outputs are connected into the node's
 inputs (`bcv_linked_heavy`), which makes the link state part of ComfyUI's cache key.

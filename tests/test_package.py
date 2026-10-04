@@ -52,7 +52,7 @@ AV = {
     "BCVSpeechSegments": ("Speech Segments", "BCVideoNodes/Audio", ("speech",)),
     "BCVSpeechQA": ("Speech QA", "BCVideoNodes/Audio", ("report", "metrics")),
     "BCVWanT2VSampler": ("Wan T2V Sampler", "BCVideoNodes/Wan", ("images", "latent")),
-    "BCVWanI2VLongVideoSampler": ("Wan I2V Long Video Sampler", "BCVideoNodes/Wan", ("images",)),
+    "BCVWanI2VLongVideoSampler": ("Wan I2V Long Video Sampler", "BCVideoNodes/Wan", ("images", "frame_count", "chunk_plan")),
     "BCVFrameInterpolate": ("Frame Interpolate", "BCVideoNodes/Video", ("images",)),
     "BCVFrameResample": ("Frame Resample", "BCVideoNodes/Video", ("images",)),
     "BCVSegmentColorMatch": ("Segment Color Match", "BCVideoNodes/Video", ("images",)),
@@ -63,7 +63,8 @@ AV = {
     "BCVBreezyVoiceVoice": ("BreezyVoice Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVWanS2VModelLoader": ("Wan S2V Model Loader", "BCVideoNodes/Wan/Audio", ("model",)),
-    "BCVWanS2VLongVideoSampler": ("Wan S2V Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images", "plan")),
+    "BCVWanS2VLongVideoSampler": ("Wan S2V Long Video Sampler", "BCVideoNodes/Wan/Audio",
+                                  ("images", "frame_count", "chunk_plan", "av_plan")),
     "BCVBerniniConfig": ("Bernini Config", "BCVideoNodes/Wan/Audio", ("bernini",)),
     "BCVStandInPreprocess": ("Stand-In Preprocess", "BCVideoNodes/Wan/Stand-In", ("stand_in", "reference")),
     "BCVPromptRelay": ("Prompt Relay", "BCVideoNodes/Wan", ("model", "positive")),
@@ -77,7 +78,8 @@ AV = {
     "BCVHunyuanFoley": ("HunyuanVideo-Foley", "BCVideoNodes/Audio", ("audio",)),
     "BCVLTXFoley": ("LTX Foley", "BCVideoNodes/Audio", ("audio",)),
     "BCVStepAudioEdit": ("Step-Audio-EditX Edit", "BCVideoNodes/Audio", ("speech", "audio")),
-    "BCVCoInteractLongVideoSampler": ("CoInteract Long Video Sampler", "BCVideoNodes/Wan/Audio", ("images",)),
+    "BCVCoInteractLongVideoSampler": ("CoInteract Long Video Sampler", "BCVideoNodes/Wan/Audio",
+                                      ("images", "frame_count", "chunk_plan")),
     "BCVCoInteractConfig": ("CoInteract Config", "BCVideoNodes/Wan/Audio", ("config",)),
 }
 

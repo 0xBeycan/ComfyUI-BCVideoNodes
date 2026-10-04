@@ -7,7 +7,7 @@ from ..libs.av_types import CLOCK_TYPE, STAND_IN_TYPE
 from ..libs.chunking import FULL, LAST_CHUNK
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, WAN
-from .unused_outputs import LINK_INPUTS, heavy_wanted, wants, drop_unwanted
+from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy, drop_unwanted, heavy_wanted, wants
 
 MAX_RESOLUTION = 16384  # core nodes.MAX_RESOLUTION
 SIZE = {"min": 16, "max": MAX_RESOLUTION, "step": 16}
@@ -118,8 +118,11 @@ class BCVWanI2VLongVideoSampler:
             "hidden": dict(LINK_INPUTS),
         }
 
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("images",)
+    RETURN_TYPES = ("IMAGE", "INT", "STRING")
+    RETURN_NAMES = ("images", "frame_count", "chunk_plan")
+    # dropped at return when nothing links it (nodes/unused_outputs.py): frame_count is counted on the generated
+    # frames, so the generation runs either way
+    HEAVY_OUTPUTS = ("images",)
     FUNCTION = "generate"
     CATEGORY = WAN
     DESCRIPTION = ("Generates an arbitrarily long Wan 2.2 I2V A14B video of duration seconds on the clock, from start_image or "
@@ -128,7 +131,8 @@ class BCVWanI2VLongVideoSampler:
                    "chained in latent space, each decoded on its own as the official SVI run decodes them. standard: the "
                    "official Wan I2V conditioning, each chunk started from the previous one's last frames. An optional "
                    "end_image the video ends on, in both. The defaults are the lightx2v 4-step preset (shift 5, simple, 4 "
-                   "steps, euler, cfg 1, the official split: 2 there). Outputs the frames.")
+                   "steps, euler, cfg 1, the official split: 2 there). Outputs the frames, their count and the chunk plan "
+                   "as text.")
 
     def generate(self, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
                  frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise, split_step, cfg, cfg_low,
@@ -137,8 +141,8 @@ class BCVWanI2VLongVideoSampler:
         from ..pipelines import wan_chunk_loop
 
         switches = ab_switches(prompt_graph, unique_id, wan_chunk_loop.AB_DEFAULTS)
-        return (wan_chunk_loop.generate(
+        return drop_unlinked_heavy(type(self), wan_chunk_loop.generate(
             type(self).__name__, high_model, low_model, positive, negative, vae, clock, width, height, duration,
             conditioning, frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise, split_step,
             cfg, cfg_low, seed, seed_mode, last_chunk, start_image, None if continue_from is None else continue_from["samples"],
-            end_image, sigmas_override, color_anchor_strength, **switches),)
+            end_image, sigmas_override, color_anchor_strength, **switches), prompt_graph, unique_id)

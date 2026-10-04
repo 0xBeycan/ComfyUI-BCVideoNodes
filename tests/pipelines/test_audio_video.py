@@ -9,10 +9,11 @@ latent: every latent still ends at 4g, the seam latent reads 4S-3..4S, no bucket
 windows at 4S without it), its motion and pose slice, a pose past its end black (held: the pod's
 experiment); the official rolling motion buffer (grey, the start_from_ref image in its last 6 frames,
 the generated frames rolled in) against the official construction, and on core's own Wan VAE network
-its causal encode; the start concat equal to core's FLF (pixel rows); each image's official resize
-kernel, and core's bilinear on every one under the resize_kernel switch; the speaker gate's latent
-weights (the +3 fix: libs/av_timing.latent_of_frame) and its two-speaker timeline; Bernini's context
-latents equal to core's BerniniConditioning's on the videos held to the plan's frames. The audio
+its causal encode; ref_image by the trunk: on an I2V trunk its first frame the start concat, equal to
+core's FLF (pixel rows), on a 16-channel trunk the reference (start_from_ref there only); each image's
+official resize kernel, and core's bilinear on every one under the resize_kernel switch; the inject
+scale's gate; Bernini's context latents equal to core's BerniniConditioning's on the videos held to the
+plan's frames. The audio
 encoder and the VAE are stand-ins (tests/s2v_fakes.py: TimeEncoder, FrameVAE, TinyWanVAE). Runs where
 ComfyUI is importable.
 """
@@ -175,99 +176,67 @@ def test_compressed_maps_at_gen_fps_on_a_faster_copy():
         s2v.map_fps(clock(), "relabel")
 
 
-# --- the speaker gate ------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("start", [1, 4, 5, 63, 64, 65, 66, 67])
-def test_a_latent_is_open_from_the_latent_that_shows_the_first_open_frame(start):
-    """The +3 fix: a speaker opening at frame s opens latent (s + 3) // 4, the one whose frames
-    4g-3..4g show it (libs/av_timing.latent_of_frame), not s // 4, the latent of frames 4g..4g+3."""
-    frames = 81
-    per_frame = torch.tensor([1.0 if f >= start else 0.0 for f in range(frames)])
-    per_latent = s2v._per_latent(per_frame, av.latent_count(frames))
-    first = int(per_latent.nonzero()[0])
-    assert first == av.latent_of_frame(start)
-    assert (first == start // 4) == (start % 4 == 0)  # s // 4 is right on the 4k grid only
-    assert per_latent[first:].all() and not per_latent[:first].any()
-
-
-def lines(*spans):
-    return [{"line_id": i, "speaker": who, "lang": "en", "text": "", "start_s": a, "end_s": b} for i, (who, a, b) in enumerate(spans)]
-
-
-def test_a_speaker_s_mask_is_open_while_they_speak_and_in_the_pauses():
-    timeline = lines(("A", 0.0, 1.0), ("B", 1.4, 2.0))  # at 15 fps: A frames 0-14, pause 15-20, B 21-29
-    weights = s2v.speaker_weights(timeline, ["A", "B"], 40, 15.0, 0, 0)
-    a, b = weights.tolist()
-    assert a[:15] == [1.0] * 15 and b[:15] == [0.0] * 15
-    assert a[15:21] == b[15:21] == [1.0] * 6
-    assert a[21:30] == [0.0] * 9 and b[21:30] == [1.0] * 9
-    assert a[30:] == b[30:] == [1.0] * 10  # after the last line: silence, everyone's
-
-
-def test_the_crossfade_ramps_inside_the_open_run():
-    timeline = lines(("A", 0.0, 1.0), ("B", 1.0, 2.0))
-    a, b = s2v.speaker_weights(timeline, ["A", "B"], 30, 15.0, 0, 4).tolist()
-    assert a[:11] == [1.0] * 11 and a[11:15] == [1.0, 0.75, 0.5, 0.25]  # no ramp at the clip's start
-    assert b[15:19] == [0.25, 0.5, 0.75, 1.0] and b[26:] == [1.0] * 4  # nor at its end
-
-
-def test_the_offset_moves_the_speakers_with_the_audio():
-    timeline = lines(("A", 0.0, 1.0), ("B", 1.0, 2.0))
-    a, b = s2v.speaker_weights(timeline, ["A", "B"], 30, 15.0, 3, 0).tolist()
-    assert b[12] == 1.0 and a[12] == 0.0 and a[11] == 1.0  # frame 12 shows the audio of frame 15
-
+# --- the audio gate --------------------------------------------------------------------------------
 
 def plan_of(*latents, the_clock=None):
     return av.av_plan(the_clock or clock(), list(latents))
 
 
-def test_one_mask_gates_its_tokens_on_every_latent():
+def test_the_gate_is_the_inject_scale_on_every_token():
     plan = plan_of(3)
-    mask = torch.zeros(1, 64, 128)
-    mask[:, :, :64] = 1.0  # the left half
-    gate = s2v.speaker_gate([mask], None, plan, 128, 64, 0, 4, 1.5)
-    assert gate.shape == (1, 3, 4, 8) and s2v.token_grid(128, 64) == (4, 8)
-    assert torch.equal(gate[0, :, :, :4], torch.full((3, 4, 4), 1.5)) and not gate[0, :, :, 4:].any()
-
-
-def test_no_mask_is_core_or_a_uniform_scale():
-    plan = plan_of(2)
-    assert s2v.speaker_gate([], None, plan, 64, 64, 0, 4, 1.0) is None
-    assert torch.equal(s2v.speaker_gate([], None, plan, 64, 64, 0, 4, 0.5), torch.full((1, 2, 4, 4), 0.5))
-
-
-def test_two_masks_follow_the_two_speakers():
-    plan = plan_of(9)  # 33 frames at 15 fps
-    left, right = torch.zeros(1, 64, 64), torch.zeros(1, 64, 64)
-    left[..., :32], right[..., 32:] = 1.0, 1.0
-    timeline = lines(("A", 0.0, 1.0), ("B", 1.0, 2.2))  # A frames 0-14, B frames 15-32
-    gate = s2v.speaker_gate([left, right], timeline, plan, 64, 64, 0, 0, 1.0)[0]
-    # latent 3 shows frames 9-12 (A), latent 4 frames 13-16 (A and B), latent 5 frames 17-20 (B)
-    assert gate[3, :, :2].all() and not gate[3, :, 2:].any()
-    assert gate[4].all()
-    assert gate[5, :, 2:].all() and not gate[5, :, :2].any()
-    with pytest.raises(ValueError, match="two speakers"):
-        s2v.speaker_gate([left, right], None, plan, 64, 64, 0, 0, 1.0)
-    with pytest.raises(ValueError, match="two speakers"):
-        s2v.speaker_gate([left, right], lines(("A", 0.0, 1.0)), plan, 64, 64, 0, 0, 1.0)
+    assert s2v.audio_gate(plan, 64, 64, 1.0) is None  # core: every token at scale 1
+    assert s2v.token_grid(128, 64) == (4, 8)
+    assert torch.equal(s2v.audio_gate(plan, 128, 64, 1.5), torch.full((1, 3, 4, 8), 1.5))
 
 
 # --- the clip and its chunks -----------------------------------------------------------------------
 
-def test_the_first_chunk_s_start_concat_is_core_s_flf(nodes_wan):
-    """A start image of 1 and of 2 frames: the first chunk's concat image and mask are core's
-    WanFirstLastFrameToVideo's (its pixel rows: n + 3 rows known); the next chunk has none."""
+def test_on_an_i2v_trunk_ref_image_is_the_start_concat_of_core_s_flf(nodes_wan):
+    """ref_image on a 36-channel trunk, of 1 and of 2 frames: its first frame is the video's first frame,
+    the first chunk's concat image and mask core's WanFirstLastFrameToVideo's of that frame (its pixel rows:
+    4 rows known); no reference latent, no motion; the next chunk has no concat."""
     torch.manual_seed(3)
     for n in (1, 2):
-        start = torch.rand(n, 64, 64, 3)
-        clip = prepared(plan_of(5, 5), start_image=start)
+        image = torch.rand(n, 64, 64, 3)
+        vae = FrameVAE()
+        clip = prepared(plan_of(5, 5), vae=vae, channels=s2v.I2V_CHANNELS, ref_image=image)
+        assert clip["reference"] is None and clip["motion"] is None and vae.encoded == []
         first, _, _ = s2v.chunk_conditioning(clip, 0, cond(), cond(), FrameVAE())
         second, _, _ = s2v.chunk_conditioning(clip, 1, cond(), cond(), FrameVAE(), torch.zeros(1, 16, 5, 8, 8))
         positive = nodes_wan.WanFirstLastFrameToVideo.execute([[torch.zeros(1), {}]], [[torch.zeros(1), {}]], FrameVAE(), 64, 64, 17, 1,
-                                                              start_image=start).args[0]
+                                                              start_image=image[:1]).args[0]
+        assert "reference_latents" not in first[0][1]
         for key in ("concat_latent_image", "concat_mask"):
             assert torch.equal(first[0][1][key], positive[0][1][key])
             assert key not in second[0][1]
+
+
+def test_on_a_16_channel_trunk_ref_image_is_the_reference():
+    """The same image on a 16-channel trunk: its first frame encoded as the reference latent of every chunk,
+    no concat."""
+    image = torch.rand(2, 64, 64, 3, generator=torch.Generator().manual_seed(4))
+    vae = FrameVAE()
+    clip = prepared(plan_of(5, 5), vae=vae, ref_image=image)
+    assert clip["start_image"] is None and len(vae.encoded) == 1 and torch.equal(vae.encoded[0], image[:1])
+    for index in (0, 1):
+        positive, _, _ = s2v.chunk_conditioning(clip, index, cond(), cond(), FrameVAE(), None if index == 0 else torch.zeros(1, 16, 5, 8, 8))
+        assert positive[0][1]["reference_latents"] == [clip["reference"]] and "concat_latent_image" not in positive[0][1]
+
+
+def test_start_from_ref_is_for_a_16_channel_trunk():
+    with pytest.raises(ValueError, match="already starts the video on ref_image: turn start_from_ref off"):
+        prepared(plan_of(4), channels=s2v.I2V_CHANNELS, ref_image=torch.rand(1, 64, 64, 3), config=config(start_from_ref=True))
+
+
+def test_the_trunk_is_read_off_the_models():
+    import types
+
+    def model(in_dim):
+        return types.SimpleNamespace(model=types.SimpleNamespace(model_config=types.SimpleNamespace(unet_config={"in_dim": in_dim})))
+
+    assert s2v.trunk_channels(model(36), model(36)) == s2v.I2V_CHANNELS == 36 and s2v.trunk_channels(model(16), None) == 16
+    with pytest.raises(ValueError, match=r"different trunks \(16 and 36 input channels\)"):
+        s2v.trunk_channels(model(36), model(16))
 
 
 def test_start_from_ref_puts_the_image_in_the_last_6_motion_frames():
@@ -335,15 +304,15 @@ def cond():
 
 
 def prepared(the_plan, **kwargs):
-    defaults = dict(config=config(), audio_encoder=TimeEncoder(), audio=speech(12.0), lines=None, vae=FrameVAE(),
-                    width=64, height=64)
+    defaults = dict(config=config(), audio_encoder=TimeEncoder(), audio=speech(12.0), vae=FrameVAE(), width=64, height=64,
+                    channels=16)
     return s2v.prepare(the_plan, **dict(defaults, **kwargs))
 
 
 def test_each_chunk_reads_its_place_in_the_clip(nodes_wan):
     the_plan = plan_of(20, 12, 20)
     pose = torch.arange(the_plan["total_frames"] + 10, dtype=torch.float32)[:, None, None, None].expand(-1, 64, 64, 3) / 1000
-    clip = prepared(the_plan, control_video=pose, ref_image=torch.rand(1, 64, 64, 3))
+    clip = prepared(the_plan, pose_video=pose, ref_image=torch.rand(1, 64, 64, 3))
     for index, chunk in enumerate(the_plan["chunks"]):
         motion = None if index == 0 else torch.full((1, 16, 19, 8, 8), float(index))
         positive, negative, latent = s2v.chunk_conditioning(clip, index, cond(), cond(), FrameVAE(), motion)
@@ -446,7 +415,7 @@ def test_the_pose_past_its_end_is_black_or_held(nodes_wan, pose_tail):
     0-16, chunk 1 frames 20-36, past the pose's end black frames (the official tail), or its last frame
     held (the pod's experiment); latent q of chunk 1 shows frame 4 (5 + q)."""
     pose = ((torch.arange(10, dtype=torch.float32) + 1) / 1000)[:, None, None, None].expand(-1, 64, 64, 3)
-    clip = prepared(plan_of(5, 5), control_video=pose, pose_tail=pose_tail)
+    clip = prepared(plan_of(5, 5), pose_video=pose, pose_tail=pose_tail)
     tail = 0 if pose_tail == "black" else 10
     for index, expected in ((0, [1, 5, 9, tail, tail]), (1, [tail] * 5)):
         positive, _, _ = s2v.chunk_conditioning(clip, index, cond(), cond(), FrameVAE())
@@ -520,24 +489,26 @@ def test_start_from_ref_needs_the_image():
 @pytest.mark.parametrize("resize_kernel", ["official", "core_bilinear"])
 def test_each_s2v_image_is_resized_with_the_official_kernel(nodes_wan, resize_kernel):
     """The official S2V resizes the reference, the start-from-ref frames and the pose with torchvision's
-    Resize (antialiased bilinear); the I2V-trunk start image is the official Wan I2V's (plain bicubic).
-    The pod's resize_kernel core_bilinear: core's bilinear at all four."""
+    Resize (antialiased bilinear); ref_image on an I2V trunk, its start image, is the official Wan I2V's
+    (plain bicubic). The pod's resize_kernel core_bilinear: core's bilinear at all four."""
     official = resize_kernel == "official"
     image_kernel, start_kernel = (wan.BILINEAR_AA, wan.BICUBIC) if official else (wan.CORE_BILINEAR, wan.CORE_BILINEAR)
     vae = FrameVAE()
-    ref, start = torch.rand(1, 112, 96, 3), torch.rand(1, 112, 96, 3)
+    ref = torch.rand(1, 112, 96, 3)
     pose = torch.rand(30, 112, 96, 3)
-    clip = prepared(plan_of(5, 5), vae=vae, ref_image=ref, start_image=start, control_video=pose,
-                    config=config(start_from_ref=True), resize_kernel=resize_kernel)
+    clip = prepared(plan_of(5, 5), vae=vae, ref_image=ref, pose_video=pose, config=config(start_from_ref=True),
+                    resize_kernel=resize_kernel)
     reference, motion = vae.encoded[:2]
     assert torch.equal(reference, wan.resized(ref, 64, 64, image_kernel))
     assert torch.equal(motion[-1], wan.resized(ref, 64, 64, image_kernel)[0])
     s2v.chunk_conditioning(clip, 0, cond(), cond(), vae)
-    control, concat = vae.encoded[2:4]
-    assert torch.equal(control, wan.resized(pose[:17], 64, 64, image_kernel))
-    assert torch.equal(concat[0], wan.resized(start, 64, 64, start_kernel)[0])
+    assert torch.equal(vae.encoded[2], wan.resized(pose[:17], 64, 64, image_kernel))
+    start = prepared(plan_of(5, 5), vae=vae, channels=s2v.I2V_CHANNELS, ref_image=ref, resize_kernel=resize_kernel)
+    s2v.chunk_conditioning(start, 0, cond(), cond(), vae)
+    concat = vae.encoded[3]
+    assert torch.equal(concat[0], wan.resized(ref, 64, 64, start_kernel)[0])
     if not official:  # the kernels differ at this size, so each site took the switch's
         assert not torch.equal(reference, wan.resized(ref, 64, 64, wan.BILINEAR_AA))
-        assert not torch.equal(concat[0], wan.resized(start, 64, 64, wan.BICUBIC)[0])
+        assert not torch.equal(concat[0], wan.resized(ref, 64, 64, wan.BICUBIC)[0])
     with pytest.raises(ValueError, match="resize_kernel must be one of official, core_bilinear"):
         prepared(plan_of(5), resize_kernel="bicubic")

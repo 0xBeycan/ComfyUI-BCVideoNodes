@@ -55,8 +55,10 @@ __init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
 nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
-                     the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS),
-                     _config, _ConfigNode, prompt_server), unused_outputs (the
+                     the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS);
+                     SPEECH_SOURCES, where a speech input's speech comes from (the RVC, S2V and CoInteract
+                     tooltips); _config, _ConfigNode, prompt_server),
+                     unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
                      drop_unwanted, drop_unlinked_heavy), sampler, pose (Pose Detection, Pose Config, the
                      pose_model widget's POSE_MODELS), sam3_1_multiplex (and track_reference: the character on
@@ -92,12 +94,14 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
                      (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join),
-                     audio_video (the S2V conditioning: the audio buckets of a whole plan, the speaker
-                     gate, Bernini's context latents by core's node, a chunk's conditioning at its place
-                     in the clip; the official continuation's motion buffer and decode and the pose
-                     window, which CoInteract shares), segment_planner (the S2V chunks, seams in the
-                     speech's pauses, the last chunk as last_chunk says), s2v_long_video (the S2V chunk
-                     loop: the official pixel continuation),
+                     audio_video (the S2V conditioning: the audio buckets of a whole plan, the trunk's
+                     channels and the role they give ref_image (an I2V trunk's start frame, else the
+                     reference), the inject scale's audio gate, Bernini's context latents by core's node,
+                     a chunk's conditioning at its place in the clip; the official continuation's motion
+                     buffer and decode and the pose window, which CoInteract shares), segment_planner (the
+                     S2V chunks, seams in the speech's pauses, the last chunk as last_chunk says, the plan
+                     as chunk_plan text), s2v_long_video (the S2V chunk loop: the official pixel
+                     continuation),
                      stand_in (the Stand-In reference image; the two T2V experts patched with it), prompt_relay
                      (the one encode, the local prompts' token spans, the patched model), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
@@ -158,7 +162,8 @@ models/              __init__ (imports the model packages in registration order)
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking (and the Wan I2V sampler's
-                     placed chunks and end-locked plan), sigmas, video (tail padding;
+                     placed chunks and end-locked plan; format_plan, the long-video samplers' chunk_plan
+                     text), sigmas, video (tail padding;
                      Load Video's precision values; requantized and HalfFrames, a half clip read as float32),
                      color (the Lab mean / std and Monge-Kantorovich transfers, the segment match),
                      config_widgets (config_inputs, and the fields that carry a widget's range and
@@ -252,7 +257,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
 - When the output is a step of its own that no other output reads, pass `wants(wanted, name)` down
   so the step does not run (the pose images, the face crops, the driving colored mask, the driving
   video on black, the WanAnimate SAM track and final mask, the WanAnimate `bg_images` painting, the
-  Wan T2V decode, the whole Wan S2V generation: its `plan` is made before any sampling);
+  Wan T2V decode, the whole Wan S2V generation: its `frame_count`, `chunk_plan` and `av_plan` come
+  from the plan, made before any sampling);
   when another output needs the step (SCAIL-2 Preprocess `mask`, WanAnimate Preprocess `mask`
   under a linked `final_mask` or `bg_images` and `final_mask` under a linked `bg_images`, Load
   Video `images`, the samplers' `images`), it is dropped once nothing reads it any more: at return,
@@ -544,8 +550,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   generated on the speech (after that the stem must not change): it re-synthesises the selected
   lines and rebuilds the timeline around them (everything else kept sample for sample, later lines
   moved; every line keeps its line_id, speaker, lang and text, its start_s and end_s sample-exact).
-- The S2V audio gate (speaker masks times the inject scale, [batch, latents, token rows, token
-  columns]) travels as the model cond `bcv_audio_gate` in a conditioning's `model_conds`, which
+- The S2V audio gate (the inject scale, [batch, latents, token rows, token columns]) travels as
+  the model cond `bcv_audio_gate` in a conditioning's `model_conds`, which
   core hands to the model as it is; `models/wan_s2v/patches.py` (`GATE`) takes it off the model
   call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
   model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
@@ -646,7 +652,7 @@ in the Load Video, Save Video and Video Comparer previews).
   a need appears; then it follows the layers: the NLF model as its own `models/` package, the
   render in `pipelines/`, new preprocess nodes, and no change to the SCAIL-2 sampler (it takes any
   pose video and colored mask).
-- Multi-person: phase 2 (see Closed decisions).
+- Multi-person: phase 2 (see Closed decisions), multi-speaker S2V with it (the README's Roadmap).
 
 ## Git and process
 

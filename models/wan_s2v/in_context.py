@@ -112,8 +112,8 @@ def check_embedded(model, reference_latent=None, context_latents=()):
     if reference_latent is not None and reference_latent.shape[1] != channels:
         raise ValueError(f"The reference latent has {reference_latent.shape[1]} channels and this trunk takes {channels} (an "
                          "I2V trunk takes 36): an I2V or IS2V trunk takes no reference image. Load a 16-channel trunk (a T2V "
-                         "or Bernini-R expert with the S2V module, or a full S2V file), or disconnect ref_image and turn "
-                         "start_from_ref off.")
+                         "or Bernini-R expert with the S2V module, or a full S2V file), or give the image as the start frame "
+                         "(Wan S2V Long Video Sampler's ref_image on this trunk).")
     found = sorted({int(latent.shape[1]) for latent in context_latents} - {channels})
     if found:
         raise ValueError(f"BerniniConditioning's context latents have {', '.join(map(str, found))} channels and this trunk takes "

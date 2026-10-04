@@ -7,7 +7,7 @@ of its place in the clip (pipelines/audio_video.py), as the official Wan2.2 spee
 - chunk 0 has no motion latents (with start_from_ref: the start buffer encoded) and is decoded behind
   the reference latent, its first 4 frames dropped (the official decode of cat([ref, latents]), its
   last infer_frames, then [3:]); with start_from_ref behind those motion latents, 76 dropped; with no
-  reference (an I2V trunk's start image) alone;
+  reference (an I2V trunk: ref_image is its start image) alone;
 - chunk r >= 1 continues from the last 73 frames generated (the buffer rolled), VAE-encoded: all 19
   latents are both its motion latents and its decode prefix; it is decoded behind them and its last
   4 x latents frames kept.
@@ -46,7 +46,8 @@ from ..libs.sigmas import I2V_BOUNDARY, T2V_BOUNDARY
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.guidance import APG_ETA, APG_NORM_THRESHOLD, V2V, guided
 from ..models.wan_s2v.patches import MOTION_LATENTS, OFFICIAL, s2v_patched
-from .audio_video import AUDIO_PREFIX_SHIFT, BLACK, EXACT, chunk_conditioning, decode_chunk, motion_frames
+from .audio_video import (AUDIO_PREFIX_SHIFT, BLACK, EXACT, I2V_CHANNELS, chunk_conditioning, decode_chunk, motion_frames,
+                          trunk_channels)
 from .sampling import AB_DEFAULTS as SAMPLING_AB_DEFAULTS
 from .sampling import chunk_seed, expert_split, sample_experts, sampling_stack
 
@@ -56,10 +57,6 @@ CONTINUATIONS = (OFFICIAL, LATENT)
 AB_DEFAULTS = {"mapping": EXACT, "audio_prefix": True, "padded_encode": False, "pose_tail": BLACK, "resize_kernel": OFFICIAL,
                "continuation": OFFICIAL, "framepack_rope": OFFICIAL, "timestep_layout": OFFICIAL, "bernini_guidance": V2V,
                "apg_eta": APG_ETA, "apg_norm_threshold": APG_NORM_THRESHOLD, **SAMPLING_AB_DEFAULTS}
-
-
-def _trunk_channels(model):
-    return model.model.model_config.unet_config.get("in_dim", 16)
 
 
 def generate(node_name, high, low, split, positive, negative, vae, clip, speech_latents, shift, sampler_name, scheduler, steps,
@@ -82,15 +79,12 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, speech_
     plan = clip["plan"]
     models = [s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout, audio_prefix=clip["audio_prefix"])
               for model in (high, low) if model is not None]
-    if clip["start_image"] is not None and any(_trunk_channels(model) == 16 for model in models):
-        raise ValueError("start_image is an I2V concat, and the model is a 16-channel trunk (T2V, Bernini-R or S2V), which has "
-                         "none: disconnect start_image, or load an I2V trunk with the S2V module.")
     shifted = [guided(call_node("ModelSamplingSD3", model=model, shift=shift)[0], bernini_guidance, apg_eta, apg_norm_threshold)
                for model in models]
     high, low = shifted[0], (shifted[1] if len(shifted) > 1 else None)
     sigmas, sampler = sampling_stack(high, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
     if low is not None:
-        split = expert_split(split, sigmas, I2V_BOUNDARY if _trunk_channels(high) == 36 else T2V_BOUNDARY, log_prefix)
+        split = expert_split(split, sigmas, I2V_BOUNDARY if trunk_channels(high) == I2V_CHANNELS else T2V_BOUNDARY, log_prefix)
 
     official = continuation == OFFICIAL
     # chunk 0's decode prefix: the start_from_ref motion latents, else the reference latent (None: decoded alone)

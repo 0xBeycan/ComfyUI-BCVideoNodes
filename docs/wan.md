@@ -9,7 +9,7 @@ Both take their length as `duration` in seconds on the AV Clock: the fewest gene
 saved file lasts that long (`frames_to_cover`; 5 s at 16 -> x2 -> 30 fps is 76 frames, at 16 fps
 saved at 16 it is 80). The frames are cut to that count. The T2V sampler's `latent` output holds the
 whole clip, the fewest latents that decode to its frames (up to 3 frames more, the 4k+1 grid), and
-is what the I2V sampler's `continue_from` continues; the I2V sampler outputs its frames only.
+is what the I2V sampler's `continue_from` continues; the I2V sampler outputs no latent.
 
 Both sample every chunk with the two experts, as a pair of core KSamplerAdvanced: the high expert
 for steps 0 to `split_step` - 1 with the noise added, at `cfg`, the low expert from `split_step` on
@@ -82,7 +82,16 @@ An arbitrarily long Wan 2.2 I2V A14B video in chunks, on one of two conditioning
   `sampler_name` euler, `scheduler` simple, `steps` 4, `denoise` 1, `split_step` -1, `cfg` 1,
   `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk` full; optional `start_image`,
   `end_image`, `continue_from` (LATENT), `sigmas_override`, `color_anchor_strength` 0
-- out: `images`
+- out: `images`, `frame_count` (INT, the output's frames), `chunk_plan` (STRING, the chunk plan as
+  text, as the long-video samplers give it)
+
+`chunk_plan` lists every chunk's frames, the frames the chunks reach (each later one overlapping the
+one before), the frames the output keeps, then the conditioning, where the video starts, the overlap
+and the last chunk's rule. The defaults, 15 s at 16 -> x2 -> 30 fps: `81 + 81 + 81 -> 233 produced
+-> 226 frames (svi_pro, from start_image, overlap 5, last_chunk full)`; after a given clip it reads
+`after the given 81 frames`, with `end_image` `ending on end_image`. The console prints it with the
+frame each chunk starts at. With `images` not connected the video is still generated
+(`frame_count` counts its frames) and `images` comes out empty ([Unused outputs](unused-outputs.md)).
 
 `continue_motion` n is the motion a chunk carries from the previous one, in either conditioning: on
 svi_pro the previous chunk's last n latents after the anchor (the chunks overlap 1 + 4n frames), on

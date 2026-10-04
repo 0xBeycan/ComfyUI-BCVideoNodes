@@ -134,10 +134,13 @@ def produced_frames(plan, overlap):
     return plan[0] + sum(length - overlap for length in plan[1:])
 
 
-def format_plan(plan, produced, total_frames, pose_frames, overlap):
-    text = " + ".join(str(length) for length in plan)
-    text += " -> {} produced -> {} frames (pose {}, overlap {})".format(produced, total_frames, pose_frames, overlap)
-    return text
+def format_plan(plan, produced, total_frames, *notes, unit=""):
+    """The chunk plan as text, the long-video samplers' chunk_plan output: the chunks' lengths (in
+    `unit`, frames when empty), the frames they produce, the frames the output keeps, then the `notes`
+    in brackets ("81 + 81 + 41 -> 201 produced -> 200 frames (pose 200, overlap 1)")."""
+    text = " + ".join(str(length) for length in plan) + (" " + unit if unit else "")
+    text += " -> {} produced -> {} frames".format(produced, total_frames)
+    return text + (" ({})".format(", ".join(notes)) if notes else "")
 
 
 class Chunk(NamedTuple):

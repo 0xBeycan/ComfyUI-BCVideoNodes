@@ -1,7 +1,8 @@
 # Audio-driven Wan (S2V)
 
-Wan 2.2 S2V on ComfyUI core's own Wan S2V model: the speech drives the mouth (and the body), a
-reference image keeps the identity, an optional pose video drives the motion. Three nodes, in the
+Wan 2.2 S2V on ComfyUI core's own Wan S2V model: the speech drives the mouth (and the body), one
+image keeps the identity (or, on an I2V trunk, starts the video), an optional pose video drives the
+motion. One person: multi-speaker S2V is on the [roadmap](../README.md#roadmap). Three nodes, in the
 `BCVideoNodes/Wan/Audio` category (names provisional):
 
 | Node | Id | Does |
@@ -12,7 +13,9 @@ reference image keeps the identity, an optional pose video drives the motion. Th
 
 Wiring: AV Clock and the speech -> Wan S2V Long Video Sampler (with the model, the prompts, the
 VAE and core's Load Audio Encoder) -> Frame Interpolate -> Save Video (`fps` from AV Clock's
-`out_fps`, the speech as its audio). The sampler's `plan` output feeds Segment Color Match.
+`out_fps`, the speech as its audio). The speech is a BCV_SPEECH: from the Speech Router, or an
+outside recording through Load Audio -> (Separate Audio's `vocals`) -> Speech Segments. The
+sampler's `av_plan` output feeds Segment Color Match.
 [CoInteract](cointeract.md) (a person and a product, on this S2V model at 25 fps) has a page of
 its own.
 
@@ -69,8 +72,8 @@ The model's patches (per model, core's classes untouched; the S2V and CoInteract
 to a model core's Load Diffusion Model loaded, so it samples the same):
 
 - an I2V (36-channel) trunk samples like core's I2V model (core's S2V model lacks the I2V flag);
-- the audio gate: the speaker masks and `inject_scale` of the conditioning scale each audio
-  injector's residual per token (core adds it everywhere at scale 1);
+- the audio gate: the conditioning's `inject_scale` scales each audio injector's residual, per
+  token (core adds it everywhere at scale 1);
 - FramePack's motion tokens at the official positions (always on; from the second chunk on, and the
   first with `start_from_ref`): the 4 compressed 4x tokens at the temporal positions -19, -14, -9, -4
   (core: -19, -18, -17, -16), and the 2x and 4x tokens at whole spatial positions, as the official
@@ -93,19 +96,20 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
 ## Wan S2V Long Video Sampler
 
 - in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `clock`,
-  `audio_encoder` (core's Load Audio Encoder, wav2vec2), `width` 720, `height` 1280 (multiples of
-  16; FramePack's 4x tokens are whole at multiples of 64, elsewhere their grid is floored, as the
-  official conv floors it), `audio_offset_frames`, `inject_scale` 1.0,
-  `crossfade_frames` 4, `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12,
-  `shift` 3, `sampler_name` wan_unipc, `scheduler` wan_flow, `steps` 40, `split_step` -1, `denoise`
-  1.0, `cfg` 4.5, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk` fit;
-  optional `model_low`, `speech` or `audio`, `ref_image`, `start_image`, `control_video`,
-  `speaker_mask_1`, `speaker_mask_2`, `bernini`, `sigmas_override`
-- out: `images` (covering the speech), `plan` (BCV_AV_PLAN, for Segment Color Match)
+  `audio_encoder` (core's Load Audio Encoder, wav2vec2), `speech` (BCV_SPEECH), `width` 720,
+  `height` 1280 (multiples of 16; FramePack's 4x tokens are whole at multiples of 64, elsewhere their
+  grid is floored, as the official conv floors it), `audio_offset_frames`, `inject_scale` 1.0,
+  `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12, `shift` 3, `sampler_name`
+  wan_unipc, `scheduler` wan_flow, `steps` 40, `split_step` -1, `denoise` 1.0, `cfg` 4.5, `cfg_low`
+  -1, `seed`, `seed_mode` increment, `last_chunk` fit; optional `model_low`, `ref_image`,
+  `pose_video`, `bernini`, `sigmas_override`
+- out: `images` (covering the speech), `frame_count` (INT, the output's frames), `chunk_plan`
+  (STRING, the chunk plan as text), `av_plan` (BCV_AV_PLAN, for Segment Color Match)
 
 The clip is as long as the speech: there is no length widget. With `images` not connected the node
-makes the plan only (it comes before any sampling): nothing is encoded, sampled or decoded, and the
-console says so (see [Unused outputs](unused-outputs.md)).
+makes the plan only (it comes before any sampling), and with it `frame_count`, `chunk_plan` and
+`av_plan`: nothing is encoded, sampled or decoded, and the console says so (see
+[Unused outputs](unused-outputs.md)).
 
 ### The plan
 
@@ -114,14 +118,17 @@ cuts speech. A seam is the next chunk's first latent (its 4 frames are where the
 motion from the frames before it, the audio's history replaced by copies of its window's first
 bucket); each seam is moved into a pause between the speech's lines, from `max_chunk_latents`
 down to `min_chunk_latents`. With no pause in reach the chunk runs `max_chunk_latents` and the
-console names the line the seam falls in. A plain `audio` (no line timing) has no pauses: every
-chunk runs `max_chunk_latents`. The planner places seams at `audio_offset_frames` 0.
+console names the line the seam falls in. The planner places seams at `audio_offset_frames` 0.
 
 `last_chunk` (the Wan samplers' widget): fit, the last chunk runs the latents the speech still
 needs; full, it runs `max_chunk_latents`; min29, like fit but never under 29 frames (8 latents,
 capped at `max_chunk_latents`). The latents past the speech are sampled (their audio is silence,
 the pose black, Bernini's videos at their last frame), then cut: `images` is always the speech's, as with
-fit. The `plan` output is the plan as sampled (Segment Color Match cuts it to the clip).
+fit. The `av_plan` output is the plan as sampled (Segment Color Match cuts it to the clip);
+`chunk_plan` is the same plan as text, in latents: every chunk's latents, the frames they decode to,
+the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (46 latents):
+`20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)`; with full
+`20 + 20 + 20 latents -> 237 produced -> 181 frames (last_chunk full)`.
 
 ### Per chunk
 
@@ -130,25 +137,25 @@ as its own, plus:
 
 - the chunk's audio window (above), pose slice (chunk k of 20 latents: frames 80k to 80k + 76;
   core's Extend reads the first frames every chunk) and motion (below) at its place in the clip;
-- `control_video` shorter than the plan: black frames past its end, encoded, as the official code
-  pads a short pose (the body moves freely there; core reads zeros past it);
-- `ref_image`: the identity reference. `start_from_ref`: the first chunk continues from it, as
-  the official `--start_from_ref` (the image in the last 6 of the 73 motion frames). A 16-channel
-  trunk only: an I2V or IS2V trunk's patch embedding takes 36 channels (the video and its image
-  concat), so it takes no reference, and the model refuses one (core's would fail in its conv);
-- `start_image`: an I2V trunk's start frame(s), the first chunk's concat as the Wan image
-  conditioning builds it (core FLF's, pixel-row mask);
+- `pose_video` (core's S2V nodes call it `control_video`) shorter than the plan: black frames past
+  its end, encoded, as the official code pads a short pose (the body moves freely there; core reads
+  zeros past it);
+- `ref_image` (its first frame): the trunk decides its role. A 36-channel trunk (an I2V trunk with
+  the S2V module, or IS2V: its patch embedding takes the video and its image concat) starts the
+  video on it: the first chunk's concat as the Wan image conditioning builds it (core FLF's,
+  pixel-row mask), no reference (such a trunk takes none). A 16-channel trunk (S2V-14B, a T2V or
+  Bernini-R trunk with the module) keeps it as the identity reference; `start_from_ref` there makes
+  the first chunk continue from it, as the official `--start_from_ref` (the image in the last 6 of
+  the 73 motion frames). `start_from_ref` on a 36-channel trunk is an error (the video already
+  starts on the image), and so are a high and a low expert of two different trunks;
 - the images are cut to the video's aspect (centre crop) and resized with the official kernels:
-  `ref_image`, the start-from-ref frames and `control_video` as the official S2V (torchvision's
-  Resize: antialiased bilinear), `start_image` as the official Wan I2V (bicubic); an image already
+  the reference, the start-from-ref frames and `pose_video` as the official S2V (torchvision's
+  Resize: antialiased bilinear), the start frame as the official Wan I2V (bicubic); an image already
   at the video's size is not resized;
-- `speaker_mask_1`: where the audio drives the video, as the area each token covers (one frame,
-  or one per generated frame). With `speaker_mask_2` (untested) and a speech of two speakers, each
-  mask opens while its speaker talks and in the pauses, ramped over `crossfade_frames`; the
-  speakers are taken in the order they first speak. A mask on a latent takes its frames 4g-3..4g
-  (not 4g..4g+3, which would open and close a mask 3 frames late). Masks and `inject_scale` gate
-  the positive and the negative alike, so the two differ only in their audio. The sampler gives
-  any S2V model the pack's patches that apply them.
+- `inject_scale` scales the audio injection on every token, the positive and the negative alike,
+  so the two differ only in their audio. The sampler gives any S2V model the pack's patches that
+  apply it. One person: speaker masks for several speakers are on the
+  [roadmap](../README.md#roadmap).
 
 Then the chunk is sampled (with `model_low`, the high expert takes steps 0 to `split_step` - 1 at
 `cfg`, the low expert the rest at `cfg_low`, as core's KSamplerAdvanced pair), and it is continued
@@ -158,7 +165,7 @@ as the official S2V loop (Wan2.2 `speech2video.py`) continues it:
 - chunk 0 has no motion (with `start_from_ref` those 73 frames, encoded) and is decoded behind the
   reference latent, its first 4 frames dropped (the official decode of [reference, latents], its
   last 80 frames, then 3 dropped); with `start_from_ref` behind its 19 motion latents, 76 dropped;
-  without a reference (an I2V trunk's start image) alone;
+  without a reference (an I2V trunk: `ref_image` is its start frame) alone;
 - chunk r >= 1 continues from the last 73 frames generated (grey before them while the clip is
   shorter): encoded, those 19 latents are both its motion and its decode prefix; it is decoded
   behind them and its last 4L frames are kept.

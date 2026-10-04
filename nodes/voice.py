@@ -7,12 +7,9 @@ from ..libs.av_types import SCRIPT_TYPE, SPEECH_TYPE
 from ..libs.script import VOICE_TYPE
 from ..libs.config_widgets import config_inputs
 from ..libs.voice_types import RVC_DATASET_TYPE, RVC_MODEL_TYPE
-from .common import AUDIO, _config
+from .common import AUDIO, SPEECH_SOURCES, _config
 
 NONE = "none"
-# where a speech input's speech comes from
-SPEECH_SOURCES = ("{what}: from Speech Router, or an outside recording through Load Audio -> (Separate Audio's vocals) "
-                  "-> Speech Segments -> speech.")
 
 
 class BCVRVCLoader:
