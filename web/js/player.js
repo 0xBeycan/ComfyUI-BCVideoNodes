@@ -50,11 +50,26 @@ export function fitRect(w, h, x, y, bw, bh) {
 
 // `text` in ctx's current font, cut with an ellipsis to at most `maxWidth` pixels ("" when not
 // even the ellipsis fits).
-function fitText(ctx, text, maxWidth) {
+export function fitText(ctx, text, maxWidth) {
 	if (ctx.measureText(text).width <= maxWidth) return text;
 	let n = text.length;
 	while (n > 0 && ctx.measureText(`${text.slice(0, n)}…`).width > maxWidth) n--;
 	return n > 0 ? `${text.slice(0, n)}…` : "";
+}
+
+// `text` in ctx's current font, broken into lines of at most `width` pixels at the spaces.
+export function wrapText(ctx, text, width) {
+	const lines = [];
+	let line = "";
+	for (const word of text.split(/\s+/)) {
+		const next = line ? `${line} ${word}` : word;
+		if (line && ctx.measureText(next).width > width) {
+			lines.push(line);
+			line = word;
+		} else line = next;
+	}
+	if (line) lines.push(line);
+	return lines;
 }
 
 // A label on a dark box, its box at most `maxWidth` wide: x is its left edge (align "left") or its
@@ -78,6 +93,24 @@ export function drawMessage(ctx, text, [bx, by, bw, bh]) {
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
 	ctx.fillText(fitText(ctx, text, bw - 8), bx + bw / 2, by + bh / 2);
+}
+
+// An error over the top of a picture box, wrapped to its width, cut to its height.
+export function drawError(ctx, text, [bx, by, bw, bh]) {
+	const lineH = 15;
+	ctx.save();
+	ctx.beginPath();
+	ctx.rect(bx, by, bw, bh);
+	ctx.clip();
+	ctx.font = "12px sans-serif";
+	const lines = wrapText(ctx, text, bw - 24).slice(0, Math.max(1, Math.floor((bh - 22) / lineH)));
+	ctx.fillStyle = "rgba(0,0,0,.75)";
+	ctx.fillRect(bx + 6, by + 6, bw - 12, lines.length * lineH + 10);
+	ctx.fillStyle = "#e0b060";
+	ctx.textAlign = "left";
+	ctx.textBaseline = "top";
+	lines.forEach((line, i) => ctx.fillText(line, bx + 12, by + 11 + i * lineH));
+	ctx.restore();
 }
 
 // Never let a widget problem escape into the canvas or graph teardown: an exception in onRemoved
@@ -115,6 +148,7 @@ export class Player {
 		this.scrub = null; // while a press that began on the seek bar is held: that bar's seek(x)
 		this.target = null; // the newest seek target, waiting for the seek in flight to land
 		this.resume = false; // the clip was playing at the press on the seek bar: it plays on after the scrub
+		this.until = null; // while playSpan plays a span: the time it pauses at
 	}
 
 	dirty() {
@@ -395,15 +429,30 @@ export class Player {
 	play() {
 		const v = this.clip();
 		if (!v) return;
+		this.until = null;
+		v.loop = true;
 		v.muted = this.muted;
 		v.play().catch(() => {});
-		// Repaint on every frame while it plays.
+		// Repaint on every frame while it plays; a span pauses at its end.
 		const step = () => {
+			if (this.until != null && !v.seeking && this.target == null && v.currentTime >= this.until) this.stop();
 			this.dirty();
 			this.raf = v.paused || v !== this.el ? null : requestAnimationFrame(step);
 		};
 		if (this.raf) cancelAnimationFrame(this.raf);
 		this.raf = requestAnimationFrame(step);
+	}
+
+	// Plays [start, end] seconds once (a speech line): seeks to start and pauses at end, or at the
+	// clip's end, without looping. The next play() plays on as usual.
+	playSpan(start, end) {
+		const v = this.clip();
+		if (!v) return;
+		this.resume = false;
+		this.seek(start);
+		this.play();
+		this.until = end;
+		v.loop = false;
 	}
 
 	stop() {
