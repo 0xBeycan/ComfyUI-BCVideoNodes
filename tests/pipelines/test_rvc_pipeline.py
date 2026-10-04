@@ -44,13 +44,13 @@ def speech_of(rate, lines, seconds):
                       for i, (s, e) in enumerate(lines)]}
 
 
-@pytest.mark.parametrize("rate_in, out_rate", [(48000, 0), (48000, 44100), (24000, 0), (44100, 48000)])
+@pytest.mark.parametrize("rate_in, out_rate", [(48000, -1), (48000, 44100), (24000, -1), (44100, 48000)])
 def test_length_contract_and_timings(fake_rvc, rate_in, out_rate):
     lines = [(0.30, 1.10), (1.55, 2.40), (2.40, 3.05)]
     speech = speech_of(rate_in, lines, 3.5)
     config = voice.RVCConvertConfig(rms_mix_rate=1.0, out_sample_rate=out_rate)
     out_speech, out_audio = voice.convert_speech(MODEL, config, speech=speech)
-    rate_out = out_rate or rate_in
+    rate_out = rate_in if out_rate == -1 else out_rate  # -1: the input's rate
     samples_in = speech["audio"]["waveform"].shape[-1]
     assert out_audio["sample_rate"] == rate_out
     assert out_audio["waveform"].shape == (1, 1, voice.resampled_length(samples_in, rate_in, rate_out))
@@ -67,6 +67,14 @@ def test_length_contract_and_timings(fake_rvc, rate_in, out_rate):
     for start, end in lines:
         inside = waveform[round((start + 0.03) * rate_out):round((end - 0.03) * rate_out)]
         assert float(inside.abs().min()) > 0.05
+
+
+def test_out_sample_rate_0_is_no_rate(fake_rvc):
+    # -1 is the input's rate (the default); 0 is not
+    assert voice.RVCConvertConfig().out_sample_rate == -1
+    with pytest.raises(ValueError, match="out_sample_rate 0 is no rate: -1 keeps the input's rate"):
+        voice.convert_speech(MODEL, voice.RVCConvertConfig(out_sample_rate=0), speech=speech_of(48000, [(0.2, 0.8)], 1.0))
+    assert not fake_rvc.hubert.calls
 
 
 def test_batch_and_channels(fake_rvc):

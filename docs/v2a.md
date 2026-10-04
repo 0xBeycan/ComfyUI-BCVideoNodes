@@ -123,7 +123,7 @@ per-model patches.
 
 How it reads the clip: frames at `model_fps` (24, the LoRA's rate), each the
 frame on screen at that time, `long_side` 960 with the aspect kept (both sides
-multiples of 32; 0 keeps the clip's size), padded to the 1 + 8k frames LTX's
+rounded to multiples of 32; -1 keeps the clip's size, cut to them), padded to the 1 + 8k frames LTX's
 video latent takes with the frames that follow (the last frame held past the
 clip's end), and 8 frames more while the audio decoded for them would be
 shorter than the window: the causal audio VAE decodes 4 L - 3 mel frames for

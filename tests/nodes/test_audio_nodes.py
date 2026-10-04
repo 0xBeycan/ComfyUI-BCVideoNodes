@@ -29,7 +29,7 @@ def test_the_mix_inputs():
     assert list(optional) == ["stem_1", "stem_2", "stem_3", "stem_4"] and all(v[0] == "AUDIO" for v in optional.values())
     values = defaults(required)
     assert {name: values[name] for name in MIX_WIDGETS} == {
-        "sample_rate": 48000, "length_s": 0.0, "duck_threshold_db": -40.0, "duck_attack_ms": 20.0, "duck_release_ms": 300.0,
+        "sample_rate": 48000, "length_s": -1.0, "duck_threshold_db": -40.0, "duck_attack_ms": 20.0, "duck_release_ms": 300.0,
         "normalize_loudness": False, "target_lufs": -14.0, "ceiling_db": -1.0, "ceiling": "true_peak"}
     assert all(values[name] == 0.0 for name in stems)
     assert required["ceiling"][0] == ["true_peak", "sample_peak"]

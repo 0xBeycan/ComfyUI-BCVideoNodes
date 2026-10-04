@@ -81,19 +81,23 @@ AV = {
     "BCVCoInteractLongVideoSampler": ("CoInteract Long Video Sampler", "BCVideoNodes/Wan/Audio",
                                       ("images", "frame_count", "chunk_plan")),
     "BCVCoInteractConfig": ("CoInteract Config", "BCVideoNodes/Wan/Audio", ("config",)),
+    "BCVLoadSpeech": ("Load Speech", "BCVideoNodes/Audio", ("speech", "audio")),
 }
 
-# id -> (display name, category, output names): the video output nodes return nothing
-VIDEO_OUTPUT = {
+# id -> (display name, category, output names): the output nodes that return nothing (the video and
+# speech previews and savers)
+OUTPUT = {
     "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ()),
     "BCVVideoComparer": ("Video Comparer", "BCVideoNodes/Video", ()),
+    "BCVSpeechPreview": ("Speech Preview", "BCVideoNodes/Audio", ()),
+    "BCVSaveSpeech": ("Save Speech", "BCVideoNodes/Audio", ()),
 }
 
 
 def test_mappings():
     nodes = importlib.import_module("bcvideonodes")
-    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT)
-    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT)
+    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT)
+    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT)
     assert nodes.WEB_DIRECTORY == "./web"
 
 
@@ -133,10 +137,10 @@ def test_preprocess_node_contract(node_id):
     assert inspect.ismethod(cls.INPUT_TYPES)
 
 
-@pytest.mark.parametrize("node_id", sorted(VIDEO_OUTPUT))
-def test_video_output_node_contract(node_id):
+@pytest.mark.parametrize("node_id", sorted(OUTPUT))
+def test_output_node_contract(node_id):
     nodes = importlib.import_module("bcvideonodes")
-    display_name, category, outputs = VIDEO_OUTPUT[node_id]
+    display_name, category, outputs = OUTPUT[node_id]
     assert nodes.NODE_DISPLAY_NAME_MAPPINGS[node_id] == display_name
 
     cls = nodes.NODE_CLASS_MAPPINGS[node_id]

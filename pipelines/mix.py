@@ -7,7 +7,7 @@ get their gain, their fades and the ducking under the speech; the whole mix then
 gain, the loudness target and the peak ceiling together. So wherever no other stem sounds, the mix
 is the speech times that one gain. The ceiling lowers the whole mix, never limits a peak.
 
-The mix lasts the speech, or length_s when it is set (never less than the speech: the mix never cuts
+The mix lasts the speech (length_s -1), or length_s (never less than the speech: the mix never cuts
 it); a stem is cut at the mix's end or ends in silence. A mono input is spread over the mix's
 channels, which are the most any input has.
 """
@@ -53,7 +53,7 @@ class StemConfig:
 class MixConfig:
     """The mix's own settings: its rate and length, the ducking detector, the uniform gain."""
     sample_rate: int = number(48000, 8000, 192000, 1, "The master rate: every input is resampled to it (core's sinc resampler, each to its exact length).")
-    length_s: float = number(0.0, 0.0, 86400.0, 0.001, "The mix's length in seconds. 0: the speech's length. Longer: the speech ends in silence (set it to the video's frames / fps to cover the whole video). Shorter than the speech: an error, the mix never cuts speech.")
+    length_s: float = number(-1.0, -1.0, 86400.0, 0.001, "The mix's length in seconds. -1: the speech's length. Longer: the speech ends in silence (set it to the video's frames / fps to cover the whole video). Shorter than the speech: an error, the mix never cuts speech.")
     duck_threshold_db: float = number(-40.0, -90.0, 0.0, 0.5, "The speech level (RMS of a 10 ms frame, dBFS) above which the speech counts as sounding and the stems with a duck_db go down.")
     duck_attack_ms: float = number(20.0, 0.0, 5000.0, 1.0, "How fast the stems go down when the speech starts: the time constant of the gain's move, in ms (0: at once).")
     duck_release_ms: float = number(300.0, 0.0, 10000.0, 1.0, "How fast the stems come back when the speech stops: the time constant of the gain's move, in ms (0: at once). Long enough to bridge the pauses between words.")
@@ -76,13 +76,14 @@ def _channels(inputs):
 
 
 def _length(speech_samples, config):
-    """The mix's sample count: the speech's, or length_s's when set; never shorter than the speech."""
-    if not config.length_s:
+    """The mix's sample count: the speech's when length_s is below 0 (-1), else length_s's; never shorter
+    than the speech."""
+    if config.length_s < 0:
         return speech_samples
     length = round(config.length_s * config.sample_rate)
     if length < speech_samples:
         raise ValueError(f"length_s {config.length_s} s is shorter than the speech ({speech_samples / config.sample_rate:.3f} s "
-                         f"at {config.sample_rate} Hz): the mix never cuts speech. Set length_s to 0 (the speech's "
+                         f"at {config.sample_rate} Hz): the mix never cuts speech. Set length_s to -1 (the speech's "
                          f"length) or to at least the speech's length.")
     return length
 

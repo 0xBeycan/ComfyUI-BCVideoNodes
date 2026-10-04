@@ -171,6 +171,15 @@ def test_length_s_pads_the_speech_and_never_cuts_it():
         audio.mix(speech, no_stems(), config(length_s=0.5))
 
 
+def test_length_s_minus_1_is_the_speech_s_length_and_0_is_no_length():
+    speech = tone(1.0)
+    assert audio.MixConfig().length_s == -1
+    out, _ = audio.mix(speech, no_stems(), config(length_s=-1))
+    assert out["waveform"].shape == (1, 1, RATE)
+    with pytest.raises(ValueError, match=r"Set length_s to -1 \(the speech's length\)"):
+        audio.mix(speech, no_stems(), config(length_s=0))
+
+
 def test_every_input_is_resampled_to_the_master_rate():
     speech = tone(1.0, rate=24000)
     music = tone(0.25, rate=44100, amplitude=0.2)

@@ -38,6 +38,45 @@ def prompt_server():
     return getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
 
 
+def _input_files(kind):
+    """The files of ComfyUI's input folder whose content type is `kind` ("video", "image", "audio"), sorted."""
+    import os
+
+    import folder_paths
+
+    folder = folder_paths.get_input_directory()
+    files = [f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))]
+    return sorted(folder_paths.filter_files_content_types(files, [kind]))
+
+
+def _missing_file(name, kind):
+    """None when the file `name` exists (in the input folder, or the folder its annotation names:
+    "name [output]", "name [temp]"), else the message ComfyUI shows."""
+    import folder_paths
+
+    return None if folder_paths.exists_annotated_filepath(name) else f"Invalid {kind} file: {name}"
+
+
+def _file_changed(name):
+    """IS_CHANGED of a node that loads the file `name` (annotated as _missing_file reads it): the
+    file's modification time."""
+    import os
+
+    import folder_paths
+
+    return os.path.getmtime(folder_paths.get_annotated_filepath(name))
+
+
+def _workflow_metadata(prompt, extra_pnginfo):
+    """What a saver writes into its file so that dropping the file on ComfyUI loads the workflow:
+    extra_pnginfo's entries (the workflow) and the prompt; None under ComfyUI's --disable-metadata."""
+    from comfy.cli_args import args
+
+    if args.disable_metadata:
+        return None
+    return {**(extra_pnginfo or {}), **({"prompt": prompt} if prompt is not None else {})}
+
+
 def _config(config_cls, values):
     """`config_cls` built from the widget values that are its fields; the rest are left out."""
     import dataclasses

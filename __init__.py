@@ -23,6 +23,7 @@ from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BC
 from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
 from .nodes.speech_edit import BCVStepAudioEdit
 from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
+from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -80,6 +81,9 @@ NODE_CLASS_MAPPINGS = {
     "BCVStepAudioEdit": BCVStepAudioEdit,
     "BCVCoInteractLongVideoSampler": BCVCoInteractLongVideoSampler,
     "BCVCoInteractConfig": BCVCoInteractConfig,
+    "BCVSpeechPreview": BCVSpeechPreview,
+    "BCVSaveSpeech": BCVSaveSpeech,
+    "BCVLoadSpeech": BCVLoadSpeech,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -136,6 +140,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVStepAudioEdit": "Step-Audio-EditX Edit",
     "BCVCoInteractLongVideoSampler": "CoInteract Long Video Sampler",
     "BCVCoInteractConfig": "CoInteract Config",
+    "BCVSpeechPreview": "Speech Preview",
+    "BCVSaveSpeech": "Save Speech",
+    "BCVLoadSpeech": "Load Speech",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt
@@ -146,7 +153,8 @@ register_full_clear_hook()
 # what Load Video will load, for its preview (nodes/video_input.py)
 register_plan_route()
 
-# the frontend: the video player of Save Video, Video Comparer and Load Video
+# the frontend: the video player of Save Video, Video Comparer and Load Video; the speech view of
+# Speech Preview, Save Speech and Load Speech
 WEB_DIRECTORY = "./web"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

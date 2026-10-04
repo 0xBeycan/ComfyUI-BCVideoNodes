@@ -79,6 +79,7 @@ NODE_KEYS = [
     "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley",
     "BCVStepAudioEdit",
     "BCVCoInteractLongVideoSampler", "BCVCoInteractConfig",
+    "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -255,6 +256,7 @@ CHECK3_MODULES = [
     "models.cointeract.checkpoint",
     "models.cointeract.patch",
     "pipelines.cointeract",
+    "pipelines.speech_io",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).

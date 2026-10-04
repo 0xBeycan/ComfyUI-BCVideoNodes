@@ -34,7 +34,7 @@ class RVCConvertConfig:
     index_rate: float = number(0.75, 0.0, 1.0, 0.01, "How much of each frame's content features is replaced by the mean of its 8 nearest training-set frames from the voice's index (weights 1 / distance^2). Higher sounds more like the training voice and keeps less of the input's articulation; 0 or no index: off.")
     protect: float = number(0.33, 0.0, 0.5, 0.01, "Unvoiced frames (consonants, breaths) keep this share of the retrieved features and take the rest from the input's own, against index tearing. 0.5: off. Works only with unvoiced_f0 zero: interpolate leaves no unvoiced frame.")
     rms_mix_rate: float = number(0.25, 0.0, 1.0, 0.01, "The loudness envelope of the output: 0 follows the input's (0.5 s frames), 1 keeps the converted voice's own; between mixes them. RVC WebUI's default 0.25.")
-    out_sample_rate: int = number(0, 0, 192000, 1, "The output's sample rate. 0: the input's, so the speech keeps its master rate. The voice synthesizes at its own rate (32, 40 or 48 kHz) and is resampled to this one.")
+    out_sample_rate: int = number(-1, -1, 192000, 1, "The output's sample rate. -1: the input's, so the speech keeps its master rate. The voice synthesizes at its own rate (32, 40 or 48 kHz) and is resampled to this one.")
     speaker_id: int = number(0, 0, 1023, 1, "The speaker of a multi-speaker voice model; 0 for a one-speaker model.")
     unvoiced_f0: str = choice(INTERPOLATE, UNVOICED, "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07) trains and converts; protect has no effect. zero: left at 0, as RVC up to 2.2, the pretrained_v2 base and most shared voice models were trained; protect works. Use the setting the voice was trained with.")
     seed: int = number(0, 0, 0xFFFFFFFFFFFFFFFF, 1, "The synthesizer samples noise; the same seed gives the same output.")
@@ -70,7 +70,7 @@ def convert_one(voice, hubert, rmvpe_model, audio16, samples_out, settings):
 
 def convert_speech(model, config, speech):
     """(speech, audio): `speech` (BCV_SPEECH) converted by the voice `model` (BCV_RVC_MODEL), mono at
-    config.out_sample_rate (0: the input's rate), every line in one call on its own samples, the
+    config.out_sample_rate (-1: the input's rate), every line in one call on its own samples, the
     lines' timings handed on."""
     from comfy import model_management as mm
 
@@ -82,7 +82,10 @@ def convert_speech(model, config, speech):
     if not lines:
         raise ValueError("The speech has no lines: nothing to convert.")
     rate_in = source["sample_rate"]
-    rate_out = config.out_sample_rate or rate_in
+    rate_out = rate_in if config.out_sample_rate < 0 else config.out_sample_rate
+    if rate_out == 0:
+        raise ValueError("out_sample_rate 0 is no rate: -1 keeps the input's rate, any other value is the "
+                         "output's rate in Hz.")
     samples_in = source["waveform"].shape[-1]
     samples_out = resampled_length(samples_in, rate_in, rate_out)
     spans = line_spans(lines, samples_in, rate_in)

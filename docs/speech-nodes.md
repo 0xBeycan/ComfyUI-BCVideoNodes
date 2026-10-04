@@ -4,8 +4,10 @@ Turn a script into speech: Script Parse reads the lines, a voice node per
 engine sets up a voice (an engine, a model and a speaker), and the Speech
 Router speaks every line with the voice its routing rule names and joins them
 into one speech track, with the timing of every line, for the audio-video
-nodes. Category `BCVideoNodes/Audio`; the keys, names and widgets are
-provisional (pre-release).
+nodes. Speech Preview shows a speech in the node, Save Speech keeps it as a
+file and Load Speech gives it back, so a speech is generated once. Category
+`BCVideoNodes/Audio`; the keys, names and widgets are provisional
+(pre-release).
 
 ```
 Script Parse ─ script ─┐
@@ -15,6 +17,8 @@ VoxCPM2 Voice ─ voice ────┤
 BreezyVoice Voice ─ voice ┘
 
 Speech Router ─ speech ─ Step-Audio-EditX Edit (optional) ─ speech, audio
+
+speech ─ Speech Preview, Save Speech         Load Speech ─ speech, audio
 ```
 
 The speech is never edited: a line is generated whole (never split at
@@ -291,6 +295,36 @@ Licence: Step-Audio-EditX's code and weights are Apache-2.0 (the code is not
 shipped with this package: the user clones it; the weights' licence is in the
 model repository's README, "License Agreement"). Step-Audio-Tokenizer's model card says
 Apache-2.0.
+
+## Speech Preview, Save Speech and Load Speech
+
+A speech (BCV_SPEECH) seen and heard in the node, kept as a file, and loaded
+back without generating it again.
+
+- Speech Preview: in `speech`; no output. Shows the speech in the node.
+- Save Speech: in `speech`; widget `filename_prefix` `ComfyUI`; no output.
+  Writes `output/speech/<filename_prefix>_<counter>.flac` (subfolders in the
+  prefix and ComfyUI's `%date:...%` tokens work) and shows it in the node.
+- Load Speech: widget `speech_file`, the audio files of ComfyUI's input folder
+  (an upload goes there) and the files Save Speech wrote
+  (`speech/<file> [output]`); out `speech` (BCV_SPEECH), `audio` (its AUDIO).
+
+The node shows the speech's waveform with a box per line (speaker,
+language, text) on its timeline; it plays the whole speech or a clicked line.
+Speech Preview writes the file it plays into ComfyUI's temp folder, Load
+Speech plays the loaded file itself.
+
+The file is one lossless FLAC: the audio at 24 bits with its sample count and
+rate, and the lines (`line_id`, `speaker`, `lang`, `text`, `start_s`, `end_s`)
+as JSON in its `bcv_speech` tag, `{"version": 1, "lines": [...]}`. Save
+Speech also writes the workflow into it, unless ComfyUI runs with
+`--disable-metadata`. Load Speech gives the saved speech back: every sample
+within half a 24-bit step of the speech that was saved (2^-24, far below
+16-bit audio's own step; +1.0 becomes the largest 24-bit value, one step
+below; a speech read back and saved again is the same, sample for sample), and its lines exactly, on the same samples. A sample beyond
+full scale is clipped to it, with a warning. A file without the tag, a plain
+recording, raises "no speech lines in this file: load it with Load Audio and
+run Speech Segments".
 
 ## Installing the engines
 

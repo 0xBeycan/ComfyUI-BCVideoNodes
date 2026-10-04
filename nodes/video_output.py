@@ -4,7 +4,7 @@ its two clips side by side into one temporary H.264 file (libs/video_compare.py)
 encoder path, so its colour conversion and tags are Save Video's h264-mp4."""
 
 from ..libs.video_encode import CODECS, union, widget_values
-from .common import VIDEO
+from .common import VIDEO, _workflow_metadata
 
 UI_KEY = "bcv_video"  # the ui payload the web player reads
 FIRST_CODEC = next(iter(CODECS))
@@ -68,7 +68,6 @@ class BCVSaveVideo:
         import os
 
         import folder_paths
-        from comfy.cli_args import args
 
         from ..libs.video_encode import check_encoders, check_settings, has_audio, write_video
 
@@ -78,9 +77,7 @@ class BCVSaveVideo:
         root = folder_paths.get_output_directory() if save_output else folder_paths.get_temp_directory()
         folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(filename_prefix, root, images.shape[2], images.shape[1])
         file = f"{name}_{counter:05}_.{CODECS[codec]['extension']}"
-        metadata = None
-        if save_metadata and not args.disable_metadata:
-            metadata = {**(extra_pnginfo or {}), **({"prompt": prompt} if prompt is not None else {})}
+        metadata = _workflow_metadata(prompt, extra_pnginfo) if save_metadata else None
         audio = audio if has_audio(audio) else None
         frames = write_video(os.path.join(folder, file), _counted(images), fps, codec, crf, preset, pix_fmt, audio, metadata)
         entry = _preview(file, subfolder, "output" if save_output else "temp", fps, frames, audio is not None,

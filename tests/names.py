@@ -166,6 +166,7 @@ nodes = Names("nodes", {
     **refs("nodes.v2a", "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley"),
     **refs("nodes.speech_edit", "BCVStepAudioEdit"),
     **refs("nodes.cointeract", "BCVCoInteractLongVideoSampler", "BCVCoInteractConfig"),
+    **refs("nodes.speech_io", "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech"),
     **refs("nodes.ab", "ab_switches"),
     "AB_KEY": Ref("nodes.ab", "KEY"),
     "_config_inputs": Ref("libs.config_widgets", "config_inputs"),
