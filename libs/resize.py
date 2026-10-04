@@ -11,7 +11,11 @@ so a batch is filled frame by frame into one preallocated tensor.
 
 center_crop is core's own rule for the same cut (comfy.utils.common_upscale, "center"), for code
 that has to land where core lands: the guards placing a reference, the pose drawn at a ControlNet's
-size."""
+size.
+
+resized is the samplers' resize of their images (a batch on core's centre crop) with a model's own
+kernel (KERNELS): the antialiased bilinear and bicubic of the official S2V and SVI pipelines, the
+plain bicubic of the official Wan I2V, or core's bilinear."""
 import numpy as np
 import torch
 
@@ -29,6 +33,15 @@ METHODS = [LANCZOS, "bicubic", "bilinear", "area", "nearest-exact", "bislerp"]
 PIL_BICUBIC = "pil_bicubic"
 # the methods PIL runs on 8-bit pixels, and their PIL filter
 _PIL_FILTERS = {LANCZOS: "LANCZOS", PIL_BICUBIC: "BICUBIC"}
+
+# resized's kernels: torch interpolate with antialias (bilinear: torchvision Resize, the official S2V
+# reference and pose frames; bicubic: PIL's BICUBIC to 8-bit rounding, the official SVI 2.0 Pro
+# image), plain bicubic (the official Wan I2V and FLF2V frames), core's bilinear (core's Wan nodes)
+BILINEAR_AA, BICUBIC_AA, BICUBIC, CORE_BILINEAR = "bilinear_aa", "bicubic_aa", "bicubic", "core_bilinear"
+KERNELS = (BILINEAR_AA, BICUBIC_AA, BICUBIC, CORE_BILINEAR)
+# kernel -> (torch interpolate mode, antialias)
+_INTERPOLATE = {BILINEAR_AA: ("bilinear", True), BICUBIC_AA: ("bicubic", True), BICUBIC: ("bicubic", False),
+                CORE_BILINEAR: ("bilinear", False)}
 
 
 def crop_box(width, height, target_width, target_height):
@@ -87,6 +100,25 @@ def fit(frame, out, how=CROP, method=LANCZOS, scale=1.0):
         _resize(frame, out, method)
     else:
         raise ValueError(f"fit {how!r} is not one of {', '.join([*FITS, CUT, STRETCH])}.")
+
+
+def resized(images, width, height, kernel):
+    """`images` [frames, H, W, C] (a float tensor) cut to the target's aspect by core's centre crop
+    (center_crop) and resized to width x height with `kernel` (one of KERNELS), a new tensor; images
+    already at that size come back as they are. Bicubic overshoots: its output is clamped to 0..1.
+    CORE_BILINEAR is comfy.utils.common_upscale(..., "bilinear", "center")."""
+    import torch.nn.functional as F
+
+    if kernel not in _INTERPOLATE:
+        raise ValueError(f"kernel {kernel!r} is not one of {', '.join(KERNELS)}.")
+    old_height, old_width = images.shape[1:3]
+    if (old_height, old_width) == (height, width):
+        return images
+    x, y = center_crop(old_width, old_height, width, height)
+    planes = images[:, y:old_height - y, x:old_width - x].movedim(-1, 1)
+    mode, antialias = _INTERPOLATE[kernel]
+    out = F.interpolate(planes, size=(height, width), mode=mode, antialias=antialias).movedim(1, -1)
+    return out.clamp_(0.0, 1.0) if mode == "bicubic" else out
 
 
 def _resize(frame, out, method):

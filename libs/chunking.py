@@ -1,18 +1,25 @@
-"""Chunk length math for chaining Wan Animate / Wan Animate 2 / SCAIL-2 generations.
+"""Chunk length math for chaining Wan Animate / Wan Animate 2 / SCAIL-2 and Wan I2V generations.
 
-Pure Python on purpose: no torch, no ComfyUI. The long-video loop
-(pipelines/long_video.py) and the Wan Animate adapters import this; the
+Pure Python on purpose: no torch, no ComfyUI. The long-video loops
+(pipelines/long_video.py, pipelines/wan_chunk_loop.py) and the Wan Animate adapters import this; the
 tests import only this.
 
 Wan latents are 4k+1 pixel frames. Every chunk length lives on that grid and
 is at least MIN_CHUNK frames. After the first chunk, each chunk re-seeds from
 the previous output and the node trims the seeded frames back off, so a later
 chunk only contributes ``length - overlap`` new frames.
+
+A video that ends on an end image (the Wan I2V sampler's end_image) is planned by end_locked: its
+last chunk is anchored to the end, the chunks are placed (Chunk: where each one starts in the
+video), and the chunk before the lock is cut back at the lock's seed.
 """
+from typing import NamedTuple
+
 from .av_timing import frame_count, latent_count
 
 MIN_CHUNK = 5
 MIN_LAST_CHUNK = 29  # last_chunk min29: the official Wan-Animate-2 shortest last clip, on the 4k+1 grid
+MIN_LOCK_NEW = 8  # an end-locked chunk after a seed adds at least 2 latents: its end latent is never the seed's next
 
 
 def snap_down(frames):
@@ -131,3 +138,83 @@ def format_plan(plan, produced, total_frames, pose_frames, overlap):
     text = " + ".join(str(length) for length in plan)
     text += " -> {} produced -> {} frames (pose {}, overlap {})".format(produced, total_frames, pose_frames, overlap)
     return text
+
+
+class Chunk(NamedTuple):
+    """A chunk at its place in the video: its frame j is the video's frame start + j (start a multiple
+    of 4, so its latent i is the video's latent start / 4 + i), it samples `length` frames, and
+    `locked` says it ends on the end image."""
+    start: int
+    length: int
+    locked: bool = False
+
+
+def placed(plan, overlap, produced=0):
+    """The chunks of `plan` (plan_chunks' lengths) at their places: the first at frame 0 (after a given
+    clip of `produced` frames at produced - overlap, seeded with its last `overlap` frames), every
+    later one `overlap` frames before the previous one's end."""
+    chunks, start = [], produced - overlap if produced else 0
+    for length in plan:
+        chunks.append(Chunk(start, length))
+        start += length - overlap
+    return chunks
+
+
+def end_locked(total_frames, frames_per_chunk, overlap, produced=0, ends=None):
+    """The chunks of a video of total_frames that ends on an end image: the Wan I2V sampler's plan with
+    end_image (both conditionings; the last_chunk policies are not used). `overlap` is a chained
+    chunk's seed (the frames at its start that add nothing), `produced` the frames of a given clip.
+
+    The locked chunk ends on E = snap_up(total_frames) - 1, so the end image fills its last
+    E - (total_frames - 1) + 1 frames (1 to 4) and the output, cut at total_frames, ends on it. It runs
+    frames_per_chunk (on the 4k+1 grid) from E - (frames_per_chunk - 1), never before its earliest start
+    (0 from a start image: a video of at most one chunk is that one lock; produced - overlap after a
+    given clip, which is never rewritten; the previous lock's seed end, E_prev - overlap + 1): there it
+    is shorter. Every chunk before it runs frames_per_chunk, chained as plan_chunks chains them, until
+    the lock's seed is made; the last of them is cut back at that seed (its frames past
+    lock.start + overlap - 1 are the lock's). As many chunks as last_chunk full or fit plans without
+    an end image; the frames cut back are fewer than frames_per_chunk - overlap.
+
+    `ends`: the frames the locks end on (multiples of 4, increasing; default the one end above);
+    every lock but the first from a start image adds at least MIN_LOCK_NEW frames."""
+    total_frames = int(total_frames)
+    if total_frames < 2:
+        raise ValueError(f"A video that ends on an end image needs at least 2 frames; duration gives {total_frames}.")
+    chunk = _grid_chunk(frames_per_chunk, overlap)
+    final = snap_up(total_frames) - 1
+    ends = [final] if ends is None else [int(end) for end in ends]
+    if any(end % 4 for end in ends) or ends != sorted(set(ends)) or ends[-1] > final:
+        raise ValueError(f"Lock ends {ends} must be increasing multiples of 4, the last at most {final}.")
+    chunks = []
+    made = int(produced)
+    earliest = made - overlap if made else 0
+    for end in ends:
+        start = max(earliest, end - (chunk - 1))
+        if made == 0 and start == 0:
+            chunks.append(Chunk(0, end + 1, True))
+        else:
+            while made < start + overlap:  # full chunks until the lock's seed is made
+                chunks.append(Chunk(made - overlap if made else 0, chunk))
+                made = chunks[-1].start + chunk
+            added = end + 1 - start - overlap
+            if added < MIN_LOCK_NEW:
+                raise ValueError(_short_lock(added, start > earliest, chunk, overlap, chunks, produced, total_frames))
+            chunks.append(Chunk(start, end + 1 - start, True))
+        made, earliest = end + 1, end - overlap + 1
+    return chunks
+
+
+def _short_lock(added, full, chunk, overlap, chunks, produced, total_frames):
+    """The error of a lock that would add fewer than MIN_LOCK_NEW frames, with the value that fits: a
+    full-length lock (`full`), frames_per_chunk; the first lock after a given clip, the duration;
+    a later lock, the spacing of the locks."""
+    if full:
+        return (f"frames_per_chunk {chunk} leaves {added} new frames after the overlap of {overlap}; the chunk that "
+                f"ends on end_image needs at least {MIN_LOCK_NEW}: raise frames_per_chunk to at least "
+                f"{overlap + MIN_LOCK_NEW}.")
+    if produced and not any(previous.locked for previous in chunks):
+        return (f"The chunk that ends on end_image would add only {added} frames after the given clip's {produced} "
+                f"(at least {MIN_LOCK_NEW}): duration gives {total_frames} frames on the clock; raise it to at "
+                f"least {produced + MIN_LOCK_NEW - 3} frames.")
+    return (f"A lock would add only {added} frames after the previous one (at least {MIN_LOCK_NEW}): space the "
+            f"locks at least {MIN_LOCK_NEW} frames apart.")

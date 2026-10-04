@@ -39,6 +39,7 @@ from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, pad_to, resample, s2v_copy
 from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, latent_frames, pose_slice
 from ..libs.config_widgets import number, widget
+from ..libs.resize import BICUBIC, BILINEAR_AA
 from ..libs.video import TAIL_PADDING, requantized
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import GATE
@@ -264,7 +265,7 @@ def reference_motion(vae, image, width, height):
     import torch
 
     frames = torch.full((MOTION_FRAMES, height, width, 3), 0.5)
-    frames[-START_FROM_REF_FRAMES:] = _fitted(image[:1, :, :, :3], width, height)
+    frames[-START_FROM_REF_FRAMES:] = _fitted(image[:1, :, :, :3], width, height, BILINEAR_AA)
     return vae.encode(frames)[:, :, -MOTION_LATENTS:]
 
 
@@ -291,7 +292,7 @@ def prepare(plan, config, audio_encoder, audio, lines, vae, width, height, ref_i
     clock = plan["clock"]
     clip = {"plan": plan, "width": width, "height": height,
             "buckets": audio_buckets(audio_encoder, audio, clock, mapping, config.audio_offset_frames, plan["total_buckets"]),
-            "reference": None if ref_image is None else vae.encode(_fitted(ref_image[:1, :, :, :3], width, height)),
+            "reference": None if ref_image is None else vae.encode(_fitted(ref_image[:1, :, :, :3], width, height, BILINEAR_AA)),
             "motion": reference_motion(vae, ref_image, width, height) if config.start_from_ref else None,
             "start_image": start_image,
             "control_video": control_video,
@@ -384,12 +385,12 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
         values["control_video"] = comfy.latent_formats.Wan21().process_out(torch.zeros_like(latent))
     else:
         frames = clip["pad"](clip["control_video"], *pose_slice(start, latents))
-        values["control_video"] = vae.encode(_fitted(frames[..., :3], clip["width"], clip["height"])).to(latent)
+        values["control_video"] = vae.encode(_fitted(frames[..., :3], clip["width"], clip["height"], BILINEAR_AA)).to(latent)
     positive = node_helpers.conditioning_set_values(positive, values)
     negative = node_helpers.conditioning_set_values(negative, values)
     if index == 0 and clip["start_image"] is not None:
         positive, negative, _ = image_to_video(positive, negative, vae, clip["width"], clip["height"], frame_count(latents), 1,
-                                               start_images=clip["start_image"])
+                                               start_images=clip["start_image"], kernel=BICUBIC)
     if clip["gate"] is not None:
         gate = clip["gate"][:, start:start + latents]
         positive = with_model_cond(positive, GATE, comfy.conds.CONDRegular(gate))

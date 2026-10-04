@@ -58,9 +58,11 @@ def test_the_samplers_surfaces():
     assert t2v["required"]["duration"][1]["default"] == 5.0 and i2v["required"]["duration"][1]["default"] == 15.0
     assert i2v["required"]["conditioning"] == (list(wan.CONDITIONINGS), i2v["required"]["conditioning"][1])
     assert i2v["required"]["conditioning"][1]["default"] == wan.SVI_PRO == "svi_pro" and wan.STANDARD == "standard"
-    assert i2v["required"]["last_chunk"][0] == list(wan.LAST_CHUNK) and i2v["required"]["last_chunk"][1]["default"] == wan.FIT
+    # every chunk runs the full 81 frames as every official SVI and Wan I2V clip, and standard seeds a chunk with
+    # one frame, the official Wan I2V mask
+    assert i2v["required"]["last_chunk"][0] == list(wan.LAST_CHUNK) and i2v["required"]["last_chunk"][1]["default"] == wan.FULL
     defaults = {name: options[1]["default"] for name, options in i2v["required"].items() if len(options) > 1 and "default" in options[1]}
-    assert (defaults["frames_per_chunk"], defaults["motion_latents"], defaults["continue_motion_max_frames"]) == (81, 1, 5)
+    assert (defaults["frames_per_chunk"], defaults["motion_latents"], defaults["continue_motion_max_frames"]) == (81, 1, 1)
     for cls in (wan.BCVWanT2VSampler, wan.BCVWanI2VLongVideoSampler):
         assert cls.RETURN_NAMES == ("images", "latent") and cls.HEAVY_OUTPUTS == ("images",) and cls.CATEGORY == wan.WAN
 
@@ -112,14 +114,29 @@ def run_t2v(stamp=None, **overrides):
     return node.generate(**kwargs)
 
 
-@pytest.mark.parametrize("conditioning, decodes", [("svi_pro", 1), ("standard", 2)])
+@pytest.mark.parametrize("conditioning, decodes, unlinked", [("svi_pro", 2, 0), ("standard", 2, 1)])
 @pytest.mark.parametrize("stamp, decoded", [(None, True), ("images", True), ("", False)])
-def test_the_i2v_sampler_keeps_images_only_when_linked(core, conditioning, decodes, stamp, decoded):
+def test_the_i2v_sampler_keeps_images_only_when_linked(core, conditioning, decodes, unlinked, stamp, decoded):
     images, latent = run_i2v(stamp, conditioning=conditioning)
     assert latent["samples"].shape == (1, 16, 5 + 3, 3, 4)
-    # svi_pro decodes once at the end; standard decodes every chunk to chain them, the last only for images
-    assert len(core.of("VAEDecode")) == (decodes if decoded else decodes - 1)
+    # svi_pro decodes each chunk at the end, only for images; standard decodes every chunk to chain them, the
+    # last only for images
+    assert len(core.of("VAEDecode")) == (decodes if decoded else unlinked)
     assert images.shape == ((17 + 12) if decoded else 0, HEIGHT, WIDTH, 3)
+
+
+def test_the_i2v_sampler_reads_its_pod_experiments_off_its_prompt_entry(core):
+    # bcv_ab in the node's own entry: svi_decode once decodes the whole latent in one pass
+    ab = {"bcv_ab": {"svi_decode": "once"}}
+    run_i2v(prompt_graph={"9": {"inputs": ab}}, unique_id="9")
+    assert len(core.of("VAEDecode")) == 1
+    assert wan.i2v_ab_defaults == {"solver_carry": True, "resize_kernel": "official", "svi_decode": "per_chunk",
+                                   "continue_anchor": "reencoded", "end_lock": "in_sequence", "end_lock_experts": "both",
+                                   "resume_from_chunk": 0}
+    with pytest.raises(ValueError, match="Unknown A/B switch 'decode'"):
+        run_i2v(prompt_graph={"9": {"inputs": {"bcv_ab": {"decode": "once"}}}}, unique_id="9")
+    with pytest.raises(ValueError, match="svi_decode must be one of per_chunk, once"):
+        run_i2v(prompt_graph={"9": {"inputs": {"bcv_ab": {"svi_decode": "twice"}}}}, unique_id="9")
 
 
 @pytest.mark.parametrize("stamp, decoded", [(None, True), ("images", True), ("", False)])
