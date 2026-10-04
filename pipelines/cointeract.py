@@ -61,7 +61,7 @@ from ..libs.chunking import FULL
 from ..libs.config_widgets import number
 from ..libs.resize import CORE_BILINEAR, LANCZOS, PAD, PIL_BICUBIC, STRETCH, fit
 from ..libs.video import requantized
-from ..models.cointeract.checkpoint import checkpoint_path, load
+from ..models.cointeract.checkpoint import POSE, STANDARD, checkpoint_path, load
 from ..models.cointeract.patch import ROUTING_SIGMA, check_model, cointeract_patched
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import OFFICIAL, s2v_patched
@@ -74,8 +74,6 @@ TRAINED_FPS = 25
 FEATURE_RATE = 25
 # the official product image: scaled to fit / 1.25 (batch_infer.py resize_and_pad)
 PRODUCT_SCALE = 1 / 1.25
-# the checkpoint variants (models/cointeract/checkpoint.VARIANTS): a connected pose video picks the pose one
-STANDARD, POSE = "standard", "pose"
 CHUNK = "chunk"
 # the buckets from one chunk's audio window to the next: the window's own 4L + 1, the official
 # batching (official), or the video's 4L (chunk, a pod harness arm)
