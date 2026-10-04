@@ -1,5 +1,5 @@
 """pipelines/separation.py: the chunked overlap-add (ZFTurbo's demix, its batch fade bug fixed) and the
-stems' contract (rate, channels and exact length kept; speech + background = input). The separators
+stems' contract (rate, channels and exact length kept; vocals + background = input). The separators
 themselves are fakes here; tests/models/test_mel_roformer.py checks the network."""
 import sys
 import types
@@ -65,19 +65,19 @@ def half_separator(monkeypatch):
 def test_stems_add_up_to_the_input(half_separator, channels, rate, separator):
     waveform = torch.randn(2, channels, rate + 17) * 0.3
     audio = voice.audio_dict(waveform, rate)
-    speech, background = voice.separate_speech(audio, separator, 2)
-    for stem in (speech, background):
+    vocals, background = voice.separate_audio(audio, separator, 2)
+    for stem in (vocals, background):
         assert stem["sample_rate"] == rate and stem["waveform"].shape == waveform.shape
-    torch.testing.assert_close(speech["waveform"] + background["waveform"], waveform)
+    torch.testing.assert_close(vocals["waveform"] + background["waveform"], waveform)
     # the separator ran at 44.1 kHz stereo, one batch item at a time
     assert half_separator == [(2, voice.resampled_length(rate + 17, rate, 44100))] * 2
 
 
 def test_separation_guards(half_separator):
     with pytest.raises(ValueError, match="mono or stereo"):
-        voice.separate_speech(voice.audio_dict(torch.zeros(1, 3, 100), 44100), "htdemucs_ft", 2)
+        voice.separate_audio(voice.audio_dict(torch.zeros(1, 3, 100), 44100), "htdemucs_ft", 2)
     with pytest.raises(ValueError, match="unknown separator"):
-        voice.separate_speech(voice.audio_dict(torch.zeros(1, 1, 100), 44100), "spleeter", 2)
+        voice.separate_audio(voice.audio_dict(torch.zeros(1, 1, 100), 44100), "spleeter", 2)
 
 
 @pytest.fixture
@@ -111,6 +111,6 @@ def test_htdemucs_normalises_as_demucs(identity_demucs):
 
 def test_htdemucs_keeps_a_silent_input_silent(identity_demucs):
     # an empty soundtrack: std 0, no NaN stems
-    speech, background = voice.separate_speech(voice.audio_dict(torch.zeros(1, 2, 44100), 44100), "htdemucs_ft", 2)
-    assert torch.equal(speech["waveform"], torch.zeros(1, 2, 44100))
+    vocals, background = voice.separate_audio(voice.audio_dict(torch.zeros(1, 2, 44100), 44100), "htdemucs_ft", 2)
+    assert torch.equal(vocals["waveform"], torch.zeros(1, 2, 44100))
     assert torch.equal(background["waveform"], torch.zeros(1, 2, 44100))

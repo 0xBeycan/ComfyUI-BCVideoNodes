@@ -56,13 +56,23 @@ def test_filelist_and_complete_pieces(tmp_path):
                     f"{folder}/2b-f0nsf/a_1.wav.npy|0")
 
 
-def test_clip_sources():
-    audio = voice.audio_dict(torch.zeros(2, 1, 100), 16000)
+def test_speech_sources():
     speech = {"audio": voice.audio_dict(torch.arange(48000.0).view(1, 1, -1), 48000),
               "lines": [{"line_id": 3, "start_s": 0.1, "end_s": 0.2}, {"line_id": 4, "start_s": 0.5, "end_s": 0.5}]}
-    sources = voice.clip_sources(audio, speech)
-    assert [key for key, _ in sources] == ["a0", "a1", "s3b0"]
-    assert sources[2][1]["waveform"][0, 0, 0] == 4800 and sources[2][1]["waveform"].shape[-1] == 4800
+    sources = voice.speech_sources(speech)
+    assert [key for key, _ in sources] == ["s3b0"]  # an empty line gives no clip
+    assert sources[0][1]["waveform"][0, 0, 0] == 4800 and sources[0][1]["waveform"].shape[-1] == 4800
+
+
+def test_dataset_prep_needs_a_source(tmp_path):
+    config = voice.RVCDatasetConfig()
+    with pytest.raises(ValueError, match="has no source: set folder .* connect a speech"):
+        voice.prepare_dataset("v", config, folder="  ")
+    with pytest.raises(ValueError, match=f"found no audio: the folder {tmp_path} holds no audio file\\.$"):
+        voice.prepare_dataset("v", config, folder=str(tmp_path))
+    silent = {"audio": voice.audio_dict(torch.zeros(1, 1, 100), 16000), "lines": []}
+    with pytest.raises(ValueError, match="found no audio: the speech has no line\\.$"):
+        voice.prepare_dataset("v", config, speech=silent)
 
 
 def test_safe_name():

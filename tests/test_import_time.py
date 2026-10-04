@@ -75,7 +75,7 @@ NODE_KEYS = [
     "BCVSpeechRouter",
     "BCVWanS2VModelLoader", "BCVWanS2VLongVideoSampler", "BCVBerniniConfig",
     "BCVStandInPreprocess", "BCVPromptRelay",
-    "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateSpeech",
+    "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateAudio",
     "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley",
     "BCVStepAudioEdit",
     "BCVCoInteractLongVideoSampler", "BCVCoInteractConfig",

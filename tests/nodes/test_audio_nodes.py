@@ -25,7 +25,7 @@ def test_the_mix_inputs():
     required, optional = inputs["required"], inputs["optional"]
     stems = [f"stem_{i}_{name}" for i in range(1, 5) for name in STEM_WIDGETS]
     assert list(required) == ["speech"] + MIX_WIDGETS + stems
-    assert required["speech"][0] == "BCV_SPEECH,AUDIO"
+    assert required["speech"][0] == "BCV_SPEECH" and "Speech Segments" in required["speech"][1]["tooltip"]
     assert list(optional) == ["stem_1", "stem_2", "stem_3", "stem_4"] and all(v[0] == "AUDIO" for v in optional.values())
     values = defaults(required)
     assert {name: values[name] for name in MIX_WIDGETS} == {
@@ -37,12 +37,12 @@ def test_the_mix_inputs():
     assert all(options[1].get("tooltip") for options in list(required.values()) + list(optional.values()))
 
 
-def test_the_speech_input_takes_a_speech_or_any_audio():
+def test_the_speech_input_takes_a_speech_only():
     from comfy_execution.validation import validate_node_input
 
     speech_input = spec("BCVAudioMix")["required"]["speech"][0]
-    assert validate_node_input(audio.SPEECH_TYPE, speech_input) and validate_node_input("AUDIO", speech_input)
-    assert not validate_node_input("IMAGE", speech_input)
+    assert validate_node_input(audio.SPEECH_TYPE, speech_input)
+    assert not validate_node_input("AUDIO", speech_input) and not validate_node_input("IMAGE", speech_input)
 
 
 def mix_widgets(**changed):
@@ -53,13 +53,10 @@ def mix_widgets(**changed):
 
 def test_the_mix_node_takes_the_speech_and_each_stems_widgets():
     rate = 48000
-    voice = {"waveform": torch.zeros(1, 1, 1000), "sample_rate": rate}
+    speech = {"audio": {"waveform": torch.zeros(1, 1, 1000), "sample_rate": rate}, "lines": []}
     music = {"waveform": torch.full((1, 1, 1000), 0.5), "sample_rate": rate}
-    speech = {"audio": voice, "lines": []}
-    as_speech, = audio.BCVAudioMix().mix(speech, stem_3=music, **mix_widgets(stem_3_gain_db=-20.0, stem_1_gain_db=12.0))
-    as_audio, = audio.BCVAudioMix().mix(voice, stem_3=music, **mix_widgets(stem_3_gain_db=-20.0, stem_1_gain_db=12.0))
-    assert torch.equal(as_speech["waveform"], as_audio["waveform"])
-    assert torch.allclose(as_speech["waveform"], torch.full((1, 1, 1000), 0.05)) and as_speech["sample_rate"] == rate
+    mixed, = audio.BCVAudioMix().mix(speech, stem_3=music, **mix_widgets(stem_3_gain_db=-20.0, stem_1_gain_db=12.0))
+    assert torch.allclose(mixed["waveform"], torch.full((1, 1, 1000), 0.05)) and mixed["sample_rate"] == rate
 
 
 def test_the_mix_node():

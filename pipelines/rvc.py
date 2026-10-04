@@ -1,10 +1,10 @@
-"""RVC voice conversion of a speech (BCV_SPEECH) or an AUDIO, on the speech's own timeline.
+"""RVC voice conversion of a speech (BCV_SPEECH), on its own timeline.
 
 Each script line converts in one call (models/rvc/convert.py; a line under 65 s is one segment),
 the gaps between the lines stay digital silence, and every line lands on the samples its input span
 maps to at the output rate: the output has exactly resampled_length(samples in, rate in, rate out)
 samples, a line from start_s to end_s in the input is from start_s to end_s in the output, and the
-lines' timings are handed on unchanged. An AUDIO without lines converts whole. The output is mono.
+lines' timings are handed on unchanged. The output is mono.
 
 Every conversion is checked to return the length its span maps to; the whole output is scaled
 down only when its peak would pass 0.99 (upstream's int16 guard, over the whole output so every
@@ -68,24 +68,24 @@ def convert_one(voice, hubert, rmvpe_model, audio16, samples_out, settings):
     return torch.from_numpy(out)
 
 
-def convert_speech(model, config, speech=None, audio=None):
-    """(speech, audio): `speech` (BCV_SPEECH) or `audio` (AUDIO) converted by the voice `model`
-    (BCV_RVC_MODEL), mono at config.out_sample_rate (0: the input's rate), every line in one call on
-    its own samples, the lines' timings handed on (an AUDIO's speech has no lines)."""
+def convert_speech(model, config, speech):
+    """(speech, audio): `speech` (BCV_SPEECH) converted by the voice `model` (BCV_RVC_MODEL), mono at
+    config.out_sample_rate (0: the input's rate), every line in one call on its own samples, the
+    lines' timings handed on."""
     from comfy import model_management as mm
 
     from ..models.rvc import loader
 
-    if (speech is None) == (audio is None):
-        raise ValueError("RVC Convert needs a speech or an audio input, exactly one of them.")
-    source = speech["audio"] if speech is not None else audio
-    check_audio(source, "the input")
-    lines = list(speech["lines"]) if speech is not None else []
+    source = speech["audio"]
+    check_audio(source, "the speech's audio")
+    lines = speech["lines"]
+    if not lines:
+        raise ValueError("The speech has no lines: nothing to convert.")
     rate_in = source["sample_rate"]
     rate_out = config.out_sample_rate or rate_in
     samples_in = source["waveform"].shape[-1]
     samples_out = resampled_length(samples_in, rate_in, rate_out)
-    spans = line_spans(lines, samples_in, rate_in) if lines else [(0, samples_in)]
+    spans = line_spans(lines, samples_in, rate_in)
 
     voice = loader.load_voice(model["path"], model["index_path"])
     if not 0 <= config.speaker_id < voice.speakers:

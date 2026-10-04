@@ -76,7 +76,8 @@ frame count beside upstream's crop formula, the retrieval and feature layer agai
 formulas, the vendored networks' parameter names, Mel-Band-RoFormer's reshapes against the einops
 original, the overlap-add and the stems' sum, the mel banks against core's, and one training step on
 a tiny generator; no weights and no optional engine (faiss, pyworld, parselmouth, demucs) are
-needed.
+needed. `tests/nodes/test_socket_names.py` checks every input and output of the audio nodes: a socket
+named after a pack type (`speech`, `script`, `voice`, `rvc_model`, ...) carries exactly that type.
 The video-to-audio tests (`tests/pipelines/test_v2a.py`, `tests/models/test_hunyuan_foley.py`,
 `tests/models/test_ltx_foley.py`, `tests/nodes/test_v2a_nodes.py`) state the windows and their
 crossfade, the frames each model reads (HunyuanVideo-Foley's get_frames_av rule and LTX's 24 fps

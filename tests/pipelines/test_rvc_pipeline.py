@@ -1,7 +1,7 @@
 """pipelines/rvc.py: a speech converted on its own timeline. The voice is a fake (voice_fakes), so
 what is checked is the length contract (resampled_length(n, rate in, rate out), asserted for every
-line and the whole), the lines' placement and timings, the silent gaps, the input forms and the
-guards."""
+line and the whole), the lines' placement and timings, the silent gaps, the batch and channels, and
+the guards."""
 import types
 
 import pytest
@@ -69,21 +69,21 @@ def test_length_contract_and_timings(fake_rvc, rate_in, out_rate):
         assert float(inside.abs().min()) > 0.05
 
 
-def test_audio_converts_whole(fake_rvc):
-    audio = voice.audio_dict(tone(2.0, 32000, 0.2, 1.8).view(1, 1, -1).repeat(2, 2, 1), 32000)  # batch 2, stereo
-    out_speech, out_audio = voice.convert_speech(MODEL, voice.RVCConvertConfig(), audio=audio)
+def test_batch_and_channels(fake_rvc):
+    speech = speech_of(32000, [(0.2, 1.8)], 2.0)
+    speech["audio"] = voice.audio_dict(speech["audio"]["waveform"].repeat(2, 2, 1), 32000)  # batch 2, stereo
+    out_speech, out_audio = voice.convert_speech(MODEL, voice.RVCConvertConfig(), speech=speech)
     assert out_audio["waveform"].shape == (2, 1, 64000)  # mono, the batch kept
-    assert out_speech["lines"] == []
-    assert len(fake_rvc.hubert.calls) == 2
+    assert out_speech["lines"] == speech["lines"]
+    assert len(fake_rvc.hubert.calls) == 2  # the line, once per batch item
 
 
-def test_input_forms_and_guards(fake_rvc):
+def test_guards(fake_rvc):
     speech = speech_of(48000, [(0.1, 0.5)], 1.0)
     config = voice.RVCConvertConfig()
-    with pytest.raises(ValueError, match="exactly one"):
-        voice.convert_speech(MODEL, config)
-    with pytest.raises(ValueError, match="exactly one"):
-        voice.convert_speech(MODEL, config, speech=speech, audio=speech["audio"])
+    with pytest.raises(ValueError, match="The speech has no lines: nothing to convert"):
+        voice.convert_speech(MODEL, config, speech={"audio": speech["audio"], "lines": []})
+    assert fake_rvc.prepared == []  # raised before any model was loaded
     with pytest.raises(ValueError, match="speaker_id 1"):
         voice.convert_speech(MODEL, voice.RVCConvertConfig(speaker_id=1), speech=speech)
     overlapping = speech_of(48000, [(0.1, 0.5), (0.4, 0.8)], 1.0)

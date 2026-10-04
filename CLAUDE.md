@@ -22,7 +22,7 @@ Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the audio-driven Wan
 Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess and Prompt Relay
 (`BCVStandInPreprocess`, `BCVPromptRelay`, keys 40 and 41), and the voice conversion and separation
 nodes (`nodes/voice.py`, keys 42 to 47): RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset
-Prep, RVC Train and Separate Speech, the video-to-audio nodes (`nodes/v2a.py`, keys 48 to 50):
+Prep, RVC Train and Separate Audio, the video-to-audio nodes (`nodes/v2a.py`, keys 48 to 50):
 HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and Step-Audio-EditX Edit
 (`BCVStepAudioEdit`, key 51), the speech's edit pass before it is locked, run by a worker in
 Step-Audio-EditX's own venv, and CoInteract Long Video Sampler and CoInteract Config
@@ -72,7 +72,7 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan S2V Long Video Sampler, Bernini
                      Config),
                      stand_in (Stand-In Preprocess), prompt_relay (Prompt Relay),
-                     voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Speech),
+                     voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Audio),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
                      speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Long Video Sampler,
                      CoInteract Config), ab (ab_switches: the pod A/B experiment switches, below)
@@ -102,7 +102,7 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      (the one encode, the local prompts' token spans, the patched model), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
                      corpus, per-language held-out split), rvc_train (dataset prep, index, training),
-                     separation (speech and background stems, the overlap-add),
+                     separation (the vocals and background stems, the overlap-add),
                      v2a (video to audio: the configs, the windows and their equal-power crossfade, the
                      frames each model reads, the mouth mask, the HunyuanVideo-Foley and LTX Foley flows),
                      speech_edit (Step-Audio-EditX Edit: StepAudioEditConfig, the lines it selects, a
@@ -389,6 +389,10 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   places (reduce it to one) or (b) it is likely (~70-80%) to be reused by future nodes of this
   repo's kind. Otherwise keep it inline. Near-copies that differ in any detail stay separate.
 - Errors say what to do. No silent defaults.
+- A socket's name says what it carries, and a node's name what it takes and does. A socket named after
+  a pack type (`speech` for BCV_SPEECH, `script`, `voice`, `rvc_model`, `av_plan`, ...) carries exactly
+  that type, never another (an AUDIO is never called `speech`); `tests/nodes/test_socket_names.py`
+  checks the audio nodes.
 - Behaviour changes need the owner.
 
 ## Optimization principles
