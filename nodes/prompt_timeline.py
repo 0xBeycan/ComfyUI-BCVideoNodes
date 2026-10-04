@@ -76,8 +76,9 @@ def register_token_route():
 
 async def token_route(request):
     """TOKENS_ROUTE: {"count": the tokens Wan's text encoder reads for the body's `text`, "limit": its
-    official context}. 400 for a body that is not {"text": a string}; 503 when no Wan text encoder
-    file is there to take the tokenizer from."""
+    official context}. 400 for a body that is not {"text": a string}. With no Wan text encoder file
+    to take the tokenizer from, "count" is null and "reason" says why (a 200, so a model-less install
+    logs no error on every load)."""
     import asyncio
     import json
 
@@ -95,5 +96,5 @@ async def token_route(request):
         # the first count reads the tokenizer off the text encoder file: off the event loop
         count = await asyncio.get_running_loop().run_in_executor(None, prompt_timeline.token_count, body["text"])
     except LookupError as error:
-        return web.Response(status=503, text=str(error))
+        return web.json_response({"count": None, "limit": prompt_timeline.TOKEN_LIMIT, "reason": str(error)})
     return web.json_response({"count": count, "limit": prompt_timeline.TOKEN_LIMIT})

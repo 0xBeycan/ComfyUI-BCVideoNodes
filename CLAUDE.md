@@ -623,7 +623,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   `bcvideonodes.timeline_chunks` ({node: the timeline's id, seconds: where each chunk's own frames
   start}). Its token route, `POST /bcvideonodes/prompt_timeline/tokens` (`nodes/prompt_timeline.py`):
   {"text"} in, {"count" (the words' tokens and the end token), "limit": 512} out; 400 for another
-  body, 503 when no Wan text encoder file is there to read the tokenizer from.
+  body; with no Wan text encoder file to read the tokenizer from, a 200 with "count": null and its "reason".
 - Load Video's plan route, `GET /bcvideonodes/load_video/plan` (`nodes/video_input.py`): the eight
   widget values in, `pipelines/video_input.LoadPreview` out ({source {fps, frames, width,
   height, start, audio}, info (VideoInfo, what the loader would output, without `audio`: no

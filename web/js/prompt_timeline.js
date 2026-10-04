@@ -783,8 +783,9 @@ class TimelineEditor {
 		try {
 			const resp = await api.fetchApi(TOKENS_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
 			if (resp.ok) {
-				const { count, limit } = await resp.json();
-				shown = { text: `${count} / ${limit} tokens`, over: count > limit, title: count > limit ? `Over ${limit} tokens: the text encoder cuts the prompt there` : "Tokens of the prompt the node encodes (the global prompt and the blocks' texts)" };
+				const { count, limit, reason } = await resp.json();
+				if (count === null) shown.title = reason;
+				else shown = { text: `${count} / ${limit} tokens`, over: count > limit, title: count > limit ? `Over ${limit} tokens: the text encoder cuts the prompt there` : "Tokens of the prompt the node encodes (the global prompt and the blocks' texts)" };
 			} else shown.title = `${resp.status}: ${await resp.text()}`;
 		} catch (e) {
 			shown.title = String(e);

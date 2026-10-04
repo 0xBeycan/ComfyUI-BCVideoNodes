@@ -1,8 +1,8 @@
 """Prompt Timeline's surface: its inputs in order with their defaults, its outputs (the positive and the
 timeline's seconds), the ui payloads the editor reads after a run (the timeline's length and the
 generated frames' rate, the speech view with a speech), and the token meter's route: registered only on a
-server, the count for a text, 400 for a body that is not {"text": a string}, 503 without a Wan text
-encoder file."""
+server, the count for a text, 400 for a body that is not {"text": a string}, a null count (with its
+reason, still a 200) without a Wan text encoder file."""
 import asyncio
 import json
 import logging
@@ -79,8 +79,9 @@ def test_the_route_counts_with_the_text_encoder_s_tokenizer(tmp_path, monkeypatc
     monkeypatch.setitem(folder_paths.folder_names_and_paths, "text_encoders", ([str(folder)], {".safetensors"}))
     monkeypatch.setattr(folder_paths, "filename_list_cache", {})
     monkeypatch.setattr(timeline, "_TOKENIZERS", {})
-    status, text = ask(json.dumps({"text": "a red car"}))
-    assert status == 503 and "no Wan text encoder" in text
+    status, answer = ask(json.dumps({"text": "a red car"}))
+    assert status == 200 and answer["count"] is None and answer["limit"] == 512
+    assert "no Wan text encoder" in answer["reason"]
     text_encoder_file(folder / "umt5.safetensors")
     monkeypatch.setattr(folder_paths, "filename_list_cache", {})
     status, answer = ask(json.dumps({"text": "a red car stops"}))
