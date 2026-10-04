@@ -188,5 +188,6 @@ sampler's `config`. Not connected: the sampler uses exactly these values.
 - `chunk_latents`: target latents per chunk, 4 x this frames (the official 20: 80 frames, 3.2 s),
   its audio window 4 x this + 1 buckets. Above 21 core moves the reference's RoPE position off
   CoInteract's 30 / 31.
-- `audio_offset_frames`: frame d is driven by the audio of frame d + this (the official pairing:
+- `audio_offset_frames`: in chunk 0, frame d is driven by the audio of frame d + this; with the
+  official back-to-back audio windows chunk r reads r frames further ahead (the official pairing:
   0; [Timing](#timing)).
