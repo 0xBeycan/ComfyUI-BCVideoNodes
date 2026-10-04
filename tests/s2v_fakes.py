@@ -22,7 +22,7 @@ s2v = Names("s2v", {
     **refs("models.wan_s2v.in_context", "MAX_TRAINED_SOURCE_ID", "timestep_entries", "still_tokens", "core_misplaces",
            "ContextTokens"),
     **refs("models.wan_s2v.guidance", "V2V", "V2V_APG", "GUIDANCES", "APG_ETA", "APG_NORM_THRESHOLD", "apg", "guided"),
-    **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "MOTION_GREY", "AUDIO_PREFIX_SHIFT",
+    **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "WAV2VEC_FRAME_SAMPLES", "MOTION_GREY", "AUDIO_PREFIX_SHIFT",
            "START_FROM_REF_FRAMES", "BLACK", "POSE_TAILS", "S2VConditioningConfig", "map_fps", "s2v_input", "audio_buckets",
            "token_grid", "_per_latent", "speaker_weights", "speaker_gate", "motion_frames", "decode_chunk",
            "checked_pose_tail", "pose_window", "prepare", "with_model_cond", "CONTEXT_LATENTS", "BERNINI_VIDEOS",
@@ -114,6 +114,8 @@ class TimeEncoder:
         assert sample_rate == 16000
         self.waveforms.append(waveform)
         frames = wav2vec_frames(waveform.shape[-1])
+        if frames < 1:  # core's conv stack refuses an input shorter than its first frame
+            raise RuntimeError("Kernel size can't be greater than actual input size")
         grid = int(frames / 50.0 * self.feature_rate)
         ramp = torch.arange(frames, dtype=torch.float64) * (grid - 1) / (frames - 1)
         if self.length_tag:
