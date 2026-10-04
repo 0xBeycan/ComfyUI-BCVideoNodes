@@ -37,7 +37,8 @@ seam between chunks is the frames the core node carries over and trims back
 off (1 for Animate 2, `continue_motion_max_frames` for Animate,
 `previous_frame_count` for SCAIL-2), so there is no cross-window blending and
 no re-denoising. A chunk is handed just those seed frames, the ones its core
-node keeps. After each core conditioning call the loop runs
+node keeps. SCAIL-2 feeds the model those frames as its official code does:
+clean at every step, and flagged as history (see the SCAIL-2 section). After each core conditioning call the loop runs
 `gc.collect()`: core's `WanAnimateToVideo` leaves the Wan VAE encoder's
 features in a reference cycle, GiBs of VRAM at 720p that otherwise stay
 until Python's own collector runs (see [Measured against the earlier workflow](measurements.md)).
@@ -58,6 +59,7 @@ Shared by all three nodes:
 | `positive`        | CONDITIONING        | Character prompt (CLIP text encode).                        |
 | `negative`        | CONDITIONING        | Negative prompt.                                            |
 | `vae`             | VAE                 | Wan 2.1 VAE.                                                |
+| `clip_vision`     | CLIP_VISION         | `Load CLIP Vision` with `clip_vision_h` (another CLIP vision model is an error). The node encodes the reference itself as the official code does (each node's section says how); no `CLIP Vision Encode` node. |
 | `reference_image` | IMAGE               | The character.                                              |
 | `pose_video`      | IMAGE               | Driving video, already preprocessed to the pose format the model expects. |
 | `sigmas_override` | SIGMAS (optional)   | Replaces the internal schedule. `scheduler`, `steps`, `denoise` are then ignored (one console line says so). `shift` still applies to the model. |
@@ -126,10 +128,23 @@ official Wan 2.2 Animate template; the template samples 77-frame windows with
 | Input / widget                | Type                | Notes                                                              |
 |-------------------------------|---------------------|--------------------------------------------------------------------|
 | `continue_motion_max_frames`  | INT, default 5      | Frames of the previous chunk that seed the next one and are trimmed back off: the overlap. Snapped down to the 4k+1 grid (1, 5, 9, ...); must be smaller than `frames_per_chunk`. |
-| `clip_vision_output`          | CLIP_VISION_OUTPUT  | CLIP vision of the reference image.                                |
 | `face_video`                  | IMAGE (optional)    | Face crops of the driving video (512 x 512), read from the same offset as the pose video. |
 | `background_video`            | IMAGE (optional)    | Background to place the character into (replacement mode), same offset. With `character_mask` connected the character's area is blacked out here, so Load Video's frames can be wired directly. |
 | `character_mask`              | MASK (optional)     | Where the character goes in the background video (replacement mode). One frame is repeated; a video is read from the same offset. |
+
+CLIP vision (both Wan Animate nodes): the official code (Wan2.2
+`wan/animate.py`, Wan-Animate-2 `pipelines/wan_animate_2_pipeline.py`)
+CLIP-encodes the frame the VAE gets, stretched to 224 x 224 with bicubic
+interpolation, no antialias and no rounding to 8 bit, normalized with CLIP's
+mean and std; the model reads the output of every transformer block but the
+last (`use_31_block`). The node does the same with `clip_vision`, once per
+run: the reference center-cropped and resized to `width` x `height` as the
+core node does it for the VAE (`area`), stretched as official, then core's CLIP
+vision model and its penultimate hidden states. Core's `CLIP Vision Encode`
+antialiases and rounds to 8 bit, and with crop `center` cuts the reference to a
+square, so the node takes the CLIP vision model, not an encoded output.
+Official letterboxes a reference of another aspect with black bars before the
+VAE and CLIP see it; the core node, and so this one, center-crops it.
 
 The optional videos are handed to `WanAnimateToVideo` as they are (a chunk
 that reads past the end of a driving input gets its window of them, see Tail
@@ -183,12 +198,15 @@ neither: it looked better in testing. All are a click apart.
 | `pose_start_percent`, `pose_end_percent` | FLOAT, 0.0 / 1.0 | Sampling window for the pose branch. start > end is an error. |
 | `attn_log_scale`            | FLOAT, default -1.3 | The official `log_scale`: a logit bias on every generation self-attention's keys of latent frame 1, the seed frame. -1.3 is the distilled checkpoint's config (`infer/wan_animate_2_distillation.yaml`); set 0.0 for the base checkpoint. Core has no equivalent; 0.0 is core's behaviour. |
 | `positive_pose`             | CONDITIONING (optional) | Prompt for the pose branch (motion, not character). Defaults to `positive`. The official pipeline never sends it empty; its default is `人物动作的参考视频`. |
-| `clip_vision_output`        | CLIP_VISION_OUTPUT (optional) | CLIP vision of the reference image.                         |
-| `clip_vision_output_pose`   | CLIP_VISION_OUTPUT (optional) | CLIP vision of the pose video's first frame, used for every chunk. Defaults to `clip_vision_output`. |
-| `clip_vision`               | CLIP_VISION (optional) | When connected, the pose CLIP embedding is re-encoded from the first frame of each chunk's pose window (crop `none`), as the official pipeline does per clip; `clip_vision_output_pose` is then ignored. |
 
 The overlap is the core node's `CONTINUE_MOTION_FRAMES` (1 in current core),
 read from the class at run time.
+
+The node encodes both CLIP embeddings from `clip_vision` as the official
+pipeline does (see CLIP vision in the Wan Animate section): the reference once
+per run, and the pose per chunk, as official encodes it per clip from the clip's
+first pose frame: the first frame of the chunk's pose window, resized as the
+core node resizes the pose video for the VAE.
 
 `attn_log_scale` is applied as an attention override
 (`transformer_options["optimized_attention_override"]`): generation
@@ -226,12 +244,37 @@ SCAIL-2 in either of its two modes, from the same node:
   person in the driving video, which keeps its background. Needs the colored
   masks rendered for replacement mode (driving mask on white, reference mask
   on black). The authors expect the reference posed like the first driving
-  frame (issue #25).
+  frame (issue #25). The driving person's face leaks into the character: the
+  model reads the raw driving video (official replacement preprocessing feeds
+  it as the pose input), so the identity drifts toward the driving person
+  chunk by chunk (issues #21, #27). Animation mode kept the identity better
+  on every clip measured: use it when the identity matters, above all when
+  the face covers few pixels in the reference image. Observed on
+  one clip at one seed (ArcFace against the reference): the SCAIL-2 DPO LoRA
+  makes the leak stronger, and the lightx2v I2V LoRA keeps the identity
+  better than the T2V one; no setting kept it from dropping after the first
+  chunk.
 
 SCAIL-2 Preprocess makes all three inputs. A reference or driving mask
 rendered for the other mode is an error (the mode is read from each mask's
-border: the reference mask is white in animation mode and black in
-replacement mode, the driving mask the opposite).
+border, the reference mask's first frame: the reference mask is white in
+animation mode and black in replacement mode, the driving mask the opposite).
+
+Multi-reference (zai-org/SCAIL-2 README, Experimental Functions:
+Multi-Reference): `reference_image` may hold more than one image, the first
+the primary reference, the others extra views of the character, with
+`reference_image_mask` holding one colored mask per image, paired by
+position (an extra reference's mask is the character in its identity colour
+on black, in both modes). The node hands both batches to `WanSCAILToVideo`
+whole, which VAE-encodes each reference as its own latent frame and binds
+each to its identity through its mask; in replacement mode it cuts each
+reference out by its own mask. All images share one size (core resizes them
+to `width` x `height`). CLIP vision reads the primary alone, and so does the
+mode check. A `reference_image` and `reference_image_mask` of different
+frame counts are an error. SCAIL-2 Preprocess's `face_crop` makes a face
+close-up as the second reference: link the sampler's `reference_image` from
+the preprocess's `reference_images` (with `face_crop` off that is the
+primary alone).
 
 Defaults: `frames_per_chunk` 81, `width` x `height` 704 x 1280, `shift` 8,
 `euler` / `simple`, 6 steps, cfg 1 (for a distill LoRA), `previous_frame_count`
@@ -245,13 +288,56 @@ scheduler. The other references are in the table below.
 
 | Input / widget              | Type                | Notes                                                                 |
 |-----------------------------|---------------------|-----------------------------------------------------------------------|
-| `clip_vision`               | CLIP_VISION         | `clip_vision_h`. The reference is encoded once per run, stretched (crop `none`) as SCAIL-2 was trained; in replacement mode with the character on black (pixels whose reference mask has no channel above 0.1, core's rule for the VAE reference), as the authors require (issue #30). |
 | `pose_video_mask`           | IMAGE               | Colored driving mask, as long as `pose_video` (a mismatch is an error). Extended past its end like the pose (`tail_padding`). |
-| `reference_image_mask`      | IMAGE               | Colored reference mask.                                               |
+| `reference_image_mask`      | IMAGE               | Colored reference mask, one frame per `reference_image` frame (multi-reference: as many frames, a mismatch is an error). |
 | `replacement_mode`          | BOOLEAN, default off | Must match the mode the masks were rendered for: link SCAIL-2 Preprocess's `replacement_mode` output. |
 | `pose_strength`             | FLOAT, default 1.0  | Passed to `WanSCAILToVideo`.                                          |
-| `pose_start_percent`, `pose_end_percent` | FLOAT, 0.0 / 1.0 | Passed as `pose_start` / `pose_end`. start > end is an error. |
-| `previous_frame_count`      | INT, default 5      | Frames of the previous chunk that seed the next one and are trimmed back off. SCAIL-2 was trained with 5. Snapped down to the 4k+1 grid. |
+| `pose_start_percent`, `pose_end_percent` | FLOAT, 0.0 / 1.0 | Passed as `pose_start` / `pose_end`. start > end is an error. Outside the range the model samples without the pose tokens and so without the colored driving mask too (core adds the mask to the pose tokens). Official SCAIL-2 has no such window: pose and driving mask condition every step, which the defaults 0 / 1 give. |
+| `previous_frame_count`      | INT, default 5      | Frames of the previous chunk that seed the next one and are trimmed back off. SCAIL-2 was trained with 5. Snapped down to the 4k+1 grid. The model sees them as history, as official SCAIL-2 feeds them (below). |
+
+CLIP vision: official SCAIL-2 (`generate.py`, `wan/scail.py`,
+`wan/modules/clip.py`) CLIP-encodes the reference the VAE gets: center-cropped
+and resized to the generation size, then stretched to 224 x 224 with bicubic
+interpolation, no antialias and no rounding to 8 bit, and normalized with
+CLIP's mean and std; the model reads the output of every transformer block but
+the last (`use_31_block`). The node does the same with `clip_vision`, once per
+run: the reference cropped and resized to `width` x `height` as core's
+`WanSCAILToVideo` does it for the VAE, in replacement mode with the character
+on black (pixels whose reference mask has no channel above 0.1, core's rule for
+the VAE reference; the authors require a reference on black, issue #30),
+stretched as official, then core's CLIP vision model and its penultimate hidden
+states, the layer official takes.
+Core's `CLIPVisionEncode` would antialias and round to 8 bit, and the reference
+would reach it uncropped.
+
+Pose RoPE: the pose tokens run at half the video tokens' resolution. Official
+SCAIL-2 (`wan/modules/model_scail2.py` `rope_apply_pose`) gives each one the
+average of the rotary values of the 2 x 2 video positions it covers (the
+phase at their midpoint, the magnitude cos(omega / 2) per frequency, down to
+0.878 at the highest). Core uses one unit-magnitude rotation at the midpoint,
+and builds the positions in the inference dtype, so in bf16 the pose width
+positions from 128 on round to whole numbers. The node replaces the model's
+`rope_encode` with official's pose values (positions in float32; the other
+tokens keep core's values) as an object patch on its own model clone: it is on
+the model only while the sampler samples, and other workflows on the same
+model keep core's.
+
+History frames: every chunk after the first is seeded with the last
+`previous_frame_count` frames of the one before, which `WanSCAILToVideo`
+VAE-encodes into the chunk's first latent frames (2 for the default 5). The
+official SCAIL-2 code (`zai-org/SCAIL-2`, `wan-scail2` branch, `wan/scail.py`)
+gives the model those latent frames clean before every step and sets the 4
+mask channels of the video tokens to 1 on them and 0 elsewhere (the history
+mask, concatenated after the 16 latent channels). Core alone marks them known
+with a noise mask instead, so the model sees them re-noised to the current
+sigma (pure noise at the first step) and the mask channels stay 0. The node
+installs a model wrapper that writes the clean history and the history mask
+into every model call of a chained chunk; core's noise mask stays, so the
+history frames come out of the sampler clean and are trimmed as before. The
+first chunk has no history and runs untouched. The log line "chunk N: K clean
+history latent frames, marked in the mask channels, in M model calls" shows
+it ran (M: the chunk's model calls); a chained chunk with 0 calls is
+logged as a warning: another patch took over the model call.
 
 `width` and `height` must be divisible by 32 (the pose runs at half
 resolution through the /16 patch grid); anything else is an error. 512 x 896

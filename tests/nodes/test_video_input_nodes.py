@@ -1,6 +1,6 @@
 """The video input nodes' ComfyUI surface: Load Video's widgets as the contract fixes them (order,
-defaults, the resolution sizes for the frontend, no core video upload, precision the last widget,
-fp16 by default), its validation of a
+defaults, the resolution sizes for the frontend, no core video upload, precision then seconds the
+last widgets, fp16 by default), seconds ignored by the loader, its validation of a
 resolution of another model, its file of the output or temp folder the value names (a video
 dragged from the queue) and never one outside it, Get Video Info's outputs in video_info's order
 (Load Video's audio itself first), Load Reference
@@ -46,12 +46,27 @@ def test_load_video_widgets(folders):
     assert required["start_frame"][0] == "INT" and required["start_frame"][1]["default"] == 1
     assert required["start_frame"][1]["min"] == 1
     assert required["frame_count"][0] == "STRING" and required["frame_count"][1]["default"] == ""
-    # the last widget, optional: a workflow saved before it keeps its widget values (and gets fp16)
+    # the last widgets, optional: a workflow saved before them keeps its widget values (and gets
+    # fp16, and the seconds slider at its right end, the whole clip)
     optional = video.BCVLoadVideo.INPUT_TYPES()["optional"]
-    assert list(optional) == ["precision"]
+    assert list(optional) == ["precision", "seconds"]
     assert optional["precision"][0] == ["fp32", "fp16"] and optional["precision"][1]["default"] == "fp16"
     assert set(optional["precision"][1]) == {"default", "tooltip"}
+    kind, options = optional["seconds"]
+    assert kind == "FLOAT" and options["display"] == "slider" and options["step"] == 0.1
+    assert options["min"] == 0.0 and options["default"] == options["max"] == video.SECONDS_MAX
+    assert set(options) == {"default", "min", "max", "step", "display", "tooltip"}
     assert video.BCVLoadVideo.RETURN_TYPES == ("IMAGE", "AUDIO", "BCV_VIDEO_INFO")
+
+
+@pytest.mark.parametrize("seconds", [0.0, 0.1, 1.5, 86400.0])
+def test_load_video_ignores_seconds(folders, seconds):
+    # frame_count alone says what loads: a seconds value that disagrees with it changes nothing
+    grey_clip(folders / "input" / "clip.mkv", 13)
+    for frame_count, frames in (("", 13), ("5", 5)):
+        expected = video.BCVLoadVideo().load("clip.mkv", "Wan", "480p", "auto", "", 1, frame_count, "fp32")
+        loaded = video.BCVLoadVideo().load("clip.mkv", "Wan", "480p", "auto", "", 1, frame_count, "fp32", seconds)
+        assert loaded[0].shape[0] == frames and torch.equal(loaded[0], expected[0]) and loaded[2] == expected[2]
 
 
 def test_load_video_validation(folders):
@@ -146,9 +161,13 @@ def test_load_reference_image_fits_and_previews(folders):
     assert list(required) == ["image", "video_info"] and required["image"][1]["image_upload"] is True
     assert required["image"][0] == ["ref.png"]
     out = video.BCVLoadReferenceImage().load("ref.png", {"loaded_width": 12, "loaded_height": 16})
-    image, mask = out["result"]
+    image, mask, source_image, source_mask = out["result"]
     assert image.shape == (1, 16, 12, 3) and mask.shape == (1, 16, 12)
     assert torch.allclose(mask, torch.full((1, 16, 12), 1 - 128 / 255))
+    # the source outputs at the file's own 30x40, not fitted to the video
+    assert torch.equal(source_image, torch.tensor([1.0, 0.0, 0.0]).expand(1, 40, 30, 3))
+    assert torch.allclose(source_mask, torch.full((1, 40, 30), 1 - 128 / 255))
+    assert video.BCVLoadReferenceImage.RETURN_NAMES == ("resized_image", "resized_mask", "source_image", "source_mask")
     (preview,) = out["ui"]["images"]
     assert preview["type"] == "temp" and (folders / "temp" / preview["subfolder"] / preview["filename"]).is_file()
     assert video.BCVLoadReferenceImage.VALIDATE_INPUTS(image="gone.png") == "Invalid image file: gone.png"

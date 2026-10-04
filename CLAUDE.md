@@ -93,9 +93,12 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      the pod experiments it takes), wan_t2v (the Wan T2V clip),
                      frame_resample (Frame Interpolate and Frame Resample on the clock), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
-                     on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
+                     on black, face_crop's face close-up: the face box, the window of the generation's size
+                     over face_crop_upscale (lowered so the box is never cut; black past the source's edges),
+                     the extra reference's mask on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
-                     the node calls), video_input (Load Video, Load Reference Image, Conform Video), mix
+                     the node calls), video_input (Load Video, Load Reference Image (fitted and at the source size),
+                     Conform Video), mix
                      (Audio Mix: MixConfig, StemConfig, the ducking depth, the stems' gain, the true peak, the
                      loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
@@ -138,7 +141,7 @@ models/              __init__ (imports the model packages in registration order)
                      object patch; folders: model folders a loader registers on first use, model_folder also
                      repo_folder's), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
-                     postprocess), wan_animate/, wan_animate2/, scail2/, asr/ (engine: the ASR interface,
+                     postprocess), wan_animate/, wan_animate2/, scail2/ (adapter, rope), asr/ (engine: the ASR interface,
                      Transcript, weights_dir; qwen3_asr; whisper: Whisper large-v3 and Breeze-ASR-25 on one
                      code path; loader: ENGINES, load_engine); it is
                      not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
@@ -218,7 +221,7 @@ docs/                the user documentation, one page per category, linked from 
   is allowed (`nodes/common.py`, the WanAnimate and SCAIL-2 wrappers composing the other nodes,
   and the Mask Guard and the WanAnimate Preprocess Guard calling
   `nodes/sam3_1_multiplex.track_reference` for their reference check, as SCAIL-2 Preprocess does
-  for its reference mask).
+  for its reference mask and its face close-up).
 - A model package imports only itself, `models/common/` and `libs/`. Model packages never import
   each other, and `models/common/` never imports a model package. Inside `models/`, only
   `models/__init__.py` imports the model packages: that is the registration list.
@@ -283,8 +286,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
   Video `images`, the samplers' `images`), it is dropped once nothing reads it any more: at return,
   or as soon as its readers are done (WanAnimate Preprocess `mask`, emptied (`emptied`) right after
   the final mask is made, before the face crops and `bg_images`).
-- A pass-through (the input tensor itself, the guards' masks), a one-frame output (a reference
-  mask, a timeline) and the output of a single-output node that is not an output node (it runs
+- A pass-through (the input tensor itself, the guards' masks), a one- or two-frame output (the
+  references and reference masks, Load Reference Image's source image, a timeline) and the output of a single-output node that is not an output node (it runs
   only when that output is linked) are not heavy.
 - A wrapper passes its own `wanted` to the nodes it calls, as the keyword-only `wanted=` of their
   methods (its outputs carry their names); ComfyUI never passes it. A wrapper also asks for none of
@@ -353,14 +356,29 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
     get the chunk's inputs and its offset as the core node gets them: on a windowed chunk the
     window and the offset into it, so a hook indexes what it is handed;
   - `prepare(animate_cls, animate_inputs, reference_image, width, height, frames_per_chunk)`:
-    validate, rename or pop the node's own inputs, encode what is encoded once per run; returns
+    validate, rename or pop the node's own inputs, encode what is encoded once per run (the
+    reference's CLIP vision as official encodes it, `core_nodes.clip_vision_encode_official` on the
+    VAE reference as core crops and resizes it, `animate.core_frame`, from the samplers' required
+    `clip_vision`, which the base node lists after `vae` and hands over in `animate_inputs`; no
+    sampler takes an encoded CLIP_VISION_OUTPUT. Both Wan Animate samplers through
+    `AnimateAdapter.encode_reference_clip`; Wan Animate 2 also encodes the pose CLIP vision per
+    chunk the same way, in `chunk_inputs`); returns
     how many frames of the anchor the core node keeps, its last ones (Wan Animate's
     `continue_motion_max_frames`, Wan Animate 2's `CONTINUE_MOTION_FRAMES`, SCAIL-2's
     `previous_frame_count`): the loop seeds every chained chunk with just those output frames, so
     the first chained chunk's window reaches back by no more than them, and the overlap is what
     they decode to (`libs/chunking.overlap_for_motion_frames`);
   - `check_videos(pose_video, animate_inputs)`: checks between the videos, before any is held;
-  - `patch_model`: model patches, once per run;
+  - `patch_model`: model patches, once per run (Wan Animate 2: the seed-frame attention bias;
+    SCAIL-2: an APPLY_MODEL wrapper that feeds the model a chained chunk's history as official
+    SCAIL-2 does, the encoded previous frames clean at every step and the 4 mask channels
+    (core's `c_concat`) 1 on their latent frames, 0 elsewhere, where core's noise mask alone
+    re-noises them and leaves the channels 0; the history is read in `unpack` from the latent
+    frames core's noise mask marks known, and a first chunk passes through untouched; and an object
+    patch of the diffusion model's `rope_encode` on the clone, `models/scail2/rope.py`: the pose
+    tokens' RoPE as official builds it, the 2 x 2 average of the full grid's rotary values with
+    positions in float32, where core takes one unit-magnitude midpoint rotation built in the
+    inference dtype; the object patch is on the model only while the clone is loaded);
   - `continuation(anchor, offset)`: the core call's chaining inputs (default `continue_motion`,
     `video_frame_offset`; `offset` is the chunk's video_frame_offset), spliced before
     `chunk_inputs`;
@@ -371,7 +389,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
     measures and corrects a chunk whose decoded frames show driving frames `first` onwards,
     [length, height, width] weights, or None (the default) for the whole frame; the character
     only where core re-feeds the background every chunk (replacement mode);
-  - `after_chunk(index)`: called once per chunk after it is sampled and decoded (no-op default).
+  - `after_chunk(index)`: called once per chunk after it is sampled and decoded (no-op default;
+    Wan Animate 2 and SCAIL-2 log how many model calls their patch reached).
   A change to a default is a change to both Wan Animate samplers.
 - The chunk length policy is not the adapter's: it is the samplers' `last_chunk` widget,
   `libs/chunking.LAST_CHUNK` (`fit`: the last chunk fitted to what is left; `full`: every chunk
@@ -615,6 +634,11 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   `bcv_sizes` (model -> label -> [width, height], portrait; null for `source`, the video's own
   size), from `libs/video_sizes.MODELS`, so
   the table has no second copy in JS;
+  Load Video's `seconds` (the last widget, after `precision`) is frame_count as a duration: the
+  frontend keeps the two in sync from the plan answer's `frame_range` (a count snapped to the
+  nearest of the frame rule, a tie to the smaller, clamped to `maximum`, set on commit; a loaded
+  workflow's frame_count is never changed); the loader ignores its value (`SECONDS`), so it is
+  not one of `PLAN_PARAMS`;
   Save Video's `codec` input carries `bcv_codecs` (codec -> the values of its crf, preset and
   pix_fmt, `libs/video_encode.widget_values`).
 - The Prompt Timeline's note (`pipelines/prompt_timeline.py`): every conditioning entry of its
@@ -626,9 +650,10 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   {"text"} in, {"count" (the words' tokens and the end token), "limit": 512} out; 400 for another
   body; with no Wan text encoder file to read the tokenizer from, a 200 with "count": null and its "reason".
 - Load Video's plan route, `GET /bcvideonodes/load_video/plan` (`nodes/video_input.py`): the eight
-  widget values in, `pipelines/video_input.LoadPreview` out ({source {fps, frames, width,
+  widget values the loader reads in (`PLAN_PARAMS`), `pipelines/video_input.LoadPreview` out ({source {fps, frames, width,
   height, start, audio}, info (VideoInfo, what the loader would output, without `audio`: no
-  sample goes into the JSON), available, error (the
+  sample goes into the JSON), available, frame_range {fps, step, maximum} (the loaded rate, the
+  model's frame step, what an empty frame_count loads), error (the
   loader's own message or null)}). It answers from the loader's own functions, so the preview
   and the loader cannot drift; the file is resolved only inside ComfyUI's input folder, or the
   output or temp folder its annotation names.
@@ -642,7 +667,9 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   `reference_image` connected, the mask record and the combined record also carry `"reference"`,
   before `"frames"` (area, cropped, iou_first_frame, scale_first_frame, flags), and
   `min_reference_iou` in their thresholds: the Mask Guard's default 0.4 on the raw mask, the
-  WanAnimate Preprocess Guard's 0.5 on the final mask; added keys, nothing renamed); the log
+  WanAnimate Preprocess Guard's 0.5 on the final mask; the SCAIL-2 record's `"reference"` is the
+  primary reference, and with extra references (a reference mask of more than one frame) it also
+  carries `"extra_references"` after it (index, area, fragments, flags); added keys, nothing renamed); the log
   format the owner's A/B test scripts parse (the `BCVideoNodes` logger, its `[BCVideoNodes]`
   prefix and the " done in " / " failed after " step lines in `libs/log.py`); the model file format
   (`models/common/checkpoint.py`); and `LOGITS_SINK` in `pipelines/sam3_1_multiplex/track.py`,

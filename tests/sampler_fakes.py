@@ -38,7 +38,7 @@ sampler = Names("sampler", {
     **refs("models.common.animate", "AnimateAdapter"),
     "registry": Ref("models.common.registry"),
     **refs("models.wan_animate.adapter", "WanAnimateAdapter"),
-    **refs("models.scail2.adapter", "SCAIL2Adapter", "mask_convention"),
+    **refs("models.scail2.adapter", "SCAIL2Adapter", "mask_convention", "HISTORY_WRAPPER"),
     **refs("libs.color", "srgb_to_lab"),
     **seams("pipelines.long_video", "lab_transfer", "requantized"),
     **seams("libs.mask", "painted_black"),
@@ -65,14 +65,37 @@ class FakeVAE:
     process_output = staticmethod(lambda image: image.add_(1.0).div_(2.0).clamp_(0.0, 1.0))
 
 
+def original_rope_encode(*args, **kwargs):
+    """The stand-in for core's SCAILWanModel.rope_encode the SCAIL-2 adapter wraps: returns what
+    it was called with."""
+    return "core rope_encode", args, kwargs
+
+
+ORIGINAL_OBJECTS = {"diffusion_model.rope_encode": original_rope_encode}
+
+
 class FakeModel:
     def __init__(self):
         self.model_options = {"transformer_options": {}}
+        self.wrappers = {}  # comfy/model_patcher.py ModelPatcher.wrappers: {wrapper type: {key: [wrapper]}}
+        self.object_patches = {}  # ModelPatcher.object_patches: {dotted name: object}
+
+    def add_wrapper_with_key(self, wrapper_type, key, wrapper):
+        self.wrappers.setdefault(wrapper_type, {}).setdefault(key, []).append(wrapper)
+
+    def add_object_patch(self, name, obj):
+        self.object_patches[name] = obj
+
+    def get_model_object(self, name):
+        """comfy/model_patcher.py: the object patch, else the model's own object (here a stand-in)."""
+        return self.object_patches.get(name, ORIGINAL_OBJECTS[name])
 
     def clone(self):
         import copy
         clone = FakeModel()
         clone.model_options = copy.deepcopy(self.model_options)
+        clone.wrappers = {kind: {key: list(found) for key, found in keyed.items()} for kind, keyed in self.wrappers.items()}
+        clone.object_patches = dict(self.object_patches)
         if hasattr(self, "shift"):
             clone.shift = self.shift
         return clone
@@ -196,7 +219,8 @@ class FakeWanAnimate2ToVideo:
                 raise ValueError("pose_video has {} frames but video_frame_offset is {}".format(pose_video.shape[0], video_frame_offset))
         Calls.animate.append({"length": length, "offset_in": video_frame_offset, "continue": None if continue_motion is None else continue_motion.shape[0],
                               "pose": None if pose_video is None else float(pose_video[video_frame_offset, 0, 0, 0]),
-                              "pose_strength": pose_strength, "positive_pose": positive_pose, "clip_pose": clip_vision_output_pose})
+                              "pose_strength": pose_strength, "positive_pose": positive_pose, "clip": clip_vision_output,
+                              "clip_pose": clip_vision_output_pose})
         latent = {"samples": torch.zeros(batch_size, 16, latent_length + trim_latent, height // LATENT_DOWN, width // LATENT_DOWN)}
         return FakeNodeOutput(positive, negative, latent, trim_latent, max(0, ref_motion_latent_length * 4 - 3), video_frame_offset + length)
 
@@ -255,6 +279,7 @@ class FakeWanSCAILToVideo:
             "mask_frames": None if pose_video_mask is None else pose_video_mask.shape[0],
             "replacement_mode": replacement_mode, "pose_strength": pose_strength, "pose_start": pose_start, "pose_end": pose_end,
             "previous_frame_count": previous_frame_count, "clip": clip_vision_output, "reference_mask": reference_image_mask,
+            "reference": reference_image,
         })
         values = {"ref_mask_flag": not replacement_mode}
         if pose_video is not None:
@@ -272,16 +297,50 @@ class FakeWanSCAILToVideo:
         return FakeNodeOutput(positive, negative, out, video_frame_offset + length)
 
 
-class FakeCLIPVisionEncode:
-    FUNCTION = "EXECUTE_NORMALIZED"
+CLIP_MEAN = torch.tensor([0.48145466, 0.4578275, 0.40821073]).view(1, 3, 1, 1)  # wan/modules/clip.py _clip
+CLIP_STD = torch.tensor([0.26862954, 0.26130258, 0.27577711]).view(1, 3, 1, 1)
 
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {"required": {"crop": (["center", "none"], {"default": "center"})}}
 
-    @classmethod
-    def EXECUTE_NORMALIZED(cls, clip_vision, image, crop):
-        return FakeNodeOutput(("clip", clip_vision, float(image[0, 0, 0, 0]), crop))
+def official_clip_pixels(image):
+    """The official CLIP input for the frame the VAE gets, ``image`` [1, H, W, 3] in [0, 1], written
+    out: in [-1, 1] (SCAIL-2 generate.py load_image_to_tensor_chw_normalized; Wan2.2 wan/animate.py
+    and Wan-Animate-2 pipelines/wan_animate_2_pipeline.py: / 127.5 - 1), stretched to 224 with
+    F.interpolate bicubic, align_corners False, mapped back to [0, 1] and normalized (CLIPModel.visual:
+    SCAIL-2 wan/modules/clip.py, Wan2.2 wan/modules/animate/clip.py, Wan-Animate-2 wanxiang/eval_i2v.py)."""
+    image = image.movedim(-1, 1) * 2.0 - 1.0
+    image = torch.nn.functional.interpolate(image, size=(224, 224), mode="bicubic", align_corners=False)
+    return (image.mul(0.5).add(0.5) - CLIP_MEAN) / CLIP_STD
+
+
+class FakeOutput:
+    """comfy/clip_vision.py Output: attributes set and read by key."""
+
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+    def __setitem__(self, key, item):
+        setattr(self, key, item)
+
+
+class FakeCLIPVision:
+    """comfy/clip_vision.py ClipVisionModel of the ViT-H config as clip_vision_encode_official
+    reads it; its model records the pixel values it was handed and returns (last hidden state,
+    penultimate hidden states, image embeds, mm_projected) as core's CLIPVisionModelProjection
+    does, each the pixel values themselves, so what reached the model is visible in the output."""
+
+    model_type = "clip_vision_model"
+    image_size = 224
+    image_mean = [0.48145466, 0.4578275, 0.40821073]  # comfy/clip_vision.py defaults
+    image_std = [0.26862954, 0.26130258, 0.27577711]
+    load_device = "cpu"
+    patcher = "patcher"
+
+    def __init__(self):
+        self.calls = []  # (pixel_values, intermediate_output) per model call
+
+    def model(self, pixel_values, intermediate_output=None):
+        self.calls.append((pixel_values, intermediate_output))
+        return pixel_values, pixel_values, pixel_values, None
 
 
 class FakeSamplerCustom:
@@ -398,13 +457,21 @@ def node_module(monkeypatch):
     comfy = types.ModuleType("comfy")
     comfy_mm = types.ModuleType("comfy.model_management")
     comfy_mm.throw_exception_if_processing_interrupted = lambda: None
+    comfy_mm.load_model_gpu = lambda patcher: None
+    comfy_mm.intermediate_device = lambda: torch.device("cpu")
+    comfy_clip_vision = types.ModuleType("comfy.clip_vision")
+    comfy_clip_vision.Output = FakeOutput
     comfy_samplers = types.ModuleType("comfy.samplers")
     comfy_samplers.SAMPLER_NAMES = ["euler", "lcm"]
     comfy_samplers.SCHEDULER_NAMES = ["normal", "simple", "beta"]
     comfy_utils = types.ModuleType("comfy.utils")
     comfy_utils.ProgressBar = FakeProgressBar
     comfy_utils.common_upscale = fake_common_upscale
+    comfy_patcher_extension = types.ModuleType("comfy.patcher_extension")
+    comfy_patcher_extension.WrappersMP = types.SimpleNamespace(APPLY_MODEL="apply_model")  # comfy/patcher_extension.py
     comfy.model_management = comfy_mm
+    comfy.clip_vision = comfy_clip_vision
+    comfy.patcher_extension = comfy_patcher_extension
     comfy.samplers = comfy_samplers
     comfy.utils = comfy_utils
 
@@ -415,7 +482,6 @@ def node_module(monkeypatch):
         "WanAnimate2ToVideo": FakeWanAnimate2ToVideo,
         "WanSCAILToVideo": FakeWanSCAILToVideo,
         "SamplerCustom": FakeSamplerCustom,
-        "CLIPVisionEncode": FakeCLIPVisionEncode,
         "KSamplerSelect": FakeKSamplerSelect,
         "BasicScheduler": FakeBasicScheduler,
         "TrimVideoLatent": FakeTrimVideoLatent,
@@ -426,8 +492,10 @@ def node_module(monkeypatch):
     for name, module in {
         "comfy": comfy,
         "comfy.model_management": comfy_mm,
+        "comfy.clip_vision": comfy_clip_vision,
         "comfy.samplers": comfy_samplers,
         "comfy.utils": comfy_utils,
+        "comfy.patcher_extension": comfy_patcher_extension,
         "nodes": core_nodes,
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
@@ -559,7 +627,7 @@ def driving_videos(frames):
 NODE_DEFAULTS = {
     ANIMATE1: dict(continue_motion_max_frames=5),
     ANIMATE2: dict(reference_image_strength=1.0, pose_strength=1.0, pose_start_percent=0.0, pose_end_percent=1.0, attn_log_scale=0.0),
-    SCAIL2: dict(clip_vision="cv", replacement_mode=False, pose_strength=1.0, pose_start_percent=0.0, pose_end_percent=1.0,
+    SCAIL2: dict(replacement_mode=False, pose_strength=1.0, pose_start_percent=0.0, pose_end_percent=1.0,
                  previous_frame_count=5),
 }
 
@@ -593,6 +661,7 @@ def run(module, pose_frames, node=ANIMATE2, total_frames=0, frames_per_chunk=81,
         cfg=1.0,
         seed=seed,
         seed_mode=seed_mode,
+        clip_vision=FakeCLIPVision(),
     )
     kwargs.update(NODE_DEFAULTS[node])
     kwargs["last_chunk"] = getattr(module, node).DEFAULT_LAST_CHUNK  # the widget default, as the graph executor fills it

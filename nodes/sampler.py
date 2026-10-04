@@ -29,11 +29,12 @@ class _LongVideoSampler:
     chained chunk is the ``prepare`` of its adapter
     (models/wan_*/adapter.py). Everything else - widgets, sampling
     stack, loop, output - is identical; the class attributes below set a
-    subclass's widget defaults.
+    subclass's widget defaults and tooltips.
     """
 
     ANIMATE_NODE = ""
     MODEL_TOOLTIP = ""
+    CLIP_VISION_TOOLTIP = ""
     DEFAULT_CHUNK = 81
     DEFAULT_SHIFT = 5.0
     DEFAULT_SAMPLER = "euler"
@@ -74,6 +75,8 @@ class _LongVideoSampler:
                 "positive": ("CONDITIONING",),
                 "negative": ("CONDITIONING",),
                 "vae": ("VAE",),
+                # a link, no widget value: its place does not move the stored widget values
+                "clip_vision": ("CLIP_VISION", {"tooltip": cls.CLIP_VISION_TOOLTIP}),
                 "reference_image": ("IMAGE", {"tooltip": "The character to animate."}),
                 "pose_video": ("IMAGE", {"tooltip": "Driving video. With total_frames = 0 its frame count is the output length."}),
                 "width": ("INT", {"default": cls.DEFAULT_WIDTH, "min": cls.SIZE_MIN, "max": max_res, "step": cls.SIZE_STEP, "tooltip": cls.SIZE_TOOLTIP}),
@@ -128,7 +131,7 @@ class _LongVideoSampler:
         color_anchor_strength=0.0,
         prompt_graph=None,
         unique_id=None,
-        **animate_inputs,
+        **animate_inputs,  # the subclass's inputs, and clip_vision, which its adapter's prepare encodes and pops
     ):
         from ..pipelines import long_video
 
@@ -141,6 +144,9 @@ class _LongVideoSampler:
 class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
     ANIMATE_NODE = "WanAnimateToVideo"
     MODEL_TOOLTIP = "Wan 2.2 Animate model. LoRA and model patches pass through unchanged; shift is applied here."
+    CLIP_VISION_TOOLTIP = ("CLIP vision model (clip_vision_h). The reference is encoded once per run as official Wan 2.2 "
+                           "Animate encodes it: the reference the VAE gets (center-cropped and resized to width x height as the "
+                           "core node does it), stretched to 224x224 with bicubic interpolation, without antialias or 8-bit rounding.")
     DEFAULT_SHIFT = 8.0
     DESCRIPTION = "Generates an arbitrarily long Wan 2.2 Animate video by chaining fixed-size chunks internally. Output length equals total_frames (or the pose video length) exactly."
 
@@ -150,7 +156,6 @@ class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
             "continue_motion_max_frames": ("INT", {"default": 5, "min": 1, "max": max_res, "step": 4, "tooltip": "Frames of the previous chunk that seed the next one and are trimmed back off: the overlap between chunks. Snapped down to the 4k+1 grid; must be smaller than frames_per_chunk."}),
         }
         optional = {
-            "clip_vision_output": ("CLIP_VISION_OUTPUT", {"tooltip": "CLIP vision of the reference image."}),
             "face_video": ("IMAGE", {"tooltip": "Face crops of the driving video (512x512), read from the same offset as the pose video."}),
             "background_video": ("IMAGE", {"tooltip": "Background to place the character into (replacement mode), read from the same offset as the pose video. With character_mask connected the sampler blacks out the character's area (where the mask is above 0) of each chunk's window, so Load Video's frames can be wired here directly; an already painted background (WanAnimate Preprocess's bg_images) stays the same."}),
             "character_mask": ("MASK", {"tooltip": "Where the character goes in the background video (replacement mode). A single frame is repeated; a video is read from the same offset as the pose video."}),
@@ -161,6 +166,11 @@ class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
 class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
     ANIMATE_NODE = "WanAnimate2ToVideo"
     MODEL_TOOLTIP = "Wan Animate 2 model. LoRA, WanAnimate2Cache and context-window patches pass through unchanged; shift is applied here."
+    CLIP_VISION_TOOLTIP = ("CLIP vision model (clip_vision_h). Both CLIP embeddings are encoded as official Wan Animate 2 "
+                           "encodes them: the reference once per run, the reference the VAE gets (center-cropped and resized to "
+                           "width x height as the core node does it), stretched to 224x224 with bicubic interpolation, without "
+                           "antialias or 8-bit rounding; the pose per chunk, the first frame of the chunk's pose window, resized as "
+                           "the core node resizes the pose video and stretched the same way.")
     DEFAULT_STEPS = 10
     DESCRIPTION = "Generates an arbitrarily long Wan Animate 2 video by chaining fixed-size chunks internally. Output length equals total_frames (or the pose video length) exactly."
 
@@ -175,9 +185,6 @@ class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
         }
         optional = {
             "positive_pose": ("CONDITIONING", {"tooltip": "Prompt for the pose branch. Defaults to positive. The official pipeline never leaves it empty (default: 人物动作的参考视频)."}),
-            "clip_vision_output": ("CLIP_VISION_OUTPUT", {"tooltip": "CLIP vision of the reference image."}),
-            "clip_vision_output_pose": ("CLIP_VISION_OUTPUT", {"tooltip": "CLIP vision of the pose video's first frame, used for every chunk. Defaults to clip_vision_output. Connect clip_vision instead to re-encode per chunk."}),
-            "clip_vision": ("CLIP_VISION", {"tooltip": "When connected, the pose CLIP embedding is re-encoded from the first frame of each chunk's pose window, as the official pipeline does; clip_vision_output_pose is then ignored."}),
         }
         return required, optional
 
@@ -185,6 +192,10 @@ class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
 class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
     ANIMATE_NODE = "WanSCAILToVideo"
     MODEL_TOOLTIP = "SCAIL-2 model. LoRA (lightx2v distill, SCAIL-2 DPO / relight) and model patches pass through unchanged; shift is applied here."
+    CLIP_VISION_TOOLTIP = ("CLIP vision model (clip_vision_h). The reference is encoded once per run as official SCAIL-2 "
+                           "encodes it: the reference the VAE gets (center-cropped and resized to width x height; in replacement "
+                           "mode with the character on black, as the authors require), stretched to 224x224 with bicubic "
+                           "interpolation, without antialias or 8-bit rounding.")
     DEFAULT_SHIFT = 8.0
     DEFAULT_SCHEDULER = "simple"
     DEFAULT_LAST_CHUNK = FULL
@@ -209,13 +220,12 @@ class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
     @classmethod
     def _animate_inputs(cls, max_res):
         required = {
-            "clip_vision": ("CLIP_VISION", {"tooltip": "CLIP vision model (clip_vision_h). The reference is encoded once per run, stretched (crop none) as SCAIL-2 was trained; in replacement mode with the character on black, as the authors require."}),
             "pose_video_mask": ("IMAGE", {"tooltip": "Colored driving mask from SCAIL-2 Colored Mask / SCAIL-2 Preprocess, as long as pose_video: the character in its identity colour, on black (animation) or white (replacement)."}),
             "reference_image_mask": ("IMAGE", {"tooltip": "Colored reference mask from SCAIL-2 Colored Mask / SCAIL-2 Preprocess: the character in its identity colour, on white (animation) or black (replacement)."}),
-            "replacement_mode": ("BOOLEAN", {"default": False, "tooltip": "False: animation mode, the reference character is animated by the driving video. True: replacement mode, the character replaces the person in the driving video. Must match the mode the masks were rendered for; a mismatch is an error."}),
+            "replacement_mode": ("BOOLEAN", {"default": False, "tooltip": "False: animation mode, the reference character is animated by the driving video. True: replacement mode, the character replaces the person in the driving video. Must match the mode the masks were rendered for; a mismatch is an error. Replacement mode lets the driving person's face leak into the character: the model reads the raw driving video, so the identity drifts toward the driving person chunk by chunk (zai-org/SCAIL-2 issues #21, #27). Animation mode kept the identity better on every clip measured: use it when the identity matters, above all when the face covers few pixels in the reference image."}),
             "pose_strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01, "tooltip": "Scales the VAE-encoded pose video the model is conditioned on (core multiplies its latent). 1.0 as trained. The colored driving mask is not scaled."}),
-            "pose_start_percent": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Sampling percent (0 = the start, pure noise; 1 = the end) from which the pose video conditions the model; before it the model samples without the pose video. The colored driving mask conditions every step. Passed as the core node's pose_start; must not exceed pose_end_percent."}),
-            "pose_end_percent": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Sampling percent after which the pose video no longer conditions the model. Passed as the core node's pose_end."}),
+            "pose_start_percent": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Sampling percent (0 = the start, pure noise; 1 = the end) from which the pose video conditions the model. Outside pose_start_percent .. pose_end_percent the model samples without the pose tokens, and so without the colored driving mask too (core adds the mask to the pose tokens). Official SCAIL-2 has no such window: pose and driving mask condition every step, the defaults 0 / 1. Passed as the core node's pose_start; must not exceed pose_end_percent."}),
+            "pose_end_percent": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Sampling percent after which the pose video, and with it the colored driving mask, no longer conditions the model (see pose_start_percent; official SCAIL-2: 1, every step). Passed as the core node's pose_end."}),
             "previous_frame_count": ("INT", {"default": 5, "min": 1, "max": max_res, "step": 4, "tooltip": "Frames of the previous chunk that seed the next one and are trimmed back off: the overlap between chunks. SCAIL-2 was trained with 5. Snapped down to the 4k+1 grid; must be smaller than frames_per_chunk."}),
         }
         return required, {}
