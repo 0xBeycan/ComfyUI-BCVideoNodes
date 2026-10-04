@@ -3,6 +3,9 @@ import { api } from "../../../scripts/api.js";
 
 // The pack's video player, drawn straight onto the node canvas so it moves with the node and
 // never lags behind it. Used by the Save Video and Load Video previews and the Video Comparer.
+// Under the Vue node renderer the widget gets a canvas of its own instead (PlayerWidget below):
+// the player paints into whatever area its widget is given and takes the pointer in that area's
+// coordinates, so the same code serves both renderers.
 //
 // One hidden <video> per node. Nothing plays until asked: the play button at the left of the top
 // row or a click on the picture toggles playback, a press on the seek bar at the bottom pauses the
@@ -142,8 +145,10 @@ function release(v) {
 }
 
 export class Player {
-	constructor(node) {
+	// `redraw()`: repaints whatever shows the player (by default the node canvas).
+	constructor(node, redraw = () => node.setDirtyCanvas?.(true, false)) {
 		this.node = node;
+		this.redraw = redraw;
 		this.el = null;
 		this.url = null;
 		this.failed = false;
@@ -162,7 +167,7 @@ export class Player {
 	}
 
 	dirty() {
-		this.node.setDirtyCanvas?.(true, false);
+		this.redraw();
 	}
 
 	// ---- source ---------------------------------------------------------------------------
@@ -357,13 +362,12 @@ export class Player {
 		}
 	}
 
-	// Bottom: the seek bar alone, over the range, between the node's two bottom resize corners. The
-	// frontend hands a press to the node before it checks the corners, so a bar under a corner
-	// would take the press that should resize the node.
-	drawSeekBar(ctx) {
+	// Bottom: the seek bar alone, over the range, ending at `h`, between the two bottom resize
+	// corners of a `w` wide node. The canvas renderer hands a press to the node before it checks
+	// the corners, so a bar under a corner would take the press that should resize the node.
+	drawSeekBar(ctx, w, h) {
 		const v = this.clip();
 		if (!v) return;
-		const [w, h] = this.node.size;
 		const [start, end] = this.bounds();
 		const d = end - start;
 		const t = Math.min(Math.max(this.time(v) - start, 0), d);
@@ -520,9 +524,12 @@ export class Player {
 	}
 }
 
-// A canvas widget that spans the node below the node's other widgets: litegraph gives it a small
-// row, and `draw` paints from that row down to the node's bottom edge, so the preview scales
-// with the node and never makes the node grow. `paint(ctx, box)` draws the picture.
+// A canvas widget that spans the node below the node's other widgets. On the node canvas litegraph
+// gives it a small row (computeSize), and `draw` paints from that row down to the node's bottom
+// edge, so the preview scales with the node and never makes the node grow. The Vue node renderer
+// paints it into a canvas of its own (WidgetLegacy) in a row that grows with the node, because the
+// widget has a layout size (computeLayoutSize; the canvas renderer reads computeSize first); that
+// canvas is stretched over the row and the player fills it. `paint(ctx, box)` draws the picture.
 export class PlayerWidget {
 	constructor(node, name) {
 		this.type = "BCV_PLAYER";
@@ -531,51 +538,102 @@ export class PlayerWidget {
 		this.value = null;
 		this.serialize = false; // not written to the workflow file
 		this.options = { serialize: false }; // not sent in the prompt
-		this.player = new Player(node);
+		this.player = new Player(node, () => this.redraw());
+		this.shown = null; // the picture box of the last paint, in the coordinates the pointer comes in
+		this.queued = false; // a repaint of the widget's own canvas is due at the next frame
 	}
 
 	computeSize(width) {
 		return [width, TOP_H];
 	}
 
-	// The picture box: below the top row, above the seek bar.
-	box(y) {
-		const [w, h] = this.node.size;
+	computeLayoutSize() {
+		return { minHeight: TOP_H + 20 + BAR_H, minWidth: 0 };
+	}
+
+	// Repaints the widget: on the node canvas with the node; the Vue renderer repaints the widget's
+	// own canvas only through triggerDraw, at most once a frame and never inside a paint.
+	redraw() {
+		this.node.setDirtyCanvas?.(true, false);
+		if (!this.triggerDraw || this.queued) return;
+		this.queued = true;
+		requestAnimationFrame(() => {
+			this.queued = false;
+			guard(() => this.triggerDraw?.());
+		});
+	}
+
+	// The picture box: below the top row, above the seek bar that ends at `bottom`.
+	box(y, width, bottom) {
 		const top = y + TOP_H;
-		return [4, top, w - 8, Math.max(20, h - BAR_H - top)];
+		return [4, top, width - 8, Math.max(20, bottom - BAR_H - top)];
 	}
 
 	inBox(pos) {
-		if (typeof this.y !== "number") return false;
-		const [bx, by, bw, bh] = this.box(this.y);
-		return pos[0] >= bx && pos[0] <= bx + bw && pos[1] >= by && pos[1] <= by + bh;
+		const b = this.shown;
+		return !!b && pos[0] >= b[0] && pos[0] <= b[0] + b[2] && pos[1] >= b[1] && pos[1] <= b[1] + b[3];
 	}
 
-	draw(ctx, node, width, y) {
-		// On the node canvas the widget spans the node. The Vue-nodes legacy renderer leaves its
-		// own width on the widget, which would otherwise stick after switching back.
-		if (ctx.canvas === app.canvas?.canvas) width = node.size[0];
+	draw(ctx, node, _width, y) {
 		ctx.save();
 		guard(() => {
+			// On the node canvas the widget spans the node (not the width the Vue renderer leaves on
+			// the widget, which would stick after switching back); in the Vue renderer its own canvas.
+			const own = ctx.canvas !== app.canvas?.canvas;
+			const [width, bottom] = own ? fill(ctx, this) : node.size;
 			this.sync?.();
 			this.player.update();
 			this.player.drawTopRow(ctx, y, width, this.controls?.() ?? {});
-			const box = this.box(y);
+			const box = this.box(y, width, bottom);
+			this.shown = box;
 			ctx.fillStyle = "#111";
 			ctx.fillRect(...box);
 			this.paint(ctx, box);
-			this.player.drawSeekBar(ctx);
+			this.player.drawSeekBar(ctx, width, bottom);
 		});
 		ctx.restore();
 	}
 
 	paint(ctx, box) {}
 
-	// Clicks inside the widget's own row arrive here; the rest come from the node's onMouseDown.
+	// A press inside the widget: on the node canvas only one inside its own row (the rest come from
+	// the node's onMouseDown), in the Vue renderer any on its canvas.
 	mouse(event, pos) {
 		if (event.type !== "pointerdown" && event.type !== "mousedown") return false;
 		return this.player.click(pos, this.inBox(pos));
 	}
+
+	// The pointer moved over the player, the button held or not.
+	move(event, pos) {
+		this.hover?.(this.inBox(pos) ? pos[0] : null);
+		this.player.drag(event, pos);
+	}
+}
+
+// The Vue renderer's canvas of a widget: it sizes the canvas to the widget's computed height (the
+// top row's) and to its width on screen, which is the zoomed width, while the canvas lies in the
+// node unzoomed and the pointer comes in its unzoomed pixels. So the canvas is stretched over the
+// row the node gives the widget and its bitmap sized to its own unzoomed size, at the renderer's
+// pixel ratio. It hands the widget presses and drags but not a pointer that moves without a
+// press: the widget listens for those itself. Returns the canvas's [width, height].
+const fitted = new WeakSet();
+function fill(ctx, widget) {
+	const c = ctx.canvas;
+	if (!fitted.has(c)) {
+		fitted.add(c);
+		c.style.height = "100%";
+		c.addEventListener("pointermove", (e) => guard(() => widget.move(e, [e.offsetX, e.offsetY])));
+		c.addEventListener("pointerleave", () => guard(() => widget.hover?.(null)));
+	}
+	const scale = ctx.getTransform().a || 1;
+	const size = [c.clientWidth, c.clientHeight];
+	const [pw, ph] = size.map((x) => Math.round(x * scale));
+	if (c.width !== pw || c.height !== ph) {
+		c.width = pw; // resets the context
+		c.height = ph;
+		ctx.setTransform(scale, 0, 0, scale, 0, 0);
+	}
+	return size;
 }
 
 // Wires a PlayerWidget into a node type: created with the node (at a minimum size for a new node;
@@ -602,10 +660,7 @@ export function installPlayer(nodeType, make, minSize = [320, 300]) {
 	nodeType.prototype.onMouseMove = function (event, pos, ...rest) {
 		const r = onMouseMove?.apply(this, [event, pos, ...rest]);
 		const w = this.bcvPlayer;
-		if (w) guard(() => {
-			w.hover?.(w.inBox(pos) ? pos[0] : null);
-			w.player.drag(event, pos);
-		});
+		if (w) guard(() => w.move(event, pos));
 		return r;
 	};
 
@@ -621,6 +676,15 @@ export function installPlayer(nodeType, make, minSize = [320, 300]) {
 	nodeType.prototype.onMouseLeave = function (...args) {
 		const r = onMouseLeave?.apply(this, args);
 		guard(() => this.bcvPlayer?.hover?.(null));
+		return r;
+	};
+
+	// A run's output: the Vue renderer repaints a widget's canvas only when asked, and the paint
+	// follows the stored output.
+	const onExecuted = nodeType.prototype.onExecuted;
+	nodeType.prototype.onExecuted = function (...args) {
+		const r = onExecuted?.apply(this, args);
+		guard(() => this.bcvPlayer?.redraw());
 		return r;
 	};
 

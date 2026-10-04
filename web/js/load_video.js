@@ -164,7 +164,7 @@ class SourceWidget extends PlayerWidget {
 		p.setRange(info ? [start, start + info.loaded_duration] : null);
 		setPlaceholder(widget(this.node, "force_fps"), answer?.source ? shortNumber(answer.source.fps) : null);
 		setPlaceholder(widget(this.node, "frame_count"), answer?.available);
-		this.node.setDirtyCanvas?.(true, false);
+		this.redraw();
 	}
 
 	// The answer to the current widget values, or null while a newer one is pending.

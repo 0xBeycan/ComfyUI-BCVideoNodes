@@ -46,6 +46,9 @@ function select(node, spec, value) {
 	if (!combo.options.values.includes(value)) combo.options.values.push(value);
 	combo.value = value;
 	combo.callback?.(value);
+	// the Vue node renderer repaints a canvas widget of its own only when asked, as it does after
+	// a value set in the node
+	node.widgets.forEach((w) => w.triggerDraw?.());
 	node.setDirtyCanvas?.(true, false);
 }
 

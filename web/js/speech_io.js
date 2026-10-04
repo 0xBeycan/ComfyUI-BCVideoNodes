@@ -27,7 +27,7 @@ function plural(n, word) {
 class SpeechWidget extends PlayerWidget {
 	constructor(node, empty = "run the workflow to hear the speech") {
 		super(node, "preview");
-		this.view = new SpeechView(this.player, { empty, onChange: () => node.setDirtyCanvas?.(true, false) });
+		this.view = new SpeechView(this.player, { empty, onChange: () => this.redraw() });
 		this.seen = undefined; // what the view was built from
 		this.hoverX = null;
 		this.error = ""; // drawn over the view
@@ -50,7 +50,7 @@ class SpeechWidget extends PlayerWidget {
 
 	hover(x) {
 		this.hoverX = x;
-		this.node.setDirtyCanvas?.(true, false);
+		this.redraw();
 	}
 
 	paint(ctx, box) {
@@ -111,7 +111,7 @@ class LoadedSpeechWidget extends SpeechWidget {
 				const lines = tag == null ? null : tagLines(tag);
 				if (lines) this.view.set(url, { lines, duration: read.duration });
 				else this.error = tag == null ? NO_LINES : `${file.filename}: its ${TAG} tag holds no speech lines this pack reads; save the speech again with Save Speech.`;
-				this.node.setDirtyCanvas?.(true, false);
+				this.redraw();
 			},
 			() => {}, // the view says it cannot play the file
 		);

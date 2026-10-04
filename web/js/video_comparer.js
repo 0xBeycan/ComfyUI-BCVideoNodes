@@ -45,7 +45,7 @@ class ComparerWidget extends PlayerWidget {
 
 	hover(x) {
 		this.hoverX = x;
-		this.node.setDirtyCanvas(true, false);
+		this.redraw();
 	}
 
 	// The source rect of one side inside the clip.
