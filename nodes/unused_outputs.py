@@ -29,7 +29,7 @@ A wrapper node passes its own wanted set to the nodes it calls (`wanted=`): its 
 names of theirs.
 """
 from ..libs import log
-from .common import prompt_server
+from ..libs.server import prompt_server
 
 STAMP = "bcv_linked_heavy"
 # not `prompt`: the preprocess wrappers have a `prompt` widget, which a hidden input of that name

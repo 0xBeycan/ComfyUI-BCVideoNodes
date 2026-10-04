@@ -50,7 +50,7 @@ it, save the result, compare two videos in the node.
 | [**Wan S2V Long Video Sampler**](docs/wan-audio.md#wan-s2v-long-video-sampler) | `BCVWanS2VLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
 | [**Bernini Config**](docs/wan-audio.md#bernini-config) | `BCVBerniniConfig` | `BCVideoNodes/Wan/Audio` |
 | [**Stand-In Preprocess**](docs/stand-in.md#stand-in-preprocess) | `BCVStandInPreprocess` | `BCVideoNodes/Wan/Stand-In` |
-| [**Prompt Relay**](docs/prompt-relay.md#prompt-relay) | `BCVPromptRelay` | `BCVideoNodes/Wan` |
+| [**Prompt Timeline**](docs/prompt-timeline.md#prompt-timeline) | `BCVPromptTimeline` | `BCVideoNodes/Wan` |
 | [**RVC Loader**](docs/voice.md#rvc-loader) | `BCVRVCLoader` | `BCVideoNodes/Audio` |
 | [**RVC Convert**](docs/voice.md#rvc-convert) | `BCVRVCConvert` | `BCVideoNodes/Audio` |
 | [**RVC Golden Pack**](docs/voice.md#rvc-golden-pack) | `BCVRVCGoldenPack` | `BCVideoNodes/Audio` |
@@ -102,7 +102,8 @@ nodes' engines are optional too, each imported only by the node that needs it (`
   ending on an end image).
 - [Stand-In](docs/stand-in.md): Stand-In Preprocess, one person's identity from a reference face on
   the Wan T2V Sampler.
-- [Prompt Relay](docs/prompt-relay.md): local prompts that each hold a stretch of the window's frames.
+- [Prompt Timeline](docs/prompt-timeline.md): prompts placed on the video's timeline in seconds, applied
+  by the Wan T2V, I2V, S2V and CoInteract samplers (Prompt Relay), chunk by chunk.
 
 ### Audio nodes
 

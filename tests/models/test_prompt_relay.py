@@ -1,9 +1,9 @@
 """Prompt Relay against the reference code written out (GordonChen19/Wan2.2, Apache-2.0:
 wan/text2video.py _prepare_prompts, the segments, windows and midpoints; wan/modules/model.py
-build_temporal_cost, the penalty), the token-range bookkeeping, the segment lengths' conversion to
-latent frames and their checks, and the patch on core's Wan trunks at toy size (T2V, S2V, HuMo): the
-cond rows of the text cross-attention masked over the sampled latent's frames, the uncond rows and
-every other attention call untouched."""
+build_temporal_cost, the penalty), the token-range bookkeeping, segments that reach past the window,
+and the patch on core's Wan trunks at toy size (T2V, S2V, HuMo): the cond rows of the text
+cross-attention masked over the sampled latent's frames, the uncond rows and every other attention
+call untouched."""
 import math
 
 import pytest
@@ -11,11 +11,8 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from names import Names, refs  # noqa: E402
-from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, patched_in, relay, tiny_wan  # noqa: E402
+from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, patched_in, relay, relayed, tiny_wan  # noqa: E402
 from wan_fakes import core  # noqa: E402,F401
-
-timing = Names("timing", refs("libs.av_timing", "latent_frames"))
 
 FORK_SIGMA = float(torch.tensor(0.1448, dtype=torch.float16))  # the fork stores its sigma as float16
 
@@ -55,14 +52,21 @@ def test_sigma_is_one_over_log_one_over_epsilon():
             relay.sigma(bad)
 
 
+def window(bounds, sigma=FORK_SIGMA):
+    """A PromptRelay of SPANS-like spans (one per bound) with its window's segments `bounds`."""
+    state = relay.PromptRelay([(3 + 3 * i, 6 + 3 * i) for i in range(len(bounds))], sigma)
+    state.bounds = bounds
+    return state
+
+
 @pytest.mark.parametrize("lengths", [[8, 7, 6], None])
 @pytest.mark.parametrize("extra", [0, 5])
 def test_the_penalty_is_the_reference_cost(lengths, extra):
     frames, h, w, keys = 21, 2, 3, 16
     spans = [(3, 6), (6, 9), (9, 12)]
-    mask = relay.PromptRelay(spans, lengths, FORK_SIGMA).mask(frames * h * w + extra, keys, (frames, h, w),
-                                                                torch.float32, torch.device("cpu"))
-    expected = fork_cost(fork_segments(frames, 3, lengths or ()), spans, FORK_SIGMA, h * w, frames * h * w, keys)
+    bounds = fork_segments(frames, 3, lengths or ())
+    mask = window(bounds).mask(frames * h * w + extra, keys, (frames, h, w), torch.float32, torch.device("cpu"))
+    expected = fork_cost(bounds, spans, FORK_SIGMA, h * w, frames * h * w, keys)
     assert torch.allclose(-mask[:frames * h * w], expected, rtol=1e-6, atol=1e-6)
     assert not mask[frames * h * w:].any()  # tokens after the video's: no penalty
     assert not mask[:, :3].any() and not mask[:, 12:].any()  # the global prompt and the padding: free
@@ -70,7 +74,7 @@ def test_the_penalty_is_the_reference_cost(lengths, extra):
 
 def test_a_short_segment_gets_window_0_where_the_reference_goes_negative():
     frames, spans = 21, [(0, 2), (2, 4)]
-    cost = relay.frame_costs(relay.segments(frames, [2, 19], 2), spans, FORK_SIGMA, frames, 4)
+    cost = relay.frame_costs([(0, 2), (2, 21)], spans, FORK_SIGMA, frames, 4)
     # segment 0 is 2 latent frames: the reference's window is 2 // 2 - 2 = -1, which costs its own
     # midpoint 1 / (2 sigma^2); window 0 leaves the midpoint free and costs the frames beside it
     assert cost[1, 0] == 0 and cost[0, 0] == pytest.approx(1 / (2 * FORK_SIGMA ** 2))
@@ -79,45 +83,24 @@ def test_a_short_segment_gets_window_0_where_the_reference_goes_negative():
     assert torch.allclose(cost[:, 2:], reference[:, 2:])  # the long segment is the reference's
 
 
-# --- the segment lengths ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize("text, lengths", [
-    ("41, 40", [11, 10]), ("81", [21]), ("1,80", [1, 20]), ("20,61", [5, 16]), ("33,24,24", [9, 6, 6]),
-    ("13, 64", [4, 16]),
-])
-def test_pixel_lengths_become_latent_lengths(text, lengths):
-    count = len(lengths)
-    assert relay.latent_lengths(text, count) == lengths
-    # a segment starts at the latent that holds its first frame
-    frames = [int(part) for part in text.split(",")]
-    starts = [sum(lengths[:i]) for i in range(count)]
-    for i in range(1, count):
-        assert sum(frames[:i]) in timing.latent_frames(starts[i])
-
-
-def test_empty_lengths_split_each_window_evenly():
-    assert relay.latent_lengths("  ", 3) is None
-    assert relay.segments(21, None, 4) == fork_segments(21, 4)
-    assert relay.segments(13, None, 3) == [(0, 5), (5, 10), (10, 13)]
+def test_segments_past_the_window_cost_their_distance():
+    """A segment that starts before the window or ends after it keeps its own midpoint and window (the
+    formula over the window's frames, read from the segment's own place); one wholly outside costs every
+    frame of the window."""
+    frames, spans = 10, [(0, 1), (1, 2), (2, 3)]
+    bounds = [(-30, 4), (4, 30), (40, 60)]
+    cost = relay.frame_costs(bounds, spans, FORK_SIGMA, frames, 3)
+    frame = torch.arange(frames, dtype=torch.float32)
+    for column, (start, end) in enumerate(bounds):
+        expected = torch.relu((frame - (start + end) // 2).abs() - ((end - start) // 2 - 2)) ** 2 / (2 * FORK_SIGMA ** 2)
+        assert torch.allclose(cost[:, column], expected)
+    assert (cost[:, 2] > 1000).all()  # 40-60 is 18+ latents past the window's frames
+    assert cost[0, 0] == 0 and cost[9, 1] == 0  # each long segment free at its end of the window
 
 
-@pytest.mark.parametrize("text, count, message", [
-    ("41, 40, 4", 2, "3 lengths and there are 2 local prompts"),
-    ("41, x", 2, "whole frame counts"),
-    ("0, 81", 2, "at least 1 frame"),
-    ("40, 40", 2, "sum to 80 frames.*77 or 81"),
-    ("41, 2, 38", 3, "segment 2 gets no latent frame"),
-])
-def test_bad_lengths_are_refused(text, count, message):
-    with pytest.raises(ValueError, match=message):
-        relay.latent_lengths(text, count)
-
-
-def test_a_window_the_lengths_do_not_cover_is_refused():
-    with pytest.raises(ValueError, match=r"cover 21 latent frames \(81 frames\).*window has 20 \(77 frames\)"):
-        relay.segments(20, [11, 10], 2)
-    with pytest.raises(ValueError, match="4 local prompts do not fit a window of 2"):
-        relay.segments(2, None, 4)
+def test_the_window_s_segments_must_be_set():
+    with pytest.raises(RuntimeError, match="segments were not set"):
+        relay.PromptRelay([(1, 3)], FORK_SIGMA).mask(6, 8, (1, 2, 3), torch.float32, torch.device("cpu"))
 
 
 # --- the token ranges ------------------------------------------------------------------------------
@@ -152,40 +135,10 @@ def test_token_spans_follow_the_prompts():
 def test_a_prompt_that_changes_the_tokens_before_it_is_refused():
     with pytest.raises(ValueError, match="up to the global prompt tokenizes differently"):
         relay.token_spans("a red car", ["drives"], word_tokens(merge={("car", "drives")}))
-    with pytest.raises(ValueError, match="up to local prompt 1"):
+    with pytest.raises(ValueError, match="up to the local prompt 'drives'"):
         relay.token_spans("a car", ["drives", "on"], word_tokens(merge={("drives", "on")}))
-    with pytest.raises(ValueError, match="local prompt 2 .* gives no tokens"):
+    with pytest.raises(ValueError, match="the local prompt '~' gives no tokens"):
         relay.token_spans("a car", ["drives", "~"], word_tokens(silent={"~"}))
-
-
-def test_local_prompts_are_the_non_empty_lines():
-    assert relay.local_prompts("  walks in\n\n sits down \n") == ["walks in", "sits down"]
-    with pytest.raises(ValueError, match="one local prompt per line"):
-        relay.local_prompts(" \n ")
-
-
-class FakeClip:
-    """CLIP.tokenize with word ids as ComfyUI's SDTokenizer returns them: words with ids from 1, then
-    the end token and padding with word id 0; `encoders` keys, `batches` contexts."""
-
-    def __init__(self, encoders=("umt5xxl",), batches=1, start=False):
-        self.encoders, self.batches, self.start = encoders, batches, start
-
-    def tokenize(self, text, return_word_ids=False):
-        assert return_word_ids
-        words = [(hash(word) % 1000 + 2, 1.0, i + 1) for i, word in enumerate(w for w in text.split(" ") if w)]
-        batch = ([(49406, 1.0, 0)] if self.start else []) + words + [(1, 1.0, 0)] + [(0, 1.0, 0)] * 4
-        return {name: [batch] * self.batches for name in self.encoders}
-
-
-def test_text_tokens_are_the_words_tokens_in_the_context():
-    tokens = relay.text_tokens(FakeClip(), "a red car")
-    assert [position for position, _ in tokens] == [0, 1, 2]
-    assert [position for position, _ in relay.text_tokens(FakeClip(start=True), "a red car")] == [1, 2, 3]
-    with pytest.raises(ValueError, match="one text encoder"):
-        relay.text_tokens(FakeClip(encoders=("g", "l")), "a car")
-    with pytest.raises(ValueError, match="fills 2 contexts"):
-        relay.text_tokens(FakeClip(batches=2), "a car")
 
 
 # --- the patch on the toy trunk ----------------------------------------------------------------------
@@ -223,7 +176,7 @@ def cross(model, x, context, flags, **options):
 
 def test_the_cond_rows_are_masked_and_the_uncond_rows_untouched():
     patcher = tiny_wan()
-    patched = relay.apply(patcher, SPANS, [5, 4], FORK_SIGMA)
+    patched = relayed(patcher, SPANS, fork_segments(GRID[0], 2, [5, 4]), FORK_SIGMA)
     model = patcher.get_model_object("diffusion_model")
     x, context = cross_inputs(2)
     cost = fork_cost(fork_segments(GRID[0], 2, [5, 4]), SPANS, FORK_SIGMA, GRID[1] * GRID[2], VIDEO, TEXT)
@@ -241,7 +194,7 @@ def test_the_cond_rows_are_masked_and_the_uncond_rows_untouched():
 
 
 def test_an_override_installed_before_keeps_the_calls_relay_does_not_take():
-    patched = relay.apply(tiny_wan(), SPANS, None, FORK_SIGMA)
+    patched = relayed(tiny_wan(), SPANS, fork_segments(GRID[0], 2), FORK_SIGMA)
     x, context = cross_inputs(2)
     seen = []
 
@@ -276,7 +229,8 @@ def test_only_the_text_attention_is_penalized():
     """An I2V cross-attention (image keys) attends to the context's first context_img_len tokens, the
     CLIP image tokens, in a call of its own, handed on untouched; a text-only one attends to the whole
     context, whatever context_img_len its block passes (S2V's blocks pass none: core's default, 257)."""
-    state = relay.PromptRelay(SPANS, None, FORK_SIGMA)
+    state = relay.PromptRelay(SPANS, FORK_SIGMA)
+    state.bounds = fork_segments(GRID[0], 2)
     image_and_text = state.attention(True)(None, torch.zeros(1, 4 + TEXT, DIM), context_img_len=4)
     assert penalized_keys(image_and_text, [4, TEXT]) == [TEXT]
     text_only = state.attention(False)(None, torch.zeros(1, TEXT, DIM), context_img_len=257)
@@ -306,7 +260,7 @@ def test_every_wan_trunk_s_cond_pass_gets_the_penalty_of_its_video_frames(trunk,
     if "model_class" in options:
         options["model_class"] = getattr(comfy.ldm.wan.model, options["model_class"])
     patcher = tiny_wan(**options)
-    patched = relay.apply(patcher, SPANS, None, FORK_SIGMA)
+    patched = relayed(patcher, SPANS, fork_segments(3, 2), FORK_SIGMA)
     seen = []
     mask = relay.PromptRelay.mask
 
@@ -328,7 +282,7 @@ def test_every_wan_trunk_s_cond_pass_gets_the_penalty_of_its_video_frames(trunk,
 
 
 def test_the_cross_attention_needs_the_model_s_forward():
-    patched = relay.apply(tiny_wan(), SPANS, None, FORK_SIGMA)
+    patched = relayed(tiny_wan(), SPANS, fork_segments(GRID[0], 2), FORK_SIGMA)
     x, context = cross_inputs(1)
     with torch.inference_mode(), patched_in(patched) as model:
         with pytest.raises(RuntimeError, match="did not go through core's WanModel.forward"):
@@ -337,7 +291,7 @@ def test_the_cross_attention_needs_the_model_s_forward():
 
 def test_the_patched_model_runs_both_passes():
     patcher = tiny_wan()
-    patched = relay.apply(patcher, SPANS, None, FORK_SIGMA)
+    patched = relayed(patcher, SPANS, fork_segments(3, 2), FORK_SIGMA)
     generator = torch.Generator().manual_seed(9)
     x = torch.randn(2, 16, 3, 4, 6, generator=generator)
     timestep, context = torch.full((2,), 500.0), torch.randn(2, TEXT, TEXT_DIM, generator=generator)
@@ -357,25 +311,4 @@ def test_a_model_that_is_not_wan_is_refused():
             return torch.nn.Linear(2, 2)
 
     with pytest.raises(ValueError, match="needs a Wan model"):
-        relay.apply(NotWan(), SPANS, None, FORK_SIGMA)
-
-
-# --- the flow and the node ---------------------------------------------------------------------------
-
-def test_the_flow_encodes_one_prompt_and_patches_the_model(core, caplog):
-    caplog.set_level("INFO", logger="BCVideoNodes")
-    core.mappings["CLIPTextEncode"] = core.node("CLIPTextEncode", lambda clip, text: ([["cond", {"text": text}]],))
-    patched, positive = relay.prompt_relay(tiny_wan(), FakeClip(), "a red car", "drives left\nstops", "41, 40",
-                                           0.001)
-    assert core.of("CLIPTextEncode")[0]["text"] == "a red car drives left stops"
-    assert positive == [["cond", {"text": "a red car drives left stops"}]]
-    assert sorted(patched.object_patches) == [f"diffusion_model.blocks.{i}.cross_attn.forward" for i in range(2)]
-    assert "tokens [(3, 5), (5, 6)]" in caplog.text and "latent frames [11, 10]" in caplog.text
-
-
-def test_the_node_surface():
-    node = relay.BCVPromptRelay
-    spec = node.INPUT_TYPES()["required"]
-    assert list(spec) == ["model", "clip", "global_prompt", "local_prompts", "segment_lengths", "epsilon"]
-    assert spec["epsilon"][1]["default"] == 0.001 and spec["local_prompts"][1]["multiline"]
-    assert node.CATEGORY == relay.WAN and node.RETURN_TYPES == ("MODEL", "CONDITIONING")
+        relay.apply(NotWan(), relay.PromptRelay(SPANS, FORK_SIGMA))

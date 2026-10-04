@@ -48,7 +48,7 @@ import math
 from dataclasses import dataclass
 
 from ..libs import log
-from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, pad_to, resample, s2v_copy
+from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, fit_length, pad_to, resample, s2v_copy
 from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, pose_slice
 from ..libs.config_widgets import number, widget
 from ..libs.resize import BICUBIC, BILINEAR_AA, CORE_BILINEAR
@@ -94,6 +94,8 @@ POSE_TAILS = (BLACK, LAST_FRAME)
 # the input channels of an I2V trunk's patch embedding (the video latent and its image concat): an I2V trunk
 # with the S2V module, or IS2V; a T2V or Bernini-R trunk, or S2V-14B, takes 16
 I2V_CHANNELS = 36
+# the S2V and CoInteract samplers' duration widget at "the speech's whole length" (an AV widget's -1 = auto)
+SPEECH_LENGTH = -1.0
 # BerniniConditioning's in-context latents in a conditioning (comfy_extras/nodes_bernini.py)
 CONTEXT_LATENTS = "context_latents"
 # the videos of a BCV_BERNINI, their last frame held up to the plan's frames before core's node cuts them to it
@@ -110,10 +112,25 @@ class S2VConditioningConfig:
 
 # --- the inputs ------------------------------------------------------------------------------------
 
-def speech_audio(speech):
-    """(the AUDIO, the timed lines) of a BCV_SPEECH, its audio checked."""
-    check_audio(speech["audio"], "the speech audio")
-    return speech["audio"], speech["lines"]
+def clip_speech(speech, duration=SPEECH_LENGTH):
+    """(the AUDIO, the timed lines, the clip's seconds) of a BCV_SPEECH for a clip `duration` seconds
+    long (the S2V and CoInteract samplers' widget), its audio checked. SPEECH_LENGTH (-1): the speech's
+    whole audio, its trailing silence included. Above 0: exactly that long; a longer speech is cut there
+    (its lines kept: the planner reads only those inside the clip), a shorter one kept as it is (the
+    buckets past it are real silence, audio_buckets). Either is logged."""
+    audio = speech["audio"]
+    check_audio(audio, "the speech audio")
+    whole = audio["waveform"].shape[-1] / audio["sample_rate"]
+    if duration == SPEECH_LENGTH:
+        return audio, speech["lines"], whole
+    if not duration > 0:
+        raise ValueError(f"duration must be -1 (the speech's whole length) or above 0 seconds, got {duration!r}.")
+    if duration < whole:
+        log.info(f"duration {duration:g} s: the speech ({whole:.3f} s) is cut there")
+        audio = fit_length(audio, round(duration * audio["sample_rate"]))
+    elif duration > whole:
+        log.info(f"duration {duration:g} s: silence after the speech ({whole:.3f} s)")
+    return audio, speech["lines"], float(duration)
 
 
 def trunk_channels(*models):

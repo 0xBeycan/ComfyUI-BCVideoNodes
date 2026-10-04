@@ -68,7 +68,12 @@ sequence under the restricted attention mask, the keys computed once per run), a
 two layouts; `tests/pipelines/test_stand_in_*.py` the reference image against the official
 preprocessor's geometry and the two experts patched with their own files (the download mocked); `tests/models/test_prompt_relay.py` Prompt Relay's
 penalty, segments and windows against the reference code written out, its token ranges, and the
-patch's cond-only masking on the toy model.
+patch's cond-only masking on the toy model; `tests/pipelines/test_prompt_timeline.py` and
+`tests/nodes/test_prompt_timeline_node.py` the Prompt Timeline's blocks, its one encode and the note on
+the positive, the seconds -> latent mapping, its token route on a tiny sentencepiece tokenizer in a text
+encoder file, and each sampler's test file (`test_wan_t2v.py`, `test_wan_chunk_loop.py`,
+`test_s2v_long_video.py`, `test_cointeract.py`) the blocks at each chunk's place on its experts and the
+seams sent.
 The voice tests (`tests/models/test_rvc_model.py`, `tests/models/test_mel_roformer.py`,
 `tests/pipelines/test_rvc_*.py`, `tests/pipelines/test_golden_pack.py`, `tests/pipelines/test_separation.py`, `tests/libs/test_mel.py`,
 `tests/nodes/test_voice_nodes.py`) state RVC's length contract and timing on fakes with HuBERT's

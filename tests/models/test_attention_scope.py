@@ -7,7 +7,8 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from stand_in_fakes import LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, patched_in, relay, run, stand_in, tiny_wan  # noqa: E402
+from stand_in_fakes import (LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, patched_in, relay, relayed, run, stand_in,  # noqa: E402
+                            tiny_wan)
 
 
 def test_an_object_patch_made_before_runs_inside_with_the_override():
@@ -21,7 +22,7 @@ def test_an_object_patch_made_before_runs_inside_with_the_override():
         return original(*args, transformer_options=transformer_options, **kwargs)
 
     patcher.add_object_patch(name, earlier)
-    patched = relay.apply(patcher, [(1, 3)], None, 0.1448)
+    patched = relayed(patcher, [(1, 3)], [(0, 3)])
     x, context = torch.randn(1, 18, 24), torch.randn(1, TEXT, 24)
     with torch.inference_mode(), patched_in(patched) as model:
         model.blocks[0].cross_attn(x, context, context_img_len=None,
@@ -56,7 +57,7 @@ def test_stand_in_and_prompt_relay_together():
     timestep, context = torch.full((2,), 500.0), torch.randn(2, TEXT, TEXT_DIM, generator=generator)
     latent = torch.randn(1, 16, 1, 4, 4, generator=generator)
     with_stand_in = stand_in.apply(patcher, latent, lora_blocks(), 1.0)
-    both = relay.apply(with_stand_in, [(1, 3), (3, 5)], None, 0.1448)
+    both = relayed(with_stand_in, [(1, 3), (3, 5)], [(0, 2), (2, 3)])
     assert len(both.object_patches) == 2 * LAYERS
     with torch.inference_mode():
         alone = run(with_stand_in, lambda: forward(with_stand_in, x, timestep, context, [0, 1]))

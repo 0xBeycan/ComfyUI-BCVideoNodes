@@ -73,9 +73,10 @@ class BCVWanT2VSampler:
     CATEGORY = WAN
     DESCRIPTION = ("Generates one Wan 2.2 T2V A14B clip of duration seconds on the clock, from an empty latent: the high expert "
                    "up to split_step, the low expert after it. With stand_in connected both experts run Stand-In (one "
-                   "person's identity from a reference face). The defaults are the lightx2v 4-step preset (shift 5, simple, "
-                   "4 steps, euler, cfg 1, the official split: 2 there). Outputs the frames and the clip's latent, which "
-                   "the Wan I2V Long Video Sampler's continue_from continues.")
+                   "person's identity from a reference face); with a Prompt Timeline's positive both run its blocks. The "
+                   "defaults are the lightx2v 4-step preset (shift 5, simple, 4 steps, euler, cfg 1, the official split: 2 "
+                   "there). Outputs the frames and the clip's latent, which the Wan I2V Long Video Sampler's continue_from "
+                   "continues.")
 
     def generate(self, high_model, low_model, positive, negative, vae, clock, width, height, duration, shift, sampler_name,
                  scheduler, steps, denoise, split_step, cfg, cfg_low, seed, stand_in=None, sigmas_override=None,
@@ -130,9 +131,9 @@ class BCVWanI2VLongVideoSampler:
                    "split_step, low_model after it). svi_pro: SVI 2.0 Pro chunks (the SVI 2.0 Pro LoRAs on the experts), "
                    "chained in latent space, each decoded on its own as the official SVI run decodes them. standard: the "
                    "official Wan I2V conditioning, each chunk started from the previous one's last frames. An optional "
-                   "end_image the video ends on, in both. The defaults are the lightx2v 4-step preset (shift 5, simple, 4 "
-                   "steps, euler, cfg 1, the official split: 2 there). Outputs the frames, their count and the chunk plan "
-                   "as text.")
+                   "end_image the video ends on, in both. With a Prompt Timeline's positive both experts run its blocks, chunk by "
+                   "chunk. The defaults are the lightx2v 4-step preset (shift 5, simple, 4 steps, euler, cfg 1, the "
+                   "official split: 2 there). Outputs the frames, their count and the chunk plan as text.")
 
     def generate(self, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
                  frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise, split_step, cfg, cfg_low,

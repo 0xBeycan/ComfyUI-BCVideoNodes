@@ -512,3 +512,23 @@ def test_each_s2v_image_is_resized_with_the_official_kernel(nodes_wan, resize_ke
         assert not torch.equal(concat[0], wan.resized(ref, 64, 64, wan.BICUBIC)[0])
     with pytest.raises(ValueError, match="resize_kernel must be one of official, core_bilinear"):
         prepared(plan_of(5), resize_kernel="bicubic")
+
+
+# --- the clip's speech -------------------------------------------------------------------------------------
+
+def test_the_clip_s_speech_by_duration(caplog):
+    """-1: the speech's whole audio (its trailing silence included); above 0 exactly that long: a longer
+    speech cut there (logged; its lines kept), a shorter one as it is (the buckets past it are silence)."""
+    caplog.set_level("INFO", logger="BCVideoNodes")
+    lines = [{"line_id": 0, "speaker": "A", "lang": "en", "text": "", "start_s": 0.5, "end_s": 1.5}]
+    talk = {"audio": speech(2.5), "lines": lines}
+    audio, kept, seconds = s2v.clip_speech(talk, s2v.SPEECH_LENGTH)
+    assert audio is talk["audio"] and kept is lines and seconds == 2.5 and s2v.SPEECH_LENGTH == -1.0
+    audio, kept, seconds = s2v.clip_speech(talk, 1.25)
+    assert audio["waveform"].shape == (1, 2, 60000) and torch.equal(audio["waveform"], talk["audio"]["waveform"][..., :60000])
+    assert kept is lines and seconds == 1.25 and "duration 1.25 s: the speech (2.500 s) is cut there" in caplog.text
+    audio, _, seconds = s2v.clip_speech(talk, 4.0)
+    assert audio is talk["audio"] and seconds == 4.0 and "duration 4 s: silence after the speech (2.500 s)" in caplog.text
+    for wrong in (0.0, -0.5, -2.0):
+        with pytest.raises(ValueError, match=r"duration must be -1 \(the speech's whole length\) or above 0 seconds"):
+            s2v.clip_speech(talk, wrong)

@@ -46,7 +46,10 @@ diffsynth/models/wav2vec.py):
 - the sampler: euler, simple, 40 steps, cfg 7, shift 7 (ModelSamplingSD3), seed = chunk index
   (seed 0, seed_mode increment): the official flow-match schedule and Euler step exactly;
 - one prompt for every chunk: the official per-chunk prompt list (prompt, prompt2, prompt3) is not
-  ported (one positive everywhere; Prompt Relay will own prompts over time).
+  ported (one positive everywhere); prompts over time come from a Prompt Timeline's positive, its
+  blocks put on the model per chunk (pipelines/prompt_timeline.py, chunk r's latent i the clip's
+  latent r x chunk_latents + i, which shows frames 4i..4i+3 of the chunk);
+- the clip's length: the sampler's duration (-1: the speech's whole length; audio_video.clip_speech).
 
 comfy.* is imported inside the functions that use it.
 """
@@ -66,6 +69,7 @@ from ..models.cointeract.patch import ROUTING_SIGMA, check_model, cointeract_pat
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import OFFICIAL, s2v_patched
 from .audio_video import BLACK, EXACT, audio_buckets, checked_pose_tail, decode_chunk, motion_frames, pose_window
+from .prompt_timeline import TimelineRun
 from .sampling import chunk_seed, sample_experts, sampling_stack
 from .segment_planner import last_chunk_latents
 
@@ -143,13 +147,14 @@ def window_buckets(chunk_latents):
     return 4 * chunk_latents + 1
 
 
-def chunk_plan(audio, clock, chunk_latents, last_chunk=FULL):
-    """(latents, frames) of a CoInteract clip of `audio` on `clock`: the frames that cover the whole speech
-    (libs/av_timing.frames_to_cover, so Save Video never cuts speech) and the latents of each chunk that
-    covers them, chunk_latents (4 x chunk_latents frames) each, the last as `last_chunk` says
-    (segment_planner.last_chunk_latents: full, chunk_latents, the official; fit, the latents the frames
-    still need; min29, fit but at least 8), its frames past the speech cut."""
-    frames = frames_to_cover(audio["waveform"].shape[-1] / audio["sample_rate"], clock)
+def chunk_plan(seconds, clock, chunk_latents, last_chunk=FULL):
+    """(latents, frames) of a CoInteract clip `seconds` long on `clock`: the frames that cover it
+    (libs/av_timing.frames_to_cover; the speech's whole length by default, so Save Video never cuts
+    speech) and the latents of each chunk that covers them, chunk_latents (4 x chunk_latents frames)
+    each, the last as `last_chunk` says (segment_planner.last_chunk_latents: full, chunk_latents, the
+    official; fit, the latents the frames still need; min29, fit but at least 8), its frames past the
+    clip cut."""
+    frames = frames_to_cover(seconds, clock)
     per_chunk = 4 * chunk_latents
     count = math.ceil(frames / per_chunk)
     remaining = math.ceil((frames - (count - 1) * per_chunk) / 4)
@@ -259,15 +264,17 @@ def generate(node_name, model, positive, negative, vae, clip, frames, shift, sam
     """The `frames` frames of the prepared clip `clip`, chunk by chunk: each conditioned on `positive`,
     sampled by `model` (a Wan S2V model; the pack's S2V patches added when it lacks them, the official
     audio history as the clip was prepared, the FramePack positions and timestep layout the A/B
-    switches say, then ModelSamplingSD3 at `shift`), decoded behind its prefix (the last chunk only its
-    latents that cover `frames`), its last 4 x latents frames written into the output, allocated once;
-    the next chunk's motion read from it."""
+    switches say, a Prompt Timeline's blocks at the chunk's place, then ModelSamplingSD3 at `shift`),
+    decoded behind its prefix (the last chunk only its latents that cover `frames`), its last 4 x
+    latents frames written into the output, allocated once; the next chunk's motion read from it."""
     import comfy.model_management
     import comfy.utils
     import torch
 
     log_prefix = f"[{node_name}]"
-    patched = s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout, audio_prefix=clip["audio_prefix"])
+    timeline = TimelineRun(positive, clip["clock"], causal=False)
+    (patched,) = timeline.patched(s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout,
+                                              audio_prefix=clip["audio_prefix"]))
     shifted = call_node("ModelSamplingSD3", model=patched, shift=shift)[0]
     sigmas, sampler = sampling_stack(shifted, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
     chunks = clip["chunks"]
@@ -284,6 +291,7 @@ def generate(node_name, model, positive, negative, vae, clip, frames, shift, sam
         label = f"chunk {index + 1}/{len(chunks)} (frames {start + 1}-{min(start + 4 * latents, frames)}/{frames})"
         logging.info("%s %s: %d latents, audio buckets %d-%d, seed %d", log_prefix, label, latents, window,
                      window + 4 * latents, noise_seed)
+        timeline.at_chunk(index * clip["chunk_latents"], latents, f"{log_prefix} {label}")
         sampled = sample_experts(shifted, None, 0, sigmas, sampler, noise_seed, cfg, chunk_positive, chunk_negative, empty, label)
         # a last chunk past the speech: only the latents that cover it, decoded causally
         keep = min(latents, -(-(frames - start) // 4))
@@ -293,4 +301,5 @@ def generate(node_name, model, positive, negative, vae, clip, frames, shift, sam
         out[start:start + 4 * keep] = images[:frames - start]
         del chunk_positive, chunk_negative, empty, prefix, sampled, images
         progress.update(1)
+    timeline.send([index * 4 * clip["chunk_latents"] for index in range(1, len(chunks))])
     return out

@@ -162,7 +162,7 @@ nodes = Names("nodes", {
     **refs("nodes.audio", "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"),
     **refs("nodes.wan_audio", "BCVWanS2VModelLoader", "BCVWanS2VLongVideoSampler", "BCVBerniniConfig"),
     **refs("nodes.stand_in", "BCVStandInPreprocess"),
-    **refs("nodes.prompt_relay", "BCVPromptRelay"),
+    **refs("nodes.prompt_timeline", "BCVPromptTimeline"),
     **refs("nodes.v2a", "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley"),
     **refs("nodes.speech_edit", "BCVStepAudioEdit"),
     **refs("nodes.cointeract", "BCVCoInteractLongVideoSampler", "BCVCoInteractConfig"),
