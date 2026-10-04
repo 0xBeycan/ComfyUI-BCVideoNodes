@@ -57,7 +57,7 @@ screen there.
   ruler or on the scroll bar scrolls; Fit shows everything. Ctrl + wheel, a pinch and the middle
   button move the graph as elsewhere.
 - The end is the `duration` widget, or with `use_speech_length` the speech's length once a run has
-  shown it; it is marked on the ruler. The last block always reaches it; what lies past it is
+  shown it (before that, where the blocks end); it is marked on the ruler. The last block always reaches it; what lies past it is
   dimmed and hatched: a block that starts there is left out at run time but kept in the timeline, so
   a longer duration brings it back.
 - After a run with `speech` connected, the speech lane under the blocks shows its waveform and

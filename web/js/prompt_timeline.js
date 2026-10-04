@@ -312,15 +312,20 @@ class TimelineEditor {
 		return Math.round(t / u) * u;
 	}
 
-	// The timeline's length: the speech's with use_speech_length once a run has shown it, else
-	// the duration widget.
+	// The timeline's length: with use_speech_length the speech's once a run has shown it (before
+	// that, where the blocks end as stored), else the duration widget.
 	total() {
-		if (widget(this.node, "use_speech_length")?.value) {
+		if (this.speechLength()) {
 			const speech = Number(this.speech?.duration ?? this.run?.duration);
 			if (speech > 0) return speech;
+			if (this.blocks.length) return this.blocks[this.blocks.length - 1].end;
 		}
 		const d = Number(widget(this.node, "duration")?.value);
 		return d > 0 ? d : 5;
+	}
+
+	speechLength() {
+		return !!widget(this.node, "use_speech_length")?.value;
 	}
 
 	spans() {
@@ -846,7 +851,7 @@ class TimelineEditor {
 		this.fitButton.disabled = !this.zoom;
 
 		const rate = seconds(this.frameRate());
-		const length = `${seconds(total)} s${widget(this.node, "use_speech_length")?.value && this.speech ? " (speech)" : ""}`;
+		const length = `${seconds(total)} s${this.speechLength() ? (this.speech ? " (speech)" : " (speech: after a run)") : ""}`;
 		this.time.textContent = speech ? `${this.view.time().toFixed(2)} / ${length} · ${rate} fps` : `${length} · ${rate} fps`;
 		this.time.title = `Generated frames at ${rate} fps; block edges snap to ${SNAP_FRAMES} frames (${seconds(u)} s)`;
 
