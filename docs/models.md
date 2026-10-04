@@ -1,7 +1,7 @@
 # Models
 
 Everything is downloaded on first use; nothing has to be fetched by hand, but
-the Wan S2V trunk and the wav2vec2 audio encoder, the Stand-In weights,
+the Wan S2V trunk and the wav2vec2 audio encoder,
 HunyuanVideo-Foley's files, Step-Audio-EditX and CoInteract's audio encoder (below) and the voice
 conversion and separation files ([Voice conversion and separation](#voice-conversion-and-separation)).
 
@@ -32,9 +32,11 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
   model paths, is used as it is, without network.
 - Silero VAD (Speech Segments): inside the `silero-vad` package; nothing is
   downloaded.
-- The Wan video nodes and Frame Interpolate / Frame Resample download nothing: they take the
-  models ComfyUI's own loaders load (the Wan 2.2 experts, LoRAs and VAE; the frame interpolation
-  model from `ComfyUI/models/frame_interpolation/`, e.g. Comfy-Org's `rife_v4.25.safetensors`).
+- The Wan video nodes and Frame Interpolate / Frame Resample download nothing but the Stand-In
+  weights, which the Wan T2V Sampler fetches on its first Stand-In run (the Stand-In entry below):
+  they take the models ComfyUI's own loaders load (the Wan 2.2 experts, LoRAs and VAE; the frame
+  interpolation model from `ComfyUI/models/frame_interpolation/`, e.g. Comfy-Org's
+  `rife_v4.25.safetensors`).
 - Step-Audio-EditX (Step-Audio-EditX Edit): not downloaded. Its two repositories,
   `stepfun-ai/Step-Audio-EditX` and `stepfun-ai/Step-Audio-Tokenizer`, are cloned by hand into
   `ComfyUI/models/tts/step_audio_editx/` (or anywhere, typed into the node), with its code and
