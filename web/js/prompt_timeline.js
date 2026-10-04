@@ -42,6 +42,7 @@ const CHUNKS_EVENT = "bcvideonodes.timeline_chunks";
 const VERSION = 1;
 const FRAME_RATE = 15; // until a run says: the default AV Clock's generated frames' rate (30 fps / x2)
 const SNAP_FRAMES = 4;
+const STORED = 1e6; // the stored ends' resolution: 1 / STORED s (6 decimals)
 const TOKEN_DELAY = 300; // ms of quiet before the token count is asked
 const TEXT_DELAY = 250; // ms of quiet before text mode's lines are read
 const MIN_VIEW = 1; // s: the narrowest zoom
@@ -88,7 +89,7 @@ export function serializeTimeline(blocks) {
 }
 
 function round(t) {
-	return Math.round(t * 1e6) / 1e6;
+	return Math.round(t * STORED) / STORED;
 }
 
 // Seconds as text: at most 3 decimals, no trailing zeros.
@@ -344,10 +345,12 @@ class TimelineEditor {
 		return this.zoom ?? [0, this.full()];
 	}
 
-	// The first and last generated frame inside [start, end).
+	// The first and last generated frame inside [start, end): frame n is shown at n / rate s; a time
+	// within the stored resolution of a frame's time (a snapped edge, stored at 6 decimals) is on it.
 	frames(start, end) {
 		const r = this.frameRate();
-		return [Math.ceil(start * r - 0.05), Math.max(Math.ceil(start * r - 0.05), Math.ceil(end * r - 0.05) - 1)];
+		const first = (t) => Math.ceil(t * r - r / STORED);
+		return [first(start), Math.max(first(start), first(end) - 1)];
 	}
 
 	// The text the node encodes: the global prompt, then each kept block's text (trimmed, as the node
