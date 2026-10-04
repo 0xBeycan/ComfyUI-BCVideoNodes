@@ -126,9 +126,9 @@ capped at `max_chunk_latents`). The latents past the speech are sampled (their a
 the pose black, Bernini's videos at their last frame), then cut: `images` is always the speech's, as with
 fit. The `av_plan` output is the plan as sampled (Segment Color Match cuts it to the clip);
 `chunk_plan` is the same plan as text, in latents: every chunk's latents, the frames they decode to,
-the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (46 latents): `20 + 20
-+ 6 latents -> 181 produced -> 181 frames (last_chunk fit)`; with full `20 + 20 + 20 latents -> 237
-produced -> 181 frames (last_chunk full)`.
+the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (46 latents):
+`20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)`; with full
+`20 + 20 + 20 latents -> 237 produced -> 181 frames (last_chunk full)`.
 
 ### Per chunk
 

@@ -37,8 +37,8 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
   model's.
 
 Once per clip (`prepare`, and `bernini_context` with a BCV_BERNINI): the audio buckets of the whole
-plan, the reference latent or the start image, the first chunk's motion, the gate of every latent. Per chunk
-(`chunk_conditioning`): the conditioning of one plan chunk. The S2V chunk loop runs these; it and
+plan, the reference latent or the start image, the first chunk's motion, the gate of every latent.
+Per chunk (`chunk_conditioning`): the conditioning of one plan chunk. The S2V chunk loop runs these; it and
 CoInteract's share the official continuation (motion_frames, decode_chunk) and the pose window
 (pose_window).
 
