@@ -32,6 +32,16 @@ export function viewUrl(info) {
 	return api.apiURL(`/view?${q}`);
 }
 
+// The node's widget called `name`, or undefined.
+export function widget(node, name) {
+	return node.widgets?.find((w) => w.name === name);
+}
+
+// A number as text: at most 3 decimals, no trailing zeros (2.5, 0.267, 15).
+export function shortNumber(x) {
+	return String(+x.toFixed(3));
+}
+
 // The node's last output, keyed the way the frontend stores it: the node id at the root,
 // "<subgraph id>:<node id>" inside a subgraph. Filled by the "executed" event, restored with the
 // workflow tab and by a click in the queue history, empty after a restart.

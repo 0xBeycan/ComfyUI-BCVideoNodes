@@ -1,6 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { viewUrl } from "./player.js";
+import { viewUrl, widget } from "./player.js";
 
 // The file combo of a loader node (Load Video's video, Load Speech's speech_file): the upload of a
 // file into input/, a file dropped on the node, a file dragged from the queue or the media assets
@@ -17,10 +17,6 @@ import { viewUrl } from "./player.js";
 const ASSET_INFO = "application/x-comfy-asset-info";
 // the folders a widget value may name (core's folder_paths.annotated_filepath)
 const FOLDERS = ["input", "output", "temp"];
-
-function widget(node, name) {
-	return node.widgets?.find((w) => w.name === name);
-}
 
 // {filename, subfolder, type} of a widget value, read as core reads it
 // (folder_paths.annotated_filepath: a value ending in "[output]", "[input]" or "[temp]" loses that

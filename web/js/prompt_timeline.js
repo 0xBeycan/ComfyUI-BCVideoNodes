@@ -1,6 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { Player, fitText, guard, storedOutput, viewUrl } from "./player.js";
+import { Player, fitText, guard, shortNumber, storedOutput, viewUrl, widget } from "./player.js";
 import { SpeechView, rgba } from "./speech_view.js";
 
 // Prompt Timeline: the editor of the `timeline` widget, which it hides and writes.
@@ -58,10 +58,6 @@ const SCROLL_H = 8;
 const GAP = 3;
 const EDGE = 5; // how far from an edge a press grabs it
 
-function widget(node, name) {
-	return node.widgets?.find((w) => w.name === name);
-}
-
 // ---- the value ---------------------------------------------------------------------------------
 
 // The blocks of a widget value ([{end, text}], ends increasing), or [] for an empty or invalid one
@@ -92,11 +88,6 @@ function round(t) {
 	return Math.round(t * STORED) / STORED;
 }
 
-// Seconds as text: at most 3 decimals, no trailing zeros.
-export function seconds(t) {
-	return String(+t.toFixed(3));
-}
-
 // [{start, end, text}] as shown over a total T: contiguous from 0; the last block ends at T when it
 // starts before T.
 export function spansOf(blocks, total) {
@@ -109,7 +100,7 @@ export function spansOf(blocks, total) {
 
 // Text mode: one "start-end: text" line per block (a text's own line breaks continue it).
 export function timelineText(spans) {
-	return spans.map((s) => `${seconds(s.start)}-${seconds(s.end)}: ${s.text}`).join("\n");
+	return spans.map((s) => `${shortNumber(s.start)}-${shortNumber(s.end)}: ${s.text}`).join("\n");
 }
 
 const RANGE = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*s?\s*[-–]\s*(\d+(?:\.\d*)?|\.\d+)\s*s?\s*:\s?(.*)$/;
@@ -129,7 +120,7 @@ export function parseTimelineText(text, unit) {
 		const m = RANGE.exec(lines[n]);
 		if (m) {
 			const [start, end] = [grid(Number(m[1])), grid(Number(m[2]))];
-			if (!(end > start)) return { error: `line ${n + 1}: the end (${seconds(end)}) must come after the start (${seconds(start)})` };
+			if (!(end > start)) return { error: `line ${n + 1}: the end (${shortNumber(end)}) must come after the start (${shortNumber(start)})` };
 			entries.push({ start, end, text: m[3].replace(/\s+$/, ""), line: n + 1 });
 		} else if (lines[n].trim()) {
 			if (!entries.length) return { error: `line ${n + 1}: a block starts with its time range, e.g. "0-2.5: a man walks in"` };
@@ -139,7 +130,7 @@ export function parseTimelineText(text, unit) {
 	if (!entries.length) return { error: 'no block: write one "start-end: text" line per block' };
 	entries.sort((a, b) => a.start - b.start);
 	for (let i = 1; i < entries.length; i++) {
-		if (entries[i].start === entries[i - 1].start) return { error: `lines ${entries[i - 1].line} and ${entries[i].line} start at the same time (${seconds(entries[i].start)} s)` };
+		if (entries[i].start === entries[i - 1].start) return { error: `lines ${entries[i - 1].line} and ${entries[i].line} start at the same time (${shortNumber(entries[i].start)} s)` };
 	}
 	const blocks = [];
 	if (entries[0].start > 0) blocks.push({ end: entries[0].start, text: "" });
@@ -192,7 +183,7 @@ function element(tag, className, props = {}) {
 const STEPS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800];
 
 function clock(t, step) {
-	if (t < 60) return `${seconds(t)}s`;
+	if (t < 60) return `${shortNumber(t)}s`;
 	const m = Math.floor(t / 60);
 	const s = t - m * 60;
 	return `${m}:${(step < 1 ? s.toFixed(1) : String(Math.round(s))).padStart(step < 1 ? 4 : 2, "0")}`;
@@ -859,18 +850,18 @@ class TimelineEditor {
 		this.equalizeButton.disabled = this.textMode || this.lastKept() < 1;
 		this.fitButton.disabled = !this.zoom;
 
-		const rate = seconds(this.frameRate());
-		const length = `${seconds(total)} s${this.speechLength() ? (this.speech ? " (speech)" : " (speech: after a run)") : ""}`;
+		const rate = shortNumber(this.frameRate());
+		const length = `${shortNumber(total)} s${this.speechLength() ? (this.speech ? " (speech)" : " (speech: after a run)") : ""}`;
 		this.time.textContent = speech ? `${this.view.time().toFixed(2)} / ${length} · ${rate} fps` : `${length} · ${rate} fps`;
-		this.time.title = `Generated frames at ${rate} fps; block edges snap to ${SNAP_FRAMES} frames (${seconds(u)} s)`;
+		this.time.title = `Generated frames at ${rate} fps; block edges snap to ${SNAP_FRAMES} frames (${shortNumber(u)} s)`;
 
 		this.info.classList.toggle("error", this.textMode && !!this.textError);
 		if (this.textMode) {
 			this.info.textContent = this.textError || 'One line per block, "start-end: text" in seconds; a block lasts until the next one starts';
 		} else if (selected) {
 			const [first, last] = this.frames(selected.start, selected.end);
-			const past = selected.start >= total ? " · past the duration: not generated" : selected.end > total ? ` · cut at ${seconds(total)} s` : "";
-			this.info.textContent = `Block ${this.selected + 1} of ${spans.length} · ${seconds(selected.start)}–${seconds(selected.end)} s · frames ${first}–${last}${past}`;
+			const past = selected.start >= total ? " · past the duration: not generated" : selected.end > total ? ` · cut at ${shortNumber(total)} s` : "";
+			this.info.textContent = `Block ${this.selected + 1} of ${spans.length} · ${shortNumber(selected.start)}–${shortNumber(selected.end)} s · frames ${first}–${last}${past}`;
 		}
 		this.meter.textContent = this.tokens.text;
 		this.meter.title = this.tokens.title;

@@ -1,6 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import { fileInfo, installFileInput } from "./file_input.js";
-import { PlayerWidget, drawError, installPlayer, storedOutput, viewUrl } from "./player.js";
+import { PlayerWidget, drawError, installPlayer, storedOutput, viewUrl, widget } from "./player.js";
 import { SpeechView, TAG, audioFile } from "./speech_view.js";
 
 // Speech Preview, Save Speech and Load Speech: the speech view (speech_view.js) over the node, on
@@ -19,10 +19,6 @@ const UI_KEY = "bcv_speech";
 // pipelines/speech_io.NO_LINES, the loader's error for a file without the tag
 const NO_LINES = "no speech lines in this file: load it with Load Audio and run Speech Segments";
 const VERSION = 1;
-
-function widget(node, name) {
-	return node.widgets?.find((w) => w.name === name);
-}
 
 function plural(n, word) {
 	return `${n} ${word}${n === 1 ? "" : "s"}`;

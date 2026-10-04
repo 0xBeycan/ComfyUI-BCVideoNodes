@@ -200,7 +200,8 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      server (prompt_server: ComfyUI's PromptServer, read from sys.modules; temp_file: a
                      preview's file in the temp folder under a name of its own, never a counter),
                      pose_utils/ (vendored, with its LICENSE)
-web/js/              player.js (the player the previews share), file_input.js (a loader's file combo: upload,
+web/js/              player.js (the player the previews share, and the helpers the modules share: viewUrl,
+                     storedOutput, widget, shortNumber, the text drawing), file_input.js (a loader's file combo: upload,
                      drop, a file dragged from the queue; Load Video's and Load Speech's), load_video.js,
                      save_video.js, video_comparer.js, get_video_info.js (the output groups' colours and
                      dividers), speech_view.js (the speech view: waveform, line bands, playback), speech_io.js

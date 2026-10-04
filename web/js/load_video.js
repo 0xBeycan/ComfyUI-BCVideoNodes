@@ -1,7 +1,7 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { fileUrl, installFileInput } from "./file_input.js";
-import { PlayerWidget, drawError, drawMessage, drawTag, fitRect, guard, installPlayer } from "./player.js";
+import { PlayerWidget, drawError, drawMessage, drawTag, fitRect, guard, installPlayer, shortNumber, widget } from "./player.js";
 
 // Load Video: the resolution labels of the chosen model, the upload of a video into input/ and a
 // video dragged from the queue or the media assets panel (file_input.js: the loader, its
@@ -32,10 +32,6 @@ const PLAN_ROUTE = "/bcvideonodes/load_video/plan";
 const PLAN_PARAMS = ["video", "model", "resolution", "orientation", "force_fps", "start_frame", "frame_count", "precision"];
 // ms without a widget change before the route is asked
 const ASK_DELAY = 120;
-
-function widget(node, name) {
-	return node.widgets?.find((w) => w.name === name);
-}
 
 // ---- resolution by model -------------------------------------------------------------------
 
@@ -113,10 +109,6 @@ function cutBox(width, height, info) {
 	return [x * sx, y * sy, info.loaded_width * sx, info.loaded_height * sy];
 }
 
-function rate(fps) {
-	return String(+fps.toFixed(3));
-}
-
 class SourceWidget extends PlayerWidget {
 	constructor(node, sizes) {
 		super(node, "preview");
@@ -170,7 +162,7 @@ class SourceWidget extends PlayerWidget {
 		// the loaded frames' time span, as the loader cuts the audio
 		const start = info ? (Number(new URLSearchParams(query).get("start_frame")) - 1) / info.loaded_fps : 0;
 		p.setRange(info ? [start, start + info.loaded_duration] : null);
-		setPlaceholder(widget(this.node, "force_fps"), answer?.source ? rate(answer.source.fps) : null);
+		setPlaceholder(widget(this.node, "force_fps"), answer?.source ? shortNumber(answer.source.fps) : null);
 		setPlaceholder(widget(this.node, "frame_count"), answer?.available);
 		this.node.setDirtyCanvas?.(true, false);
 	}
@@ -218,7 +210,7 @@ class SourceWidget extends PlayerWidget {
 		ctx.lineWidth = 1;
 		ctx.strokeRect(kx + 0.5, ky + 0.5, kw - 1, kh - 1);
 		const size = `${info.loaded_width}x${info.loaded_height}`;
-		const label = current?.info ? ` · ${current.info.loaded_frame_count} frames @ ${rate(current.info.loaded_fps)} fps` : "";
+		const label = current?.info ? ` · ${current.info.loaded_frame_count} frames @ ${shortNumber(current.info.loaded_fps)} fps` : "";
 		drawTag(ctx, size + label, box[0] + 8, box[1] + 8, "left", box[2] - 16);
 	}
 }
