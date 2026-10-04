@@ -1,11 +1,12 @@
 """The `speech_io` Names the speech file and speech view test bodies read pack names through
 (tests/names.py), and the synthetic speeches they write. Standard library only at module level; torch
 is imported inside the helpers."""
-from names import Names, refs
+from names import Names, refs, seams
 
 speech_io = Names("speech_io", {
     **refs("pipelines.speech_io", "TAG", "VERSION", "SPEECH_FOLDER", "EXTENSION", "BITS", "LINE_KEYS", "NO_LINES",
-           "view_payload", "write_speech", "read_speech", "speech_view_payload", "save_speech"),
+           "SEEK_SECONDS", "view_payload", "write_speech", "read_speech", "speech_view_payload", "save_speech"),
+    **seams("pipelines.speech_io", "_add_seektable"),
     **refs("nodes.speech_io", "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech", "UI_KEY", "PREVIEW_PREFIX"),
     **refs("nodes.common", "AUDIO"),
     **refs("libs.av_types", "SPEECH_TYPE"),
