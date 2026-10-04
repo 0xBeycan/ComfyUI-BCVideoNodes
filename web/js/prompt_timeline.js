@@ -1037,7 +1037,13 @@ class TimelineEditor {
 			ctx.font = "bold 10px sans-serif";
 			ctx.textBaseline = "middle";
 			ctx.textAlign = "left";
-			if (right - x > 34) ctx.fillText("end", x + 4, lanes.ruler[0] + RULER_H / 2 - 1);
+			if (right - x > 34) {
+				// on the ruler's colour, over the label of a tick at T or just before it
+				ctx.fillStyle = "#1d1d1d";
+				ctx.fillRect(Math.round(x) + 1, lanes.ruler[0], ctx.measureText("end").width + 6, RULER_H);
+				ctx.fillStyle = "#e0a050";
+				ctx.fillText("end", x + 4, lanes.ruler[0] + RULER_H / 2 - 1);
+			}
 		}
 	}
 
