@@ -26,7 +26,7 @@ function plural(n, word) {
 
 class SpeechWidget extends PlayerWidget {
 	constructor(node, empty = "run the workflow to hear the speech") {
-		super(node, "speech");
+		super(node, "preview");
 		this.view = new SpeechView(this.player, { empty, onChange: () => node.setDirtyCanvas?.(true, false) });
 		this.seen = undefined; // what the view was built from
 		this.hoverX = null;
