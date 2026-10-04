@@ -199,8 +199,12 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      optional (missing_package: the one error of a missing optional library),
                      server (prompt_server: ComfyUI's PromptServer, read from sys.modules),
                      pose_utils/ (vendored, with its LICENSE)
-web/js/              player.js (the player the previews share), load_video.js, save_video.js, video_comparer.js,
-                     get_video_info.js (the output groups' colours and dividers)
+web/js/              player.js (the player the previews share), file_input.js (a loader's file combo: upload,
+                     drop, a file dragged from the queue; Load Video's and Load Speech's), load_video.js,
+                     save_video.js, video_comparer.js, get_video_info.js (the output groups' colours and
+                     dividers), speech_view.js (the speech view: waveform, line bands, playback), speech_io.js
+                     (the Speech Preview, Save Speech and Load Speech previews), prompt_timeline.js (the
+                     Prompt Timeline's editor)
 scripts/             offline model conversion and upload (ComfyUI-free)
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test
 docs/                the user documentation, one page per category, linked from README.md

@@ -1,0 +1,151 @@
+import { app } from "../../../scripts/app.js";
+import { fileInfo, installFileInput } from "./file_input.js";
+import { PlayerWidget, drawError, installPlayer, storedOutput, viewUrl } from "./player.js";
+import { SpeechView, TAG, audioFile } from "./speech_view.js";
+
+// Speech Preview, Save Speech and Load Speech: the speech view (speech_view.js) over the node, on
+// the pack's player: play / pause and the speaker at the top, the waveform with each line as a band
+// in its speaker's colour (speaker, language, text), the seek bar at the bottom. A click on a line
+// plays that line once, a press elsewhere on the waveform seeks and scrubs.
+//
+// Speech Preview and Save Speech show their last run (the "bcv_speech" output: Speech Preview's
+// temp file, the file Save Speech saved). Load Speech shows the file its speech_file names, as the
+// loader will read it: the lines from the file's own bcv_speech tag (or its last run's, for that
+// file), and the loader's error for a file without the tag. Load Speech also uploads into input/
+// (the button, a file dropped on the node) and takes a speech file dragged from the queue or the
+// media assets panel (file_input.js).
+
+const UI_KEY = "bcv_speech";
+// pipelines/speech_io.NO_LINES, the loader's error for a file without the tag
+const NO_LINES = "no speech lines in this file: load it with Load Audio and run Speech Segments";
+const VERSION = 1;
+
+function widget(node, name) {
+	return node.widgets?.find((w) => w.name === name);
+}
+
+function plural(n, word) {
+	return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+class SpeechWidget extends PlayerWidget {
+	constructor(node, empty = "run the workflow to hear the speech") {
+		super(node, "speech");
+		this.view = new SpeechView(this.player, { empty, onChange: () => node.setDirtyCanvas?.(true, false) });
+		this.seen = undefined; // what the view was built from
+		this.hoverX = null;
+		this.error = ""; // drawn over the view
+	}
+
+	// Follow the stored output: a new run, a tab switch, a history click, a fresh workflow.
+	sync() {
+		const out = storedOutput(this.node);
+		if (out === this.seen) return;
+		this.seen = out;
+		const payload = out?.[UI_KEY]?.[0] ?? null;
+		this.view.set(payload?.audio ? viewUrl(payload.audio) : null, payload);
+	}
+
+	controls() {
+		const lines = this.view.lines;
+		const speakers = this.view.colors.size;
+		return { audio: !!this.view.url, note: lines.length ? `${plural(lines.length, "line")} · ${plural(speakers, "speaker")}` : "" };
+	}
+
+	hover(x) {
+		this.hoverX = x;
+		this.node.setDirtyCanvas?.(true, false);
+	}
+
+	paint(ctx, box) {
+		const view = this.view;
+		const [bx, by, bw, bh] = box;
+		const d = view.duration();
+		const at = (x) => ((x - bx) / bw) * d;
+		const hover = this.hoverX != null && d > 0 ? view.lineAt(at(this.hoverX)) : null;
+		view.draw(ctx, box, { hover });
+		if (this.error) drawError(ctx, this.error, box);
+		if (!this.player.clip() || !(d > 0)) return;
+		// a press on a line plays it; elsewhere on the waveform it seeks and scrubs (player.js)
+		for (const line of view.lines) {
+			const x0 = bx + (line.start_s / d) * bw;
+			this.player.hits.push({ x: x0, y: by, w: ((line.end_s - line.start_s) / d) * bw, h: bh, action: () => view.playLine(line) });
+		}
+		this.player.hits.push({ x: bx, y: by, w: bw, h: bh, seek: (x) => this.player.seek(Math.min(Math.max(at(x), 0), d)) });
+	}
+}
+
+// The lines of a bcv_speech tag, or null when it holds none this pack reads.
+function tagLines(tag) {
+	try {
+		const record = JSON.parse(tag);
+		return record?.version === VERSION && Array.isArray(record.lines) ? record.lines : null;
+	} catch {
+		return null;
+	}
+}
+
+function sameFile(a, b) {
+	return !!a && !!b && a.filename === b.filename && (a.subfolder ?? "") === (b.subfolder ?? "") && (a.type ?? "input") === (b.type ?? "input");
+}
+
+class LoadedSpeechWidget extends SpeechWidget {
+	// The file speech_file names; its last run's payload while that run loaded this file, else the
+	// lines of its tag.
+	sync() {
+		const value = widget(this.node, "speech_file")?.value;
+		const file = fileInfo(value);
+		const out = storedOutput(this.node)?.[UI_KEY]?.[0];
+		const ran = sameFile(out?.audio, file) ? out : null;
+		const source = ran ?? value ?? null;
+		if (source === this.seen) return;
+		this.seen = source;
+		this.error = "";
+		if (ran) {
+			this.view.set(viewUrl(ran.audio), ran);
+			return;
+		}
+		const url = file ? viewUrl(file) : null;
+		this.view.set(url, null);
+		if (!url) return;
+		audioFile(url).then(
+			(read) => {
+				if (this.seen !== source) return; // another file since
+				const tag = read.tags.get(TAG);
+				const lines = tag == null ? null : tagLines(tag);
+				if (lines) this.view.set(url, { lines, duration: read.duration });
+				else this.error = tag == null ? NO_LINES : `${file.filename}: its ${TAG} tag holds no speech lines this pack reads; save the speech again with Save Speech.`;
+				this.node.setDirtyCanvas?.(true, false);
+			},
+			() => {}, // the view says it cannot play the file
+		);
+	}
+
+}
+
+const NODES = {
+	BCVSpeechPreview: { make: (node) => new SpeechWidget(node), size: [360, 220] },
+	BCVSaveSpeech: { make: (node) => new SpeechWidget(node), size: [360, 260] },
+	BCVLoadSpeech: { make: (node) => new LoadedSpeechWidget(node, "choose a speech file"), size: [360, 300], upload: true },
+};
+
+app.registerExtension({
+	name: "BCVideoNodes.SpeechIO",
+	beforeRegisterNodeDef(nodeType, nodeData) {
+		const spec = NODES[nodeData?.name];
+		if (!spec) return;
+		// the upload button first, after the inputs' widgets; the preview spans the rest of the node
+		if (spec.upload) {
+			installFileInput(nodeType, {
+				widget: "speech_file",
+				kind: "audio",
+				accept: "audio/*",
+				extensions: [".flac"],
+				label: "Load Speech",
+				button: "choose speech file to upload",
+				canvasOnly: true,
+			});
+		}
+		installPlayer(nodeType, spec.make, spec.size);
+	},
+});

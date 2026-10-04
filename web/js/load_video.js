@@ -1,17 +1,13 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { PlayerWidget, drawMessage, drawTag, fitRect, guard, installPlayer, viewUrl } from "./player.js";
+import { fileUrl, installFileInput } from "./file_input.js";
+import { PlayerWidget, drawError, drawMessage, drawTag, fitRect, guard, installPlayer } from "./player.js";
 
-// Load Video: the resolution labels of the chosen model, the upload of a video into input/, a
-// video dragged from the queue or the media assets panel, the preview of the source file as the
-// loader will take it, and what an empty force_fps or frame_count stands for.
-//
-// A video dragged from the queue or the media assets panel is selected where it is, as the
-// frontend's Load Image selects an image dragged from there: the widget gets core's annotated
-// file path, "name [output]" for a file of output/, "name [temp]" for one of temp/ (a file of
-// input/ keeps its bare name), which the loader, its validation and PLAN_ROUTE resolve inside that
-// folder only. The node claims such a drag; without that the canvas takes the drop and opens the
-// workflow the video carries.
+// Load Video: the resolution labels of the chosen model, the upload of a video into input/ and a
+// video dragged from the queue or the media assets panel (file_input.js: the loader, its
+// validation and PLAN_ROUTE resolve an annotated value inside that folder only), the preview of
+// the source file as the loader will take it, and what an empty force_fps or frame_count stands
+// for.
 //
 // resolution offers the labels of the chosen model; the labels come with the node definition (the
 // resolution input's "bcv_sizes": model -> label -> [width, height], portrait; null for source,
@@ -34,11 +30,6 @@ const NODE = "BCVLoadVideo";
 const PLAN_ROUTE = "/bcvideonodes/load_video/plan";
 // the widgets the route is asked with: Load Video's inputs, in order
 const PLAN_PARAMS = ["video", "model", "resolution", "orientation", "force_fps", "start_frame", "frame_count", "precision"];
-// the drag data of an item of the queue or the media assets panel: JSON {filename, subfolder,
-// type, media_kind, ...}, as the frontend's own nodes read it
-const ASSET_INFO = "application/x-comfy-asset-info";
-// the folders a widget value may name (core's folder_paths.annotated_filepath)
-const FOLDERS = ["input", "output", "temp"];
 // ms without a widget change before the route is asked
 const ASK_DELAY = 120;
 
@@ -68,63 +59,6 @@ function applyModel(node, sizes, previousModel) {
 		resolution.value = next.length ? next[Math.min(Math.max(place, 0), next.length - 1)] : labels[0];
 	}
 	node.setDirtyCanvas?.(true, false);
-}
-
-// ---- upload --------------------------------------------------------------------------------
-
-function notify(summary, detail) {
-	const toast = app.extensionManager?.toast;
-	if (toast?.add) toast.add({ severity: "error", summary, detail, life: 6000 });
-	else alert(`${summary}\n${detail}`);
-}
-
-// Adds `value` to the video widget's choices when it is not one of them and selects it.
-function select(node, value) {
-	const video = widget(node, "video");
-	if (!video.options.values.includes(value)) video.options.values.push(value);
-	video.value = value;
-	video.callback?.(value);
-	node.setDirtyCanvas?.(true, false);
-}
-
-// Uploads `file` into input/ (the endpoint the frontend's own uploads use) and selects it.
-async function upload(node, file) {
-	const body = new FormData();
-	body.append("image", file);
-	body.append("type", "input");
-	const resp = await api.fetchApi("/upload/image", { method: "POST", body });
-	if (resp.status !== 200) {
-		notify("Load Video: upload failed", `${file.name}: ${resp.status} ${resp.statusText}`);
-		return false;
-	}
-	const { name, subfolder } = await resp.json();
-	select(node, subfolder ? `${subfolder}/${name}` : name);
-	return true;
-}
-
-// The asset info of a video dragged from the queue or the media assets panel, or null.
-function draggedVideo(event) {
-	try {
-		const asset = JSON.parse(event?.dataTransfer?.getData(ASSET_INFO) || "null");
-		return asset?.filename && asset.media_kind === "video" && FOLDERS.includes(asset.type || "input") ? asset : null;
-	} catch {
-		return null; // not JSON
-	}
-}
-
-// The widget value of an asset: its path in its folder, annotated outside input/ (as the
-// frontend writes it for Load Image).
-function assetValue({ filename, subfolder, type }) {
-	const path = subfolder ? `${subfolder}/${filename}` : filename;
-	return type && type !== "input" ? `${path} [${type}]` : path;
-}
-
-function chooseFile(node) {
-	const input = document.createElement("input");
-	input.type = "file";
-	input.accept = "video/*";
-	input.onchange = () => input.files?.length && upload(node, input.files[0]);
-	input.click();
 }
 
 // ---- placeholders --------------------------------------------------------------------------
@@ -160,21 +94,6 @@ function setPlaceholder(w, text) {
 
 // ---- preview -------------------------------------------------------------------------------
 
-// [the path inside its folder, the folder] of a widget value, read as core reads it
-// (folder_paths.annotated_filepath: a value ending in "[output]", "[input]" or "[temp]" loses that
-// and the character before it; input/ without one).
-function folderOf(value) {
-	const type = FOLDERS.find((folder) => value.endsWith(`[${folder}]`));
-	return type ? [value.slice(0, -(type.length + 3)), type] : [value, "input"];
-}
-
-function sourceUrl(value) {
-	if (!value) return null;
-	const [path, type] = folderOf(value);
-	const cut = path.lastIndexOf("/");
-	return viewUrl({ filename: path.slice(cut + 1), subfolder: cut < 0 ? "" : path.slice(0, cut), type });
-}
-
 // The centred region of a width x height frame with the target's aspect; the cut side rounded,
 // as the loader cuts it.
 function cropBox(width, height, tw, th) {
@@ -198,39 +117,6 @@ function rate(fps) {
 	return String(+fps.toFixed(3));
 }
 
-// `text` in ctx's current font, broken into lines of at most `width` pixels at the spaces.
-function wrap(ctx, text, width) {
-	const lines = [];
-	let line = "";
-	for (const word of text.split(/\s+/)) {
-		const next = line ? `${line} ${word}` : word;
-		if (line && ctx.measureText(next).width > width) {
-			lines.push(line);
-			line = word;
-		} else line = next;
-	}
-	if (line) lines.push(line);
-	return lines;
-}
-
-// The loader's error over the top of the picture box, wrapped to its width, cut to its height.
-function drawError(ctx, text, [bx, by, bw, bh]) {
-	const lineH = 15;
-	ctx.save();
-	ctx.beginPath();
-	ctx.rect(bx, by, bw, bh);
-	ctx.clip();
-	ctx.font = "12px sans-serif";
-	const lines = wrap(ctx, text, bw - 24).slice(0, Math.max(1, Math.floor((bh - 22) / lineH)));
-	ctx.fillStyle = "rgba(0,0,0,.75)";
-	ctx.fillRect(bx + 6, by + 6, bw - 12, lines.length * lineH + 10);
-	ctx.fillStyle = "#e0b060";
-	ctx.textAlign = "left";
-	ctx.textBaseline = "top";
-	lines.forEach((line, i) => ctx.fillText(line, bx + 12, by + 11 + i * lineH));
-	ctx.restore();
-}
-
 class SourceWidget extends PlayerWidget {
 	constructor(node, sizes) {
 		super(node, "preview");
@@ -251,7 +137,7 @@ class SourceWidget extends PlayerWidget {
 	// once they stay unchanged for ASK_DELAY. Another file drops the last answer at once.
 	sync() {
 		const video = widget(this.node, "video")?.value;
-		const url = sourceUrl(video);
+		const url = fileUrl(video);
 		if (url !== this.player.url) this.apply(null, null);
 		this.player.load(url);
 		const query = this.query();
@@ -359,18 +245,12 @@ app.registerExtension({
 			}
 			guard(() => applyModel(this, sizes));
 			guard(() => ["force_fps", "frame_count"].forEach((name) => installPlaceholder(widget(this, name))));
-			// The upload button after the inputs' widgets (so the saved widget values stay in input
-			// order), unless the frontend added its own for this input.
-			if (!widget(this, "upload")) {
-				const button = this.addWidget("button", "choose video to upload", null, () => chooseFile(this), { serialize: false });
-				button.serialize = false;
-				this.bcvUpload = true;
-			}
 			return r;
 		};
 
-		// wraps the onNodeCreated above, which runs first: the preview comes after the upload button
-		// and spans the rest of the node
+		// each wraps the onNodeCreated before it, which runs first: the upload button comes after the
+		// inputs' widgets, the preview after the button and spans the rest of the node
+		installFileInput(nodeType, { widget: "video", kind: "video", accept: "video/*", label: "Load Video", button: "choose video to upload" });
 		installPlayer(nodeType, (node) => new SourceWidget(node, sizes), [320, 560]);
 
 		const onConfigure = nodeType.prototype.onConfigure;
@@ -378,30 +258,6 @@ app.registerExtension({
 			const r = onConfigure?.apply(this, args);
 			guard(() => applyModel(this, sizes));
 			return r;
-		};
-
-		// A video file dropped on the node is uploaded and selected; a video dragged from the queue
-		// or the media assets panel is selected where it is. The drag's data can be read only on the
-		// drop: the node claims every file or asset drag, and a drop it does not take (not a
-		// video) goes on to the canvas.
-		const onDragOver = nodeType.prototype.onDragOver;
-		nodeType.prototype.onDragOver = function (e) {
-			const types = e?.dataTransfer?.types;
-			if (this.bcvUpload && (types?.includes?.("Files") || types?.includes?.(ASSET_INFO))) return true;
-			return onDragOver?.apply(this, arguments) ?? false;
-		};
-		const onDragDrop = nodeType.prototype.onDragDrop;
-		nodeType.prototype.onDragDrop = async function (e) {
-			if (this.bcvUpload) {
-				const file = [...(e?.dataTransfer?.files ?? [])].find((f) => f.type.startsWith("video/"));
-				if (file) return await upload(this, file);
-				const asset = draggedVideo(e);
-				if (asset) {
-					select(this, assetValue(asset));
-					return true;
-				}
-			}
-			return (await onDragDrop?.apply(this, arguments)) ?? false;
 		};
 	},
 });

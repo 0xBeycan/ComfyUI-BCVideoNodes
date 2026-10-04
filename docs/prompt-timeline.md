@@ -34,6 +34,41 @@ plain text encode for the negative. The token meter under the editor counts the 
 Wan's umt5-xxl tokenizer, red past 512 (Wan's text context); it reads the tokenizer from a Wan text
 encoder file in `ComfyUI/models/text_encoders` (no weights are loaded).
 
+### The editor
+
+The ruler reads seconds; each block shows its number, its generated frames (at the clock's
+generated frames' rate, the payload's `frame_rate` after a run, 15 fps before one: the default AV
+Clock's 30 fps / 2) and its prompt. Under the pointer the ruler shows the time and the frame on
+screen there.
+
+- A click on a block selects it: its prompt is in the text box under the lanes, and the click sets
+  the split mark there. A double click splits the block at that point.
+- A drag on the edge between two blocks moves it; the neighbour gives or takes the time. Edges snap
+  to 4 generated frames, and no block gets shorter than that.
+- Add splits the last block in two (a new timeline is one block over the duration). Split splits
+  the selected block at the mark (its middle without one). Delete gives the block's time to the
+  block before it (the first block's to the next). Equalize gives every block the same length.
+- Text shows the whole timeline as `start-end: text` lines in seconds, to edit or paste (the
+  blocks follow as you type). A block lasts until the next line's start (gaps and overlaps resolve
+  to that), the last one to the end; a line without a time range continues the line before it (a
+  prompt over several lines); a first line after 0 s gets an empty block before it. Text again
+  returns to the blocks; it stays while a line does not read, with the reason shown.
+- The wheel over the lanes zooms around the pointer; shift + wheel, a sideways swipe, a drag on the
+  ruler or on the scroll bar scrolls; Fit shows everything. Ctrl + wheel, a pinch and the middle
+  button move the graph as elsewhere.
+- The end is the `duration` widget, or with `use_speech_length` the speech's length once a run has
+  shown it (before that, where the blocks end); it is marked on the ruler. The last block always reaches it; what lies past it is
+  dimmed and hatched: a block that starts there is left out at run time but kept in the timeline, so
+  a longer duration brings it back.
+- After a run with `speech` connected, the speech lane under the blocks shows its waveform and
+  lines (speaker, language, text). Play / pause in the bar plays the speech, a click on a line plays
+  that line, a click on the ruler or the waveform seeks; the playhead runs over the blocks and
+  lights the block it is in.
+- After a sampler run, the chunk lane shows where each chunk starts, and dashed lines mark the seams
+  over the blocks; the next run replaces them.
+- The token meter (above) counts the global prompt and every block that starts before the end; it
+  shows "no count" when there is no Wan text encoder file to count with.
+
 ## On the samplers
 
 The Wan T2V Sampler, Wan I2V Long Video Sampler, Wan S2V Long Video Sampler and CoInteract Long Video

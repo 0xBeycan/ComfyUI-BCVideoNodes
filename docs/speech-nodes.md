@@ -309,10 +309,15 @@ back without generating it again.
   (an upload goes there) and the files Save Speech wrote
   (`speech/<file> [output]`); out `speech` (BCV_SPEECH), `audio` (its AUDIO).
 
-The node shows the speech's waveform with a box per line (speaker,
-language, text) on its timeline; it plays the whole speech or a clicked line.
-Speech Preview writes the file it plays into ComfyUI's temp folder, Load
-Speech plays the loaded file itself.
+The node shows the speech's waveform with a band per line in its speaker's
+colour (speaker, language, text). Play / pause at the top plays the whole
+speech, a click on a line plays that line once, a press elsewhere on the
+waveform seeks (hold and drag to scrub). Speech Preview and Save Speech show
+their last run; Speech Preview writes the file it plays into ComfyUI's temp
+folder. Load Speech plays the loaded file itself and shows the chosen file
+before any run, its lines read from the file (a file without them shows the
+loader's error); a speech file can be uploaded with the button, dropped on the
+node, or dragged from the queue or the media assets panel.
 
 The file is one lossless FLAC: the audio at 24 bits with its sample count and
 rate, and the lines (`line_id`, `speaker`, `lang`, `text`, `start_s`, `end_s`)
