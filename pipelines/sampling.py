@@ -110,40 +110,27 @@ def _flow_lambda(sigma):
     return math.log(1.0 - sigma) - math.log(sigma)
 
 
-def _unipc_predict(state, x, sigma_t, order):
-    """UniP-`order`, B(h) = bh2, predicting x0 (fm_solvers_unipc.py multistep_uni_p_bh_update): x at the
-    newest point of `state` stepped to sigma_t (> 0). Order 2 is the official simplified rho 0.5."""
+def _unipc_update(state, x, sigma_t, lambda_t, order, model_t=None):
+    """One UniPC update, B(h) = bh2, predicting x0 (fm_solvers_unipc.py): `x`, the sample at the
+    newest point of `state`, taken to sigma_t (> 0) at `order`. Without `model_t` the UniP predictor
+    (multistep_uni_p_bh_update; order 2 is the official simplified rho 0.5); with it, the model's
+    output at sigma_t, the UniC corrector (multistep_uni_c_bh_update; order 2 solves the official
+    2 x 2 system [[1, 1], [rk, 1]] rho = b in closed form)."""
     (sigma_s0, lambda_s0), m0 = state["points"][-1], state["outputs"][-1]
-    alpha_t = 1.0 - sigma_t
-    h = _flow_lambda(sigma_t) - lambda_s0
-    h_phi_1 = math.expm1(-h)  # also B(h) for bh2
-    x = (sigma_t / sigma_s0) * x - (alpha_t * h_phi_1) * m0
-    if order == 2:
-        rk = (state["points"][-2][1] - lambda_s0) / h
-        x = x - (alpha_t * h_phi_1 * 0.5 / rk) * (state["outputs"][-2] - m0)
-    return x
-
-
-def _unipc_correct(state, model_t, sigma_t, lambda_t):
-    """UniC-p, bh2, predicting x0 (fm_solvers_unipc.py multistep_uni_c_bh_update): the sample at sigma_t
-    again, from the sample the last predictor started from, with the model's output at sigma_t,
-    model_t, added to its history (the predictor's own output is not read); p is that predictor's
-    order. Order 2 solves the official 2 x 2 system [[1, 1], [rk, 1]] rho = b in closed form."""
-    (sigma_s0, lambda_s0), m0 = state["points"][-1], state["outputs"][-1]
-    alpha_t = 1.0 - sigma_t
     h = lambda_t - lambda_s0
-    hh = -h
-    h_phi_1 = math.expm1(hh)  # also B(h) for bh2
-    x = (sigma_t / sigma_s0) * state["last_sample"] - (alpha_t * h_phi_1) * m0
-    scale = alpha_t * h_phi_1
-    if state["order"] == 1:
-        return x - (scale * 0.5) * (model_t - m0)
+    h_phi_1 = math.expm1(-h)  # also B(h) for bh2
+    scale = (1.0 - sigma_t) * h_phi_1  # alpha_t B(h)
+    out = (sigma_t / sigma_s0) * x - scale * m0
+    if order == 1:
+        return out if model_t is None else out - (scale * 0.5) * (model_t - m0)
     rk = (state["points"][-2][1] - lambda_s0) / h
-    b1 = (h_phi_1 / hh - 1) / h_phi_1
-    b2 = ((h_phi_1 / hh - 1) / hh - 0.5) * 2 / h_phi_1
+    d1 = (state["outputs"][-2] - m0) / rk
+    if model_t is None:
+        return out - (scale * 0.5) * d1
+    b1 = (h_phi_1 / -h - 1) / h_phi_1
+    b2 = ((h_phi_1 / -h - 1) / -h - 0.5) * 2 / h_phi_1
     rho_d1 = (b1 - b2) / (1 - rk)
-    rho_t = b1 - rho_d1
-    return x - (scale * rho_d1 / rk) * (state["outputs"][-2] - m0) - (scale * rho_t) * (model_t - m0)
+    return out - (scale * rho_d1) * d1 - (scale * (b1 - rho_d1)) * (model_t - m0)
 
 
 def _wan_unipc(model, x, sigmas, extra_args=None, callback=None, disable=None, state=None):
@@ -171,15 +158,15 @@ def _wan_unipc(model, x, sigmas, extra_args=None, callback=None, disable=None, s
         if callback is not None:
             callback({"x": x, "i": i, "sigma": sigmas[i], "sigma_hat": sigmas[i], "denoised": denoised})
         lambda_s = _flow_lambda(sigma)
-        if "last_sample" in state:
-            x = _unipc_correct(state, denoised, sigma, lambda_s)
+        if "last_sample" in state:  # UniC: the sample here again, from the last predictor's start
+            x = _unipc_update(state, state["last_sample"], sigma, lambda_s, state["order"], denoised)
         state["points"] = (state.get("points", []) + [(sigma, lambda_s)])[-2:]
         state["outputs"] = (state.get("outputs", []) + [denoised])[-2:]
         if sigma_next == 0:
             x = denoised
             continue
         state["last_sample"], state["order"] = x, len(state["outputs"])
-        x = _unipc_predict(state, x, sigma_next, state["order"])
+        x = _unipc_update(state, x, sigma_next, _flow_lambda(sigma_next), state["order"])
     return x
 
 

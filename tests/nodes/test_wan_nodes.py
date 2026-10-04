@@ -145,6 +145,25 @@ def test_the_samplers_hand_their_widgets_on(core):
     assert low["model"][1] == "low" and low["noise_seed"] == 9 and low["sigmas"].tolist() == [1.0, 0.5, 0.0]
 
 
+@pytest.mark.parametrize("run", [run_t2v, run_i2v])
+def test_the_samplers_take_solver_carry_from_the_pod_harness_only(core, run):
+    labels = []
+
+    def labelled(**kwargs):
+        labels.append(kwargs["sampler"].label)
+        return (kwargs["latent_image"], kwargs["latent_image"])
+
+    core.mappings["SamplerCustom"] = core.node("SamplerCustom", labelled)
+    run(sampler_name="wan_unipc", duration=1.0)
+    carried = list(labels)
+    labels.clear()
+    run(sampler_name="wan_unipc", duration=1.0, prompt_graph={"9": {"inputs": {"bcv_ab": {"solver_carry": False}}}},
+        unique_id="9")
+    assert [label for label in carried if label.endswith("low")] and not [label for label in carried if "restarted" in label]
+    assert [label.replace(" (solver restarted)", "") for label in labels] == carried
+    assert all(label.endswith("low (solver restarted)") for label in labels if " low" in label)
+
+
 REMOVED = {"BCVWanImageToVideo": "Wan Image To Video", "BCVWanSVIProConditioning": "Wan SVI Pro Conditioning",
            "BCVWanLongVideoSampler": "Wan Long Video Sampler", "BCVStandInApply": "Stand-In Apply"}
 

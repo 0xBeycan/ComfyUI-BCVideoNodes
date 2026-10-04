@@ -141,7 +141,7 @@ def test_the_models_get_the_switches_patches(stubs, model):
     assert all("sampler_cfg_function" not in call["model"].model_options for call in stubs.of("SamplerCustom"))
     before = len(stubs.of("ModelSamplingSD3"))
     s2v.generate("Test", model, low, 2, cond(), cond(), FrameVAE(), clip(av.av_plan(clock(), [5])), 5, 8.0, "euler", "simple", 4,
-                 1.0, 6.0, 100, "increment", framepack_rope="temporal", timestep_layout="core", bernini_guidance="v2v_apg",
+                 1.0, 6.0, -1.0, 100, "increment", framepack_rope="temporal", timestep_layout="core", bernini_guidance="v2v_apg",
                  apg_eta=0.25, apg_norm_threshold=10.0)
     for called in stubs.of("ModelSamplingSD3")[before:]:
         assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
@@ -252,7 +252,7 @@ def test_the_sampler_node_takes_the_pod_switches(stubs, model):
     """No widget for the experiments: the harness's bcv_ab reaches the audio mapping and the patches;
     the defaults are the official behaviour (exact mapping, the FramePack fix, per-token timesteps, v2v)."""
     assert s2v.AB_DEFAULTS == {"mapping": "exact", "framepack_rope": "official", "timestep_layout": "official",
-                               "bernini_guidance": "v2v", "apg_eta": 0.5, "apg_norm_threshold": 50.0}
+                               "bernini_guidance": "v2v", "apg_eta": 0.5, "apg_norm_threshold": 50.0, "solver_carry": True}
     node = nodes.BCVWanS2VLongVideoSampler()
     node.generate(prompt_graph=ab_prompt(mapping="compressed", framepack_rope="core", timestep_layout="core"), unique_id="9",
                   **node_args(model))
