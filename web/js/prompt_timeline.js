@@ -11,7 +11,8 @@ import { SpeechView, rgba } from "./speech_view.js";
 // `use_speech_length` the speech's length once a run has shown it. The last block absorbs T: it
 // is drawn up to T whatever its stored end (the node extends or cuts it there at run time), and a
 // block that starts at or past T is drawn dimmed and hatched: the node drops it. Nothing is
-// deleted when T shrinks, so a longer T brings it back.
+// deleted when T shrinks, so a longer T brings it back; an edit after T has grown past the last
+// block's stored end stores the end it is drawn with, T, so the ends stay increasing.
 //
 // The time scale is seconds; frames are the generated frames at the bcv_timeline payload's
 // frame_rate (the clock's audio_map_fps: generated frame n is shown at n / frame_rate s; FRAME_RATE
@@ -114,15 +115,20 @@ const RANGE = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*s?\s*[-–]\s*(\d+(?:\.\d*)?|\.\d+)\s
 
 // The blocks of text mode's lines, or {error}. A block lasts until the next line's start, the last
 // one until its own end; a first start after 0 gets an empty block before it; times within a
-// millisecond of the snap grid are put on it (the 3 decimals the text shows).
+// millisecond of the snap grid are put on it (the 3 decimals the text shows), and the lines are
+// checked on the times as put there (two near one grid time can land on it together).
 export function parseTimelineText(text, unit) {
+	const grid = (t) => {
+		const g = Math.round(t / unit) * unit;
+		return Math.abs(g - t) <= 1e-3 ? g : t;
+	};
 	const entries = [];
 	const lines = text.split("\n");
 	for (let n = 0; n < lines.length; n++) {
 		const m = RANGE.exec(lines[n]);
 		if (m) {
-			const [start, end] = [Number(m[1]), Number(m[2])];
-			if (!(end > start)) return { error: `line ${n + 1}: the end (${m[2]}) must come after the start (${m[1]})` };
+			const [start, end] = [grid(Number(m[1])), grid(Number(m[2]))];
+			if (!(end > start)) return { error: `line ${n + 1}: the end (${seconds(end)}) must come after the start (${seconds(start)})` };
 			entries.push({ start, end, text: m[3].replace(/\s+$/, ""), line: n + 1 });
 		} else if (lines[n].trim()) {
 			if (!entries.length) return { error: `line ${n + 1}: a block starts with its time range, e.g. "0-2.5: a man walks in"` };
@@ -132,15 +138,11 @@ export function parseTimelineText(text, unit) {
 	if (!entries.length) return { error: 'no block: write one "start-end: text" line per block' };
 	entries.sort((a, b) => a.start - b.start);
 	for (let i = 1; i < entries.length; i++) {
-		if (entries[i].start === entries[i - 1].start) return { error: `lines ${entries[i - 1].line} and ${entries[i].line} start at the same time` };
+		if (entries[i].start === entries[i - 1].start) return { error: `lines ${entries[i - 1].line} and ${entries[i].line} start at the same time (${seconds(entries[i].start)} s)` };
 	}
-	const grid = (t) => {
-		const g = Math.round(t / unit) * unit;
-		return Math.abs(g - t) <= 1e-3 ? g : t;
-	};
 	const blocks = [];
-	if (grid(entries[0].start) > 0) blocks.push({ end: grid(entries[0].start), text: "" });
-	entries.forEach((e, i) => blocks.push({ end: grid(i + 1 < entries.length ? entries[i + 1].start : e.end), text: e.text }));
+	if (entries[0].start > 0) blocks.push({ end: entries[0].start, text: "" });
+	entries.forEach((e, i) => blocks.push({ end: i + 1 < entries.length ? entries[i + 1].start : e.end, text: e.text }));
 	return { blocks };
 }
 
@@ -406,9 +408,13 @@ class TimelineEditor {
 		this.draw();
 	}
 
-	// The blocks as an editable copy: the default's one block made real.
+	// The blocks as an editable copy: the default's one block made real, and the last block's end the
+	// one it is drawn with when T has grown past it (spansOf): the edits work on the drawn spans, and
+	// a block before it moved past its stored end would leave the ends out of order.
 	editable() {
 		if (!this.blocks.length) this.blocks = [{ end: this.total(), text: "" }];
+		const last = this.blocks.length - 1;
+		this.blocks[last].end = Math.max(this.blocks[last].end, this.spans()[last].end);
 		return this.blocks;
 	}
 
