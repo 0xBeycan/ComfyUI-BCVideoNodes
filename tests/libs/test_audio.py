@@ -1,4 +1,4 @@
-"""libs/audio.py: the AUDIO check, the downmix, core's resampler cut to the exact length, the S2V
+"""libs/audio.py: the AUDIO check, its length in seconds, the downmix, core's resampler cut to the exact length, the S2V
 copy against what core's audio encoder does to its input, padding and cutting, silence. Synthetic
 tones only.
 """
@@ -23,6 +23,11 @@ def core_audio():
 
 
 # --- the check ----------------------------------------------------------------------------------------
+
+def test_audio_seconds_is_the_samples_over_the_rate():
+    assert av.audio_seconds(tone(0.5, 8000)) == 0.5
+    assert av.audio_seconds({"waveform": torch.zeros(1, 1, 144123), "sample_rate": 24000}) == 144123 / 24000 == 6.005125
+
 
 @pytest.mark.parametrize("audio", [
     None,

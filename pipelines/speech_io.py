@@ -14,7 +14,7 @@ import json
 import os
 
 from ..libs import log
-from ..libs.audio import check_clip
+from ..libs.audio import audio_seconds, check_clip
 from ..libs.av_timing import line_spans
 from ..libs.av_types import SpeechLine
 
@@ -40,9 +40,8 @@ def view_payload(speech, filename, subfolder, folder_type):
     `folder_type` folder ("temp", "output", "input"): the file the view plays, the speech's duration
     in seconds and rate, and its lines."""
     audio = speech["audio"]
-    rate = audio["sample_rate"]
     return {"audio": {"filename": filename, "subfolder": subfolder, "type": folder_type},
-            "duration": audio["waveform"].shape[-1] / rate, "sample_rate": rate, "lines": _lines(speech["lines"])}
+            "duration": audio_seconds(audio), "sample_rate": audio["sample_rate"], "lines": _lines(speech["lines"])}
 
 
 def write_speech(speech, path, metadata=None):

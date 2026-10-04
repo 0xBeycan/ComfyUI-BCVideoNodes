@@ -32,6 +32,7 @@ import math
 import os
 
 from ..libs import log
+from ..libs.audio import audio_seconds
 from ..libs.av_timing import frame_time
 from ..libs.server import prompt_server
 from ..models.common.core_nodes import call_node
@@ -111,8 +112,7 @@ def timeline_duration(duration, use_speech_length, speech):
     if speech is None:
         raise ValueError("use_speech_length is on and no speech is connected: connect the speech, or turn "
                          "use_speech_length off to use duration.")
-    audio = speech["audio"]
-    return audio["waveform"].shape[-1] / audio["sample_rate"]
+    return audio_seconds(speech["audio"])
 
 
 def text_tokens(tokenize, text):

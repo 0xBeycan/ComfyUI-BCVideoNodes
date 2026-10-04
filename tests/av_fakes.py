@@ -11,8 +11,8 @@ av = Names("av", {
            "frame_count", "latent_of_frame", "latent_frames", "known_rows", "s2v_chunk_frames", "av_plan",
            "bucket_source_index", "pose_slice", "interpolated_count", "resample_count", "resample_source",
            "svi_overlap", "resampled_length", "line_spans", "clip_duration", "ltx_padded_frames"),
-    **refs("libs.audio", "S2V_SAMPLE_RATE", "check_audio", "audio_dict", "mono", "resample", "s2v_copy",
-           "fit_length", "pad_to", "silence"),
+    **refs("libs.audio", "S2V_SAMPLE_RATE", "check_audio", "audio_seconds", "audio_dict", "mono", "resample",
+           "s2v_copy", "fit_length", "pad_to", "silence"),
     **refs("nodes.av", "BCVAVClock"),
     **refs("nodes.common", "VIDEO", "WAN", "WAN_AUDIO", "AUDIO", "WAN_STAND_IN"),
 })

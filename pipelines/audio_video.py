@@ -48,7 +48,7 @@ import math
 from dataclasses import dataclass
 
 from ..libs import log
-from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, fit_length, pad_to, resample, s2v_copy
+from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, audio_seconds, check_audio, fit_length, pad_to, resample, s2v_copy
 from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, pose_slice
 from ..libs.config_widgets import number, widget
 from ..libs.resize import BICUBIC, BILINEAR_AA, CORE_BILINEAR
@@ -120,7 +120,7 @@ def clip_speech(speech, duration=SPEECH_LENGTH):
     buckets past it are real silence, audio_buckets). Either is logged."""
     audio = speech["audio"]
     check_audio(audio, "the speech audio")
-    whole = audio["waveform"].shape[-1] / audio["sample_rate"]
+    whole = audio_seconds(audio)
     if duration == SPEECH_LENGTH:
         return audio, speech["lines"], whole
     if not duration > 0:
