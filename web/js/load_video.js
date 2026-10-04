@@ -174,26 +174,28 @@ class FrameSync {
 		else this.show();
 	}
 
-	// frame_count's callback. The count is set once typing is over: right away when no input has
-	// the focus (the canvas's prompt is closed by Enter), else when the focused input (the Vue
-	// renderer's text box) is left or Enter is pressed in it.
+	// frame_count's callback. The count is set once typing is over: when the focused input (the Vue
+	// renderer's text box, which calls back on every key) is left or Enter is pressed in it, or
+	// right away when no input has the focus or the focused one is gone right after the callback
+	// (the canvas's prompt, closed by the Enter that set the value). The listeners go on in the
+	// callback itself, so an Enter right after the last key finds them.
 	committed() {
-		setTimeout(() => guard(() => {
-			const el = document.activeElement;
-			const typing = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.isConnected;
-			if (!typing) return this.commit();
-			if (this.typing === el) return;
-			this.typing = el;
-			const done = (e) => {
-				if (e.type === "keydown" && e.key !== "Enter") return;
-				el.removeEventListener("focusout", done);
-				el.removeEventListener("keydown", done);
-				this.typing = null;
-				guard(() => this.commit());
-			};
-			el.addEventListener("focusout", done);
-			el.addEventListener("keydown", done);
-		}), 0);
+		const el = document.activeElement;
+		const typing = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.isConnected;
+		if (!typing) return this.commit();
+		if (this.typing === el) return;
+		this.typing = el;
+		const done = (e) => {
+			if (e?.type === "keydown" && e.key !== "Enter") return;
+			el.removeEventListener("focusout", done);
+			el.removeEventListener("keydown", done);
+			if (this.typing !== el) return; // already set
+			this.typing = null;
+			guard(() => this.commit());
+		};
+		el.addEventListener("focusout", done);
+		el.addEventListener("keydown", done);
+		setTimeout(() => guard(() => el.isConnected || done()), 0);
 	}
 
 	commit() {
@@ -223,7 +225,7 @@ class FrameSync {
 		seconds.options.min = countToSeconds(1, range);
 		seconds.options.max = countToSeconds(range.maximum, range);
 		seconds.value = countToSeconds(count === null ? range.maximum : Math.min(count, range.maximum), range);
-		this.node.setDirtyCanvas?.(true, false);
+		this.node.bcvPlayer?.redraw();
 	}
 
 	// The slider's callback: frame_count gets the nearest count for its duration, empty at the right
@@ -236,7 +238,7 @@ class FrameSync {
 		const count = secondsToCount(seconds.value, range);
 		frames.value = count === range.maximum ? "" : String(count);
 		seconds.value = countToSeconds(count, range);
-		this.node.setDirtyCanvas?.(true, false);
+		this.node.bcvPlayer?.redraw();
 	}
 }
 
