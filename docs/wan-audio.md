@@ -47,6 +47,8 @@ clip needs this conditioning.
   a second encode of the copy padded with real silence (zero samples) up to the plan's last
   bucket, placed after the speech's last feature: the official code and core fill buckets past
   the audio with zero vectors, which is the negative's audio, not silence (one extra encoder pass).
+  A copy shorter than wav2vec2's first frame (400 samples, 25 ms: a short line cut by
+  `audio_offset_frames`) has no feature inside it: every bucket comes from the padded encode.
 
 ## Wan S2V Model Loader
 

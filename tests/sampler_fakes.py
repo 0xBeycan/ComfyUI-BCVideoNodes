@@ -26,6 +26,7 @@ LATENT_DOWN = 8
 sampler = Names("sampler", {
     **refs("nodes.sampler", "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVSCAIL2LongVideoSampler",
            "_combo_default"),
+    **refs("nodes.common", "CHUNK_SEED", "DENOISE", "SIGMAS_OVERRIDE"),
     "_StepLogger": Ref("pipelines.sampling", "_StepLogger"),
     "SOLVERS": Ref("pipelines.sampling", "SOLVERS"),
     "_fix_replacement_mask": Ref("models.wan_animate.mask_repair", "fix_replacement_mask"),

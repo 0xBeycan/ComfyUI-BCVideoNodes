@@ -55,6 +55,7 @@ __init__.py          registration only: the 53 node classes, NODE_CLASS_MAPPINGS
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
 nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
+                     the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS),
                      _config, _ConfigNode, prompt_server), unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
                      drop_unwanted, drop_unlinked_heavy), sampler, pose (Pose Detection, Pose Config, the
@@ -153,7 +154,7 @@ models/              __init__ (imports the model packages in registration order)
                      pipeline imports it); cointeract/ (checkpoint: the variants' files, downloaded into
                      models/cointeract on first use, the official keys renamed to core's, the MoE's tensors;
                      patch: the LoRA through core's loader, the Human-Aware MoE per block), not registered:
-                     the CoInteract nodes and pipeline import it
+                     the CoInteract pipeline imports it
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking (and the Wan I2V sampler's
@@ -199,7 +200,7 @@ docs/                the user documentation, one page per category, linked from 
   `models/__init__.py` imports the model packages: that is the registration list.
 - The layers above `models/`, and `scripts/`, may import a model package directly: the SAM 3.1
   Multiplex pipeline imports `models/sam3_1_multiplex/` (SAM is not registered), the S2V nodes and
-  pipelines import `models/wan_s2v/` (not registered either), the CoInteract nodes and pipeline
+  pipelines import `models/wan_s2v/` (not registered either), the CoInteract pipeline
   `models/cointeract/`, and
   `scripts/convert_models.py` imports the ViTPose decoder. No pipeline imports an
   animate adapter package but the SCAIL-2 guard (`pipelines/guard/scail2.py`), which reads the

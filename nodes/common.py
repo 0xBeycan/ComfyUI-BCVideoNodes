@@ -1,5 +1,5 @@
-"""What the nodes share: their categories, the config built from a node's widget values, the config
-node base, and ComfyUI's server.
+"""What the nodes share: their categories, the widget specs the samplers share, the config built from
+a node's widget values, the config node base, and ComfyUI's server.
 
 The preprocess nodes (pose, SAM 3.1 mask, face crop, guards) each call one function of
 pipelines/ (the pose node also models/common/loader), imported inside the method on first use;
@@ -17,6 +17,14 @@ WAN = "BCVideoNodes/Wan"
 WAN_AUDIO = "BCVideoNodes/Wan/Audio"
 AUDIO = "BCVideoNodes/Audio"
 WAN_STAND_IN = "BCVideoNodes/Wan/Stand-In"
+
+# the sampler widgets the long-video samplers share, one spec each: the same name, meaning, default and tooltip
+# on every sampler that has them (the Wan Animate and SCAIL-2 samplers, nodes/sampler.py, and the AV samplers)
+CHUNK_SEED = ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True, "tooltip": "Noise seed of the first chunk; seed_mode says which seed each later chunk uses."})
+DENOISE = ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."})
+# sigmas_override on a sampler of one model, and on one of two (two experts, or a model and model_low)
+SIGMAS_OVERRIDE = ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the model."})
+SIGMAS_OVERRIDE_MODELS = ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the models."})
 
 
 def prompt_server():

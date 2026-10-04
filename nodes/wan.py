@@ -6,7 +6,7 @@ clip; pipelines/wan_chunk_loop.py). The conditioning is built inside, pipelines/
 from ..libs.av_types import CLOCK_TYPE, STAND_IN_TYPE
 from ..libs.chunking import FULL, LAST_CHUNK
 from .ab import ab_switches
-from .common import WAN
+from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, WAN
 from .unused_outputs import LINK_INPUTS, heavy_wanted, wants, drop_unwanted
 
 MAX_RESOLUTION = 16384  # core nodes.MAX_RESOLUTION
@@ -41,14 +41,11 @@ def _sampling_inputs():
         "sampler_name": (samplers, {"default": "euler", "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus the official Wan solvers, which keep their state across the expert split (one solver run, as official Wan steps one scheduler through both experts; ComfyUI's samplers start again at the split). wan_unipc: Wan's FlowUniPC (UniPC order 2, bh2, in the flow half-log-SNR), the official full-step solver, with scheduler wan_flow. wan_dpmpp: the DPM-Solver++ 2M of the official Wan pipelines (Wan's FlowDPMSolverMultistepScheduler: core's dpmpp_2m_sde at eta 0, midpoint)."}),
         "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_flow: the official Wan schedule (steps evenly spaced from 0.999 to 0, shifted, then 0; simple starts at 1), and wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. Ignored when sigmas_override is connected."}),
         "steps": ("INT", {"default": 4, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with. Ignored when sigmas_override is connected."}),
-        "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
+        "denoise": DENOISE,
         "split_step": ("INT", {"default": -1, "min": -1, "max": 10000, "tooltip": "The step the low-noise expert takes over at: the high expert samples steps 0 to split_step - 1 with the noise added, the low expert the rest on its leftover noise (a pair of core KSamplerAdvanced). -1: the model's official boundary on the schedule sampled (sigmas_override included), logged: the high expert while the timestep is at or above 875 (T2V A14B and Stand-In; SVI 2.0 Pro) or 900 (I2V A14B, conditioning standard); 2 at the 4-step preset. 0: the low expert alone; steps or more: the high expert alone."}),
         "cfg": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale of the high expert (of both with cfg_low -1). At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost."}),
         "cfg_low": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "The low-noise expert's guidance scale. -1: the same as cfg. The official full-step values: T2V A14B cfg 4.0, cfg_low 3.0; I2V A14B 3.5 for both; lightx2v 1 for both."}),
     }
-
-
-SIGMAS_OVERRIDE = ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the models."})
 
 
 class BCVWanT2VSampler:
@@ -63,7 +60,7 @@ class BCVWanT2VSampler:
             },
             "optional": {
                 "stand_in": (STAND_IN_TYPE, {"tooltip": "Stand-In Preprocess's output: connected, both experts run Stand-In with its reference face and strength (the official HIGH weights on high_model, LOW on low_model, downloaded into models/stand_in on first use), so the clip keeps that person's identity; not connected, plain T2V. Stand-In has T2V weights only. Its official Wan 2.2 run: the base T2V experts without a distill LoRA, euler, simple, shift 5, 20 steps, split_step 9, cfg 5, 832x480, 81 frames; the lightx2v 4-step defaults with Stand-In are untested by its authors."}),
-                "sigmas_override": SIGMAS_OVERRIDE,
+                "sigmas_override": SIGMAS_OVERRIDE_MODELS,
             },
             "hidden": dict(LINK_INPUTS),
         }
@@ -108,7 +105,7 @@ class BCVWanI2VLongVideoSampler:
                 "motion_latents": ("INT", {"default": 1, "min": 1, "max": 64, "tooltip": "svi_pro: latents of the previous chunk carried into the next, after the anchor latent (the official SVI 2.0 Pro run uses 1). Not used by standard."}),
                 "continue_motion_max_frames": ("INT", {"default": 1, "min": 1, "max": MAX_RESOLUTION, "step": 4, "tooltip": "standard: frames of the previous chunk that seed the next one and are trimmed back off: the overlap between chunks. 1 is the official Wan I2V conditioning (one known frame); more gives smoother seams but stiffer motion. Snapped down to the 4k+1 grid; must be smaller than frames_per_chunk. Not used by svi_pro."}),
                 **_sampling_inputs(),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True, "tooltip": "Noise seed of the first chunk; seed_mode says which seed each later chunk uses."}),
+                "seed": CHUNK_SEED,
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official SVI run seeds every clip differently). fixed: every chunk uses seed."}),
                 "last_chunk": (list(LAST_CHUNK), {"default": FULL, "tooltip": "How long the last chunk runs. full: the full frames_per_chunk, as every official SVI and Wan I2V clip (81 frames). fit: it shrinks to the frames still needed (snapped up to 4k+1). min29: like fit, but never fewer than 29 frames (capped at frames_per_chunk), as the official Wan-Animate-2 pads its last clip. Either way the output is exactly the duration's frames; the extra frames are cut. Not used with end_image: the last chunk then runs frames_per_chunk and ends on the end image."}),
             },
@@ -116,7 +113,7 @@ class BCVWanI2VLongVideoSampler:
                 "start_image": ("IMAGE", {"tooltip": "The video's first frame (the image's first frame); svi_pro: also the anchor of every chunk, encoded alone. Connect this or continue_from."}),
                 "continue_from": ("LATENT", {"tooltip": "A clip's latent to continue (the Wan T2V Sampler's or this node's latent output). The output is the whole video, the clip followed by the new frames, so it can be continued again. svi_pro: its frame 0, decoded alone and encoded again, is the anchor (as the official run encodes an image) and its last motion_latents latents the first new chunk's motion; standard: its last continue_motion_max_frames frames (decoded) start the first new chunk. Connect this or start_image; width and height must be the clip's."}),
                 "end_image": ("IMAGE", {"tooltip": "The video ends on this frame (the image's first frame), in both conditionings: the last chunk runs frames_per_chunk and ends on it (the chunk before it is cut back to its seed), the end frame known on its own mask rows as core's WanFirstLastFrameToVideo has it; last_chunk is not used. svi_pro: the end latent is encoded in sequence after the anchor, and the SVI LoRAs were not trained on an end frame (the landing may be loose)."}),
-                "sigmas_override": SIGMAS_OVERRIDE,
+                "sigmas_override": SIGMAS_OVERRIDE_MODELS,
                 "color_anchor_strength": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "0 = off. Above 0, every chunk after the first gets one colour transform (per-channel Lab mean and std), so the colours stay anchored to the first chunk; the value blends it in (1 = the full transform). The chunk that ends on end_image is left as it is, so the video ends on the end image. standard: the transform maps the chunk's regenerated overlap frames onto the frames it was seeded with, applied to the whole chunk before it is trimmed and carried. svi_pro: it moves every later chunk's frames toward the first chunk's (or the continued clip's) after the decode; for MKL or another reference, use Segment Color Match on the output."}),
             },
             "hidden": dict(LINK_INPUTS),

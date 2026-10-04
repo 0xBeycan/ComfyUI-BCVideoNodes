@@ -2,7 +2,8 @@
 whole plan picked by core's get_audio_embed_bucket_fps at the clock's rate (15 fps: feature 2i,
 16 fps: core's rounding) and equal to core's wan_sound_to_video at its own 16 fps; the S2V input
 copy's offset and compression; the speech encoded as it is, the features past it from a second
-encode padded with silence up to the plan's last bucket (one padded encode: the pod's experiment); a
+encode padded with silence up to the plan's last bucket (one padded encode: the pod's experiment, and a
+copy shorter than wav2vec2's 400-sample first frame); a
 chunk's audio window at its place under the official audio history (3 buckets before 4 x its first
 latent: every latent still ends at 4g, the seam latent reads 4S-3..4S, no bucket unread; core's
 windows at 4S without it), its motion and pose slice, a pose past its end black (held: the pod's
@@ -115,6 +116,39 @@ def test_the_features_inside_the_speech_come_from_the_unpadded_encode(nodes_wan,
         assert len(lengths) == 2 and lengths[0] == 16000 and lengths[1] > 16000  # exactly two encodes
         assert av.bucket_source_index(14, 15) == 28 < 29 <= av.bucket_source_index(15, 15)
         assert came_from(16000) == [True] * 15 + [False] * 45 and came_from(lengths[1]) == [False] * 15 + [True] * 45
+
+
+def test_wav2vec2_s_first_frame_is_400_samples(nodes_wan):
+    """Core's wav2vec2 feature encoder (its conv stack, no padding) makes its first frame of 400 samples
+    and refuses fewer, as the TimeEncoder stand-in does."""
+    from comfy.audio_encoders.wav2vec2 import ConvFeatureEncoder
+
+    from s2v_fakes import wav2vec_frames
+
+    conv = ConvFeatureEncoder(4, operations=torch.nn)
+    assert s2v.WAV2VEC_FRAME_SAMPLES == 400
+    assert conv(torch.zeros(1, 400)).shape == (1, 1, 4) and wav2vec_frames(400) == 1
+    with pytest.raises(RuntimeError, match="Kernel size can't be greater than actual input size"):
+        conv(torch.zeros(1, 399))
+    with pytest.raises(RuntimeError, match="Kernel size can't be greater than actual input size"):
+        TimeEncoder().encode_audio(torch.zeros(1, 1, 399), 16000)
+
+
+@pytest.mark.parametrize("seconds, offset, left", [(1.0, 15, 0), (0.22, 3, 320), (0.02, 0, 320)])
+def test_a_copy_shorter_than_one_wav2vec2_frame_takes_every_bucket_from_the_padded_encode(nodes_wan, seconds, offset,
+                                                                                           left):
+    """A speech the offset cuts below wav2vec2's first frame (1 s at offset 15 on a 15 fps map: nothing left;
+    0.22 s at offset 3: 320 samples) or a clip that short (20 ms) has no feature inside the speech: every
+    bucket comes from one encode of the copy padded with silence, which core's encoder takes."""
+    encoder = TimeEncoder(length_tag=True)
+    audio = speech(seconds)
+    copy, _ = s2v.s2v_input(audio, clock(), s2v.EXACT, offset)
+    assert copy["waveform"].shape[-1] == left
+    embed = s2v.audio_buckets(encoder, audio, clock(), s2v.EXACT, offset, 17)
+    assert embed.shape == (1, 2, 3, 17)
+    assert len(encoder.waveforms) == 1 and encoder.waveforms[0].shape[-1] >= s2v.WAV2VEC_FRAME_SAMPLES
+    assert torch.equal(encoder.waveforms[0][..., :left], copy["waveform"]) and not encoder.waveforms[0][..., left:].any()
+    assert embed[0, 0, 0].round().long().tolist() == [2 * i for i in range(17)]
 
 
 def test_the_offset_shifts_the_s2v_copy_only():

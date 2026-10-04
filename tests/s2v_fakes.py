@@ -15,14 +15,14 @@ s2v = Names("s2v", {
     **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "S2V_MODULE", "MODULE_FOLDER", "WEIGHT_DTYPES",
            "weight_dtype_options", "s2v_module_path", "unet_prefix", "attach_module", "load_s2v_model"),
     **refs("models.wan_s2v.patches", "GATE", "WRAPPER_KEY", "INJECTOR_FORWARD", "FRAMEPACK_FORWARD", "CONTEXT_FORWARD",
-           "HEAD_FORWARD", "IMAGE_TO_VIDEO", "OFFICIAL", "TEMPORAL", "CORE", "FRAMEPACK_ROPES", "TIMESTEP_LAYOUTS",
+           "HEAD_FORWARD", "IMAGE_TO_VIDEO", "OFFICIAL", "TEMPORAL", "CORE",
            "token_gate", "is_patched", "s2v_patched", "_gated_injector", "_framepack_forward", "_framepack_temporal_forward",
            "_context_forward_orig", "_core_layout_forward_orig", "_context_head", "_call", "AUDIO_ENCODER_FORWARD",
            "MOTION_FRAMES", "MOTION_LATENTS", "_prefixed_audio_encoder"),
     **refs("models.wan_s2v.in_context", "MAX_TRAINED_SOURCE_ID", "timestep_entries", "still_tokens", "core_misplaces",
            "ContextTokens"),
     **refs("models.wan_s2v.guidance", "V2V", "V2V_APG", "GUIDANCES", "APG_ETA", "APG_NORM_THRESHOLD", "apg", "guided"),
-    **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "MOTION_GREY", "AUDIO_PREFIX_SHIFT",
+    **refs("pipelines.audio_video", "EXACT", "COMPRESSED", "MAPPINGS", "WAV2VEC_RATE", "WAV2VEC_FRAME_SAMPLES", "MOTION_GREY", "AUDIO_PREFIX_SHIFT",
            "START_FROM_REF_FRAMES", "BLACK", "POSE_TAILS", "S2VConditioningConfig", "map_fps", "s2v_input", "audio_buckets",
            "token_grid", "_per_latent", "speaker_weights", "speaker_gate", "motion_frames", "decode_chunk",
            "checked_pose_tail", "pose_window", "prepare", "with_model_cond", "CONTEXT_LATENTS", "BERNINI_VIDEOS",
@@ -114,6 +114,8 @@ class TimeEncoder:
         assert sample_rate == 16000
         self.waveforms.append(waveform)
         frames = wav2vec_frames(waveform.shape[-1])
+        if frames < 1:  # core's conv stack refuses an input shorter than its first frame
+            raise RuntimeError("Kernel size can't be greater than actual input size")
         grid = int(frames / 50.0 * self.feature_rate)
         ramp = torch.arange(frames, dtype=torch.float64) * (grid - 1) / (frames - 1)
         if self.length_tag:

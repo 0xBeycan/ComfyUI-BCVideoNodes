@@ -22,10 +22,10 @@ module level."""
 import re
 
 PREFIX = "diffusion_model."
-# the checkpoint variants, each its source Hugging Face repository and file
-STANDARD = ("georgexin/cointeract", "checkpoint.safetensors")
-POSE = ("georgexin/cointeract", "checkpoint_pose.safetensors")
-VARIANTS = {"standard": STANDARD, "pose": POSE}
+# the checkpoint variants (the pose one for a clip with a pose video), each its source Hugging Face repository and file
+STANDARD, POSE = "standard", "pose"
+VARIANTS = {STANDARD: ("georgexin/cointeract", "checkpoint.safetensors"),
+            POSE: ("georgexin/cointeract", "checkpoint_pose.safetensors")}
 # the model folder they are downloaded into: models/cointeract
 FOLDER = "cointeract"
 # the LoRA targets: block attention, the FFN under the official MoE wrapper's name, the audio injectors

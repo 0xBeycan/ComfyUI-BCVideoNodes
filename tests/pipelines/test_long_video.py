@@ -38,10 +38,12 @@ def test_sampler_uses_shift_patched_model(node_module, node):
     assert Calls.sampler[0]["model"].shift == 8.0
 
 
+@pytest.mark.parametrize("scheduler", ["simple", "wan_beta"])
 @pytest.mark.parametrize("node", [ANIMATE1, ANIMATE2])
-def test_empty_schedule_is_an_error(node_module, node):
-    with pytest.raises(ValueError):
-        run(node_module, pose_frames=81, node=node, denoise=0.0)
+def test_empty_schedule_is_an_error(node_module, node, scheduler):
+    # denoise 0: core's BasicScheduler and wan_beta both give no sigmas
+    with pytest.raises(ValueError, match="The sigma schedule is empty"):
+        run(node_module, pose_frames=81, node=node, denoise=0.0, scheduler=scheduler)
 
 
 @pytest.mark.parametrize("node", [ANIMATE1, ANIMATE2])

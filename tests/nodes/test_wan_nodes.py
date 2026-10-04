@@ -1,5 +1,5 @@
 """The Wan video path's nodes (nodes/wan.py, nodes/interpolation.py, nodes/color.py): the two Wan
-samplers' surfaces, their widgets reach the pipelines, their default preset is lightx2v's 4-step
+samplers' surfaces, the AV samplers' shared widgets one spec each, their widgets reach the pipelines, their default preset is lightx2v's 4-step
 schedule on core's own ModelSamplingSD3 and BasicScheduler, their images are kept only when linked,
 the nodes they replace are gone, and Segment Color Match takes its segments from an AV plan or fixed
 lengths."""
@@ -179,6 +179,27 @@ def test_the_samplers_take_solver_carry_from_the_pod_harness_only(core, run):
     assert [label for label in carried if label.endswith("low")] and not [label for label in carried if "restarted" in label]
     assert [label.replace(" (solver restarted)", "") for label in labels] == carried
     assert all(label.endswith("low (solver restarted)") for label in labels if " low" in label)
+
+
+def test_the_av_samplers_share_one_spec_per_shared_widget(core):
+    """A widget the samplers share is one spec, the same object on each (the same name, meaning, default and
+    tooltip): seed (of the first chunk), denoise, sigmas_override (one model, or two), and the S2V samplers' size."""
+    from names import nodes
+
+    s2v = {"width": wan.S2V_WIDTH, "height": wan.S2V_HEIGHT}
+    shared = {
+        wan.BCVWanT2VSampler: {"denoise": wan.DENOISE, "sigmas_override": wan.SIGMAS_OVERRIDE_MODELS},
+        wan.BCVWanI2VLongVideoSampler: {"seed": wan.CHUNK_SEED, "denoise": wan.DENOISE,
+                                        "sigmas_override": wan.SIGMAS_OVERRIDE_MODELS},
+        nodes.BCVWanS2VLongVideoSampler: {"seed": wan.CHUNK_SEED, "denoise": wan.DENOISE,
+                                          "sigmas_override": wan.SIGMAS_OVERRIDE_MODELS, **s2v},
+        nodes.BCVCoInteractLongVideoSampler: {"seed": wan.CHUNK_SEED, "denoise": wan.DENOISE,
+                                              "sigmas_override": wan.SIGMAS_OVERRIDE, **s2v},
+    }
+    for cls, widgets in shared.items():
+        spec = cls.INPUT_TYPES()
+        inputs = {**spec["required"], **spec["optional"]}
+        assert {name: inputs[name] is widget for name, widget in widgets.items()} == dict.fromkeys(widgets, True), cls
 
 
 REMOVED = {"BCVWanImageToVideo": "Wan Image To Video", "BCVWanSVIProConditioning": "Wan SVI Pro Conditioning",

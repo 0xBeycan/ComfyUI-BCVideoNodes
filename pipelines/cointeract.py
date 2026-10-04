@@ -61,7 +61,7 @@ from ..libs.chunking import FULL
 from ..libs.config_widgets import number
 from ..libs.resize import CORE_BILINEAR, LANCZOS, PAD, PIL_BICUBIC, STRETCH, fit
 from ..libs.video import requantized
-from ..models.cointeract.checkpoint import checkpoint_path, load
+from ..models.cointeract.checkpoint import POSE, STANDARD, checkpoint_path, load
 from ..models.cointeract.patch import ROUTING_SIGMA, check_model, cointeract_patched
 from ..models.common.core_nodes import call_node
 from ..models.wan_s2v.patches import OFFICIAL, s2v_patched
@@ -74,8 +74,6 @@ TRAINED_FPS = 25
 FEATURE_RATE = 25
 # the official product image: scaled to fit / 1.25 (batch_infer.py resize_and_pad)
 PRODUCT_SCALE = 1 / 1.25
-# the checkpoint variants (models/cointeract/checkpoint.VARIANTS): a connected pose video picks the pose one
-STANDARD, POSE = "standard", "pose"
 CHUNK = "chunk"
 # the buckets from one chunk's audio window to the next: the window's own 4L + 1, the official
 # batching (official), or the video's 4L (chunk, a pod harness arm)
@@ -96,7 +94,7 @@ class CoInteractConfig:
     routing_sigma: float = number(ROUTING_SIGMA, 0.0, 1.0, 0.001, "The hand and face experts run while sigma is below this (the official 0.9: the model's timestep under 900; at shift 7, 40 steps, from step 18 on). 0: never, and the MoE is not loaded (the LoRA alone).")
     product_scale: float = number(PRODUCT_SCALE, 0.01, 1.0, 0.001, "The product's size, as a fraction of the size that fits width x height (the official 1 / 1.25 = 0.8): resized with its aspect (lanczos when it shrinks, bilinear when it grows), centred on black.")
     chunk_latents: int = number(20, 1, 21, 1, "Target latents per chunk: 4 x this frames (20: the official 80 frames, 3.2 s at 25 fps). Each chunk's audio window is 4 x this + 1 buckets, the windows back to back as the official code batches them (so the audio runs a frame further ahead of the video every chunk). Above 21 core moves the reference's RoPE position off CoInteract's 30 / 31.")
-    audio_offset_frames: int = number(0, -32, 32, 1, "Frame d is driven by the audio of frame d + this, at 25 fps. 0 (default): the official pairing (the official audio history ends latent i at bucket 4i + 3, and the chunk decoded behind the person latent shows frames 4i..4i+3). Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio.")
+    audio_offset_frames: int = number(0, -32, 32, 1, "In chunk 0, frame d is driven by the audio of frame d + this, at 25 fps; with the official back-to-back audio windows (chunk_latents) chunk r reads r frames further ahead. 0 (default): the official pairing (the official audio history ends latent i at bucket 4i + 3, and the chunk decoded behind the person latent shows frames 4i..4i+3). Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio.")
 
 
 # --- the images --------------------------------------------------------------------------------------

@@ -66,6 +66,9 @@ MAPPINGS = (EXACT, COMPRESSED)
 # wav2vec2's frame rate (20 ms frames), the rate core interpolates from to FEATURE_RATE
 # (comfy_extras/nodes_wan.py:896 linear_interpolation(feat, input_fps=50, ...))
 WAV2VEC_RATE = 50
+# the samples of wav2vec2's first frame at 16 kHz (25 ms: its feature encoder's kernels 10/5, 3/2 x 4, 2/2 x 2,
+# comfy/audio_encoders/wav2vec2.py ConvFeatureEncoder): a shorter input gives no frame, and core's conv refuses it
+WAV2VEC_FRAME_SAMPLES = 400
 # the motion buffer a clip starts from: MOTION_FRAMES (models/wan_s2v/patches.py) grey frames (the official
 # zeros in [-1, 1], speech2video.py:479-482; core's 0.5, comfy_extras/nodes_wan.py:931)
 MOTION_GREY = 0.5
@@ -168,8 +171,10 @@ def audio_buckets(audio_encoder, audio, clock, mapping, offset_frames, buckets, 
     audio_encoder.py, CoInteract wav2vec.py; core normalises over the whole input and its attention
     sees all of it); the features after the speech's last one from a second encode of the input
     padded with silence up to the features the last bucket reads (and one more), so every bucket of
-    the plan is real audio. `padded_encode` (the pod's experiment): the padded input alone, encoded
-    once. Kept on the intermediate device: a chunk's window goes to the model when it samples."""
+    the plan is real audio. A copy shorter than wav2vec2's first frame (WAV2VEC_FRAME_SAMPLES) has no
+    feature inside it, so every bucket comes from the padded encode; so it does with `padded_encode`
+    (the pod's experiment): the padded input alone, encoded once. Kept on the intermediate device: a
+    chunk's window goes to the model when it samples."""
     import comfy.model_management
     import torch
     from comfy_extras.nodes_wan import get_audio_embed_bucket_fps, linear_interpolation
@@ -181,10 +186,10 @@ def audio_buckets(audio_encoder, audio, clock, mapping, offset_frames, buckets, 
 
     copy, fps = s2v_input(audio, clock, mapping, offset_frames)
     # the features the last bucket reads, and one more (core rounds the bucket times in floats);
-    # two features' worth of samples more cover wav2vec2's 400-sample first frame
+    # two features' worth of samples more cover wav2vec2's first frame (WAV2VEC_FRAME_SAMPLES)
     features = bucket_source_index(buckets - 1, fps, feature_rate) + 2
     padded = pad_to(copy, math.ceil((features + 2) / feature_rate * S2V_SAMPLE_RATE))
-    if padded_encode:
+    if padded_encode or copy["waveform"].shape[-1] < WAV2VEC_FRAME_SAMPLES:
         feat = encode(padded)
     else:
         feat = encode(copy)

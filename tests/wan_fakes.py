@@ -14,7 +14,7 @@ from names import Names, Ref, Seam, refs
 wan = Names("wan", {
     **refs("pipelines.sampling", "sampling_stack", "sample_experts", "chunk_seed", "_StepLogger", "expert_split",
            "sampler_choices", "SOLVERS", "AB_DEFAULTS", "_wan_dpmpp", "_wan_unipc"),
-    **refs("libs.sigmas", "wan_flow_sigmas", "boundary_split", "WAN_UNIPC", "WAN_DPMPP", "WAN_FLOW", "T2V_BOUNDARY",
+    **refs("libs.sigmas", "wan_flow_sigmas", "wan_beta_sigmas", "boundary_split", "WAN_UNIPC", "WAN_DPMPP", "WAN_FLOW", "T2V_BOUNDARY",
            "I2V_BOUNDARY", "SVI_PRO_BOUNDARY"),
     **refs("pipelines.wan_conditioning", "image_to_video", "svi_pro", "concat_mask", "end_latent", "_fitted"),
     **refs("pipelines.wan_chunk_loop", "generate", "experts", "decoded", "SVI_PRO", "STANDARD", "CONDITIONINGS",
@@ -36,7 +36,8 @@ wan = Names("wan", {
     **refs("", "NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"),
     **refs("nodes.interpolation", "BCVFrameInterpolate", "BCVFrameResample"),
     **refs("nodes.color", "BCVSegmentColorMatch", "plan_segments"),
-    **refs("nodes.common", "WAN", "VIDEO"),
+    **refs("nodes.common", "WAN", "VIDEO", "CHUNK_SEED", "DENOISE", "SIGMAS_OVERRIDE", "SIGMAS_OVERRIDE_MODELS"),
+    **refs("nodes.wan_audio", "S2V_WIDTH", "S2V_HEIGHT"),
     **refs("nodes.unused_outputs", "STAMP"),
     **refs("models.common.core_nodes", "call_node"),
 })
