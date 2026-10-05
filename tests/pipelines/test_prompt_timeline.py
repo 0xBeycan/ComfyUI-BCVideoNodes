@@ -3,7 +3,9 @@ duration, the duration from the speech, the one encode of the global prompt and 
 each block's token span in it, the note on every entry of the positive and its round trip to a sampler;
 on the samplers' side the seconds -> generated frames -> nearest latent boundary mapping on both latent
 grids, the chunk's segments shifted to its first latent, the models patched and the seams sent only
-under a note; and the token count off a text encoder file's own tokenizer. Expected values written out
+under a note; the keyframes: their times read off the widget, snapped to 4 generated frames, sorted, each
+image's first frame, the errors (a connected one not placed, frame 0, two on a frame, past the end) and
+their thumbnails; and the token count off a text encoder file's own tokenizer. Expected values written out
 by hand; the sentencepiece model is a tiny one trained here."""
 import logging
 
@@ -14,6 +16,73 @@ torch = pytest.importorskip("torch")
 from timeline_fakes import (FakeClip, encode, note, positive_with, server, speech, text_encoder_file, timeline,  # noqa: E402,F401
                             widget)
 from wan_fakes import core  # noqa: E402,F401
+
+
+# --- the keyframes ---------------------------------------------------------------------------------------
+
+def image(value, height=4, width=6, frames=1):
+    return torch.full((frames, height, width, 3), float(value))
+
+
+def test_the_widget_s_keyframe_times():
+    assert timeline.parse_keyframes(widget((2.0, "a"), keyframes={"keyframe_2": 1.0, "keyframe_1": 3.25})) == {
+        "keyframe_2": 1.0, "keyframe_1": 3.25}
+    assert timeline.parse_keyframes(widget((2.0, "a"))) == timeline.parse_keyframes("") == timeline.parse_keyframes("{x") == {}
+    with pytest.raises(ValueError, match=r"keyframe entry 1 is \{'input': 'keyframe_1'\}"):
+        timeline.parse_keyframes('{"keyframes": [{"input": "keyframe_1"}]}')
+    with pytest.raises(ValueError, match="keyframe_1 is placed twice"):
+        timeline.parse_keyframes('{"keyframes": [{"input": "keyframe_1", "time": 1}, {"input": "keyframe_1", "time": 2}]}')
+
+
+def test_the_keyframes_snap_to_4_frames_and_sort_by_frame(caplog):
+    """15 fps (16 -> x2 -> 30), a 4 s timeline: 61 frames, its end frame 60. keyframe_1 at 3.2 s is frame 48 as it
+    is; keyframe_2 at 1.0 s (15 frames) snaps to 16 (logged); keyframe_3 on the end (60); a time for an unconnected
+    socket is ignored (logged)."""
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    clock = timeline.make_clock(16.0, 2, 30.0)
+    images = {"keyframe_1": image(0.1, frames=3), "keyframe_2": image(0.2), "keyframe_3": image(0.3)}
+    value, sockets = timeline.keyframes(images, {"keyframe_1": 3.2, "keyframe_2": 1.0, "keyframe_3": 4.0, "keyframe_9": 2.0},
+                                        clock, 4.0)
+    assert value["fps"] == 15.0 and [frame for frame, _ in value["keys"]] == [16, 48, 60]
+    assert sockets == ["keyframe_2", "keyframe_1", "keyframe_3"]
+    assert [key[1].shape[0] for key in value["keys"]] == [1, 1, 1] and torch.equal(value["keys"][1][1], images["keyframe_1"][:1])
+    assert "keyframe_2 at 1 s is snapped to frame 16" in caplog.text and "keyframe_1 at 3.2 s is snapped" not in caplog.text
+    assert "keyframe_9 is placed at 2 s but nothing is connected to it: ignored" in caplog.text
+    assert timeline.keyframes({}, {}, clock, 4.0) == ({"fps": 15.0, "keys": []}, [])
+
+
+@pytest.mark.parametrize("times, message", [
+    ({}, "keyframe_1 is connected but not on the timeline: place keyframe_1 on the timeline"),
+    ({"keyframe_1": 0.1}, "keyframe_1: a keyframe at 0 s is the start image: connect it to the sampler's start_image / ref_image"),
+    ({"keyframe_1": 4.2}, r"keyframe_1 at 4.2 s \(frame 64\) is past the timeline's end \(frame 60, 4 s\)"),
+])
+def test_a_keyframe_off_the_timeline_is_refused(times, message):
+    with pytest.raises(ValueError, match=message):
+        timeline.keyframes({"keyframe_1": image(0.1)}, times, timeline.make_clock(16.0, 2, 30.0), 4.0)
+
+
+def test_two_keyframes_on_one_frame_are_refused():
+    # 1.0 s and 1.05 s: 15 and 15.75 frames, both snapped to 16
+    with pytest.raises(ValueError, match=r"keyframe_1 and keyframe_2 are both on frame 16"):
+        timeline.keyframes({"keyframe_1": image(0.1), "keyframe_2": image(0.2)}, {"keyframe_1": 1.0, "keyframe_2": 1.05},
+                           timeline.make_clock(16.0, 2, 30.0), 4.0)
+
+
+def test_the_keyframes_thumbnails(tmp_path, monkeypatch):
+    """Each key's image as a PNG in the temp folder, at most THUMBNAIL_EDGE on its long edge (200 x 100 -> 128 x 64),
+    with its socket, frame and time."""
+    import folder_paths
+    from PIL import Image
+
+    monkeypatch.setattr(folder_paths, "temp_directory", str(tmp_path))
+    value = {"fps": 15.0, "keys": [(16, image(0.5, height=200, width=100)), (48, image(1.0, height=10, width=20))]}
+    payload = timeline.keyframe_thumbnails(value, ["keyframe_2", "keyframe_1"], "bcv.test")
+    assert [(entry["input"], entry["frame"], entry["subfolder"], entry["type"]) for entry in payload] == [
+        ("keyframe_2", 16, "", "temp"), ("keyframe_1", 48, "", "temp")]
+    assert payload[0]["time"] == pytest.approx(16 / 15) and payload[0]["filename"].startswith("bcv.test.")
+    first, second = (Image.open(tmp_path / entry["filename"]) for entry in payload)
+    assert first.size == (64, timeline.THUMBNAIL_EDGE) == (64, 128) and second.size == (20, 10)
+    assert first.getpixel((10, 10)) == (128, 128, 128) and second.getpixel((0, 0)) == (255, 255, 255)
 
 
 # --- the blocks ------------------------------------------------------------------------------------------

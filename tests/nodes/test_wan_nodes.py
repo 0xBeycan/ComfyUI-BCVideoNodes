@@ -54,7 +54,9 @@ def test_the_samplers_surfaces():
     t2v, i2v = wan.BCVWanT2VSampler.INPUT_TYPES(), wan.BCVWanI2VLongVideoSampler.INPUT_TYPES()
     assert list(t2v["required"]) == T2V_INPUTS and list(t2v["optional"]) == ["stand_in", "sigmas_override"]
     assert list(i2v["required"]) == I2V_INPUTS
-    assert list(i2v["optional"]) == ["start_image", "end_image", "continue_from", "sigmas_override", "color_anchor_strength"]
+    assert list(i2v["optional"]) == ["start_image", "end_image", "keyframes", "continue_from", "sigmas_override",
+                                     "color_anchor_strength"]
+    assert i2v["optional"]["keyframes"][0] == wan.KEYFRAMES_TYPE == "BCV_KEYFRAMES"
     assert t2v["required"]["clock"][0] == i2v["required"]["clock"][0] == wan.CLOCK_TYPE
     assert t2v["optional"]["stand_in"][0] == wan.STAND_IN_TYPE == "BCV_STAND_IN" and i2v["optional"]["continue_from"][0] == "LATENT"
     assert t2v["required"]["duration"][1]["default"] == 5.0 and i2v["required"]["duration"][1]["default"] == 15.0
@@ -155,7 +157,8 @@ def test_the_i2v_sampler_reads_its_pod_experiments_off_its_prompt_entry(core):
     assert len(core.of("VAEDecode")) == 1
     assert wan.i2v_ab_defaults == {"solver_carry": True, "resize_kernel": "official", "svi_decode": "per_chunk",
                                    "continue_anchor": "reencoded", "end_lock": "in_sequence", "end_lock_experts": "both",
-                                   "resume_from_chunk": 0, "save_latent": ""}
+                                   "keyframe_anchor": "start_image", "seam_blend": "cut", "resume_from_chunk": 0,
+                                   "save_latent": ""}
     with pytest.raises(ValueError, match="Unknown A/B switch 'decode'"):
         run_i2v(prompt_graph={"9": {"inputs": {"bcv_ab": {"decode": "once"}}}}, unique_id="9")
     with pytest.raises(ValueError, match="svi_decode must be one of per_chunk, once"):

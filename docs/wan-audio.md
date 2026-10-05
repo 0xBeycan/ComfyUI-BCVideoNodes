@@ -124,7 +124,8 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
   `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12, `shift` 3, `sampler_name`
   wan_unipc, `scheduler` wan_flow, `steps` 40, `split_step` -1, `denoise` 1.0, `cfg` 4.5, `cfg_low`
   -1, `seed`, `seed_mode` increment, `last_chunk` fit; optional `model_low`, `ref_image`,
-  `pose_video`, `bernini`, `sigmas_override`
+  `end_image`, `keyframes` (BCV_KEYFRAMES, a Prompt Timeline's), `pose_video`, `bernini`,
+  `sigmas_override`
 - out: `images` (the duration's frames), `frame_count` (INT, the output's frames), `chunk_plan`
   (STRING, the chunk plan as text), `av_plan` (BCV_AV_PLAN, for Segment Color Match)
 
@@ -156,6 +157,17 @@ the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (4
 `20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)`; with full
 `20 + 20 + 20 latents -> 237 produced -> 181 frames (last_chunk full)`.
 
+On a 36-channel trunk (an I2V trunk with the S2V module, or IS2V) `end_image` and a
+[Prompt Timeline](prompt-timeline.md)'s `keyframes` are forced chunk ends: the chunk that holds a
+keyframe's frame (a multiple of 4: latent g's last frame, 4g) ends on its latent g, the chunks
+before it planned as above (seams in the pauses), each such chunk at least 2 latents (keyframes
+at least 8 frames apart); the chunks after the last one as above, `last_chunk` included. `end_image`
+is the clip's last frame: the last chunk ends on the clip's last latent, its image over the clip's
+last frame and the 0 to 3 frames past it (cut), and `last_chunk` is not used; so does a keyframe on
+the timeline's end. `chunk_plan` then names them: `5 + 4 + 2 + 5 + 5 + 3 latents -> 93 produced ->
+91 frames (keyframes at frames 40, 92, ending on the last keyframe)`, or `(ending on end_image)`.
+Connect `end_image` or `keyframes`, not both; keyframes with none placed are as if not connected.
+
 ### Per chunk
 
 Each chunk's conditioning is the keys core's WanSoundImageToVideo / Extend set, so core samples it
@@ -174,6 +186,14 @@ as its own, plus:
   the first chunk continue from it, as the official `--start_from_ref` (the image in the last 6 of
   the 73 motion frames). `start_from_ref` on a 36-channel trunk is an error (the video already
   starts on the image), and so are a high and a low expert of two different trunks;
+- on a 36-channel trunk, the chunk that ends on a keyframe or on `end_image`: the I2V first-last-frame
+  concat on its 36 channels, as core's WanFirstLastFrameToVideo builds it at the chunk's length:
+  the image over the chunk's last frame rows, known on its rows (with the start frame on the first
+  chunk); the motion chaining is unchanged. A chunk r >= 1 that ends on one gets that concat over
+  encoded grey frames where its other chunks get core's zero concat. A 16-channel trunk (S2V-14B, T2V
+  or Bernini-R with the module) has no first/last-frame mask: `end_image` or keyframes there are an
+  error, "dense S2V has no first/last-frame mask: end_image/keyframes need an I2V trunk with the S2V
+  module or IS2V";
 - the images are cut to the video's aspect (centre crop) and resized with the official kernels:
   the reference, the start-from-ref frames and `pose_video` as the official S2V (torchvision's
   Resize: antialiased bilinear), the start frame as the official Wan I2V (bicubic); an image already

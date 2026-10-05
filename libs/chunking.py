@@ -9,17 +9,22 @@ is at least MIN_CHUNK frames. After the first chunk, each chunk re-seeds from
 the previous output and the node trims the seeded frames back off, so a later
 chunk only contributes ``length - overlap`` new frames.
 
-A video that ends on an end image (the Wan I2V sampler's end_image) is planned by end_locked: its
-last chunk is anchored to the end, the chunks are placed (Chunk: where each one starts in the
-video), and the chunk before the lock is cut back at the lock's seed.
+A video that ends on an end image (the Wan I2V sampler's end_image), or whose chunks end on keyframes
+(a Prompt Timeline's BCV_KEYFRAMES, end_locks), is planned by end_locked: each lock's chunk is
+anchored to its frame, the chunks are placed (Chunk: where each one starts in the video), the chunk
+before a lock is cut back at the lock's seed, and the chunks after the last lock, when it is before
+the video's end, are planned as plan_chunks plans them.
 """
+from math import isclose
 from typing import NamedTuple
 
-from .av_timing import frame_count, latent_count
+from .av_timing import end_frame, frame_count, latent_count
 
 MIN_CHUNK = 5
 MIN_LAST_CHUNK = 29  # last_chunk min29: the official Wan-Animate-2 shortest last clip, on the 4k+1 grid
 MIN_LOCK_NEW = 8  # an end-locked chunk after a seed adds at least 2 latents: its end latent is never the seed's next
+# the name of the end image's lock in the errors (a keyframe's is keyframe_name's)
+END_IMAGE = "end_image"
 
 
 def snap_down(frames):
@@ -146,10 +151,16 @@ def format_plan(plan, produced, total_frames, *notes, unit=""):
 class Chunk(NamedTuple):
     """A chunk at its place in the video: its frame j is the video's frame start + j (start a multiple
     of 4, so its latent i is the video's latent start / 4 + i), it samples `length` frames, and
-    `locked` says it ends on the end image."""
+    `locked` says it ends on a lock's image (the end image or a keyframe, on its frame start + length -
+    1)."""
     start: int
     length: int
     locked: bool = False
+
+    @property
+    def end(self):
+        """The video's frame the chunk's last frame is: a locked chunk's lock frame."""
+        return self.start + self.length - 1
 
 
 def placed(plan, overlap, produced=0):
@@ -163,35 +174,107 @@ def placed(plan, overlap, produced=0):
     return chunks
 
 
-def end_locked(total_frames, frames_per_chunk, overlap, produced=0, ends=None):
-    """The chunks of a video of total_frames that ends on an end image: the Wan I2V sampler's plan with
-    end_image (both conditionings; the last_chunk policies are not used). `overlap` is a chained
-    chunk's seed (the frames at its start that add nothing), `produced` the frames of a given clip.
+class Lock(NamedTuple):
+    """A frame a chunk ends on (a multiple of 4: the last frame of a latent), the image it ends on there
+    (an IMAGE, its first frame used) and how the errors name it."""
+    frame: int
+    image: object
+    name: str
 
-    The locked chunk ends on E = snap_up(total_frames) - 1, so the end image fills its last
-    E - (total_frames - 1) + 1 frames (1 to 4) and the output, cut at total_frames, ends on it. It runs
-    frames_per_chunk (on the 4k+1 grid) from E - (frames_per_chunk - 1), never before its earliest start
-    (0 from a start image: a video of at most one chunk is that one lock; produced - overlap after a
-    given clip, which is never rewritten; the previous lock's seed end, E_prev - overlap + 1): there it
-    is shorter. Every chunk before it runs frames_per_chunk, chained as plan_chunks chains them, until
-    the lock's seed is made; the last of them is cut back at that seed (its frames past
-    lock.start + overlap - 1 are the lock's). As many chunks as last_chunk full or fit plans without
-    an end image; the frames cut back are fewer than frames_per_chunk - overlap.
 
-    `ends`: the frames the locks end on (multiples of 4, increasing; default the one end above);
-    every lock but the first from a start image adds at least MIN_LOCK_NEW frames."""
+def keyframe_name(frame, fps):
+    """How the errors name the keyframe at generated frame `frame`: its frame and its time."""
+    return f"the keyframe at frame {frame} ({frame / fps:.2f} s)"
+
+
+def end_locks(keyframes, end_image, fps, total_frames):
+    """The locks of a video of total_frames generated frames at `fps` (the sampler's clock's
+    audio_map_fps), sorted by frame: `end_image` on its last frame (end_frame: 0 to 3 frames past
+    total_frames - 1, cut), or each keyframe of `keyframes` (a BCV_KEYFRAMES) on its frame. None, or
+    keyframes without keys, is no lock. Raises when both are given, when the keyframes were placed
+    at another rate, and on a keyframe frame that is not a multiple of 4 above 0, not after the one
+    before it, or past the video's end."""
+    final = end_frame(int(total_frames))
+    keys = [] if keyframes is None else list(keyframes["keys"])
+    if not keys:
+        return [] if end_image is None else [Lock(final, end_image, END_IMAGE)]
+    if end_image is not None:
+        raise ValueError("Connect end_image or keyframes, not both: a keyframe on the timeline's end ends the video on it, "
+                         "as end_image does. Disconnect one.")
+    if not isclose(keyframes["fps"], fps, rel_tol=1e-9):
+        raise ValueError(f"The keyframes were placed at {keyframes['fps']:g} fps (their Prompt Timeline's clock) and this "
+                         f"sampler's clock runs its generated frames at {fps:g} fps: connect the same AV Clock to both.")
+    locks = []
+    for frame, image in keys:
+        name = keyframe_name(frame, fps)
+        if isinstance(frame, bool) or not isinstance(frame, int) or frame <= 0 or frame % 4:
+            raise ValueError(f"{name}: a keyframe sits on a multiple of 4 frames above 0, as the Prompt Timeline snaps it.")
+        if locks and frame <= locks[-1].frame:
+            raise ValueError(f"{name} is not after {locks[-1].name}: the keyframes are sorted by frame, one per frame.")
+        if frame > final:
+            raise ValueError(f"{name} is past the video's end (frame {final}, {final / fps:.2f} s): this sampler's duration is "
+                             f"shorter than the timeline's. Link the Prompt Timeline's duration into the sampler's duration, "
+                             f"or move the keyframe.")
+        locks.append(Lock(frame, image, name))
+    return locks
+
+
+def held_frames(frame, total_frames):
+    """The frames a lock's image fills at the end of its chunk, which ends on `frame`: its own, and on the
+    end of a video of total_frames the frames past its last one, cut (the end image's hold: 1 to 4)."""
+    return max(1, frame - total_frames + 2)
+
+
+def lock_notes(locks, last_chunk, total_frames):
+    """The chunk_plan notes (format_plan) of how a plan of a video of total_frames ends: on end_image, or
+    after its keyframes (end_locks) on the last one or as `last_chunk` plans the chunks after them."""
+    if locks and locks[-1].name == END_IMAGE:
+        return ["ending on end_image"]
+    notes = ["keyframes at frames " + ", ".join(str(lock.frame) for lock in locks)] if locks else []
+    return notes + ["ending on the last keyframe" if locks and locks[-1].frame == end_frame(total_frames)
+                    else f"last_chunk {last_chunk}"]
+
+
+def end_locked(total_frames, frames_per_chunk, overlap, produced=0, ends=None, names=None, cut=0, tail=None):
+    """The chunks of a video of total_frames whose chunks end on images: the Wan I2V sampler's plan with
+    end_image or keyframes (both conditionings). `overlap` is a chained chunk's seed (the frames at its
+    start that add nothing), `produced` the frames of a given clip.
+
+    With end_image the lock ends on E = end_frame(total_frames) (snap_up(total_frames) - 1), so the end
+    image fills its last E - (total_frames - 1) + 1 frames (1 to 4) and the output, cut at total_frames,
+    ends on it. A lock runs frames_per_chunk (on the 4k+1 grid) from its end - (frames_per_chunk - 1),
+    never before its earliest start (0 from a start image: a video of at most one chunk is that one
+    lock; produced - overlap after a given clip, which is never rewritten; the previous lock's seed
+    end, E_prev - cut - overlap + 1): there it is shorter. Every chunk before it runs frames_per_chunk,
+    chained as plan_chunks chains them, until the lock's seed is made; the last of them is cut back at
+    that seed (its frames past lock.start + overlap - 1 are the lock's). As many chunks as last_chunk
+    full or fit plans without an end image; the frames cut back are fewer than frames_per_chunk -
+    overlap.
+
+    `ends`: the frames the locks end on (multiples of 4 above 0, increasing; default the one end
+    above), `names` how the errors name them (default END_IMAGE); every lock but the first from a
+    start image adds at least MIN_LOCK_NEW frames. `cut`: the frames at each lock's end that are never
+    shown (SA-END's standalone end latent: 4); the chunk after it continues from the frame before them.
+    `tail`: the length policy (LAST_CHUNK's) of the chained chunks that follow a last lock before E, up
+    to total_frames, as plan_chunks plans them after a given clip; without it the last lock must be on
+    E."""
     total_frames = int(total_frames)
     if total_frames < 2:
         raise ValueError(f"A video that ends on an end image needs at least 2 frames; duration gives {total_frames}.")
     chunk = _grid_chunk(frames_per_chunk, overlap)
-    final = snap_up(total_frames) - 1
+    final = end_frame(total_frames)
     ends = [final] if ends is None else [int(end) for end in ends]
-    if any(end % 4 for end in ends) or ends != sorted(set(ends)) or ends[-1] > final:
-        raise ValueError(f"Lock ends {ends} must be increasing multiples of 4, the last at most {final}.")
+    names = [END_IMAGE] * len(ends) if names is None else list(names)
+    if not ends or ends[0] <= 0 or any(end % 4 for end in ends) or ends != sorted(set(ends)) or ends[-1] > final:
+        raise ValueError(f"Lock ends {ends} must be increasing multiples of 4 above 0, the last at most {final}.")
+    if ends[-1] < final and tail is None:
+        raise ValueError(f"The last lock ends on {ends[-1]}, before the video's end ({final}): the chunks after it need a "
+                         f"length policy (tail).")
     chunks = []
     made = int(produced)
     earliest = made - overlap if made else 0
-    for end in ends:
+    previous = None
+    for end, name in zip(ends, names):
         start = max(earliest, end - (chunk - 1))
         if made == 0 and start == 0:
             chunks.append(Chunk(0, end + 1, True))
@@ -201,23 +284,31 @@ def end_locked(total_frames, frames_per_chunk, overlap, produced=0, ends=None):
                 made = chunks[-1].start + chunk
             added = end + 1 - start - overlap
             if added < MIN_LOCK_NEW:
-                raise ValueError(_short_lock(added, start > earliest, chunk, overlap, chunks, produced, total_frames))
+                raise ValueError(_short_lock(added, start > earliest, chunk, overlap, name, previous, end, produced,
+                                             total_frames))
             chunks.append(Chunk(start, end + 1 - start, True))
-        made, earliest = end + 1, end - overlap + 1
+        made = end + 1 - cut
+        earliest, previous = made - overlap, name
+    if ends[-1] < final:
+        chunks += placed(plan_chunks(total_frames, frames_per_chunk, overlap, tail, made), overlap, made)
     return chunks
 
 
-def _short_lock(added, full, chunk, overlap, chunks, produced, total_frames):
-    """The error of a lock that would add fewer than MIN_LOCK_NEW frames, with the value that fits: a
-    full-length lock (`full`), frames_per_chunk; the first lock after a given clip, the duration;
-    a later lock, the spacing of the locks."""
+def _short_lock(added, full, chunk, overlap, name, previous, end, produced, total_frames):
+    """The error of the lock `name` (ending on frame `end`) that would add fewer than MIN_LOCK_NEW frames,
+    with the value that fits: a full-length lock (`full`), frames_per_chunk; the first lock after a given
+    clip, the duration (end_image) or a later frame (a keyframe); a later lock, the spacing of the
+    locks."""
     if full:
         return (f"frames_per_chunk {chunk} leaves {added} new frames after the overlap of {overlap}; the chunk that "
-                f"ends on end_image needs at least {MIN_LOCK_NEW}: raise frames_per_chunk to at least "
+                f"ends on {name} needs at least {MIN_LOCK_NEW}: raise frames_per_chunk to at least "
                 f"{overlap + MIN_LOCK_NEW}.")
-    if produced and not any(previous.locked for previous in chunks):
+    if previous is None and name == END_IMAGE:
         return (f"The chunk that ends on end_image would add only {added} frames after the given clip's {produced} "
                 f"(at least {MIN_LOCK_NEW}): duration gives {total_frames} frames on the clock; raise it to at "
                 f"least {produced + MIN_LOCK_NEW - 3} frames.")
-    return (f"A lock would add only {added} frames after the previous one (at least {MIN_LOCK_NEW}): space the "
-            f"locks at least {MIN_LOCK_NEW} frames apart.")
+    if previous is None:
+        return (f"The chunk that ends on {name} would add only {added} frames after the given clip's {produced} (at least "
+                f"{MIN_LOCK_NEW}): move it to frame {end + 4 * -(-(MIN_LOCK_NEW - added) // 4)} or later.")
+    return (f"The chunk that ends on {name} would add only {added} frames after {previous} (at least {MIN_LOCK_NEW}): "
+            f"space the locks at least {MIN_LOCK_NEW} frames apart.")

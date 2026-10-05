@@ -7,7 +7,7 @@ pipelines/s2v_long_video.py."""
 
 from ..libs import log
 from ..libs.av_timing import frames_to_cover
-from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, SPEECH_TYPE
+from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, KEYFRAMES_TYPE, SPEECH_TYPE
 from ..libs.chunking import FIT, LAST_CHUNK
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, SPEECH_SOURCES, WAN_AUDIO, _config
@@ -102,6 +102,8 @@ class BCVWanS2VLongVideoSampler:
             "optional": {
                 "model_low": ("MODEL", {"tooltip": "The low-noise expert of an MoE trunk with the S2V module, for the steps from split_step on. Leave empty for a dense S2V model."}),
                 "ref_image": ("IMAGE", {"tooltip": "The image the clip is made from (its first frame), cut to the video's aspect and resized as the official code resizes it. The trunk decides its role. A 36-channel trunk (an I2V trunk with the S2V module, or IS2V): the video's first frame, core's I2V concat (the official Wan I2V's bicubic). A 16-channel trunk (S2V-14B, a T2V or Bernini-R trunk with the module): the identity reference (the official S2V's antialiased bilinear), not a start frame; with start_from_ref the first chunk also starts from it."}),
+                "end_image": ("IMAGE", {"tooltip": "A 36-channel trunk only (an I2V trunk with the S2V module, or IS2V): the clip ends on this frame (the image's first frame). The last chunk ends on the clip's last latent, its concat core's WanFirstLastFrameToVideo's with the image over its last frames (known on their own rows; the official Wan I2V's bicubic); last_chunk is not used. A 16-channel trunk has no first/last-frame mask: it raises. Connect this or keyframes."}),
+                "keyframes": (KEYFRAMES_TYPE, {"tooltip": "A 36-channel trunk only: a Prompt Timeline's keyframes. A chunk ends on each keyframe's frame (a forced seam), its concat core's WanFirstLastFrameToVideo's with the keyframe over its last frame; the chunks between are planned as without them, the chunks after the last one as last_chunk says (a keyframe on the timeline's end ends the clip on it, as end_image). Keyframes at least 8 frames apart; the timeline's clock must be this one. No keyframe on the timeline: as if not connected. Connect this or end_image."}),
                 "pose_video": ("IMAGE", {"tooltip": "A pose video (core's S2V nodes call it control_video), one frame per generated frame (at the clock's audio_map_fps: 15 for 16 -> x2 -> 30): each chunk reads its own frames (chunk k of 20 latents frames 80k to 80k + 76; core's Extend reads the first frames every chunk). Past its end black frames, as the official S2V pads a short pose: the body moves freely there."}),
                 "bernini": (BERNINI_TYPE, {"tooltip": "Bernini Config (untested): a Bernini-R redub. Connected, the sampler builds Bernini's context latents as core's Bernini Conditioning does, at this width, height and the plan's frames (the source and reference video holding their last frame past their end), and each chunk reads its window of the source video. Needs a Bernini-R trunk with the S2V module or a Bernini-R-S2V file."}),
                 "sigmas_override": SIGMAS_OVERRIDE_MODELS,
@@ -123,7 +125,8 @@ class BCVWanS2VLongVideoSampler:
                    "and motion), sampled by one dense S2V model or a high and a low expert, and continued as the official S2V loop "
                    "does: each chunk decoded behind the motion latents it continues from (the last 73 frames, encoded; the first "
                    "behind the reference), so frame d is driven by the audio of frame d. ref_image is the first frame on an I2V "
-                   "trunk, the identity reference on a 16-channel one. With a Prompt Timeline's positive every model runs its "
+                   "trunk, the identity reference on a 16-channel one; on an I2V trunk an end_image or a Prompt Timeline's "
+                   "keyframes end a chunk each (first-last-frame). With a Prompt Timeline's positive every model runs its "
                    "blocks, chunk by chunk. Outputs the frames (the duration's), their count, the chunk plan as text and the plan (av_plan, for Segment Color Match). Defaults: "
                    "the official Wan S2V-14B (wan_unipc / wan_flow, 40 steps, cfg 4.5, shift 3); ComfyUI's S2V template: "
                    "uni_pc / simple, 20 steps, cfg 6, shift 8; fast: a lightx2v 4-step LoRA, 4 steps, cfg 1 (MoE trunks: "
@@ -132,8 +135,8 @@ class BCVWanS2VLongVideoSampler:
 
     def generate(self, model, positive, negative, vae, clock, audio_encoder, speech, width, height, duration, max_chunk_latents,
                  min_chunk_latents, shift, sampler_name, scheduler, steps, split_step, denoise, cfg, cfg_low, seed, seed_mode,
-                 last_chunk, model_low=None, ref_image=None, pose_video=None, bernini=None, sigmas_override=None,
-                 prompt_graph=None, unique_id=None, **widgets):
+                 last_chunk, model_low=None, ref_image=None, end_image=None, keyframes=None, pose_video=None, bernini=None,
+                 sigmas_override=None, prompt_graph=None, unique_id=None, **widgets):
         from ..pipelines import audio_video, s2v_long_video, segment_planner
 
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
@@ -142,9 +145,10 @@ class BCVWanS2VLongVideoSampler:
             raise ValueError(f"A/B switch bernini_guidance {switches['bernini_guidance']} is Bernini's guidance: connect Bernini "
                              "Config, or leave the switch out.")
         speech_audio, lines, seconds = audio_video.clip_speech(speech, duration)
-        plan = segment_planner.plan_segments(seconds, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk)
         frames = frames_to_cover(seconds, clock)
-        chunk_plan = segment_planner.plan_text(plan, frames, last_chunk)
+        locks = audio_video.s2v_locks(keyframes, end_image, clock["audio_map_fps"], frames, model, model_low)
+        plan = segment_planner.plan_segments(seconds, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk, locks)
+        chunk_plan = segment_planner.plan_text(plan, frames, last_chunk, locks)
         if not wants(wanted, "images"):
             import torch
 
@@ -154,7 +158,7 @@ class BCVWanS2VLongVideoSampler:
         if bernini is not None:
             positive, negative = audio_video.bernini_context(positive, negative, vae, bernini, width, height, plan["total_frames"])
         clip = audio_video.prepare(plan, _config(audio_video.S2VConditioningConfig, widgets), audio_encoder, speech_audio, vae,
-                                   width, height, audio_video.trunk_channels(model, model_low), ref_image, pose_video,
+                                   width, height, audio_video.trunk_channels(model, model_low), ref_image, pose_video, locks,
                                    mapping=switches.pop("mapping"), audio_prefix=switches.pop("audio_prefix"),
                                    padded_encode=switches.pop("padded_encode"), pose_tail=switches.pop("pose_tail"),
                                    resize_kernel=switches.pop("resize_kernel"))

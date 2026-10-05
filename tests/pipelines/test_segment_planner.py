@@ -3,8 +3,10 @@ clip on its clock (by default the whole speech, so Save Video's cut to the video
 sampler's duration otherwise), each seam (the next
 chunk's first latent b, frames 4b-3..4b) moved into a pause between lines, from the longest chunk
 down to the shortest; no pause in reach: the longest chunk, the seam inside a line; the last chunk as
-last_chunk says (fit: what remains, full: the longest, min29: at least the 8 latents of 29 frames); the
-plan as the sampler's chunk_plan text. Expected chunks written out by hand.
+last_chunk says (fit: what remains, full: the longest, min29: at least the 8 latents of 29 frames); an
+I2V trunk's keyframes and end image as forced chunk ends (each lock's chunk ends on its latent, at least 2
+latents long; the chunks before it planned as without it); the plan as the sampler's chunk_plan text.
+Expected chunks written out by hand.
 """
 import logging
 
@@ -34,9 +36,14 @@ def length(talk):
     return talk["audio"]["waveform"].shape[-1] / talk["audio"]["sample_rate"]
 
 
-def plan(talk, last_chunk="fit", max_latents=20, min_latents=12, seconds=None):
+def plan(talk, last_chunk="fit", max_latents=20, min_latents=12, seconds=None, locks=()):
     return planner.plan_segments(length(talk) if seconds is None else seconds, talk["lines"], clock(), max_latents,
-                                 min_latents, last_chunk)
+                                 min_latents, last_chunk, locks)
+
+
+def locks(*frames):
+    """Keyframe locks on `frames` at the clock's 15 fps (their images unused by the planner)."""
+    return [planner.Lock(frame, None, planner.keyframe_name(frame, 15.0)) for frame in frames]
 
 
 def test_the_seams_move_into_the_pauses():
@@ -133,3 +140,50 @@ def test_the_plan_s_log_gives_the_clip_s_frames(caplog, seconds, frames):
     plan(speech(seconds))
     assert av.frames_to_cover(seconds, clock()) == frames
     assert f"S2V plan: the clip's {frames} frames ({frames / 15:.2f} s at 15 fps) in " in caplog.text
+
+
+# --- forced chunk ends: an I2V trunk's keyframes and end image ----------------------------------------------------
+
+def test_a_keyframe_is_a_forced_chunk_end():
+    """12 s, 46 latents, a keyframe on frame 100 (latent 25): the chunks up to latent 25 are planned as without it
+    (18, the seam in the 4.5-4.9 s pause), the chunk that holds it ends on latent 25 (8 latents, frames 69-100);
+    the rest as last_chunk says (fit: 20)."""
+    talk = speech(12.0, ("A", 0.0, 4.5), ("B", 4.9, 8.0), ("A", 8.4, 12.0))
+    the_plan = plan(talk, locks=locks(100))
+    assert counts(the_plan) == [18, 8, 20] and the_plan == av.av_plan(clock(), [18, 8, 20])
+    chunk = the_plan["chunks"][1]
+    assert chunk["start_frame"] + chunk["frame_count"] - 1 == 100  # it shows frames 69-100, the keyframe its last
+    assert planner.plan_text(the_plan, 181, "fit", locks(100)) == \
+        "18 + 8 + 20 latents -> 181 produced -> 181 frames (keyframes at frames 100, last_chunk fit)"
+
+
+def test_a_lock_on_the_clip_s_last_latent_ends_the_plan(caplog):
+    """The end image (or a keyframe on the clip's end frame, 180 of 181 frames): the last chunk ends on the clip's
+    last latent, last_chunk not used."""
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    talk = speech(12.0, ("A", 0.0, 4.5), ("B", 4.9, 8.0), ("A", 8.4, 12.0))
+    end = [planner.Lock(180, None, planner.END_IMAGE)]
+    assert counts(plan(talk, "full", locks=end)) == [18, 13, 15] == counts(plan(talk, "fit", locks=end))
+    assert "S2V plan: end_image ends the clip: last_chunk full is not used" in caplog.text
+    assert counts(plan(talk, "full", locks=locks(100, 180))) == [18, 8, 20]
+    assert planner.plan_text(plan(talk, locks=end), 181, "fit", end) == \
+        "18 + 13 + 15 latents -> 181 produced -> 181 frames (ending on end_image)"
+
+
+def test_a_lock_s_chunk_keeps_at_least_2_latents():
+    """One line over the whole speech, a keyframe on frame 80 (latent 20): 21 latents to it, so the chunk before
+    the lock runs 19 (the longest that leaves the lock 2), no pause in reach; the rest 20 + 5."""
+    talk = speech(12.0, ("A", 0.0, 12.0))
+    assert planner.MIN_LOCK_LATENTS == 2
+    assert counts(plan(talk, locks=locks(80))) == [19, 2, 20, 5]
+
+
+def test_keyframes_closer_than_8_frames_are_refused():
+    talk = speech(12.0)
+    with pytest.raises(ValueError, match=r"The S2V chunk that ends on the keyframe at frame 104 \(6.93 s\) would hold 1 latent "
+                                         r"after the keyframe at frame 100 \(6.67 s\) \(at least 2\): space the keyframes at least 8 "
+                                         r"frames apart"):
+        plan(talk, locks=locks(100, 104))
+    assert counts(plan(talk, locks=locks(100, 108))) == [20, 6, 2, 18]
+    with pytest.raises(ValueError, match="raise max_chunk_latents to 2"):
+        plan(talk, max_latents=1, min_latents=1, locks=locks(100))

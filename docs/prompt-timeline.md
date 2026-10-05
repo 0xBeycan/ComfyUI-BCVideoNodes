@@ -16,8 +16,8 @@ it as T2V does is a pod test.
 
 - in: `clip` (Wan's text encoder), `clock` (AV Clock, the sampler's), `global_prompt`, `duration`
   5.0 s (min 0.25), `use_speech_length` off, `timeline` (the editor's value), `epsilon` 0.001;
-  optional `speech`
-- out: `positive` (CONDITIONING), `duration` (FLOAT seconds)
+  optional `speech`, `keyframe_1` to `keyframe_16` (IMAGE)
+- out: `positive` (CONDITIONING), `duration` (FLOAT seconds), `keyframes` (BCV_KEYFRAMES)
 
 The `timeline` widget is edited in the node's timeline editor: blocks contiguous from 0 s, each with
 its prompt (an empty one leaves only the global prompt there), their edges snapped to 4 generated
@@ -33,6 +33,27 @@ block's tokens are found in it. The positive carries the blocks (their seconds a
 plain text encode for the negative. The token meter under the editor counts the prompt's tokens with
 Wan's umt5-xxl tokenizer, red past 512 (Wan's text context); it reads the tokenizer from a Wan text
 encoder file in `ComfyUI/models/text_encoders` (no weights are loaded).
+
+### Keyframes
+
+Images connected to `keyframe_1`, `keyframe_2`, ... are keyframes: each sits at a time on the
+timeline (the editor's keyframe lane), and the `keyframes` output hands them to the Wan I2V Long
+Video Sampler and, on an I2V trunk, the Wan S2V Long Video Sampler, which end a chunk on each (see
+[Wan video](wan.md#keyframes) and [Wan audio](wan-audio.md#the-plan)). The node declares 16 sockets
+(so an API prompt that links any of them validates); the editor shows the connected ones and one
+empty one after the highest.
+
+A keyframe's time is snapped to its generated frame on the clock: the nearest multiple of 4
+(`round(time * fps / 4) * 4` at the clock's generated frames' rate), the last frame of a latent,
+where a chunk can end; a stored time off the grid is snapped and logged. The output is
+`{fps, keys: [(frame, image), ...]}`, sorted by frame, each image's first frame; with no keyframe
+connected `keys` is empty, which the samplers take as not connected. Errors: a connected keyframe
+with no time ("place keyframe_N on the timeline"), one on frame 0 ("a keyframe at 0 s is the start
+image: connect it to the sampler's start_image / ref_image"), two on one frame, and one past the
+timeline's end (its end frame: the duration's frames snapped up to a latent's last frame; a
+keyframe there ends the video on it, as `end_image`). A time stored for a socket nothing is
+connected to is ignored (logged). The editor stores the times in the `timeline` value's
+`keyframes` list, `{"input": "keyframe_N", "time": seconds}` each.
 
 ### The editor
 
@@ -68,6 +89,14 @@ screen there.
   over the blocks; the next run replaces them.
 - The token meter (above) counts the global prompt and every block that starts before the end; it
   shows "no count" when there is no Wan text encoder file to count with.
+- The keyframe lane, over the blocks while a keyframe socket is connected, shows each keyframe's
+  thumbnail at its time (its number under it; faint marks over the blocks): a core Load Image's
+  preview as it is now, else the thumbnail of the last run. A drag moves it, snapped to 4 generated
+  frames, from frame 4 up to the end frame; a click shows its socket, time and frame in the info line
+  (and whether it is on the end or past it). A newly connected keyframe lands on the end frame when
+  that is free, else in the middle of the widest gap; a disconnected one loses its time (a link
+  replaced on its socket keeps it). The end frame is the last run's, or estimated from the duration
+  and the frame rate before one.
 
 ## On the samplers
 

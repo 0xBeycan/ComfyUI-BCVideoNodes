@@ -137,8 +137,10 @@ set off its default is logged as a warning, "A/B switch <name>=<value> (pod expe
 | `resize_kernel` ("official") | Wan I2V Long Video Sampler, Wan S2V Long Video Sampler | "core_bilinear": the images resized as core's Wan nodes resize them (bilinear, no antialias), not with the conditioning's official kernel |
 | `svi_decode` ("per_chunk") | Wan I2V Long Video Sampler | "once": svi_pro's assembled latent decoded in one pass, not each chunk on its own (the official SVI stitching) |
 | `continue_anchor` ("reencoded") | Wan I2V Long Video Sampler | "sampled": svi_pro after continue_from anchored on the clip's sampled latent 0, not on its frame 0 decoded and encoded again |
-| `end_lock` ("in_sequence") | Wan I2V Long Video Sampler | "standalone": svi_pro's end image encoded alone as the end-locked chunk's last latent, its 4 rows known, that latent never decoded (SA-END) |
+| `end_lock` ("in_sequence") | Wan I2V Long Video Sampler | "standalone": svi_pro's end image or keyframe encoded alone as the lock's last latent, its 4 rows known, that latent cut: never decoded, never handed on (SA-END; the Well-Made method's lock) |
 | `end_lock_experts` ("both") | Wan I2V Long Video Sampler | "high": svi_pro's end-locked conditioning on the high expert only, the low expert on the plain SVI Pro chunk (B-HI) |
+| `keyframe_anchor` ("start_image") | Wan I2V Long Video Sampler | "keyframe": svi_pro's chunks after a keyframe's lock anchored on that keyframe encoded alone (the Well-Made method) |
+| `seam_blend` ("cut") | Wan I2V Long Video Sampler | "linear5": svi_pro's per-chunk decode joined at every seam with a 5-frame linear crossfade instead of the official drop of the later chunk's first 1 + 4n frames (the Well-Made method) |
 | `resume_from_chunk` (0) | Wan I2V Long Video Sampler | j: an svi_pro start_image run resumed at chunk j from an earlier run's latent (`continue_from`) of the same plan: [Wan video](wan.md#pod-experiments) |
 | `save_latent` ("") | Wan I2V Long Video Sampler | a name: svi_pro's whole-video latent saved as `latents/<name>.latent` in ComfyUI's output folder (core Save Latent's format), which core's Load Latent reads as `latents/<name>.latent [output]` into a resumed run's `continue_from`: [Wan video](wan.md#pod-experiments) |
 

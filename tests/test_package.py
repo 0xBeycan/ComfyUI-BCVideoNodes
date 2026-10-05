@@ -68,7 +68,7 @@ AV = {
                                   ("images", "frame_count", "chunk_plan", "av_plan")),
     "BCVBerniniConfig": ("Bernini Config", "BCVideoNodes/Wan/Audio", ("bernini",)),
     "BCVStandInPreprocess": ("Stand-In Preprocess", "BCVideoNodes/Wan/Stand-In", ("stand_in", "reference")),
-    "BCVPromptTimeline": ("Prompt Timeline", "BCVideoNodes/Wan", ("positive", "duration")),
+    "BCVPromptTimeline": ("Prompt Timeline", "BCVideoNodes/Wan", ("positive", "duration", "keyframes")),
     "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVRVCGoldenPack": ("RVC Golden Pack", "BCVideoNodes/Audio", ("dataset_path", "summary")),

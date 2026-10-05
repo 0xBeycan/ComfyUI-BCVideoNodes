@@ -9,6 +9,13 @@ encoded as ONE prompt (Prompt Relay's construction), each block's token span fou
 note (NOTE) every conditioning entry of the positive carries: {node_id, duration, epsilon, blocks:
 [{start, end, spans}]}, the blocks with no text left out (only the global prompt holds there).
 
+The keyframes (`keyframes`): images connected to the node's keyframe sockets (keyframe_1, ...), each
+placed on the timeline in seconds (the `timeline` widget's `keyframes` list, {"input": the socket,
+"time": seconds}), snapped to the 4-frame grid of the generated frames (libs/av_timing.keyframe_frame:
+a keyframe ends a latent, where a chunk can end) and handed to the Wan I2V and S2V samplers as a
+BCV_KEYFRAMES ({fps, keys: [(frame, image)]}), a chunk ending on each; their thumbnails go to the
+editor after a run (keyframe_thumbnails).
+
 The samplers' side (TimelineRun): a sampler whose positive carries the note runs Prompt Relay on every
 model it samples with (both Wan 2.2 experts), patched once per run, the segments set per chunk. A
 block's start and end become generated frames on the sampler's clock (generated frame n sits at
@@ -33,7 +40,7 @@ import os
 
 from ..libs import log
 from ..libs.audio import audio_seconds
-from ..libs.av_timing import frame_time
+from ..libs.av_timing import end_frame, frame_time, frames_to_cover, keyframe_frame
 from ..libs.server import prompt_server
 from ..models.common.core_nodes import call_node
 from ..models.prompt_relay import patch, relay
@@ -47,6 +54,13 @@ TOKEN_LIMIT = 512
 # what marks a Wan text encoder file: umt5's tokenizer, and a relative attention bias in every block
 # (T5's is in block 0 only)
 UMT5_KEYS = ("spiece_model", "encoder.block.1.layer.0.SelfAttention.relative_attention_bias.weight")
+# the node's keyframe sockets: keyframe_1 to keyframe_<KEYFRAME_SLOTS> (the editor shows the connected ones and one more)
+KEYFRAME_SOCKET = "keyframe_"
+KEYFRAME_SLOTS = 16
+# a stored keyframe time this far from its grid frame's time is logged as moved (the editor stores 6 decimals)
+SNAP_TOLERANCE = 1e-6
+# the long edge of a keyframe's thumbnail in the editor's lane, in pixels
+THUMBNAIL_EDGE = 128
 
 
 # --- the node ----------------------------------------------------------------------------------------
@@ -78,6 +92,94 @@ def parse_blocks(text):
                              f"are contiguous from 0, each ending after the last. Edit the timeline in the editor.")
         parsed.append((float(end), text.strip()))
     return parsed
+
+
+def parse_keyframes(text):
+    """The `timeline` widget's keyframe times, {socket name: seconds}, from its `keyframes` list ({"input":
+    "keyframe_N", "time": seconds} each). Empty, not JSON (parse_blocks logs it) or no list: none. An entry
+    that is not one, or a socket placed twice, raises."""
+    try:
+        value = json.loads(text) if text.strip() else {}
+    except json.JSONDecodeError:
+        return {}
+    entries = value.get("keyframes") if isinstance(value, dict) else None
+    times = {}
+    for index, entry in enumerate(entries if isinstance(entries, list) else [], 1):
+        name = entry.get("input") if isinstance(entry, dict) else None
+        time = entry.get("time") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or isinstance(time, bool) or not isinstance(time, (int, float)) or not math.isfinite(time):
+            raise ValueError(f"Prompt Timeline: keyframe entry {index} is {entry!r}; an entry is {{\"input\": \"keyframe_N\", "
+                             f"\"time\": seconds}}. Place the keyframes in the editor.")
+        if name in times:
+            raise ValueError(f"Prompt Timeline: {name} is placed twice on the timeline; place it once in the editor.")
+        times[name] = float(time)
+    return times
+
+
+def keyframe_slot(name):
+    """The number of the keyframe socket `name` (keyframe_N: N)."""
+    return int(name[len(KEYFRAME_SOCKET):])
+
+
+def keyframes(images, times, clock, seconds):
+    """(the BCV_KEYFRAMES, the socket of each of its keys) of the connected keyframe sockets `images`
+    ({socket name: IMAGE}) at their `times` (parse_keyframes) on a timeline `seconds` long on `clock`:
+    each time snapped to its generated frame (libs/av_timing.keyframe_frame at the clock's audio_map_fps;
+    a move logged), sorted by frame, each image's first frame. A time for a socket nothing is connected to
+    is ignored (logged). Raises on a connected socket with no time, a keyframe on frame 0 (the start
+    image), two on one frame, and one past the timeline's end (the frame its video ends on,
+    libs/av_timing.end_frame: a keyframe there ends it)."""
+    fps = clock["audio_map_fps"]
+    end = end_frame(frames_to_cover(seconds, clock))
+    for name in sorted(set(times) - set(images)):
+        log.info(f"Prompt Timeline: {name} is placed at {times[name]:g} s but nothing is connected to it: ignored")
+    keys = []
+    for name in sorted(images, key=keyframe_slot):
+        if name not in times:
+            raise ValueError(f"Prompt Timeline: {name} is connected but not on the timeline: place {name} on the timeline "
+                             f"(the editor's keyframe lane).")
+        frame = keyframe_frame(times[name], fps)
+        if abs(frame / fps - times[name]) > SNAP_TOLERANCE:
+            log.info(f"Prompt Timeline: {name} at {times[name]:g} s is snapped to frame {frame} ({frame / fps:g} s), on the "
+                     f"4-frame grid")
+        if frame <= 0:
+            raise ValueError(f"Prompt Timeline: {name}: a keyframe at 0 s is the start image: connect it to the sampler's "
+                             f"start_image / ref_image")
+        if frame > end:
+            raise ValueError(f"Prompt Timeline: {name} at {times[name]:g} s (frame {frame}) is past the timeline's end (frame "
+                             f"{end}, {end / fps:g} s): move it to the end or before.")
+        keys.append((frame, name, images[name][:1]))
+    keys.sort(key=lambda key: key[0])
+    for (frame, first, _), (other, second, _) in zip(keys, keys[1:]):
+        if frame == other:
+            raise ValueError(f"Prompt Timeline: {first} and {second} are both on frame {frame} ({frame / fps:g} s): two "
+                             f"keyframes cannot share a frame; move one.")
+    if keys:
+        log.info("Prompt Timeline: keyframes " + ", ".join(f"{name} at frame {frame} ({frame / fps:g} s)"
+                                                           for frame, name, _ in keys))
+    return {"fps": fps, "keys": [(frame, image) for frame, _, image in keys]}, [name for _, name, _ in keys]
+
+
+def keyframe_thumbnails(value, sockets, prefix):
+    """The editor's keyframe payload after a run: per key of `value` (keyframes'), its socket (`sockets`),
+    frame and time, and its thumbnail (the image at most THUMBNAIL_EDGE pixels on its long edge, a PNG in
+    ComfyUI's temp folder named by libs/server.temp_file with `prefix`): filename, subfolder, type."""
+    import torch
+    from PIL import Image
+
+    from ..libs.server import temp_file
+    from ..libs.video import requantized
+
+    payload = []
+    for (frame, image), name in zip(value["keys"], sockets):
+        pixels = (requantized(image[0, :, :, :3]).clamp(0, 1) * 255).round().to("cpu", torch.uint8).numpy()
+        thumbnail = Image.fromarray(pixels)
+        thumbnail.thumbnail((THUMBNAIL_EDGE, THUMBNAIL_EDGE))
+        path, filename = temp_file(prefix, "png")
+        thumbnail.save(path)
+        payload.append({"input": name, "frame": frame, "time": frame / value["fps"], "filename": filename, "subfolder": "",
+                        "type": "temp"})
+    return payload
 
 
 def fitted_blocks(blocks, duration):

@@ -27,6 +27,11 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
   with the S2V module, or IS2V) the first frame, the first chunk's I2V concat as the Wan image
   conditioning builds it (pipelines/wan_conditioning.image_to_video: core FLF's, its mask on the pixel
   rows); on a 16-channel trunk the reference latent (and with start_from_ref the first chunk's motion);
+- on a 36-channel trunk an end_image or keyframes (s2v_locks): the chunk that ends on each (the
+  segment planner's forced chunk ends) gets the I2V standard first-last-frame concat, the image over
+  the chunk's last frame rows, known on its rows, as core WanFirstLastFrameToVideo has it (with the
+  start image on the first chunk); the motion chaining is unchanged. A 16-channel trunk has no such
+  mask: there they raise;
 - the inject scale becomes the audio gate the S2V patches apply (models/wan_s2v/patches.py), set as a
   model cond on the positive and the negative alike, so the two differ only in their audio, as in
   core;
@@ -50,6 +55,7 @@ from dataclasses import dataclass
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, audio_seconds, check_audio, fit_length, pad_to, resample, s2v_copy
 from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, pose_slice
+from ..libs.chunking import end_locks, held_frames
 from ..libs.config_widgets import number, widget
 from ..libs.resize import BICUBIC, BILINEAR_AA, CORE_BILINEAR
 from ..libs.video import LAST_FRAME, hold_last, requantized
@@ -141,6 +147,19 @@ def trunk_channels(*models):
         raise ValueError(f"model and model_low are different trunks ({' and '.join(map(str, sorted(channels)))} input "
                          "channels): load the high and the low expert of one trunk.")
     return channels.pop()
+
+
+def s2v_locks(keyframes, end_image, fps, frames, *models):
+    """The locks of an S2V clip of `frames` frames at `fps` (the clock's audio_map_fps): end_image on its
+    last frame, or each keyframe of `keyframes` (a BCV_KEYFRAMES; no keys: none) on its frame
+    (libs/chunking.end_locks), each image as its chunk's concat takes it: its first frame over the
+    frames it fills there (held_frames: on the clip's end the hold past its last frame). Raises when
+    there is one and `models` are a 16-channel trunk (trunk_channels)."""
+    locks = end_locks(keyframes, end_image, fps, frames)
+    if locks and trunk_channels(*models) != I2V_CHANNELS:
+        raise ValueError("dense S2V has no first/last-frame mask: end_image/keyframes need an I2V trunk with the S2V module "
+                         "or IS2V")
+    return [lock._replace(image=lock.image[:1].expand(held_frames(lock.frame, frames), -1, -1, -1)) for lock in locks]
 
 
 # --- the audio -------------------------------------------------------------------------------------
@@ -301,7 +320,7 @@ def _extension_note(name, video, frames, how):
         log.info(f"S2V: the {name}'s {video.shape[0]} frames are extended to the plan's {frames} ({how})")
 
 
-def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, ref_image=None, pose_video=None, *,
+def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, ref_image=None, pose_video=None, locks=(), *,
             mapping=EXACT, audio_prefix=True, padded_encode=False, pose_tail=BLACK, resize_kernel=OFFICIAL):
     """What every chunk of the clip reads, made once: {plan, width, height, buckets (the audio
     embedding of the whole plan, on the plan's clock; with the official audio history front-padded
@@ -309,8 +328,8 @@ def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, re
     audio_prefix, reference (the reference latent or None), start_reference (the fitted reference
     image the motion buffer starts with under start_from_ref, or None), kernels (the resize kernel of
     each image, RESIZE_KERNELS), motion (the first chunk's motion latent or None), start_image (the
-    first chunk's I2V concat image or None), pose_video, pose_tail, gate (the audio gate of every
-    latent or None)}. `config` is an S2VConditioningConfig, `audio` the speech's AUDIO. `ref_image`
+    first chunk's I2V concat image or None), locks ({frame: the images the chunk that ends there ends
+    on}, s2v_locks'), pose_video, pose_tail, gate (the audio gate of every latent or None)}. `config` is an S2VConditioningConfig, `audio` the speech's AUDIO. `ref_image`
     takes the role the trunk's input `channels` (trunk_channels) give it: on an I2V trunk
     (I2V_CHANNELS) its first frame is the start image; on a 16-channel trunk the identity reference,
     and with start_from_ref the first chunk's motion. The A/B switches (pod harness arms, at their
@@ -344,6 +363,7 @@ def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, re
             "start_reference": start_reference,
             "motion": None if start_reference is None else vae.encode(motion_frames(None, width, height, start_reference)),
             "start_image": ref_image[:1] if i2v and ref_image is not None else None,
+            "locks": {lock.frame: lock.image for lock in locks},
             "pose_video": pose_video,
             "pose_tail": pose_tail,
             "gate": audio_gate(plan, width, height, config.inject_scale)}
@@ -402,8 +422,10 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
     negative), the reference, its motion latents `motion` (the loop's: the clip's first-chunk motion,
     the rolling buffer encoded, or the last 19 latents sampled; None: no motion tokens), its pose
     slice encoded (black past the pose's end, or held, as the clip's pose_tail says; core's
-    normalised zeros without a pose), the first chunk's start image concat, the gate of its latents,
-    Bernini's context latents at its place (context_window); and its empty latent."""
+    normalised zeros without a pose), the first chunk's start image concat, the lock it ends on as the
+    end of a first-last-frame concat (core WanFirstLastFrameToVideo's, the start image with it on the
+    first chunk), the gate of its latents, Bernini's context latents at its place (context_window); and
+    its empty latent."""
     import comfy.conds
     import comfy.latent_formats
     import comfy.model_management
@@ -433,9 +455,12 @@ def chunk_conditioning(clip, index, positive, negative, vae, motion=None):
         values["control_video"] = vae.encode(frames).to(latent)
     positive = node_helpers.conditioning_set_values(positive, values)
     negative = node_helpers.conditioning_set_values(negative, values)
-    if index == 0 and clip["start_image"] is not None:
+    start_image = clip["start_image"] if index == 0 else None
+    end_images = clip["locks"].get(4 * (start + latents - 1))  # its last frame: 4g, latent g's last
+    if start_image is not None or end_images is not None:
         positive, negative, _ = image_to_video(positive, negative, vae, clip["width"], clip["height"], frame_count(latents), 1,
-                                               start_images=clip["start_image"], kernel=clip["kernels"][START_IMAGE])
+                                               start_images=start_image, end_images=end_images,
+                                               kernel=clip["kernels"][START_IMAGE])
     if clip["gate"] is not None:
         gate = clip["gate"][:, start:start + latents]
         positive = with_model_cond(positive, GATE, comfy.conds.CONDRegular(gate))

@@ -5,7 +5,11 @@ appended) and its official per-chunk decode (each chunk on its own, the first wh
 without its first 1 + 4k frames; the single decode a pod experiment); standard's chain on decoded
 frames (each chunk started from the video's frames at its start, which it regenerates and which are
 trimmed back off); the end image on the end-locked plan in both (FLF design B for svi_pro, core FLF for
-standard; the chunk before the lock cut back; the colour anchor skipping the lock); continue_from in
+standard; the chunk before the lock cut back; the colour anchor skipping the lock); a Prompt Timeline's
+keyframes, a chunk ending on each (design B generalised: the anchor kept, the lock's end latent the next
+chunk's motion; one on the video's end is end_image's plan; the chunks after the last one as last_chunk
+says; the errors naming the keyframe) and the Well-Made arms (the standalone cut, the keyframe anchor,
+the 5-frame linear seam blend, svi_pro only); continue_from in
 both (svi_pro's anchor re-encoded from the clip's frame 0); the pod experiments (SA-END, B-HI, resume,
 the sampled anchor, core's resize, save_latent: the svi_pro video's latent saved as core's .latent,
 read back by core's own Load Latent, which is how the svi_pro tests read the latent); the experts, the
@@ -379,6 +383,164 @@ def test_a_resumed_run_equals_the_full_run(loop, svi_decode, caplog):
         run(frames=30, end_image=end_image(), continue_from=prefix, resume_from_chunk=3)
 
 
+# --- keyframes on svi_pro: design B generalised, and the Well-Made arms ------------------------------------------
+
+def key_image(seed):
+    return torch.rand(1, 40, 36, 3, generator=torch.Generator().manual_seed(seed))
+
+
+def keyframes(*frames, fps=16.0):
+    """A BCV_KEYFRAMES of keyframes at `frames` (images key_image(10 + i))."""
+    return {"fps": fps, "keys": [(frame, key_image(10 + index)) for index, frame in enumerate(frames)]}
+
+
+def fitted(image, kernel=None):
+    return wan.resized(image[:1], WIDTH, HEIGHT, kernel or wan.BICUBIC_AA)
+
+
+def test_svi_pro_ends_a_chunk_on_each_keyframe_in_sequence(loop):
+    """41 frames, keyframes on 16 and 40 (the video's end): the lock on 16 is the first chunk; a free chunk at 12;
+    the lock on 40 at 24. Each lock's end latent is the last latent of one encode of [anchor, gray, keyframe] (its
+    frame known: 1 row); the anchor stays the start image; the lock's sampled end latent is the next chunk's
+    motion."""
+    vae = PixelVAE()
+    images, latent = run_saved(frames=41, vae=vae, keyframes=keyframes(16, 40))
+    assert chunk_lengths(loop) == [17, 17, 17]
+    first, free, last = (call["positive"][0][1] for call in first_passes(loop))
+    assert len(vae.encoded) == 3  # the anchor, then each lock's clip
+    for lock, clip, key in ((first, vae.encoded[1], key_image(10)), (last, vae.encoded[2], key_image(11))):
+        assert torch.equal(lock["concat_latent_image"][:, :, :1], anchor_of(start_image()))
+        assert clip.shape[0] == 17 and torch.equal(clip[0], fitted(start_image())[0]) and torch.equal(clip[16], fitted(key)[0])
+        assert bool((clip[1:16] == 0.5).all())
+        assert torch.equal(lock["concat_latent_image"][:, :, 4:], PixelVAE().encode(clip)[:, :, 4:])
+        assert torch.equal(lock["concat_mask"], wan.concat_mask(5, 1, 1, 3, 4))  # the start frame and the keyframe's row
+    assert free["concat_latent_image"][0, 0, 1, 0, 0].item() == sampled(7)[4], "the first lock's end latent, as sampled"
+    assert torch.equal(free["concat_mask"], wan.concat_mask(5, 1, 0, 3, 4))
+    assert last["concat_latent_image"][0, 0, 1, 0, 0].item() == sampled(8)[4]
+    assert latent_values(latent) == sampled(7) + sampled(8)[2:] + sampled(9)[2:]
+    # the keyframes' frames show the locks' end latents' last rows
+    assert images.shape[0] == 41 and images[16, 0, 0, 0].item() == sampled(7)[4] and images[40, 0, 0, 0].item() == sampled(9)[4]
+    assert torch.equal(images, PixelVAE().decode(latent)[:41])
+
+
+def test_a_keyframe_on_the_video_s_end_plans_as_the_end_image(loop):
+    """30 frames end on frame 32: a keyframe there is end_image's plan, conditioning and frames."""
+    key = key_image(10)
+    images, latent = run_saved(frames=30, keyframes={"fps": 16.0, "keys": [(32, key)]})
+    end_calls = [call["positive"][0][1] for call in first_passes(loop)]
+    loop.calls.clear()
+    end_images, end_latent = run_saved(frames=30, end_image=key)
+    assert chunk_lengths(loop) == [17, 17, 17]
+    for got, want in zip(end_calls, (call["positive"][0][1] for call in first_passes(loop))):
+        assert torch.equal(got["concat_latent_image"], want["concat_latent_image"])
+        assert torch.equal(got["concat_mask"], want["concat_mask"])
+    assert torch.equal(images, end_images) and torch.equal(latent, end_latent)
+    _, _, chunk_plan = outputs(frames=30, keyframes={"fps": 16.0, "keys": [(32, key)]})
+    assert chunk_plan == ("17 + 17 + 17 -> 33 produced -> 30 frames (svi_pro, from start_image, overlap 5, keyframes at "
+                          "frames 32, ending on the last keyframe)")
+
+
+def test_the_chunks_after_the_last_keyframe_run_as_last_chunk_says(loop):
+    # 41 frames, a keyframe on 16: the lock is chunk 0; then chained chunks of 17 at 12 and 24 (fit)
+    _, _, chunk_plan = outputs(frames=41, keyframes=keyframes(16))
+    assert chunk_lengths(loop) == [17, 17, 17]
+    assert chunk_plan == ("17 + 17 + 17 -> 41 produced -> 41 frames (svi_pro, from start_image, overlap 5, keyframes at "
+                          "frames 16, last_chunk fit)")
+    loop.calls.clear()
+    # 35 frames: after 29 made, 6 more: fit snaps the last chunk to 13 frames, full runs 17
+    run(frames=35, keyframes=keyframes(16), last_chunk="fit")
+    assert chunk_lengths(loop) == [17, 17, 13]
+    loop.calls.clear()
+    run(frames=35, keyframes=keyframes(16), last_chunk="full")
+    assert chunk_lengths(loop) == [17, 17, 17]
+
+
+def test_empty_keyframes_are_as_not_connected(loop):
+    assert outputs(frames=41, keyframes={"fps": 16.0, "keys": []})[2] == outputs(frames=41)[2]
+
+
+def test_the_keyframe_input_errors(loop):
+    with pytest.raises(ValueError, match="Connect end_image or keyframes, not both"):
+        run(frames=41, keyframes=keyframes(16), end_image=end_image())
+    with pytest.raises(ValueError, match="placed at 15 fps .* at 16 fps"):
+        run(frames=41, keyframes=keyframes(16, fps=15.0))
+    with pytest.raises(ValueError, match=r"the keyframe at frame 44 \(2.75 s\) is past the video's end \(frame 40"):
+        run(frames=41, keyframes=keyframes(44))
+    with pytest.raises(ValueError, match=r"The chunk that ends on the keyframe at frame 20 \(1.25 s\) would add only 4 frames "
+                                         r"after the keyframe at frame 16 .*space the locks at least 8 frames apart"):
+        run(frames=41, keyframes=keyframes(16, 20))
+    with pytest.raises(ValueError, match=r"the keyframe at frame 4 \(0.25 s\): on svi_pro the first chunk needs the anchor, a "
+                                         r"free latent and the keyframe's latent: move it to frame 8 or later"):
+        run(frames=41, keyframes=keyframes(4))
+    assert loop.of("SamplerCustom") == []  # refused before anything is sampled
+
+
+def test_the_well_made_arms(loop):
+    """end_lock standalone + keyframe_anchor keyframe + seam_blend linear5, 41 frames, a keyframe on 16: the lock
+    holds the keyframe encoded alone (4 rows known) and its sampled end latent is cut: the chunk after it is
+    chained at 8, on the latent before it, anchored on the keyframe encoded alone; every seam's last 5 shared
+    frames are KJNodes' linear_blend of the frames before it and the chunk's own."""
+    vae = PixelVAE()
+    images, latent = run_saved(frames=41, vae=vae, keyframes=keyframes(16), end_lock="standalone",
+                               keyframe_anchor="keyframe", seam_blend="linear5")
+    assert chunk_lengths(loop) == [17, 17, 17, 9]
+    lock, after, later, last = (call["positive"][0][1] for call in first_passes(loop))
+    alone = PixelVAE().encode(fitted(key_image(10)))
+    assert torch.equal(lock["concat_latent_image"][:, :, 4:], alone)
+    assert torch.equal(lock["concat_mask"], wan.concat_mask(5, 1, 4, 3, 4))
+    assert torch.equal(lock["concat_latent_image"][:, :, :1], anchor_of(start_image()))
+    for chunk in (after, later, last):
+        assert torch.equal(chunk["concat_latent_image"][:, :, :1], alone), "anchored on the keyframe"
+    assert after["concat_latent_image"][0, 0, 1, 0, 0].item() == sampled(7)[3], "the latent before the cut end latent"
+    assert latent_values(latent) == sampled(7)[:4] + sampled(8)[2:] + sampled(9)[2:] + sampled(10, 3)[2:]
+    # the per-chunk decodes: the lock without its end latent (13 frames), then each chained chunk on its own
+    decodes = [PixelVAE().decode(call["samples"]["samples"]) for call in loop.of("VAEDecode")]
+    assert [d.shape[0] for d in decodes] == [13, 17, 17, 9]
+    alpha = torch.linspace(0, 1, 7)[1:-1].view(-1, 1, 1, 1)
+    expected = torch.empty_like(images)
+    expected[:13] = decodes[0]
+    for index, start in ((1, 8), (2, 20), (3, 32)):  # (1 - a) * the frames before the seam + a * the chunk's own
+        own = decodes[index][:41 - start]
+        expected[start:start + 5] = (1 - alpha) * expected[start:start + 5] + alpha * own[:5]
+        expected[start + 5:start + own.shape[0]] = own[5:]
+    assert torch.allclose(images, expected, rtol=0, atol=1e-6)
+
+
+def test_the_keyframe_anchor_alone_anchors_the_next_lock_s_clip_on_the_keyframe(loop):
+    # keyframe_anchor keyframe, design B locks: the second lock's in-sequence clip starts on the first keyframe
+    vae = PixelVAE()
+    run(frames=41, vae=vae, keyframes=keyframes(16, 40), keyframe_anchor="keyframe")
+    free, last = (call["positive"][0][1] for call in first_passes(loop)[1:])
+    alone = PixelVAE().encode(fitted(key_image(10)))
+    assert torch.equal(free["concat_latent_image"][:, :, :1], alone) and torch.equal(last["concat_latent_image"][:, :, :1], alone)
+    second_clip = vae.encoded[-1]
+    assert second_clip.shape[0] == 17 and torch.equal(second_clip[0], fitted(key_image(10))[0])
+
+
+def test_the_seam_blend_crossfades_every_seam_without_keyframes(loop):
+    images = run(frames=41, seam_blend="linear5")
+    decodes = [PixelVAE().decode(call["samples"]["samples"]) for call in loop.of("VAEDecode")]
+    alpha = torch.linspace(0, 1, 7)[1:-1].view(-1, 1, 1, 1)
+    assert torch.equal(images[:12], decodes[0][:12])
+    assert torch.allclose(images[12:17], (1 - alpha) * decodes[0][12:17] + alpha * decodes[1][:5], rtol=0, atol=1e-6)
+    assert torch.allclose(images[24:29], (1 - alpha) * decodes[1][12:17] + alpha * decodes[2][:5], rtol=0, atol=1e-6)
+    assert torch.equal(images[29:], decodes[2][5:])
+
+
+@pytest.mark.parametrize("switch, value", [("end_lock", "standalone"), ("keyframe_anchor", "keyframe"),
+                                           ("seam_blend", "linear5")])
+def test_the_well_made_arms_are_svi_pro_only(loop, switch, value):
+    with pytest.raises(ValueError, match=f"{switch} {value} \\(a pod experiment\\) is an svi_pro arm"):
+        run(conditioning="standard", **{switch: value})
+    with pytest.raises(ValueError, match=f"{switch} must be one of"):
+        run(**{switch: "other"})
+
+
+def test_the_seam_blend_needs_the_per_chunk_decode(loop):
+    with pytest.raises(ValueError, match="seam_blend linear5 .* set svi_decode per_chunk"):
+        run(seam_blend="linear5", svi_decode="once")
+
+
 # --- standard -----------------------------------------------------------------------------------------------------
 
 def test_standard_chunks_start_from_the_last_frames_which_are_trimmed_off(loop):
@@ -441,6 +603,20 @@ def test_standard_chunks_at_one_seed_frame_know_only_it(loop):
     run(frames=33, conditioning="standard", continue_motion=1)
     assert chunk_lengths(loop) == [17, 17]
     assert torch.equal(first_passes(loop)[1]["positive"][0][1]["concat_mask"], wan.concat_mask(5, 1, 0, 3, 4))
+
+
+def test_standard_ends_a_chunk_on_each_keyframe_as_core_first_last_frame(loop):
+    """continue_motion 1 (one seed frame), 41 frames, a keyframe on 16: the lock is the first chunk, core FLF of
+    the start image and the keyframe over its last frame (plain bicubic); the chunk after it starts from the
+    keyframe's frame as decoded."""
+    vae = PixelVAE()
+    images = run(frames=41, conditioning="standard", continue_motion=1, keyframes=keyframes(16), vae=vae)
+    assert chunk_lengths(loop) == [17, 17, 9]
+    masks = [call["positive"][0][1]["concat_mask"] for call in first_passes(loop)]
+    assert torch.equal(masks[0], wan.concat_mask(5, 1, 1, 3, 4)) and torch.equal(masks[1], wan.concat_mask(5, 1, 0, 3, 4))
+    lock = vae.encoded[0]
+    assert torch.equal(lock[16], fitted(key_image(10), wan.BICUBIC)[0]) and bool((lock[1:16] == 0.5).all())
+    assert torch.equal(vae.encoded[1][0], images[16])
 
 
 def test_standard_end_image_is_not_colour_anchored(loop):

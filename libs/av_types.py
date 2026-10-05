@@ -1,11 +1,12 @@
 """The audio-video contract the AV nodes pass between them: the clock (BCV_CLOCK), the parsed script
 (BCV_SCRIPT), the timed speech (BCV_SPEECH), the chunk plan of an audio-driven generation
-(BCV_AV_PLAN), Bernini's inputs (BCV_BERNINI) and Stand-In's identity (BCV_STAND_IN). Plain dicts at
+(BCV_AV_PLAN), Bernini's inputs (BCV_BERNINI), Stand-In's identity (BCV_STAND_IN) and the Prompt
+Timeline's keyframes (BCV_KEYFRAMES). Plain dicts at
 runtime; the TypedDicts are their annotations and fix their keys. Standard library only: node
 modules read the type names at import. libs/av_timing.py builds the clock and the plan. Also the
 type name of CoInteract Config's output, whose value is its config dataclass (BCV_COINTERACT_CONFIG:
 pipelines/cointeract.CoInteractConfig)."""
-from typing import Dict, List, Optional, TypedDict
+from typing import Dict, List, Optional, Tuple, TypedDict
 
 from .video_info import Audio
 
@@ -16,6 +17,7 @@ SPEECH_TYPE = "BCV_SPEECH"
 AV_PLAN_TYPE = "BCV_AV_PLAN"
 BERNINI_TYPE = "BCV_BERNINI"
 STAND_IN_TYPE = "BCV_STAND_IN"
+KEYFRAMES_TYPE = "BCV_KEYFRAMES"
 # CoInteract Config's output: a pipelines/cointeract.CoInteractConfig
 COINTERACT_CONFIG_TYPE = "BCV_COINTERACT_CONFIG"
 
@@ -115,3 +117,12 @@ class StandIn(TypedDict):
     LoRA on the reference tokens."""
     reference: object
     strength: float
+
+
+class Keyframes(TypedDict):
+    """The Prompt Timeline's keyframes, the frames the Wan I2V and S2V samplers end a chunk on: the
+    generated frames' rate they were placed at (the clock's audio_map_fps), and each keyframe's
+    generated frame (a multiple of 4, above 0: the last frame of a latent) with its image (an IMAGE
+    [1, H, W, C]), sorted by frame. No keyframe connected: no keys."""
+    fps: float
+    keys: List[Tuple[int, object]]

@@ -21,6 +21,7 @@ NAMED_TYPES = {
     "hunyuan_foley": "BCV_HUNYUAN_FOLEY",
     "bernini": "BCV_BERNINI",
     "stand_in": "BCV_STAND_IN",
+    "keyframes": "BCV_KEYFRAMES",
 }
 
 

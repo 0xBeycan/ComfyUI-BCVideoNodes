@@ -34,7 +34,7 @@ wan = Names("wan", {
            "BATCH"),
     **refs("libs.av_timing", "frame_count", "latent_count", "known_rows", "interpolated_count",
            "resample_count", "resample_source", "make_clock", "av_plan", "frames_to_cover", "INTERPOLATE", "RESAMPLE"),
-    **refs("libs.av_types", "CLOCK_TYPE", "STAND_IN_TYPE"),
+    **refs("libs.av_types", "CLOCK_TYPE", "STAND_IN_TYPE", "KEYFRAMES_TYPE"),
     **refs("nodes.wan", "BCVWanT2VSampler", "BCVWanI2VLongVideoSampler"),
     **refs("", "NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"),
     **refs("nodes.interpolation", "BCVFrameInterpolate", "BCVFrameResample"),

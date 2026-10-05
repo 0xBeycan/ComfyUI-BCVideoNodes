@@ -10,7 +10,8 @@ latents sampled as the motion, one decode of the clip's latents behind chunk 0's
 get the pack's S2V patches with the clip's audio history. The node plans the chunks itself (its av_plan
 output is the planner's, its frame_count and chunk_plan the plan's; with `images` unlinked the plan is
 all it makes: nothing sampled, encoded or decoded), gives ref_image the role its trunk takes (an I2V
-trunk's start frame, a 16-channel trunk's reference), reads its pod experiments from its
+trunk's start frame, a 16-channel trunk's reference), ends a chunk on each keyframe or the end image on an
+I2V trunk (refused on a 16-channel one), reads its pod experiments from its
 bcv_ab switches (nodes/ab.py), and with Bernini Config connected hands core's Bernini Conditioning
 (stubbed here) the sampler's size and the plan's frames, each chunk then reading its window of the
 source video. Core's sampling nodes are stubbed (tests/wan_fakes.py `core`: the stand-in SamplerCustom
@@ -298,7 +299,7 @@ def test_the_latents_past_the_speech_are_sampled_then_cut(stubs, model):
 REQUIRED = ["model", "positive", "negative", "vae", "clock", "audio_encoder", "speech", "width", "height", "duration", "audio_offset_frames",
             "inject_scale", "start_from_ref", "max_chunk_latents", "min_chunk_latents", "shift", "sampler_name", "scheduler",
             "steps", "split_step", "denoise", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk"]
-OPTIONAL = ["model_low", "ref_image", "pose_video", "bernini", "sigmas_override"]
+OPTIONAL = ["model_low", "ref_image", "end_image", "keyframes", "pose_video", "bernini", "sigmas_override"]
 
 
 def talk(seconds=6.0):
@@ -336,6 +337,8 @@ def test_the_sampler_node_s_widgets():
     assert required["last_chunk"][0] == ["fit", "full", "min29"]
     assert spec("BCVWanS2VLongVideoSampler")["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
     assert required["clock"][0] == av.CLOCK_TYPE and spec("BCVWanS2VLongVideoSampler")["optional"]["bernini"][0] == "BCV_BERNINI"
+    assert spec("BCVWanS2VLongVideoSampler")["optional"]["keyframes"][0] == "BCV_KEYFRAMES"
+    assert spec("BCVWanS2VLongVideoSampler")["optional"]["end_image"][0] == "IMAGE"
     assert required["speech"][0] == "BCV_SPEECH"  # one audio input: the speech with its lines' timing
     assert nodes.BCVWanS2VLongVideoSampler.RETURN_NAMES == ("images", "frame_count", "chunk_plan", "av_plan")
     assert nodes.BCVWanS2VLongVideoSampler.RETURN_TYPES == ("IMAGE", "INT", "STRING", av.AV_PLAN_TYPE)
@@ -417,6 +420,30 @@ def test_the_trunk_gives_ref_image_its_role(stubs, model, in_dim):
     other = types.SimpleNamespace(model=types.SimpleNamespace(model_config=types.SimpleNamespace(unet_config={"in_dim": 52 - in_dim})))
     with pytest.raises(ValueError, match="model and model_low are different trunks"):
         nodes.BCVWanS2VLongVideoSampler().generate(**node_args(model, model_low=other))
+
+
+def test_an_i2v_trunk_ends_a_chunk_on_each_keyframe(stubs, model):
+    """6 s at 15 fps (91 frames, 24 latents, chunks of at most 5, one line: no pause), keyframes on 40 (latent 10)
+    and 92 (latent 23, the clip's end): the plan ends a chunk on each (5 + 4 + 2 up to latent 10, 5 + 5 + 3 to 23),
+    each lock's chunk conditioned on core's FLF of its keyframe; a 16-channel trunk refuses them."""
+    model.model.model_config.unet_config["in_dim"] = 36
+    first, second = (torch.rand(1, SIZE, SIZE, 3, generator=torch.Generator().manual_seed(seed)) for seed in (1, 2))
+    keys = {"fps": 15.0, "keys": [(40, first), (92, second)]}
+    _, frame_count, chunk_plan, plan = nodes.BCVWanS2VLongVideoSampler().generate(**node_args(model, keyframes=keys))
+    assert [chunk["latent_count"] for chunk in plan["chunks"]] == [5, 4, 2, 5, 5, 3] and frame_count == 91
+    assert chunk_plan == "5 + 4 + 2 + 5 + 5 + 3 latents -> 93 produced -> 91 frames (keyframes at frames 40, 92, ending on the last keyframe)"
+    firsts = [call["positive"][0][1] for call in stubs.of("SamplerCustom") if call["add_noise"]]
+    locked = [index for index, values in enumerate(firsts) if "concat_mask" in values]
+    assert locked == [2, 5]
+    # chunk 2 (2 latents, 5 concat frames): the keyframe's row known; chunk 5 (3 latents): the keyframe over the clip's
+    # last frame and the 2 past it (frames 90-92)
+    assert torch.equal(firsts[2]["concat_mask"], wan.concat_mask(2, 0, 1, SIZE // 8, SIZE // 8))
+    assert torch.equal(firsts[5]["concat_mask"], wan.concat_mask(3, 0, 3, SIZE // 8, SIZE // 8))
+    model.model.model_config.unet_config["in_dim"] = 16
+    with pytest.raises(ValueError, match="dense S2V has no first/last-frame mask: end_image/keyframes need an I2V trunk"):
+        nodes.BCVWanS2VLongVideoSampler().generate(**node_args(model, keyframes=keys))
+    with pytest.raises(ValueError, match="dense S2V has no first/last-frame mask"):
+        nodes.BCVWanS2VLongVideoSampler().generate(**node_args(model, end_image=first))
 
 
 @pytest.mark.parametrize("pose_tail", ["black", "last_frame"])

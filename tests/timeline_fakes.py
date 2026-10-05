@@ -17,25 +17,30 @@ from names import Names, refs, seams
 timeline = Names("timeline", {
     **refs("pipelines.prompt_timeline", "NOTE", "CHUNKS_EVENT", "TOKEN_LIMIT", "UMT5_KEYS", "parse_blocks", "fitted_blocks",
            "timeline_duration", "text_tokens", "timeline", "token_count", "timeline_note", "first_frame", "boundary_latent",
-           "TimelineRun"),
+           "TimelineRun", "parse_keyframes", "keyframes", "keyframe_thumbnails", "KEYFRAME_SLOTS", "KEYFRAME_SOCKET",
+           "THUMBNAIL_EDGE"),
     **seams("pipelines.prompt_timeline", "_TOKENIZERS"),
     **seams("models.prompt_relay.patch", "apply"),
     **refs("models.prompt_relay.patch", "PromptRelay", "KEY"),
     **refs("models.prompt_relay.relay", "token_spans", "full_prompt"),
     **refs("nodes.prompt_timeline", "BCVPromptTimeline", "TOKENS_ROUTE", "UI_KEY", "SPEECH_UI_KEY", "SPEECH_PREFIX",
-           "token_route", "register_token_route"),
+           "KEYFRAMES_UI_KEY", "KEYFRAMES_PREFIX", "token_route", "register_token_route"),
     **seams("pipelines.speech_io", "speech_view_payload"),
     **refs("pipelines.speech_io", "view_payload"),
     **refs("pipelines.audio_video", "clip_speech", "SPEECH_LENGTH"),
     **refs("nodes.common", "WAN"),
-    **refs("libs.av_types", "CLOCK_TYPE", "SPEECH_TYPE"),
+    **refs("libs.av_types", "CLOCK_TYPE", "SPEECH_TYPE", "KEYFRAMES_TYPE"),
     **refs("libs.av_timing", "make_clock", "frame_time", "RESAMPLE"),
 })
 
 
-def widget(*blocks):
-    """The timeline widget's JSON of `blocks`, (end, text) each."""
-    return json.dumps({"version": 1, "blocks": [{"end": end, "text": text} for end, text in blocks]})
+def widget(*blocks, keyframes=None):
+    """The timeline widget's JSON of `blocks`, (end, text) each, and with `keyframes` ({socket: seconds}) their
+    times."""
+    value = {"version": 1, "blocks": [{"end": end, "text": text} for end, text in blocks]}
+    if keyframes is not None:
+        value["keyframes"] = [{"input": name, "time": time} for name, time in keyframes.items()]
+    return json.dumps(value)
 
 
 def speech(seconds, rate=16000):

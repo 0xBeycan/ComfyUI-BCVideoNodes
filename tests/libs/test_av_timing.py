@@ -29,6 +29,11 @@ def test_the_annotations_fix_the_keys_the_timing_writes():
     assert all(list(chunk) == list(av.AvChunk.__annotations__) for chunk in plan["chunks"])
 
 
+def test_the_keyframes_type():
+    # the Prompt Timeline's keyframes: the rate they were placed at and (frame, image) per keyframe
+    assert av.KEYFRAMES_TYPE == "BCV_KEYFRAMES" and list(av.Keyframes.__annotations__) == ["fps", "keys"]
+
+
 def test_the_script_and_speech_keys():
     assert list(av.ScriptLine.__annotations__) == ["line_id", "speaker", "lang", "style", "text", "pause_after_s"]
     assert list(av.Script.__annotations__) == ["lines"]
@@ -484,3 +489,24 @@ def test_ltx_padded_frames():
         assert padded % 8 == 1 and n <= padded < n + 8 and cut <= n
     with pytest.raises(ValueError):
         av.ltx_padded_frames(0)
+
+
+# --- the end frame and the keyframe grid -----------------------------------------------------------
+
+@pytest.mark.parametrize("frames, end", [(1, 0), (2, 4), (5, 4), (6, 8), (30, 32), (41, 40), (61, 60), (81, 80)])
+def test_the_end_frame_is_the_last_frame_of_the_fewest_latents(frames, end):
+    # the last frame of latent_count(snap up to 4k + 1) latents: 4 * ceil((frames - 1) / 4)
+    assert av.end_frame(frames) == end
+    assert end >= frames - 1 and end - (frames - 1) <= 3 and end % 4 == 0
+
+
+@pytest.mark.parametrize("seconds, fps, frame", [
+    (3.2, 15.0, 48),  # exactly on the grid: 48 / 4 = 12
+    (1.0, 15.0, 16),  # 15 frames -> 3.75 latents' worth -> 4
+    (0.1, 15.0, 0),  # 1.5 -> 0.375 -> 0
+    (4.0, 15.0, 60),
+    (2.0, 16.0, 32),
+    (1.1, 16.0, 16),  # 17.6 -> 4.4 -> 4
+])
+def test_a_keyframe_snaps_to_the_nearest_multiple_of_4_frames(seconds, fps, frame):
+    assert av.keyframe_frame(seconds, fps) == frame

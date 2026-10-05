@@ -3,7 +3,7 @@ stand_in input is connected; pipelines/wan_t2v.py) and Wan I2V Long Video Sample
 chunks chained on SVI 2.0 Pro or the official I2V conditioning, from a start image or after a given
 clip; pipelines/wan_chunk_loop.py). The conditioning is built inside, pipelines/wan_conditioning.py."""
 
-from ..libs.av_types import CLOCK_TYPE, STAND_IN_TYPE
+from ..libs.av_types import CLOCK_TYPE, KEYFRAMES_TYPE, STAND_IN_TYPE
 from ..libs.chunking import FULL, LAST_CHUNK
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, WAN
@@ -111,7 +111,8 @@ class BCVWanI2VLongVideoSampler:
             },
             "optional": {
                 "start_image": ("IMAGE", {"tooltip": "The video's first frame (the image's first frame); svi_pro: also the anchor of every chunk, encoded alone. Connect this or continue_from."}),
-                "end_image": ("IMAGE", {"tooltip": "The video ends on this frame (the image's first frame), in both conditionings: the last chunk runs frames_per_chunk and ends on it (the chunk before it is cut back to its seed), the end frame known on its own mask rows as core's WanFirstLastFrameToVideo has it; last_chunk is not used. svi_pro: the end latent is encoded in sequence after the anchor, and the SVI LoRAs were not trained on an end frame (the landing may be loose)."}),
+                "end_image": ("IMAGE", {"tooltip": "The video ends on this frame (the image's first frame), in both conditionings: the last chunk runs frames_per_chunk and ends on it (the chunk before it is cut back to its seed), the end frame known on its own mask rows as core's WanFirstLastFrameToVideo has it; last_chunk is not used. svi_pro: the end latent is encoded in sequence after the anchor, and the SVI LoRAs were not trained on an end frame (the landing may be loose). Connect this or keyframes."}),
+                "keyframes": (KEYFRAMES_TYPE, {"tooltip": "A Prompt Timeline's keyframes: a chunk ends on each keyframe's frame, as the last chunk ends on end_image (the chunk before it cut back to its seed), in both conditionings; the chunks after the last keyframe run as last_chunk says (a keyframe on the timeline's end ends the video on it, as end_image). Keyframes at least 8 frames apart; the timeline's clock must be this one. svi_pro: each keyframe's latent encoded in sequence after the anchor, the anchor still the start image, the sampled keyframe latent the next chunk's motion. No keyframe on the timeline: as if not connected. Connect this or end_image."}),
                 "continue_from": ("LATENT", {"tooltip": "A clip's latent to continue (the Wan T2V Sampler's latent output). The output is the whole video, the clip followed by the new frames. svi_pro: its frame 0, decoded alone and encoded again, is the anchor (as the official run encodes an image) and its last continue_motion latents the first new chunk's motion; standard: its last frames (continue_motion, decoded) start the first new chunk. Connect this or start_image; width and height must be the clip's."}),
                 "sigmas_override": SIGMAS_OVERRIDE_MODELS,
                 "color_anchor_strength": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "0 = off. Above 0, every chunk after the first gets one colour transform (per-channel Lab mean and std), so the colours stay anchored to the first chunk; the value blends it in (1 = the full transform). The chunk that ends on end_image is left as it is, so the video ends on the end image. standard: the transform maps the chunk's regenerated overlap frames onto the frames it was seeded with, applied to the whole chunk before it is trimmed and carried. svi_pro: it moves every later chunk's frames toward the first chunk's (or the continued clip's) after the decode; for MKL or another reference, use Segment Color Match on the output."}),
@@ -131,14 +132,15 @@ class BCVWanI2VLongVideoSampler:
                    "split_step, low_model after it). svi_pro: SVI 2.0 Pro chunks (the SVI 2.0 Pro LoRAs on the experts), "
                    "chained in latent space, each decoded on its own as the official SVI run decodes them. standard: the "
                    "official Wan I2V conditioning, each chunk started from the previous one's last frames. An optional "
-                   "end_image the video ends on, in both. With a Prompt Timeline's positive both experts run its blocks, chunk by "
+                   "end_image the video ends on, or a Prompt Timeline's keyframes a chunk ends on each, in both. With a Prompt "
+                   "Timeline's positive both experts run its blocks, chunk by "
                    "chunk. The defaults are the lightx2v 4-step preset (shift 5, simple, 4 steps, euler, cfg 1, the "
                    "official split: 2 there). Outputs the frames, their count and the chunk plan as text.")
 
     def generate(self, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
                  frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise, split_step, cfg, cfg_low,
-                 seed, seed_mode, last_chunk, start_image=None, end_image=None, continue_from=None, sigmas_override=None,
-                 color_anchor_strength=0.0, prompt_graph=None, unique_id=None):
+                 seed, seed_mode, last_chunk, start_image=None, end_image=None, keyframes=None, continue_from=None,
+                 sigmas_override=None, color_anchor_strength=0.0, prompt_graph=None, unique_id=None):
         from ..pipelines import wan_chunk_loop
 
         switches = ab_switches(prompt_graph, unique_id, wan_chunk_loop.AB_DEFAULTS)
@@ -146,4 +148,4 @@ class BCVWanI2VLongVideoSampler:
             type(self).__name__, high_model, low_model, positive, negative, vae, clock, width, height, duration,
             conditioning, frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise, split_step,
             cfg, cfg_low, seed, seed_mode, last_chunk, start_image, None if continue_from is None else continue_from["samples"],
-            end_image, sigmas_override, color_anchor_strength, **switches), prompt_graph, unique_id)
+            end_image, sigmas_override, color_anchor_strength, keyframes, **switches), prompt_graph, unique_id)

@@ -1,13 +1,16 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
+import { fileUrl } from "./file_input.js";
 import { Player, fitText, guard, shortNumber, storedOutput, viewUrl, widget } from "./player.js";
 import { SpeechView, rgba } from "./speech_view.js";
 
 // Prompt Timeline: the editor of the `timeline` widget, which it hides and writes.
 //
-// The value is {"version": 1, "blocks": [{"end": s, "text": "..."}, ...]}: blocks contiguous from
-// 0, each until its `end` (seconds); an empty text means only the global prompt there; "" (the
-// default) is one empty block over the duration. The total T is the `duration` widget, or with
+// The value is {"version": 1, "blocks": [{"end": s, "text": "..."}, ...], "keyframes": [{"input":
+// "keyframe_N", "time": s}, ...]}: blocks contiguous from 0, each until its `end` (seconds); an empty
+// text means only the global prompt there; "" (the default) is one empty block over the duration;
+// the keyframes' list (left out while none is placed) holds where each keyframe socket's image
+// sits. The total T is the `duration` widget, or with
 // `use_speech_length` the speech's length once a run has shown it. The last block absorbs T: it
 // is drawn up to T whatever its stored end (the node extends or cuts it there at run time), and a
 // block that starts at or past T is drawn dimmed and hatched: the node drops it. Nothing is
@@ -29,6 +32,16 @@ import { SpeechView, rgba } from "./speech_view.js";
 // wheel or a sideways swipe scrolls, a drag on the ruler scrolls, Fit shows it all; ctrl / pinch
 // and the middle button go to the graph.
 //
+// Keyframes: the node declares keyframe_1 to keyframe_16 (all optional IMAGE inputs, so object_info
+// lists them and API prompts validate; the count is read off the node definition); the node shows
+// the connected ones and one empty one after the highest (syncSockets: LGraphNode.removeInput /
+// addInput, the frontend's own input mutation, which keeps the links and both renderers in step;
+// settled once no link is in the hand). The keyframe lane over the blocks shows each connected
+// keyframe's thumbnail at its time (a core Load Image's preview, else the last
+// run's thumbnail): a drag moves it, snapped to SNAP_FRAMES generated frames, from SNAP_FRAMES up to
+// the end frame (the run payload's `end_frame`, else estimated from T); a newly connected one lands on
+// the end frame if it is free, else in the middle of the widest gap; a disconnected one is dropped.
+//
 // After a run with a speech connected, the speech lane under the blocks shows the speech
 // (speech_view.js): play / pause, a click on a line plays it, a click elsewhere or on the ruler
 // seeks; the playhead runs over the blocks and lights the one it is in. The chunk lane shows where
@@ -37,6 +50,8 @@ import { SpeechView, rgba } from "./speech_view.js";
 // text after a space, as pipelines/prompt_timeline joins them) with the server's Wan tokenizer.
 
 const NODE = "BCVPromptTimeline";
+const KEYFRAME = /^keyframe_(\d+)$/;
+const INPUT = 1; // LiteGraph.INPUT
 const TOKENS_ROUTE = "/bcvideonodes/prompt_timeline/tokens";
 const CHUNKS_EVENT = "bcvideonodes.timeline_chunks";
 const VERSION = 1;
@@ -53,6 +68,7 @@ const PAD = 6;
 const RULER_H = 18;
 const BLOCK_H = 46;
 const SPEECH_H = 40;
+const KEY_H = 40;
 const CHUNK_H = 14;
 const SCROLL_H = 8;
 const GAP = 3;
@@ -80,8 +96,50 @@ export function parseTimeline(value) {
 	}
 }
 
-export function serializeTimeline(blocks) {
-	return JSON.stringify({ version: VERSION, blocks: blocks.map((b) => ({ end: round(b.end), text: b.text })) });
+// The keyframes' times of a widget value, {socket name: s}; {} for none or an invalid value.
+export function parseKeyframes(value) {
+	try {
+		const out = {};
+		for (const k of JSON.parse(value || "null")?.keyframes ?? []) {
+			const time = Number(k?.time);
+			if (typeof k?.input === "string" && Number.isFinite(time)) out[k.input] = time;
+		}
+		return out;
+	} catch {
+		return {};
+	}
+}
+
+export function serializeTimeline(blocks, keyframes = {}) {
+	const value = { version: VERSION, blocks: blocks.map((b) => ({ end: round(b.end), text: b.text })) };
+	const keys = Object.entries(keyframes).sort((a, b) => slotOf(a[0]) - slotOf(b[0]));
+	if (keys.length) value.keyframes = keys.map(([input, time]) => ({ input, time: round(time) }));
+	return JSON.stringify(value);
+}
+
+function slotOf(name) {
+	return Number(KEYFRAME.exec(name)?.[1] ?? 0);
+}
+
+// Whether the node's input `index` has a link (the frontend's own read; input.link is deprecated).
+function isConnected(node, index) {
+	return node.isInputConnected ? node.isInputConnected(index) : node.inputs?.[index]?.link != null;
+}
+
+// Where a new keyframe lands among the placed `frames`, all on the grid up to `end`: on the end frame
+// when it is free, else in the middle of the widest gap (0 and the end bound the gaps), snapped to the
+// grid; null when there is no free frame.
+export function newKeyframeFrame(frames, end, step = SNAP_FRAMES) {
+	const taken = new Set(frames);
+	if (!taken.has(end)) return end;
+	const bounds = [0, ...[...taken].filter((f) => f > 0 && f < end).sort((a, b) => a - b), end];
+	let best = null;
+	for (let i = 0; i + 1 < bounds.length; i++) {
+		const middle = Math.round((bounds[i] + bounds[i + 1]) / 2 / step) * step;
+		const gap = bounds[i + 1] - bounds[i];
+		if (middle > 0 && !taken.has(middle) && (best == null || gap > best.gap)) best = { gap, middle };
+	}
+	return best?.middle ?? null;
 }
 
 function round(t) {
@@ -220,6 +278,10 @@ class TimelineEditor {
 		this.run = null; // the bcv_timeline payload of the last run
 		this.speech = null; // the bcv_speech payload of the last run
 		this.tokens = { asked: null, timer: null, text: "", over: false, title: "" };
+		this.keys = {}; // socket name -> time (s): the value's keyframes
+		this.keyRun = []; // the bcv_keyframes payload of the last run: [{input, frame, time, filename, subfolder, type}]
+		this.selectedKey = null; // the keyframe socket the info line shows
+		this.thumbs = new Map(); // url -> HTMLImageElement
 		this.textTimer = null;
 		this.frame = null; // the requested repaint
 		this.view = new SpeechView(new Player(node), { onPlayhead: () => this.draw(), onChange: () => this.draw() });
@@ -283,6 +345,7 @@ class TimelineEditor {
 	}
 
 	dispose() {
+		this.thumbs.clear();
 		this.view.player.unload();
 		this.resize?.disconnect();
 		clearTimeout(this.tokens.timer);
@@ -326,10 +389,13 @@ class TimelineEditor {
 		return spansOf(this.blocks, this.total());
 	}
 
-	// Where the drawing ends: T, or the end of the last block or of the speech past it.
+	// Where the drawing ends: T, or the end of the last block, of the speech or of the keyframes (the end
+	// frame's time, or one placed past it) past it.
 	full() {
 		const spans = this.spans();
-		return Math.max(this.total(), spans[spans.length - 1].end, this.speech ? this.view.duration() : 0);
+		const keys = this.keyNames().filter((name) => name in this.keys).map((name) => this.keys[name]);
+		if (keys.length) keys.push(this.endFrame() / this.frameRate());
+		return Math.max(this.total(), spans[spans.length - 1].end, this.speech ? this.view.duration() : 0, ...keys);
 	}
 
 	range() {
@@ -364,6 +430,7 @@ class TimelineEditor {
 		if (value !== this.value) {
 			this.value = value;
 			this.blocks = parseTimeline(value);
+			this.keys = parseKeyframes(value);
 			this.selected = Math.min(this.selected, this.spans().length - 1);
 			if (!this.textMode) this.showSelected();
 		}
@@ -372,10 +439,13 @@ class TimelineEditor {
 			this.output = out;
 			this.run = out?.bcv_timeline?.[0] ?? null;
 			this.speech = out?.bcv_speech?.[0] ?? null;
+			this.keyRun = Array.isArray(out?.bcv_keyframes) ? out.bcv_keyframes : [];
 			this.view.set(this.speech?.audio ? viewUrl(this.speech.audio) : null, this.speech);
 			this.outputs++;
 		}
-		const state = `${value}|${this.total()}|${this.frameRate()}|${this.outputs}|${app.canvas?.ds?.scale}`;
+		this.placeNewKeys();
+		const sources = this.keyNames().map((name) => `${name}=${this.keySource(name)}`).join(",");
+		const state = `${value}|${this.total()}|${this.frameRate()}|${this.outputs}|${app.canvas?.ds?.scale}|${sources}`;
 		if (state !== this.state) {
 			this.state = state;
 			if (this.zoom) this.setZoom(this.zoom, false); // T may have moved under it
@@ -389,10 +459,11 @@ class TimelineEditor {
 		this.draw();
 	}
 
-	// Writes the blocks into the widget.
-	commit() {
+	// Writes the blocks and the keyframes into the widget; a keyframe edit passes the blocks as they
+	// are (the default's none stays none).
+	commit(blocks = this.editable()) {
 		const timeline = widget(this.node, "timeline");
-		this.value = serializeTimeline(this.editable());
+		this.value = serializeTimeline(blocks, this.keys);
 		if (timeline) {
 			timeline.value = this.value;
 			timeline.callback?.(this.value);
@@ -422,6 +493,107 @@ class TimelineEditor {
 		const span = this.spans()[this.selected];
 		if (span && this.text.value !== span.text) this.text.value = span.text;
 		this.text.placeholder = "The selected block's prompt (empty: only the global prompt there)";
+	}
+
+	// ---- keyframes -----------------------------------------------------------------------------
+
+	// The connected keyframe sockets, in slot order.
+	keyNames() {
+		return (this.node.inputs ?? []).filter((i, index) => KEYFRAME.test(i.name) && isConnected(this.node, index)).map((i) => i.name).sort((a, b) => slotOf(a) - slotOf(b));
+	}
+
+	// The frame a keyframe at t lands on: the nearest multiple of SNAP_FRAMES (the node's rule,
+	// libs/av_timing.keyframe_frame).
+	keyFrame(t) {
+		return Math.round((t * this.frameRate()) / SNAP_FRAMES) * SNAP_FRAMES;
+	}
+
+	// The frame the video ends on: the run's (end_frame) when it ran with this length, else estimated
+	// from T (the generated frames up to T, the last of them snapped up to the latent grid).
+	endFrame() {
+		const run = this.run;
+		if (run && Number.isFinite(Number(run.end_frame)) && Math.abs(Number(run.duration) - this.total()) < 1e-9) return Number(run.end_frame);
+		const frames = Math.floor(+(this.total() * this.frameRate()).toFixed(6)) + 1;
+		return Math.ceil((frames - 1) / SNAP_FRAMES) * SNAP_FRAMES;
+	}
+
+	// A connected keyframe without a time lands on the end frame, or in the widest gap (newKeyframeFrame).
+	placeNewKeys() {
+		const names = this.keyNames().filter((name) => !(name in this.keys));
+		if (!names.length) return;
+		const rate = this.frameRate();
+		let placed = false;
+		for (const name of names) {
+			const frames = this.keyNames().filter((n) => n in this.keys).map((n) => this.keyFrame(this.keys[n]));
+			const frame = newKeyframeFrame(frames, this.endFrame());
+			if (frame == null) continue;
+			this.keys[name] = frame / rate;
+			this.selectedKey = name;
+			placed = true;
+		}
+		if (placed) this.commit(this.blocks);
+	}
+
+	// Drops the time of a keyframe socket that was disconnected.
+	dropKey(name) {
+		if (!(name in this.keys)) return;
+		delete this.keys[name];
+		if (this.selectedKey === name) this.selectedKey = null;
+		this.commit(this.blocks);
+	}
+
+	// The thumbnail's URL of a keyframe socket: its source's preview when that is a core Load Image,
+	// else the last run's thumbnail; null without one.
+	keySource(name) {
+		const index = this.node.inputs?.findIndex((i) => i.name === name) ?? -1;
+		const link = index < 0 || !this.node.graph ? null : this.node.getInputLink?.(index);
+		const origin = link ? this.node.graph?.getNodeById?.(link.origin_id) : null;
+		if (origin?.type === "LoadImage") {
+			const url = fileUrl(widget(origin, "image")?.value);
+			if (url) return url;
+		}
+		const shown = this.keyRun.find((k) => k.input === name);
+		return shown ? viewUrl(shown) : null;
+	}
+
+	thumbImage(url) {
+		if (!url) return null;
+		let image = this.thumbs.get(url);
+		if (!image) {
+			image = new Image();
+			image.onload = () => this.draw();
+			image.src = url;
+			this.thumbs.set(url, image);
+		}
+		return image.complete && image.naturalWidth ? image : null;
+	}
+
+	// [x, width] of a keyframe's thumbnail in the lane, centred on its time; one whose time is in view is
+	// kept inside the lane.
+	keyBox(name, h) {
+		const image = this.thumbImage(this.keySource(name));
+		const w = image ? Math.min(64, Math.max(16, ((h - 4) * image.naturalWidth) / image.naturalHeight)) : 28;
+		const x = this.x(this.keys[name]);
+		if (x < PAD || x > PAD + this.width()) return [x - w / 2, w];
+		return [Math.min(Math.max(x - w / 2, PAD), PAD + this.width() - w), w];
+	}
+
+	// The placed keyframe whose thumbnail is under x (the one drawn last on top), or null.
+	keyAt(x) {
+		const h = this.lanes().keys?.[1] ?? KEY_H;
+		const names = this.keyNames().filter((name) => name in this.keys);
+		for (let i = names.length - 1; i >= 0; i--) {
+			const [bx, bw] = this.keyBox(names[i], h);
+			if (x >= bx - 2 && x <= bx + bw + 2) return names[i];
+		}
+		return null;
+	}
+
+	// Moves a keyframe to t: snapped to the grid, from SNAP_FRAMES frames up to the end frame.
+	moveKey(name, t) {
+		const frame = Math.min(Math.max(this.keyFrame(t), SNAP_FRAMES), Math.max(SNAP_FRAMES, this.endFrame()));
+		this.keys[name] = frame / this.frameRate();
+		this.draw();
 	}
 
 	// ---- edits ---------------------------------------------------------------------------------
@@ -589,7 +761,9 @@ class TimelineEditor {
 			y += h + GAP;
 			return at;
 		};
-		const lanes = { ruler: lane(RULER_H), blocks: lane(BLOCK_H) };
+		const lanes = { ruler: lane(RULER_H) };
+		if (this.keyNames().length) lanes.keys = lane(KEY_H);
+		lanes.blocks = lane(BLOCK_H);
 		if (this.speech) lanes.speech = lane(SPEECH_H);
 		if (this.chunks.length) lanes.chunks = lane(CHUNK_H);
 		if (this.zoom) lanes.scroll = lane(SCROLL_H);
@@ -613,7 +787,7 @@ class TimelineEditor {
 
 	laneAt(y) {
 		const lanes = this.lanes();
-		return ["ruler", "blocks", "speech", "chunks", "scroll"].find((name) => lanes[name] && y >= lanes[name][0] - 1 && y < lanes[name][0] + lanes[name][1] + 2) ?? null;
+		return ["ruler", "keys", "blocks", "speech", "chunks", "scroll"].find((name) => lanes[name] && y >= lanes[name][0] - 1 && y < lanes[name][0] + lanes[name][1] + 2) ?? null;
 	}
 
 	// The edge after block i within EDGE px of x, or null (the last block's end is T: not an edge).
@@ -663,7 +837,12 @@ class TimelineEditor {
 			this.dragScroll(x);
 		} else if (lane === "ruler") {
 			this.drag = { kind: "ruler", x0: x, range: this.range(), moved: false };
+		} else if (lane === "keys") {
+			const name = this.keyAt(x);
+			this.selectedKey = name;
+			if (name) this.drag = { kind: "key", name, x0: x, moved: false };
 		} else if (lane === "blocks") {
+			this.selectedKey = null;
 			const edge = this.edgeAt(x);
 			if (edge != null) this.drag = { kind: "edge", index: edge };
 			else {
@@ -689,6 +868,10 @@ class TimelineEditor {
 		const [x, y] = this.local(e);
 		const d = this.drag;
 		if (d?.kind === "edge") this.moveEdge(d.index, this.t(x));
+		else if (d?.kind === "key" && (d.moved || Math.abs(x - d.x0) > 2)) {
+			d.moved = true;
+			this.moveKey(d.name, this.t(x));
+		}
 		else if (d?.kind === "seek") this.seek(this.t(x));
 		else if (d?.kind === "scroll") this.dragScroll(x);
 		else if (d?.kind === "ruler" && (d.moved || Math.abs(x - d.x0) > 3)) {
@@ -708,6 +891,8 @@ class TimelineEditor {
 		if (d.kind === "edge") {
 			this.commit();
 			if (!this.textMode) this.showSelected();
+		} else if (d.kind === "key") {
+			if (d.moved) this.commit(this.blocks);
 		} else if (d.kind === "ruler" && !d.moved && e.type === "pointerup") this.seek(this.t(this.local(e)[0]));
 		this.draw();
 	}
@@ -732,6 +917,7 @@ class TimelineEditor {
 		if (x != null) {
 			const lane = this.laneAt(y);
 			if (this.drag?.kind === "edge" || (lane === "blocks" && this.edgeAt(x) != null)) cursor = "col-resize";
+			else if (this.drag?.kind === "key" || (lane === "keys" && this.keyAt(x))) cursor = "ew-resize";
 			else if (lane === "blocks" || (lane === "speech" && this.view.lineAt(this.t(x)))) cursor = "pointer";
 			else if (lane === "ruler" || lane === "scroll") cursor = this.drag ? "grabbing" : "grab";
 		}
@@ -826,6 +1012,7 @@ class TimelineEditor {
 		ctx.setTransform(scale, 0, 0, scale, 0, 0);
 		ctx.clearRect(0, 0, cssW, lanes.height);
 		this.paintRuler(ctx, lanes.ruler);
+		if (lanes.keys) this.paintKeys(ctx, lanes.keys);
 		this.paintBlocks(ctx, lanes.blocks);
 		if (lanes.speech) this.paintSpeech(ctx, lanes.speech);
 		if (lanes.chunks) this.paintChunks(ctx, lanes.chunks);
@@ -859,6 +1046,12 @@ class TimelineEditor {
 		this.info.classList.toggle("error", this.textMode && !!this.textError);
 		if (this.textMode) {
 			this.info.textContent = this.textError || 'One line per block, "start-end: text" in seconds; a block lasts until the next one starts';
+		} else if (this.selectedKey && this.selectedKey in this.keys && this.keyNames().includes(this.selectedKey)) {
+			const t = this.keys[this.selectedKey];
+			const frame = this.keyFrame(t);
+			const end = this.endFrame();
+			const where = frame > end ? ` · past the end (frame ${end}): the run refuses it` : frame === end ? " · on the end: the video ends on it" : "";
+			this.info.textContent = `${this.selectedKey} · ${shortNumber(t)} s · frame ${frame}${where}`;
 		} else if (selected) {
 			const [first, last] = this.frames(selected.start, selected.end);
 			const past = selected.start >= total ? " · past the duration: not generated" : selected.end > total ? ` · cut at ${shortNumber(total)} s` : "";
@@ -906,6 +1099,43 @@ class TimelineEditor {
 			ctx.fillStyle = "rgba(255,255,255,.25)";
 			ctx.fillRect(Math.round(this.hoverX), y, 1, h);
 		}
+	}
+
+	paintKeys(ctx, [y, h]) {
+		ctx.fillStyle = "#1b1b1b";
+		ctx.fillRect(PAD, y, this.width(), h);
+		const end = this.endFrame();
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(PAD, y, this.width(), h);
+		ctx.clip();
+		ctx.font = "bold 9px sans-serif";
+		ctx.textBaseline = "bottom";
+		ctx.textAlign = "center";
+		for (const name of this.keyNames()) {
+			if (!(name in this.keys)) continue;
+			const x = Math.round(this.x(this.keys[name]));
+			const [bx, bw] = this.keyBox(name, h);
+			const on = name === this.selectedKey || (this.drag?.kind === "key" && this.drag.name === name);
+			ctx.globalAlpha = this.keyFrame(this.keys[name]) > end ? 0.4 : 1;
+			ctx.fillStyle = "#e0c050";
+			ctx.fillRect(x - 1, y, 2, h);
+			const image = this.thumbImage(this.keySource(name));
+			if (image) ctx.drawImage(image, bx, y + 2, bw, h - 4);
+			else {
+				ctx.fillStyle = "#333";
+				ctx.fillRect(bx, y + 2, bw, h - 4);
+			}
+			ctx.strokeStyle = on ? "#fff" : "#e0c050";
+			ctx.lineWidth = on ? 2 : 1;
+			ctx.strokeRect(bx + 0.5, y + 2.5, bw - 1, h - 5);
+			ctx.fillStyle = "rgba(0,0,0,.7)";
+			ctx.fillRect(bx + 1, y + h - 14, bw - 2, 11);
+			ctx.fillStyle = "#fff";
+			ctx.fillText(fitText(ctx, `#${slotOf(name)}`, bw - 2), bx + bw / 2, y + h - 3);
+			ctx.globalAlpha = 1;
+		}
+		ctx.restore();
 	}
 
 	paintBlocks(ctx, [y, h]) {
@@ -969,6 +1199,9 @@ class TimelineEditor {
 			ctx.stroke();
 			ctx.setLineDash([]);
 		}
+		// the keyframes, faint
+		ctx.fillStyle = "rgba(224,192,80,.55)";
+		for (const name of this.keyNames()) if (name in this.keys) ctx.fillRect(Math.round(this.x(this.keys[name])), y, 1, h);
 		// the chunk seams, faint
 		ctx.strokeStyle = "rgba(255,255,255,.35)";
 		ctx.setLineDash([2, 3]);
@@ -1025,7 +1258,7 @@ class TimelineEditor {
 		const x = this.x(total);
 		const right = PAD + this.width();
 		if (x >= right) return;
-		const top = lanes.blocks[0];
+		const top = (lanes.keys ?? lanes.blocks)[0];
 		const bottom = lanes.height - (lanes.scroll ? SCROLL_H + GAP : 0);
 		const x0 = Math.max(x, PAD);
 		ctx.fillStyle = "rgba(0,0,0,.45)";
@@ -1083,25 +1316,81 @@ function hatch(ctx, x, y, w, h, color) {
 	ctx.restore();
 }
 
+// The keyframe sockets the node shows: every connected one and one empty one after the highest
+// (keyframe_1 while none is connected; none past the declared ones); the other declared ones are
+// removed.
+// LGraphNode.removeInput / addInput are the frontend's own input mutation (removeInput re-lays the
+// links out as its autogrow inputs do), so the links and the Vue nodes' slots follow. A socket added
+// back takes the declared one's shape and tooltip (`template`).
+function syncSockets(node) {
+	const inputs = node.inputs ?? [];
+	const connected = inputs.filter((i, index) => KEYFRAME.test(i.name) && isConnected(node, index)).map((i) => slotOf(i.name));
+	const empty = connected.length ? Math.max(...connected) + 1 : 1;
+	let changed = false;
+	for (let index = inputs.length - 1; index >= 0; index--) {
+		const slot = slotOf(inputs[index].name);
+		if (slot && !isConnected(node, index) && slot !== empty) {
+			node.removeInput(index);
+			changed = true;
+		}
+	}
+	const name = `keyframe_${empty}`;
+	if (empty <= node.bcvKeyframeSlots && !node.inputs?.some((i) => i.name === name)) {
+		node.addInput(name, "IMAGE", { ...node.bcvKeyframeTemplate, localized_name: name });
+		changed = true;
+	}
+	if (changed) node.setDirtyCanvas?.(true, true);
+}
+
+// Every editor in the graph reads its node again (TimelineEditor.sync).
+function syncEditors() {
+	const root = app.rootGraph ?? app.graph;
+	for (const graph of [root, ...(root?.subgraphs?.values?.() ?? [])]) {
+		for (const node of graph?.nodes ?? []) if (node.bcvTimeline) guard(() => node.bcvTimeline.sync());
+	}
+}
+
+// After a keyframe socket's link changed, once no link is in the hand (its drop target stays until it
+// lands): the `disconnected` sockets still unconnected lose their time (a link replaced on its socket
+// keeps it), the sockets are shown as syncSockets says, and the editor reads the change.
+function settle(node, disconnected) {
+	if (app.canvas?.linkConnector?.isConnecting) {
+		requestAnimationFrame(() => guard(() => settle(node, disconnected)));
+		return;
+	}
+	for (const name of disconnected) {
+		const index = node.inputs?.findIndex((i) => i.name === name) ?? -1;
+		if (index < 0 || !isConnected(node, index)) node.bcvTimeline?.dropKey(name);
+	}
+	syncSockets(node);
+	node.bcvTimeline?.sync();
+}
+
 app.registerExtension({
 	name: "BCVideoNodes.PromptTimeline",
 	setup() {
 		api.addEventListener(CHUNKS_EVENT, ({ detail }) => guard(() => nodeByExecutionId(detail?.node)?.bcvTimeline?.setChunks(detail?.seconds)));
+		// an edit elsewhere in the graph (a keyframe's Load Image picking another image): the editors read
+		// it, also where no canvas paint follows (the Vue nodes)
+		api.addEventListener("graphChanged", () => syncEditors());
 	},
 	// the stored outputs replaced (a tab switch, a history click): the editors read theirs, also
 	// where no canvas paint follows (the Vue nodes)
 	onNodeOutputsUpdated() {
-		const root = app.rootGraph ?? app.graph;
-		for (const graph of [root, ...(root?.subgraphs?.values?.() ?? [])]) {
-			for (const node of graph?.nodes ?? []) if (node.bcvTimeline) guard(() => node.bcvTimeline.sync());
-		}
+		syncEditors();
 	},
 	beforeRegisterNodeDef(nodeType, nodeData) {
 		if (nodeData?.name !== NODE) return;
+		// the keyframe sockets the node declares (pipelines/prompt_timeline.KEYFRAME_SLOTS)
+		nodeType.prototype.bcvKeyframeSlots = Object.keys(nodeData.input?.optional ?? {}).filter((name) => KEYFRAME.test(name)).length;
 
 		const onNodeCreated = nodeType.prototype.onNodeCreated;
 		nodeType.prototype.onNodeCreated = function (...args) {
 			const r = onNodeCreated?.apply(this, args);
+			// the declared keyframe socket's look, for the ones syncSockets adds back
+			const declared = this.inputs?.find((i) => i.name === "keyframe_1");
+			this.bcvKeyframeTemplate = declared ? { shape: declared.shape, tooltip: declared.tooltip } : {};
+			guard(() => syncSockets(this));
 			const editor = new TimelineEditor(this);
 			this.bcvTimeline = editor;
 			const w = this.addDOMWidget("timeline_editor", "BCV_TIMELINE", editor.root, {
@@ -1133,11 +1422,26 @@ app.registerExtension({
 			const original = nodeType.prototype[hook];
 			nodeType.prototype[hook] = function (...args) {
 				const r = original?.apply(this, args);
-				// the stored output is written around onExecuted: read it once that is done
-				queueMicrotask(() => guard(() => this.bcvTimeline?.sync()));
+				// the stored output is written around onExecuted: read it once that is done; a loaded or
+				// pasted node's sockets are the saved ones: shown as the rule says
+				queueMicrotask(() => {
+					if (hook === "onConfigure") guard(() => syncSockets(this));
+					guard(() => this.bcvTimeline?.sync());
+				});
 				return r;
 			};
 		}
+
+		// a keyframe socket connected or disconnected: its time placed or dropped, the sockets shown
+		const onConnectionsChange = nodeType.prototype.onConnectionsChange;
+		nodeType.prototype.onConnectionsChange = function (type, index, connected, link, input) {
+			const r = onConnectionsChange?.apply(this, [type, index, connected, link, input]);
+			if (type === INPUT && KEYFRAME.test(input?.name ?? "")) {
+				const disconnected = connected || app.configuringGraph ? [] : [input.name];
+				requestAnimationFrame(() => guard(() => settle(this, disconnected)));
+			}
+			return r;
+		};
 
 		const onRemoved = nodeType.prototype.onRemoved;
 		nodeType.prototype.onRemoved = function (...args) {

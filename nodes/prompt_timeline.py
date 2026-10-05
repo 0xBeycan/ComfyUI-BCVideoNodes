@@ -1,9 +1,15 @@
 """Prompt Timeline: a global prompt and prompts placed on the video's timeline in seconds, applied by the
-Wan samplers with Prompt Relay (pipelines/prompt_timeline.py), and its token meter's route
-(TOKENS_ROUTE), which web/js/prompt_timeline.js calls as the text changes."""
+Wan samplers with Prompt Relay (pipelines/prompt_timeline.py), keyframes placed on it that the Wan I2V
+and S2V samplers end a chunk on, and its token meter's route (TOKENS_ROUTE), which
+web/js/prompt_timeline.js calls as the text changes.
+
+The keyframe sockets are a declared maximum, keyframe_1 to keyframe_16 (pipelines/prompt_timeline
+KEYFRAME_SLOTS), all optional IMAGE inputs: object_info lists every one, so an API prompt that links any
+of them validates, and the node stays a V1 node (core expands V3's Autogrow inputs for V3 nodes only,
+and lists only its template in object_info). The editor shows the connected ones and one empty one."""
 
 from ..libs import log
-from ..libs.av_types import CLOCK_TYPE, SPEECH_TYPE
+from ..libs.av_types import CLOCK_TYPE, KEYFRAMES_TYPE, SPEECH_TYPE
 from ..libs.server import prompt_server
 from .common import WAN
 from .speech_io import UI_KEY as SPEECH_UI_KEY
@@ -15,11 +21,16 @@ TOKENS_ROUTE = "/bcvideonodes/prompt_timeline/tokens"
 UI_KEY = "bcv_timeline"
 # the speech view's temp file (pipelines/speech_io.speech_view_payload)
 SPEECH_PREFIX = "bcv.timeline_speech"
+# the ui payload of the keyframes' thumbnails after a run, and their temp files' prefix
+KEYFRAMES_UI_KEY = "bcv_keyframes"
+KEYFRAMES_PREFIX = "bcv.timeline_keyframe"
 
 
 class BCVPromptTimeline:
     @classmethod
     def INPUT_TYPES(cls):
+        from ..pipelines.prompt_timeline import KEYFRAME_SLOTS, KEYFRAME_SOCKET
+
         return {
             "required": {
                 "clip": ("CLIP", {"tooltip": "Wan's text encoder (umt5-xxl)."}),
@@ -27,17 +38,19 @@ class BCVPromptTimeline:
                 "global_prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "Conditions the whole video: the characters, objects and scene every block shares. Past the last block only this prompt holds."}),
                 "duration": ("FLOAT", {"default": 5.0, "min": 0.25, "max": 3600.0, "step": 0.01, "tooltip": "The timeline's length in seconds (on the clock, as the samplers' duration). Link the duration output into the sampler's duration."}),
                 "use_speech_length": ("BOOLEAN", {"default": False, "tooltip": "With speech connected: the timeline is the speech's whole length (its trailing silence included) instead of duration."}),
-                "timeline": ("STRING", {"default": "", "tooltip": "The blocks, edited in the timeline editor: contiguous from 0 s, each with its prompt (empty: only the global prompt there). The last block runs to the duration; blocks that start past it are left out."}),
+                "timeline": ("STRING", {"default": "", "tooltip": "The blocks and the keyframes' times, edited in the timeline editor: the blocks contiguous from 0 s, each with its prompt (empty: only the global prompt there). The last block runs to the duration; blocks that start past it are left out."}),
                 "epsilon": ("FLOAT", {"default": 0.001, "min": 0.000001, "max": 0.99, "step": 0.0001, "tooltip": "How far a block's prompt fades outside its block: sigma = 1 / ln(1 / epsilon) (Prompt Relay's default 0.001: sharp boundaries)."}),
             },
             "optional": {
                 "speech": (SPEECH_TYPE, {"tooltip": "A speech to lay the blocks out on: the editor shows its waveform and lines under the blocks (after a run)."}),
+                **{f"{KEYFRAME_SOCKET}{slot}": ("IMAGE", {"tooltip": "A keyframe: the image a chunk of the Wan I2V or S2V sampler ends on (its first frame), at its place in the editor's keyframe lane (a new one lands at the end, or in the middle of the widest gap; drag it, it snaps to 4 generated frames). Not at 0 s: that is the sampler's start_image / ref_image. The keyframes output carries them."})
+                   for slot in range(1, KEYFRAME_SLOTS + 1)},
             },
             "hidden": dict(LINK_INPUTS),
         }
 
-    RETURN_TYPES = ("CONDITIONING", "FLOAT")
-    RETURN_NAMES = ("positive", "duration")
+    RETURN_TYPES = ("CONDITIONING", "FLOAT", KEYFRAMES_TYPE)
+    RETURN_NAMES = ("positive", "duration", "keyframes")
     # the editor shows the speech and the timeline's frame rate after a run: TTS -> Prompt Timeline runs alone
     OUTPUT_NODE = True
     FUNCTION = "encode"
@@ -47,20 +60,27 @@ class BCVPromptTimeline:
                    "positive and apply them with Prompt Relay (training-free temporal prompts) to every model they sample with, "
                    "chunk by chunk: on the positive pass each block's prompt is lowered for the frames away from its block. Other "
                    "samplers see the plain prompt. duration (or the speech's length) is the timeline's length: link it into "
-                   "the sampler's duration. Use a plain text encode for the negative.")
+                   "the sampler's duration. Use a plain text encode for the negative. Keyframes: images connected to keyframe_1, "
+                   "keyframe_2, ... placed on the timeline (snapped to 4 generated frames); the keyframes output ends a "
+                   "chunk of the Wan I2V or S2V sampler (an I2V trunk) on each.")
 
     def encode(self, clip, clock, global_prompt, duration, use_speech_length, timeline, epsilon, speech=None,
-               prompt_graph=None, unique_id=None):
+               prompt_graph=None, unique_id=None, **keyframe_images):
+        from ..libs.av_timing import end_frame, frames_to_cover
         from ..pipelines import prompt_timeline
 
         positive, seconds = prompt_timeline.timeline(clip, global_prompt, duration, use_speech_length, timeline, epsilon,
                                                      speech, unique_id)
-        ui = {UI_KEY: [{"duration": seconds, "frame_rate": clock["audio_map_fps"]}]}
+        images = {name: image for name, image in keyframe_images.items() if image is not None}
+        keyframes, sockets = prompt_timeline.keyframes(images, prompt_timeline.parse_keyframes(timeline), clock, seconds)
+        ui = {UI_KEY: [{"duration": seconds, "frame_rate": clock["audio_map_fps"],
+                        "end_frame": end_frame(frames_to_cover(seconds, clock))}],
+              KEYFRAMES_UI_KEY: prompt_timeline.keyframe_thumbnails(keyframes, sockets, KEYFRAMES_PREFIX)}
         if speech is not None:
             from ..pipelines.speech_io import speech_view_payload
 
             ui[SPEECH_UI_KEY] = [speech_view_payload(speech, SPEECH_PREFIX)]
-        return {"ui": ui, "result": (positive, seconds)}
+        return {"ui": ui, "result": (positive, seconds, keyframes)}
 
 
 def register_token_route():

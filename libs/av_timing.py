@@ -130,6 +130,23 @@ def latent_frames(latent):
     return range(max(0, 4 * latent - 3), 4 * latent + 1)
 
 
+def end_frame(frames):
+    """The frame a video of `frames` frames ends on, on the latent grid: the last frame of the fewest
+    latents that hold them, 4 * ceil((frames - 1) / 4), 0 to 3 frames past frames - 1. A video that
+    ends on an image (an end image, a keyframe at its end) shows it from frames - 1 on, its frames
+    past that cut."""
+    if frames < 1:
+        raise ValueError(f"frames must be at least 1, got {frames!r}.")
+    return -(-(frames - 1) // 4) * 4
+
+
+def keyframe_frame(seconds, fps):
+    """The generated frame a keyframe at `seconds` is snapped to at `fps`: the nearest multiple of 4,
+    round(seconds * fps / 4) * 4, the last frame of a latent (frame 4g ends latent g), where a chunk
+    can end."""
+    return round(seconds * fps / 4) * 4
+
+
 def known_rows(latents, start_frames=0, end_frames=0):
     """Which of the 4 mask rows of each latent hold a given frame, for `start_frames` frames given
     at the start and `end_frames` at the end of a clip of `latents` latents: a list of `latents`

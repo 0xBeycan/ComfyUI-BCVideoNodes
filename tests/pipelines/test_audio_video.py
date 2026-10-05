@@ -10,7 +10,9 @@ windows at 4S without it), its motion and pose slice, a pose past its end black 
 experiment); the official rolling motion buffer (grey, the start_from_ref image in its last 6 frames,
 the generated frames rolled in) against the official construction, and on core's own Wan VAE network
 its causal encode; ref_image by the trunk: on an I2V trunk its first frame the start concat, equal to
-core's FLF (pixel rows), on a 16-channel trunk the reference (start_from_ref there only); each image's
+core's FLF (pixel rows), on a 16-channel trunk the reference (start_from_ref there only); on an I2V
+trunk a lock's chunk (a keyframe, the end image) core's FLF with the image over its last frames, the
+start image with it on the first chunk, a 16-channel trunk refusing them; each image's
 official resize kernel, and core's bilinear on every one under the resize_kernel switch; the inject
 scale's gate; Bernini's context latents equal to core's BerniniConditioning's on the videos held to the
 plan's frames. The audio
@@ -221,6 +223,60 @@ def test_on_a_16_channel_trunk_ref_image_is_the_reference():
     for index in (0, 1):
         positive, _, _ = s2v.chunk_conditioning(clip, index, cond(), cond(), FrameVAE(), None if index == 0 else torch.zeros(1, 16, 5, 8, 8))
         assert positive[0][1]["reference_latents"] == [clip["reference"]] and "concat_latent_image" not in positive[0][1]
+
+
+def trunk(in_dim):
+    import types
+
+    return types.SimpleNamespace(model=types.SimpleNamespace(model_config=types.SimpleNamespace(unet_config={"in_dim": in_dim})))
+
+
+def flf(nodes_wan, length, start_image=None, end_image=None):
+    """Core WanFirstLastFrameToVideo's positive conditioning at 64 x 64 on FrameVAE."""
+    return nodes_wan.WanFirstLastFrameToVideo.execute([[torch.zeros(1), {}]], [[torch.zeros(1), {}]], FrameVAE(), 64, 64, length, 1,
+                                                      start_image=start_image, end_image=end_image).args[0][0][1]
+
+
+def test_on_an_i2v_trunk_a_lock_s_chunk_is_core_s_first_last_frame(nodes_wan):
+    """Chunks of 5, 5 and 3 latents (frames 0-16, 17-36, 37-48), keyframes on 16 and 36 (the ends of chunks 0 and 1):
+    chunk 0's concat is core FLF of the start image and the first keyframe at 17 frames, chunk 1's core FLF of the
+    second keyframe alone at 17 frames (the keyframe over the chunk's last frame row, known there); chunk 2 has no
+    concat. Images at the video's size: no resize either side."""
+    torch.manual_seed(5)
+    start, first, second = (torch.rand(1, 64, 64, 3) for _ in range(3))
+    keys = {"fps": 15.0, "keys": [(16, first), (36, second)]}
+    locks = s2v.s2v_locks(keys, None, 15.0, 49, trunk(36))
+    assert [(lock.frame, lock.image.shape[0]) for lock in locks] == [(16, 1), (36, 1)]
+    clip = prepared(plan_of(5, 5, 3), channels=s2v.I2V_CHANNELS, ref_image=start, locks=locks)
+    motion = torch.zeros(1, 16, 19, 8, 8)
+    chunks = [s2v.chunk_conditioning(clip, index, cond(), cond(), FrameVAE(), None if index == 0 else motion)[0][0][1]
+              for index in range(3)]
+    for got, want in ((chunks[0], flf(nodes_wan, 17, start, first)), (chunks[1], flf(nodes_wan, 17, end_image=second))):
+        for key in ("concat_latent_image", "concat_mask"):
+            assert torch.equal(got[key], want[key])
+    assert "concat_latent_image" not in chunks[2]
+
+
+def test_the_end_image_fills_the_clip_s_end_frames():
+    """An end image on a 46-frame clip ends on frame 48 (the last of 13 latents): it fills frames 45-48, the clip's
+    last frame and the 3 past it."""
+    image = torch.rand(1, 64, 64, 3, generator=torch.Generator().manual_seed(6))
+    (lock,) = s2v.s2v_locks(None, image, 15.0, 46, trunk(36))
+    assert lock.frame == 48 and lock.name == s2v.END_IMAGE and lock.image.shape == (4, 64, 64, 3)
+    assert all(torch.equal(frame, image[0]) for frame in lock.image)
+
+
+def test_a_16_channel_trunk_refuses_end_image_and_keyframes():
+    image = torch.rand(1, 64, 64, 3)
+    message = ("dense S2V has no first/last-frame mask: end_image/keyframes need an I2V trunk with the S2V module or "
+               "IS2V")
+    for keys, end in (({"fps": 15.0, "keys": [(16, image)]}, None), (None, image)):
+        with pytest.raises(ValueError, match=message):
+            s2v.s2v_locks(keys, end, 15.0, 49, trunk(16))
+    # no keyframe placed, nothing connected: no lock, on any trunk
+    assert s2v.s2v_locks({"fps": 15.0, "keys": []}, None, 15.0, 49, trunk(16)) == []
+    with pytest.raises(ValueError, match="Connect end_image or keyframes, not both"):
+        s2v.s2v_locks({"fps": 15.0, "keys": [(16, image)]}, image, 15.0, 49, trunk(36))
 
 
 def test_start_from_ref_is_for_a_16_channel_trunk():
