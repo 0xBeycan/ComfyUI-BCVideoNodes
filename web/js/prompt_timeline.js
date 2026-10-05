@@ -409,7 +409,9 @@ class TimelineEditor {
 		this.noticeTimer = null;
 		this.menu = null; // the open + Keyframe / Replace menu
 		this.gallery = null; // the gallery it opened, closed with the editor (an undo removes the editor)
-		this.thumbs = new Map(); // url -> HTMLImageElement (failed: a missing or unreadable file)
+		// url -> HTMLImageElement (failed: a missing or unreadable file); a name an add or a replace writes is
+		// dropped, so an upload under a missing file's name shows the file
+		this.thumbs = new Map();
 		this.textTimer = null;
 		this.untouched = false; // nothing typed in the prompt box since a split focused it (undoKey)
 		this.frame = null; // the requested repaint
@@ -747,6 +749,7 @@ class TimelineEditor {
 		}
 		frames.sort((a, b) => a - b);
 		const added = frames.map((frame, i) => ({ image: names[i], time: this.frameTime(frame), enabled: true }));
+		for (const key of added) this.thumbs.delete(thumbUrl(key.image)); // fetched again (thumbs)
 		this.keys.push(...added);
 		this.picked = new Set(added);
 		if (added.length < names.length) this.flash(`No room for ${names.length - added.length} of ${names.length} image${names.length > 1 ? "s" : ""}: ${this.spacing()}`);
@@ -757,6 +760,7 @@ class TimelineEditor {
 	replaceKey(key, name) {
 		if (!this.keys.includes(key)) return;
 		key.image = name;
+		this.thumbs.delete(thumbUrl(name)); // fetched again (thumbs)
 		this.picked = new Set([key]);
 		this.commit(this.blocks);
 	}
