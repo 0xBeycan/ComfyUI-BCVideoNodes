@@ -93,7 +93,7 @@ def test_separate_audio_node(monkeypatch):
 def test_full_clear_drops_the_voice_models(monkeypatch):
     rvc = voice.rvc_loaded
     net = torch.nn.Linear(10, 1, bias=False)
-    monkeypatch.setitem(rvc, "voices", {("/m/v.pth", None): types.SimpleNamespace(net=net)})
+    monkeypatch.setitem(rvc, "voices", {("/m/v.pth", None): (None, types.SimpleNamespace(net=net))})
     monkeypatch.setitem(rvc, "hubert", (torch.nn.Linear(5, 1, bias=False), None))
     monkeypatch.setitem(rvc, "rmvpe", (torch.nn.Linear(2, 1, bias=False), None, None))
     monkeypatch.setitem(voice.roformer_loaded, "model", torch.nn.Linear(3, 1, bias=False))

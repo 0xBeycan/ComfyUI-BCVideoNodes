@@ -4,6 +4,7 @@ The conversion runs on fakes (voice_fakes: a ContentVec with HuBERT's frame coun
 each frame's RMS, a synthesizer that holds each frame for one output hop), so the length arithmetic
 and the timing are upstream's model-free parts: upstream's own crop is computed beside ours from its
 formula (infer/vc/pipeline.py: p_len = min(len // 160, 2 * HuBERT frames), [t_pad_tgt : -t_pad_tgt])."""
+import os
 import sys
 import types
 
@@ -319,7 +320,9 @@ def test_the_checkpoints_of_a_voice_share_its_index(tmp_path, monkeypatch):
         path = tmp_path / f"voice_e{epoch}.pth"
         torch.save(voice.voice_checkpoint(voice.build_generator(config, 40000).state_dict(), config, "40k", epoch), path)
         paths.append(str(path))
-    index_path = str(tmp_path / "added_voice.index")
+    index_path = tmp_path / "added_voice.index"
+    index_path.write_bytes(b"index")
+    index_path = str(index_path)
     vectors = np.ones((6, 768), dtype=np.float32)
     index = types.SimpleNamespace(d=768, ntotal=6, reconstruct_n=lambda first, count: vectors[first:first + count].copy())
     reads = []
@@ -438,3 +441,42 @@ def test_contentvec_and_a_voice_load_through_core_model_management(tmp_path, mon
     # the full clear names the models with their own weights' bytes, not the container's
     held = voice.unload()
     assert held == {"voice.pth": weight_bytes(rvc_voice.net), "hubert_base": weight_bytes(hubert)}
+
+
+def written_again(path, write):
+    """Writes the file `path` again with `write(path)`, its mtime moved a second on: RVC Train's next run."""
+    stat = os.stat(path)
+    write(path)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+
+def test_a_voice_and_an_index_written_again_are_read_again(tmp_path, monkeypatch, cpu_models):
+    # RVC Train writes its voice and its index under the same names on every run, in one ComfyUI process: the
+    # kept models are checked against each file's (path, mtime_ns, size), and a changed one replaces them
+    path = save_tiny_voice(tmp_path / "voice.pth")
+    index_path = tmp_path / "added_voice.index"
+    index_path.write_bytes(b"index 1")
+    index_path = str(index_path)
+    reads = []
+
+    def read_index(name):
+        reads.append(name)
+        vectors = np.full((2, 768), len(reads), dtype=np.float32)
+        return types.SimpleNamespace(d=768, ntotal=2, reconstruct_n=lambda first, count: vectors[first:first + count])
+
+    monkeypatch.setitem(sys.modules, "faiss", types.SimpleNamespace(read_index=read_index))
+    first = voice.load_voice(path, index_path)
+    assert voice.load_voice(path, index_path) is first and reads == [index_path]  # unchanged: kept
+
+    written_again(path, lambda p: save_tiny_voice(p, epoch=2))
+    second = voice.load_voice(path, index_path)
+    weights = first.net.state_dict()
+    assert second is not first and second.index is first.index and reads == [index_path]
+    assert any(not torch.equal(v, weights[k]) for k, v in second.net.state_dict().items())
+
+    written_again(index_path, lambda p: open(p, "wb").write(b"index 2"))
+    third = voice.load_voice(path, index_path)
+    assert third is not second and reads == [index_path] * 2 and bool((third.vectors == 2).all())
+    # replaced, never kept beside the old ones
+    assert list(voice.rvc_loaded["voices"]) == [(path, index_path)] and list(voice.rvc_loaded["indexes"]) == [index_path]
+    assert voice.load_voice(path, index_path) is third

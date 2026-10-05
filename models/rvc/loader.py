@@ -26,8 +26,8 @@ VOICE_EXTENSION = ".pth"
 INDEX_EXTENSION = ".index"
 SOURCE = "https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main"
 
-# (voice path, index path) -> Voice; index path -> (faiss index, its vectors), shared by the voices that
-# use it; "hubert" and "rmvpe": the shared models, None until loaded
+# (voice path, index path) -> (their files' stamps, Voice); index path -> (its file's stamp, faiss index, its
+# vectors), shared by the voices that use it; "hubert" and "rmvpe": the shared models, None until loaded
 _loaded = {"voices": {}, "indexes": {}, "hubert": None, "rmvpe": None}
 
 
@@ -140,11 +140,19 @@ def build_synthesizer(checkpoint):
     return net.eval()
 
 
+def _stamp(path):
+    """(path, mtime_ns, size) of the file `path`: what a kept model is checked against, so a file written
+    again under the same name (RVC Train's voice and index) is read again."""
+    stat = os.stat(path)
+    return path, stat.st_mtime_ns, stat.st_size
+
+
 def read_index(path, version):
-    """(faiss index, its vectors) of the retrieval index `path`, read once and kept: the checkpoints of
-    one voice share it. Checked against the voice's feature size."""
+    """(faiss index, its vectors) of the retrieval index `path`, read once and kept while the file stays
+    the same: the checkpoints of one voice share it. Checked against the voice's feature size."""
     name = os.path.basename(path)
-    if path not in _loaded["indexes"]:
+    stamp = _stamp(path)
+    if _loaded["indexes"].get(path, (None,))[0] != stamp:
         try:
             import faiss
         except ImportError as error:
@@ -154,17 +162,19 @@ def read_index(path, version):
         if index.ntotal == 0:
             raise ValueError(f"{name} holds no vectors: it is a trained_ index; pick the added_ index of the same "
                              f"voice.")
-        _loaded["indexes"][path] = (index, index.reconstruct_n(0, index.ntotal))
-    index, vectors = _loaded["indexes"][path]
+        _loaded["indexes"][path] = (stamp, index, index.reconstruct_n(0, index.ntotal))
+    _, index, vectors = _loaded["indexes"][path]
     if index.d != FEATURE_DIMS[version]:
         raise ValueError(f"{name} holds {index.d}-dim features, the {version} voice {FEATURE_DIMS[version]}-dim ones.")
     return index, vectors
 
 
 def load_voice(path, index_path=None):
-    """The Voice of `path` with the index `index_path` (None for none), built once and kept."""
+    """The Voice of `path` with the index `index_path` (None for none), built once and kept while both
+    files stay the same (a file written again replaces it)."""
     key = (path, index_path)
-    if key not in _loaded["voices"]:
+    stamps = (_stamp(path), _stamp(index_path) if index_path else None)
+    if _loaded["voices"].get(key, (None,))[0] != stamps:
         from comfy import model_management as mm
 
         with log.step(f"loading RVC voice {os.path.basename(path)}"):
@@ -173,8 +183,9 @@ def load_voice(path, index_path=None):
             dtype = _precision(mm.get_torch_device())
             net = build_synthesizer(checkpoint).to(dtype)
             index, vectors = read_index(index_path, version) if index_path else (None, None)
-            _loaded["voices"][key] = Voice(path, net, version, f0, rate, speakers, index, vectors, _patcher(net), dtype)
-    return _loaded["voices"][key]
+            _loaded["voices"][key] = (stamps, Voice(path, net, version, f0, rate, speakers, index, vectors,
+                                                    _patcher(net), dtype))
+    return _loaded["voices"][key][1]
 
 
 def load_hubert():
@@ -232,9 +243,9 @@ def unload():
     weights; an index: of its vectors, faiss' own copy not counted}, {} when none was loaded. The full clear
     calls it (nodes/full_clear.py)."""
     held = {}
-    for (path, _), voice in _loaded["voices"].items():
+    for (path, _), (_, voice) in _loaded["voices"].items():
         held[os.path.basename(path)] = module_bytes(voice.net)
-    for path, (_, vectors) in _loaded["indexes"].items():
+    for path, (_, _, vectors) in _loaded["indexes"].items():
         held[os.path.basename(path)] = int(vectors.nbytes)
     if _loaded["hubert"] is not None:
         held[HUBERT_DIR] = module_bytes(_loaded["hubert"][0])
