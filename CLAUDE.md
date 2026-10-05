@@ -521,8 +521,9 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   chatterbox, perth, librosa, soundfile, qwen_tts, faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice,
   hyperpyyaml, g2pw; huggingface_hub for their weights) are imported inside the function that runs
   them, never at module level; their top-level names are in the gate's `HEAVY`; a missing one
-  raises at run time with its install command (`pip install --no-deps ...`: their other
-  dependencies come with ComfyUI; through `libs/optional.missing_package`)
+  raises at run time with its install command (`pip install --no-deps ...`, the lines run in the
+  pods' image; a TTS engine's after the line every engine needs,
+  `models/common/engine.SHARED_INSTALL`; through `libs/optional.missing_package`)
   and never breaks the pack's import. Their tests put fake modules into `sys.modules`, never
   `importorskip`.
 - Step-Audio-EditX is never imported into ComfyUI's process: its dependencies cannot share ComfyUI's

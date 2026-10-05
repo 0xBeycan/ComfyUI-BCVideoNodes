@@ -12,9 +12,9 @@ other dependencies come with ComfyUI, so they are installed with `--no-deps`:
 | Engine | Used by | Install |
 |--------|---------|---------|
 | pyloudnorm (ITU-R BS.1770) | Audio Mix, `normalize_loudness` on | `pip install --no-deps pyloudnorm` |
-| Silero VAD | Speech Segments | `pip install --no-deps silero-vad` |
-| Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: transformers' native Qwen3-ASR (transformers 5.x, in ComfyUI's Python) |
-| Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: transformers' Whisper |
+| Silero VAD | Speech Segments | `pip install --no-deps silero-vad==6.2.3` |
+| Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: transformers' native Qwen3-ASR (transformers 5.x, in ComfyUI's Python); once librosa is installed (a speech engine's), the line every engine needs complete ([Installing the engines](speech-nodes.md#installing-the-engines)) |
+| Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: transformers' Whisper; with librosa, as for Qwen3-ASR |
 
 ## Audio Mix
 

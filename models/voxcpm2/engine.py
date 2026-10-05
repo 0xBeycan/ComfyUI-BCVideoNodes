@@ -30,8 +30,10 @@ from ...libs.script import join_style
 from ..common import engine
 
 ENGINE = "voxcpm2"
-INSTALL = ("pip install --no-deps voxcpm==2.0.3 einops inflect addict wetext simplejson sortedcontainers soundfile "
-           "librosa pydantic argbind safetensors")
+INSTALL = (f"{engine.SHARED_INSTALL}, then pip install --no-deps voxcpm==2.0.3 einops inflect==7.5.0 typeguard==4.6.0 "
+           "more-itertools==11.1.0 addict==2.4.0 wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 "
+           "anyascii==0.3.3 pyahocorasick==2.3.1 simplejson==4.2.0 sortedcontainers==2.4.0 pydantic argbind==0.3.9 "
+           "docstring-parser==0.18.0 safetensors")
 REPO = "openbmb/VoxCPM2"
 FILES = ("config.json", "model.safetensors", "audiovae.pth", "special_tokens_map.json", "tokenization_voxcpm2.py",
          "tokenizer.json", "tokenizer_config.json")

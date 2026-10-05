@@ -25,6 +25,8 @@ PRETRAINED_DIR = "pretrained_v2"
 VOICE_EXTENSION = ".pth"
 INDEX_EXTENSION = ".index"
 SOURCE = "https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main"
+# an RVC retrieval index (convert with an index, training); numpy and packaging come with ComfyUI
+FAISS_INSTALL = "pip install --no-deps faiss-cpu==1.15.1"
 
 # (voice path, index path) -> (their files' stamps, Voice); index path -> (its file's stamp, faiss index, its
 # vectors), shared by the voices that use it; "hubert" and "rmvpe": the shared models, None until loaded
@@ -156,7 +158,7 @@ def read_index(path, version):
         try:
             import faiss
         except ImportError as error:
-            raise missing_package("faiss-cpu (an RVC retrieval index)", "python -m pip install faiss-cpu",
+            raise missing_package("faiss-cpu (an RVC retrieval index)", FAISS_INSTALL,
                                   error) from error
         index = faiss.read_index(path)
         if index.ntotal == 0:

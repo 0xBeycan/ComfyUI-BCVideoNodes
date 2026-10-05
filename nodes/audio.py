@@ -55,7 +55,7 @@ class BCVSpeechSegments:
     RETURN_NAMES = ("speech",)
     FUNCTION = "segments"
     CATEGORY = AUDIO
-    DESCRIPTION = "Finds the speech and the pauses of a recording with Silero VAD (pip install --no-deps silero-vad; it runs on the CPU) and outputs it as a BCV_SPEECH: the audio itself, one line per speech segment with its times, sample-exact at the audio's rate, and no text. The segment planner, Audio Mix, RVC Convert and Speech QA then take a real recording as they take generated speech."
+    DESCRIPTION = "Finds the speech and the pauses of a recording with Silero VAD (pip install --no-deps silero-vad==6.2.3; it runs on the CPU) and outputs it as a BCV_SPEECH: the audio itself, one line per speech segment with its times, sample-exact at the audio's rate, and no text. The segment planner, Audio Mix, RVC Convert and Speech QA then take a real recording as they take generated speech."
 
     def segments(self, audio, **widgets):
         from ..pipelines import speech_qa

@@ -335,12 +335,14 @@ def build_index(dataset):
     """train_index: an IVF Flat faiss index (nprobe 1) over every feature row of the dataset, the rows
     clustered to 10000 centres first above 200000 (sklearn's MiniBatchKMeans); written to the
     experiment folder as added_IVF<n>_Flat_nprobe_1_<name>_v2.index. Returns its path."""
+    from ..models.common.engine import SHARED_INSTALL
+    from ..models.rvc.loader import FAISS_INSTALL
     from ..models.rvc.training import KMEANS_ABOVE, KMEANS_CENTERS, ivf_lists, shuffled_features
 
     try:
         import faiss
     except ImportError as error:
-        raise missing_package("faiss-cpu (the RVC index)", "python -m pip install faiss-cpu", error) from error
+        raise missing_package("faiss-cpu (the RVC index)", FAISS_INSTALL, error) from error
     folder = os.path.join(dataset["folder"], DIRS[4])
     arrays = [np.load(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.endswith(".npy")]
     big = shuffled_features(arrays, CONFIGS[RATE_TAGS[dataset["sample_rate"]]]["train"]["seed"])
@@ -349,7 +351,8 @@ def build_index(dataset):
             from sklearn.cluster import MiniBatchKMeans
         except ImportError as error:
             raise missing_package(f"scikit-learn (an RVC index over more than {KMEANS_ABOVE} feature rows)",
-                                  "python -m pip install scikit-learn", error) from error
+                                  f"{SHARED_INSTALL} (the speech engines' shared line: scikit-learn with its joblib "
+                                  f"and cloudpickle)", error) from error
         big = MiniBatchKMeans(n_clusters=KMEANS_CENTERS, verbose=False, batch_size=256 * (os.cpu_count() or 1),
                               compute_labels=False, init="random").fit(big).cluster_centers_
     big = np.ascontiguousarray(big, dtype=np.float32)

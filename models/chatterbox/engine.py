@@ -42,8 +42,10 @@ from .reference import prepare_reference, speech_intervals
 
 ENGINE = "chatterbox"
 SOURCE = "git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2"
-INSTALL = (f"pip install --no-deps {SOURCE} resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg "
-           "librosa soundfile silero-vad")
+INSTALL = (f"{engine.SHARED_INSTALL}, then pip install --no-deps {SOURCE} resemble-perth==1.0.1 s3tokenizer==0.3.0 "
+           "onnx==1.23.1 protobuf==7.36.2 ml_dtypes==0.6.0 conformer==0.3.2 spacy-pkuseg==1.0.1 srsly==2.5.4 "
+           "catalogue==2.0.10 diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 omegaconf==2.3.1 "
+           "antlr4-python3-runtime==4.9.3 silero-vad==6.2.3")
 # imported with T3 by the PyPI 0.1.7 wheel only
 ANALYZER = "chatterbox.models.t3.inference.alignment_stream_analyzer"
 BASE_REPO = "ResembleAI/chatterbox"

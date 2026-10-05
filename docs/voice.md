@@ -23,13 +23,16 @@ needs them; a missing one stops that node with the `pip install` command:
 
 | Package | Needed for |
 |---------|------------|
-| `faiss-cpu` | an RVC retrieval index (convert with an index, training) |
+| `faiss-cpu==1.15.1` | an RVC retrieval index (convert with an index, training) |
 | `pyworld` | `f0_method` `harvest` |
 | `praat-parselmouth` | `f0_method` `pm` (GPL-3.0) |
 | `demucs` | Separate Audio with `htdemucs_ft` |
-| `scikit-learn` | training on more than 200000 feature rows (about 66 min of audio) |
+| `scikit-learn` | training on more than 200000 feature rows (about 66 min of audio); in the speech engines' shared line, with its joblib and cloudpickle |
 
-ContentVec runs through `transformers`, which comes with ComfyUI.
+ContentVec runs through `transformers`, which comes with ComfyUI. Its HubertModel imports only with
+the line every speech engine needs complete ([Installing the engines](speech-nodes.md#installing-the-engines):
+librosa with soxr, scikit-learn's joblib with cloudpickle): a librosa without soxr, or a scikit-learn
+without cloudpickle, makes transformers fail to import it.
 
 ## RVC Loader
 

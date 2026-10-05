@@ -273,13 +273,17 @@ appears in ComfyUI's console.
 
 Setup (Linux x86_64 with an NVIDIA GPU: the vLLM wheel the checkout pins is
 built for it). These commands are read from the official README and
-`pyproject.toml`; they have not been run here.
+`pyproject.toml`; the `uv sync` was run in the pods' image (Installing the
+engines, below). A plain `uv sync` picks Python 3.13, where `editdistance` has
+no wheel and is built from source, and that image has no compiler: hence the
+compiler and `--python 3.12`, the official Dockerfile's version.
 
 ```
 git clone https://github.com/stepfun-ai/Step-Audio-EditX /path/to/Step-Audio-EditX
 cd /path/to/Step-Audio-EditX
 git checkout a652e87052c109e26f616d60971376ff47a829d4   # the code the worker was written against
-uv sync --refresh                                       # makes .venv (Python 3.12+, its own torch and vLLM)
+apt-get install -y build-essential                      # only when there is no C compiler
+uv sync --python 3.12 --refresh                         # makes .venv (Python 3.12, its own torch and vLLM)
 
 git lfs install
 git clone https://huggingface.co/stepfun-ai/Step-Audio-EditX /path/to/ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX
@@ -340,15 +344,34 @@ The engines are optional: the pack imports none of them until a voice node
 runs, and a missing one raises with its install command. Install them into
 ComfyUI's Python with `--no-deps`: their pins would replace ComfyUI's torch
 (Chatterbox pins torch 2.6.0, BreezyVoice 2.3.1; an RTX 50 needs torch 2.7 or
-later) and its transformers, numpy and diffusers. The commands below are read
-from each package's metadata; they have not been run yet.
+later) and its transformers and numpy. The commands below were run in the pods'
+image (`pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime`: torch 2.8.0+cu128,
+transformers 5.18, numpy 2.3.2): every engine and transformers' audio classes
+import, and a fresh setup ends without an error. First the line every engine
+needs, then the engine's own.
 
 | Engine | Install |
 |--------|---------|
-| Chatterbox | `pip install --no-deps git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth==1.0.1 s3tokenizer conformer==0.3.2 spacy-pkuseg librosa soundfile silero-vad` (diffusers and transformers from ComfyUI's environment). The package's commit, not the PyPI wheel: both say 0.1.7, but the wheel's T3 ends a line as soon as two speech tokens repeat and keeps the last token's noise; the engine refuses it. Over an installed wheel, add `--force-reinstall` for the git package. |
-| Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate librosa soundfile einops onnxruntime sox`; the `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3`. qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
-| VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect addict wetext simplejson sortedcontainers soundfile librosa pydantic argbind safetensors` |
-| BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml onnxruntime openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented conformer lightning hydra-core rich omegaconf` |
+| Every engine, first | `pip install --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader==0.6 numba==0.68.0 llvmlite==0.50.0 audioread==3.1.0 pooch==1.9.0 platformdirs msgpack decorator scikit-learn==1.9.1 threadpoolctl==3.7.0 narwhals==2.26.0 joblib==1.6.0 cloudpickle==3.1.2 soundfile==0.14.0 cffi pycparser` |
+| Chatterbox | `pip install --no-deps git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth==1.0.1 s3tokenizer==0.3.0 onnx==1.23.1 protobuf==7.36.2 ml_dtypes==0.6.0 conformer==0.3.2 spacy-pkuseg==1.0.1 srsly==2.5.4 catalogue==2.0.10 diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 omegaconf==2.3.1 antlr4-python3-runtime==4.9.3 silero-vad==6.2.3`. The package's commit, not the PyPI wheel: both say 0.1.7, but the wheel's T3 ends a line as soon as two speech tokens repeat and keeps the last token's noise; the engine refuses it. Over an installed wheel, add `--force-reinstall` for the git package. |
+| Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0`; the `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3`. qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
+| VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0 addict==2.4.0 wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1 simplejson==4.2.0 sortedcontainers==2.4.0 pydantic argbind==0.3.9 docstring-parser==0.18.0 safetensors` |
+| BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml==1.2.3 onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 openai-whisper==20250625 tiktoken==0.14.0 more-itertools==11.1.0 inflect==7.5.0 typeguard==4.6.0 WeTextProcessing==1.2.0 pynini==2.1.7 importlib-resources==7.1.0 g2pw==0.1.1 opencc-python-reimplemented==0.1.7 conformer==0.3.2 lightning==2.6.6 lightning-utilities==0.15.3 torchmetrics==1.9.0 hydra-core==1.3.7 rich omegaconf==2.3.1 antlr4-python3-runtime==4.9.3 diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 pyarrow==25.0.1 matplotlib==3.11.2 contourpy==1.3.3 cycler==0.12.1 fonttools==4.66.1 kiwisolver==1.5.1 pyparsing==3.3.3 python-dateutil==2.9.0.post0 six gdown==6.4.1 wget==3.2` |
+
+What fails without the packages the engines' own metadata leaves out:
+
+- librosa without `lazy_loader` and `soxr` does not import, and once librosa is
+  there neither do transformers' audio classes (Whisper, AutoProcessor, the ASR
+  pipeline, Qwen3-ASR: Speech QA).
+- joblib 1.6 imports `cloudpickle`; with scikit-learn there, transformers'
+  generation code imports sklearn and so joblib, and without cloudpickle
+  HubertModel (RVC's ContentVec), LlamaModel (Chatterbox) and CLIPTextModel fail.
+- s3tokenizer (Chatterbox) imports `onnx`.
+- Chatterbox's S3Gen and BreezyVoice's Matcha import `diffusers`, which is not
+  in ComfyUI's environment: 0.29.0, Chatterbox's own pin.
+- Chatterbox's `s3gen/flow.py` imports `omegaconf`.
+- spacy-pkuseg needs `srsly`; without it Chatterbox skips the Chinese word
+  segmentation without an error.
 
 `onnxruntime` and `onnxruntime-gpu` install the same `onnxruntime` module, and
 the one installed last replaces the other's files. Qwen3-TTS only imports it

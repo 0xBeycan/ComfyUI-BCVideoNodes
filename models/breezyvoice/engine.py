@@ -33,10 +33,17 @@ from .frontend import annotate_rare, normalize, read_word_tables
 
 ENGINE = "breezyvoice"
 COMMIT = "d592c9d3e8927a0f53f68616387060dcd32a05ea"
-INSTALL = (f"git clone https://github.com/mtkresearch/BreezyVoice, check out {COMMIT[:7]}, add its folder and its "
-           f"third_party/Matcha-TTS folder to a .pth file in ComfyUI's site-packages, then pip install --no-deps "
-           f"hyperpyyaml onnxruntime openai-whisper inflect WeTextProcessing g2pw opencc-python-reimplemented "
-           f"conformer lightning hydra-core rich omegaconf")
+G2PW_INSTALL = "pip install --no-deps g2pw==0.1.1"
+INSTALL = (f"{engine.SHARED_INSTALL}, then git clone https://github.com/mtkresearch/BreezyVoice, check out {COMMIT[:7]}, "
+           f"add its folder and its third_party/Matcha-TTS folder to a .pth file in ComfyUI's site-packages, then pip "
+           f"install --no-deps hyperpyyaml==1.2.3 onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 "
+           f"openai-whisper==20250625 tiktoken==0.14.0 more-itertools==11.1.0 inflect==7.5.0 typeguard==4.6.0 "
+           f"WeTextProcessing==1.2.0 pynini==2.1.7 importlib-resources==7.1.0 g2pw==0.1.1 "
+           f"opencc-python-reimplemented==0.1.7 conformer==0.3.2 lightning==2.6.6 lightning-utilities==0.15.3 "
+           f"torchmetrics==1.9.0 hydra-core==1.3.7 rich omegaconf==2.3.1 antlr4-python3-runtime==4.9.3 "
+           f"diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 pyarrow==25.0.1 matplotlib==3.11.2 "
+           f"contourpy==1.3.3 cycler==0.12.1 fonttools==4.66.1 kiwisolver==1.5.1 pyparsing==3.3.3 "
+           f"python-dateutil==2.9.0.post0 six gdown==6.4.1 wget==3.2")
 REPO = "MediaTek-Research/BreezyVoice-300M"
 FILES = ("cosyvoice.yaml", "llm.pt", "flow.pt", "hift.pt", "campplus.onnx", "speech_tokenizer_v1.onnx", "spk2info.pt")
 MODEL = "BreezyVoice-300M"
@@ -105,7 +112,7 @@ def _text(loaded, text, bopomofo):
             try:
                 from g2pw import G2PWConverter
             except ImportError as error:
-                raise missing_package("g2pw (BreezyVoice's bopomofo rare)", "pip install --no-deps g2pw",
+                raise missing_package("g2pw (BreezyVoice's bopomofo rare)", G2PW_INSTALL,
                                             error) from error
             extras["tables"] = read_word_tables(extras["word_utils"])
             # G2PWConverter's own default folder is G2PWModel/ in the working directory: the tts models' breezyvoice/

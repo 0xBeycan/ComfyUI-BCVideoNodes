@@ -28,8 +28,9 @@ from ...libs.script import join_style, primary_language
 from ..common import engine
 
 ENGINE = "qwen3_tts"
-INSTALL = ("pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate librosa soundfile einops onnxruntime sox "
-           "(the cuda_graphs runtime also: pip install --no-deps faster-qwen3-tts==0.5.3)")
+INSTALL = (f"{engine.SHARED_INSTALL}, then pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops "
+           "onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0 (the cuda_graphs runtime also: pip "
+           "install --no-deps faster-qwen3-tts==0.5.3)")
 # model -> mode; the repository is Qwen/Qwen3-TTS-12Hz-<model>
 MODELS = {"1.7B-Base": "clone", "1.7B-VoiceDesign": "design", "1.7B-CustomVoice": "custom_voice",
           "0.6B-Base": "clone", "0.6B-CustomVoice": "custom_voice"}

@@ -16,7 +16,7 @@ from . import engine
 # the rate Silero VAD reads (it also reads 8 kHz)
 SAMPLE_RATE = 16000
 # its dependencies, packaging and torch, come with ComfyUI
-INSTALL = "pip install --no-deps silero-vad"
+INSTALL = "pip install --no-deps silero-vad==6.2.3"
 MODEL_NAME = "silero_vad.jit"
 
 
