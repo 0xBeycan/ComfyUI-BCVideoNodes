@@ -381,6 +381,11 @@ function linkedClock(node) {
 	return null;
 }
 
+// The active workflow's change tracker (the frontend's undo history).
+function changeTracker() {
+	return app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
+}
+
 class TimelineEditor {
 	constructor(node, gap) {
 		this.node = node;
@@ -411,6 +416,7 @@ class TimelineEditor {
 		this.gallery = null; // the gallery it opened, closed with the editor (an undo removes the editor)
 		this.thumbs = new Map(); // url -> HTMLImageElement (failed: a missing or unreadable file)
 		this.textTimer = null;
+		this.untouched = false; // nothing typed in the prompt box since a split focused it (undoKey)
 		this.frame = null; // the requested repaint
 		this.view = new SpeechView(new Player(node), { onPlayhead: () => this.draw(), onChange: () => this.draw() });
 		this.build();
@@ -486,6 +492,7 @@ class TimelineEditor {
 		c.addEventListener("dragleave", () => guard(() => this.dragOver(null)));
 		c.addEventListener("drop", (e) => guard(() => this.drop(e)));
 		this.text.addEventListener("input", () => guard(() => this.typed()));
+		this.text.addEventListener("keydown", (e) => guard(() => this.undoKey(e)));
 		this.text.bcvWheel = (e) => this.textWheel(e);
 		// the middle button pans the graph, as over the frontend's own text boxes
 		root.addEventListener("pointerdown", (e) => e.button === 1 && app.canvas?.processMouseDown(e));
@@ -642,7 +649,7 @@ class TimelineEditor {
 		this.node.setDirtyCanvas?.(true, false);
 		// an edit from a button, a menu or the gallery lands after the frontend's change tracker has
 		// looked at the graph: ask it now, so the tab shows the edit (modified, an undo step of its own)
-		app.extensionManager?.workflow?.activeWorkflow?.changeTracker?.captureCanvasState?.();
+		changeTracker()?.captureCanvasState?.();
 		this.askTokens();
 		this.draw();
 	}
@@ -957,6 +964,7 @@ class TimelineEditor {
 		this.select(i + 1);
 		this.commit();
 		this.text.focus();
+		this.untouched = true;
 		return true;
 	}
 
@@ -1080,6 +1088,7 @@ class TimelineEditor {
 	}
 
 	typed() {
+		this.untouched = false;
 		if (this.textMode) {
 			clearTimeout(this.textTimer);
 			this.textTimer = setTimeout(() => guard(() => this.readText()), TEXT_DELAY);
@@ -1087,6 +1096,21 @@ class TimelineEditor {
 		}
 		this.editable()[this.selected].text = this.text.value;
 		this.commit();
+	}
+
+	// Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z and Ctrl+Y in the prompt box a split focused, before anything is typed in
+	// it, are the graph's undo and redo, so the first one undoes the split. The frontend leaves those keys to a
+	// focused text box for its own text undo, unless an auto queue on change runs (frontend 1.53.6,
+	// changeTracker.ts: its keydown handler reads the focused element as the key is pressed and returns for an
+	// INPUT or a textarea; blurring the box here would come after that read), so the box asks the change
+	// tracker itself, whose undoRedo reads the key as that handler does.
+	undoKey(e) {
+		const key = e.key?.toUpperCase();
+		const undoRedo = (e.ctrlKey || e.metaKey) && !e.altKey && (key === "Z" || (key === "Y" && !e.shiftKey));
+		const queueOnChange = app.ui?.autoQueueEnabled && app.ui.autoQueueMode !== "instant"; // the frontend takes it
+		if (!this.untouched || !undoRedo || e.repeat || queueOnChange) return;
+		e.preventDefault();
+		changeTracker()?.undoRedo(e);
 	}
 
 	// ---- view ----------------------------------------------------------------------------------
