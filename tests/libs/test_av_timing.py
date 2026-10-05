@@ -513,11 +513,23 @@ def test_a_keyframe_snaps_to_the_nearest_multiple_of_4_frames(seconds, fps, fram
     assert av.keyframe_frame(seconds, fps, 60.0, 900) == frame
 
 
+@pytest.mark.parametrize("seconds, fps, frame", [
+    (2.0, 25.0, 52),  # 12.5 latents' worth: 13, where Python's round (half to even) gives 12, frame 48
+    (10.0, 25.0, 252),  # 62.5 -> 63
+    (0.75, 24.0, 20),  # 4.5 -> 5
+    (0.125, 16.0, 4),  # 0.5 -> 1
+])
+def test_a_keyframe_halfway_between_two_grid_frames_takes_the_later_as_the_editor_does(seconds, fps, frame):
+    # the editor's keyFrame and frameAt round with Math.round (half up): the run puts a keyframe where the
+    # editor draws it (off the end line: a 60 s timeline ending on frame 900)
+    assert av.keyframe_frame(seconds, fps, 60.0, 900) == frame
+
+
 @pytest.mark.parametrize("clock_args, duration, frames, end", [
     ((16.0, 2, 30.0), 5.0, 76, 76),  # T on frame 75, the video's last; E its own time 5.067 s, past T
     ((16.0, 2, 30.0), 73 / 15, 74, 76),  # T on frame 73: the grid frame nearest T is 72, not E
     ((16.0, 2, 30.0), 5.1, 77, 76),  # T on frame 76.5: E at 5.067 s, half a frame before T
-    ((25.0, 1, 30.0, "resample"), 2.0, 51, 52),  # T on frame 50: round(12.5) is 12 (half to even), 48
+    ((25.0, 1, 30.0, "resample"), 2.0, 51, 52),  # T on frame 50: 12.5 latents, half up 13: 52, E too
     ((16.0, 1, 16.0), 41 / 16, 41, 40),  # T on frame 41
 ])
 def test_a_keyframe_on_the_end_line_lands_on_the_end_frame(clock_args, duration, frames, end):
@@ -531,6 +543,6 @@ def test_a_keyframe_on_the_end_line_lands_on_the_end_frame(clock_args, duration,
     for stored in (duration, round(duration, 6), duration + av.KEYFRAME_TOLERANCE / 2):
         assert av.keyframe_frame(stored, fps, duration, end) == end
     off = duration - 2 * av.KEYFRAME_TOLERANCE
-    assert av.keyframe_frame(off, fps, duration, end) == round(off * fps / 4) * 4
+    assert av.keyframe_frame(off, fps, duration, end) == math.floor(off * fps / 4 + 0.5) * 4
     assert (end - 4) / fps < duration and abs(end / fps - duration) < 4 / fps
     assert av.keyframe_frame(end / fps, fps, duration, end) == end  # E's own time, off the line, is E too

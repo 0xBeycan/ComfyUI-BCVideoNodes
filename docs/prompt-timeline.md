@@ -52,7 +52,8 @@ folder, read where it is (never copied). A disabled keyframe stays on the lane, 
 at run time (logged).
 
 Each enabled keyframe's time is snapped to its generated frame on the clock: the nearest multiple of 4
-(`round(time * fps / 4) * 4` at the clock's generated frames' rate), the last frame of a latent, where a
+(`floor(time * fps / 4 + 0.5) * 4` at the clock's generated frames' rate: a time halfway between two
+grid frames takes the later, where the editor draws it), the last frame of a latent, where a
 chunk can end; a stored time off the grid is snapped and logged. The timeline's end line is its
 duration: a keyframe stored there lands on the frame the video ends on, its end frame E (the
 duration's frames snapped up to a latent's last frame), whose own time lies up to 4 frames past the

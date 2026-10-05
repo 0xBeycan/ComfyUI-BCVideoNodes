@@ -148,12 +148,13 @@ def keyframe_frame(seconds, fps, duration, end):
     long whose video ends on frame `end` (end_frame of its frames_to_cover). The timeline's end line is
     `duration`: a keyframe on it (to KEYFRAME_TOLERANCE) lands on `end`, whose own time, end / fps, lies
     up to 4 frames past it or half a frame before it. Elsewhere the nearest multiple of 4,
-    round(seconds * fps / 4) * 4, the last frame of a latent (frame 4g ends latent g), where a chunk can
-    end. The editor's keyFrame (web/js/prompt_timeline.js) maps a time the same way, and stores a keyframe
-    dropped on the end line at `duration`."""
+    floor(seconds * fps / 4 + 0.5) * 4, a tie (x.5) to the later one, the last frame of a latent (frame 4g
+    ends latent g), where a chunk can end. The editor's keyFrame (web/js/prompt_timeline.js) maps a time the
+    same way (Math.round: half up, where Python's round is half to even), and stores a keyframe dropped on
+    the end line at `duration`."""
     if abs(seconds - duration) <= KEYFRAME_TOLERANCE:
         return end
-    return round(seconds * fps / 4) * 4
+    return math.floor(seconds * fps / 4 + 0.5) * 4
 
 
 def known_rows(latents, start_frames=0, end_frames=0):
