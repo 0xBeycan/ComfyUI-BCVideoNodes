@@ -510,6 +510,17 @@ class TimelineEditor {
 		if (this.frame) cancelAnimationFrame(this.frame);
 	}
 
+	// Puts this editor on screen in place of a removed one. An undo or a redo loads the graph again
+	// (ChangeTracker.updateState -> app.loadGraphData), so the node and its editor are new objects; the
+	// Vue nodes renderer keeps the node's element and its widget container (keyed by the node id), and
+	// fills that container only when it mounts (frontend 1.53.6, WidgetDOM.vue: mountWidgetElement on
+	// mount and on leaving linear mode). The removed editor would stay there, and its edits go nowhere.
+	// The classic renderer mounts the new widget's element itself (DomWidgets.vue, keyed by widget id).
+	mount() {
+		if (this.root.isConnected || this.node.graph !== app.canvas?.graph) return;
+		document.querySelector(`[data-node-id="${this.node.id}"] .bcv-tl`)?.replaceWith(this.root);
+	}
+
 	// ---- state -------------------------------------------------------------------------------
 
 	// The generated frames' rate: the linked clock's audio_map_fps, else the last run's, else FRAME_RATE.
@@ -575,9 +586,11 @@ class TimelineEditor {
 		return String(widget(this.node, "global_prompt")?.value ?? "") + parts.join("");
 	}
 
-	// Called on every paint of the node, and on the events that change what it shows: reads the
-	// widget value, the stored output and the widgets T depends on.
+	// Called on every paint of the node, and on the events that change what it shows (graphChanged
+	// among them, which every undo and redo dispatches): puts the editor on screen, reads the widget
+	// value, the stored output and the widgets T depends on.
 	sync() {
+		this.mount();
 		const timeline = widget(this.node, "timeline");
 		if (timeline && !timeline.hidden) {
 			timeline.hidden = true;
@@ -627,7 +640,7 @@ class TimelineEditor {
 		this.node.setDirtyCanvas?.(true, false);
 		// an edit from a button, a menu or the gallery lands after the frontend's change tracker has
 		// looked at the graph: ask it now, so the tab shows the edit (modified, an undo step of its own)
-		app.extensionManager?.workflow?.activeWorkflow?.changeTracker?.checkState?.();
+		app.extensionManager?.workflow?.activeWorkflow?.changeTracker?.captureCanvasState?.();
 		this.askTokens();
 		this.draw();
 	}
@@ -1846,8 +1859,8 @@ app.registerExtension({
 	name: "BCVideoNodes.PromptTimeline",
 	setup() {
 		api.addEventListener(CHUNKS_EVENT, ({ detail }) => guard(() => nodeByExecutionId(detail?.node)?.bcvTimeline?.setChunks(detail?.seconds)));
-		// an edit anywhere in the workflow (an AV Clock's widget, a link to `clock`): the editors read their
-		// clock again, also where no canvas paint follows (the Vue nodes)
+		// an edit anywhere in the workflow (an AV Clock's widget, a link to `clock`), an undo or a redo: the
+		// editors read their clock again and go on screen (mount), also where no canvas paint follows (the Vue nodes)
 		api.addEventListener("graphChanged", () => syncEditors());
 		document.addEventListener("wheel", editorWheel, { capture: true, passive: false });
 	},
