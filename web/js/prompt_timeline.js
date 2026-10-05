@@ -408,6 +408,7 @@ class TimelineEditor {
 		this.notice = ""; // a keyframe edit's message in the info line (no valid frame, an upload failed)
 		this.noticeTimer = null;
 		this.menu = null; // the open + Keyframe / Replace menu
+		this.gallery = null; // the gallery it opened, closed with the editor (an undo removes the editor)
 		this.thumbs = new Map(); // url -> HTMLImageElement (failed: a missing or unreadable file)
 		this.textTimer = null;
 		this.frame = null; // the requested repaint
@@ -501,6 +502,7 @@ class TimelineEditor {
 
 	dispose() {
 		this.closeMenu();
+		this.gallery?.close();
 		clearTimeout(this.noticeTimer);
 		this.thumbs.clear();
 		this.view.player.unload();
@@ -821,7 +823,7 @@ class TimelineEditor {
 
 	// The gallery: several images added (key null), or one replacing `key`'s.
 	pickImages(key) {
-		openGallery({
+		this.gallery = openGallery({
 			title: key ? `Replace ${shownName(key.image)}` : "Add keyframes",
 			multiple: !key,
 			action: key ? "Replace" : "Add",
