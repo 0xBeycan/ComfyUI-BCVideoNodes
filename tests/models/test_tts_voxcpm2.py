@@ -35,13 +35,61 @@ def test_the_files_and_the_load(fake):
     assert voice["prompt"] is None and voice["lang"] == "" and voice["load"] == {"optimize": False}
 
 
-def test_optimize_gets_the_device_name_it_compiles_on(fake):
+def test_optimize_gets_the_device_name_it_compiles_on(fake, monkeypatch):
     # VoxCPM2Model.optimize compiles only when its device is exactly "cuda"; ComfyUI's device is cuda:0
     import torch
 
+    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: "native")
     fake.device = torch.device("cuda", 0)
     tts.make_voice("voxcpm2", config(mode="design", control="calm"))
     assert fake.named("VoxCPM.from_pretrained")[0]["device"] == "cuda"
+
+
+def test_optimize_under_cuda_malloc_async_compiles_without_cuda_graphs(fake, monkeypatch):
+    # ComfyUI's default allocator cannot replay the "reduce-overhead" CUDA graphs (pod, torch 2.8: cudagraph trees
+    # raise "cudaMallocAsync does not yet support checkPoolLiveAllocations"): voxcpm loads uncompiled, and the four
+    # modules VoxCPM2Model.optimize compiles are compiled without CUDA graphs, then VoxCPM's warm-up line runs
+    import torch
+
+    compiled = []
+
+    class Compiled(torch.nn.Module):  # torch.compile of a module is a module
+        def __init__(self, fn):
+            super().__init__()
+            self.fn = fn
+
+    def compile(fn, **kwargs):
+        compiled.append((fn, kwargs))
+        return Compiled(fn)
+
+    monkeypatch.setattr(torch, "compile", compile)
+    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: "cudaMallocAsync")
+    fake.device = torch.device("cuda", 0)
+    tts.make_voice("voxcpm2", config(mode="design", control="calm"))
+    assert fake.named("VoxCPM.from_pretrained")[0]["optimize"] is False
+    model = tts._loaded[("voxcpm2", "VoxCPM2", True)].runtime.tts_model
+    encoder = model._feat_encoder_raw
+    assert isinstance(encoder, torch.nn.Identity)  # the prefill's encoder, uncompiled, as optimize keeps it
+    assert [kwargs for _, kwargs in compiled] == [{"fullgraph": True, "options": {"triton.cudagraphs": False}}] * 4
+    assert [fn for fn, _ in compiled][2] is encoder
+    assert model.feat_encoder.fn is encoder and isinstance(model.feat_decoder.estimator, Compiled)
+    assert isinstance(model.base_lm.forward_step, Compiled) and isinstance(model.residual_lm.forward_step, Compiled)
+    assert fake.named("VoxCPM2Model.generate") == [{"target_text": "Hello, this is the first test sentence.",
+                                                     "max_len": 10}]
+
+
+@pytest.mark.parametrize("backend, device, optimize", [("native", ("cuda", 0), True),
+                                                       ("cudaMallocAsync", ("cpu",), True),
+                                                       ("cudaMallocAsync", ("cuda", 0), False)])
+def test_otherwise_optimize_is_voxcpms_own(fake, monkeypatch, backend, device, optimize):
+    import torch
+
+    monkeypatch.setattr(torch, "compile", lambda *a, **k: pytest.fail("compiled outside voxcpm"))
+    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: backend)
+    fake.device = torch.device(*device)
+    tts.make_voice("voxcpm2", config(mode="design", control="calm", optimize=optimize))
+    assert fake.named("VoxCPM.from_pretrained")[0]["optimize"] is optimize
+    assert fake.named("VoxCPM2Model.generate") == []
 
 
 def test_retry_badcase_max_times_counts_attempts_from_one():

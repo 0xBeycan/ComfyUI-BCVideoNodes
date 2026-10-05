@@ -19,6 +19,13 @@ for the other engines, and a retried line draws on from there.
 The model's two static KV caches (8192 tokens each, about 300 MB in bfloat16) are plain tensors,
 which neither ComfyUI nor Module.to moves: when ComfyUI evicts the model their memory is freed with
 the weights, and they are allocated again when it is loaded back (every generate refills them).
+
+`optimize` is VoxCPM2Model.optimize: torch.compile of the two LMs' forward_step, the feature encoder and
+the decoder's estimator, mode "reduce-overhead" (CUDA graphs through inductor's cudagraph trees), then
+a warm-up line. ComfyUI runs PyTorch on the cudaMallocAsync allocator by default, which cannot replay
+those graphs (cudagraph trees raise "cudaMallocAsync does not yet support checkPoolLiveAllocations";
+the plain CUDA graphs abort the process): there the same modules are compiled without CUDA graphs
+(`_compile_without_cuda_graphs`), and the speed-up is inductor's kernels alone.
 """
 import re
 
@@ -56,11 +63,28 @@ def _build(load):
     # "cuda", not "cuda:0": optimize() compiles only on a device named exactly "cuda" (anything else prints a
     # warning and runs uncompiled); ComfyUI's CUDA device is always the current one, which "cuda" names
     name = "cuda" if device.type == "cuda" else str(device)
-    vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"], device=name)
+    graphless = load["optimize"] and name == "cuda" and torch.cuda.memory.get_allocator_backend() == "cudaMallocAsync"
+    vox = VoxCPM.from_pretrained(folder, load_denoiser=False, optimize=load["optimize"] and not graphless, device=name)
+    if graphless:
+        _compile_without_cuda_graphs(vox)
     loaded = engine.EngineModel(f"VoxCPM2 (optimize {load['optimize']})", vox, {"model": vox.tts_model})
     model = vox.tts_model
     loaded.on_evict(lambda: _free_kv_caches(model))
     return loaded
+
+
+def _compile_without_cuda_graphs(vox):
+    """VoxCPM2Model.optimize and VoxCPM's warm-up (voxcpm 2.0.3), compiled without CUDA graphs: "reduce-overhead"
+    is the default mode with CUDA graphs on."""
+    model = vox.tts_model
+    options = {"triton.cudagraphs": False}
+    model.base_lm.forward_step = torch.compile(model.base_lm.forward_step, fullgraph=True, options=options)
+    model.residual_lm.forward_step = torch.compile(model.residual_lm.forward_step, fullgraph=True, options=options)
+    model._feat_encoder_raw = model.feat_encoder  # the prefill encodes with the uncompiled one, as optimize sets it
+    model.feat_encoder = torch.compile(model.feat_encoder, fullgraph=True, options=options)
+    model.feat_decoder.estimator = torch.compile(model.feat_decoder.estimator, fullgraph=True, options=options)
+    log.info("VoxCPM2: ComfyUI's allocator is cudaMallocAsync, so optimize compiles without CUDA graphs; warming up")
+    model.generate(target_text="Hello, this is the first test sentence.", max_len=10)
 
 
 def _kv_caches(model):

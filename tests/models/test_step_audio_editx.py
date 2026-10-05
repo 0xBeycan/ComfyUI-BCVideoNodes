@@ -122,6 +122,25 @@ def test_the_worker_loads_the_model_in_isolation_with_the_settings(step):
     assert out.dtype == torch.float32 and out.dim() == 1
 
 
+@pytest.mark.parametrize("comfy, worker", [
+    ("backend:cudaMallocAsync", None),  # ComfyUI's cuda_malloc.py, with no setting of the user's
+    ("expandable_segments:False,backend:cudaMallocAsync", "expandable_segments:False"),  # appended to the user's
+    ("expandable_segments:False", "expandable_segments:False"),
+])
+def test_the_worker_runs_on_the_native_allocator(step, monkeypatch, comfy, worker):
+    # ComfyUI runs on cudaMallocAsync, under which vLLM's CUDA graph capture fails (pod, vLLM 0.14, torch 2.9.1:
+    # "uncaptured free of a captured allocation", then CUDA error: invalid argument); the user's other settings stay
+    monkeypatch.setenv("PYTORCH_CUDA_ALLOC_CONF", comfy)
+    run(step, [0.1])
+    assert fakes.calls(step.repo)[1]["alloc_conf"] == worker
+
+
+def test_the_worker_env_drops_the_async_backend_from_either_setting():
+    env = editx.worker_env({"PYTORCH_ALLOC_CONF": "backend: cudaMallocAsync", "PYTHONPATH": "/x", "HOME": "/h",
+                            "PYTORCH_CUDA_ALLOC_CONF": "backend:cudaMallocAsync,max_split_size_mb:512"})
+    assert env == {"HOME": "/h", "PYTORCH_CUDA_ALLOC_CONF": "max_split_size_mb:512"}
+
+
 def test_the_edit_is_the_official_api_call(step):
     run(step, [0.5, -0.5], text="the words", edit_type="style", edit_info="whisper", rate=16000)
     edit = fakes.calls(step.repo)[2]

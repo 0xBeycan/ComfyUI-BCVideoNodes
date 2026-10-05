@@ -341,8 +341,21 @@ def install(monkeypatch, tmp_path):
             self.talker_graph.static_cache.length = min(fake.prefill + frames, self.talker_graph.max_seq_len - 1)
             return wavs, rate
 
+    def _default_rope_parameters(config, device=None, seq_len=None, layer_type=None):
+        """qwen-tts-hf 0.1.1.post1's _transformers_compat._default_rope_parameters, as it is written: the base
+        from `config.rope_theta`. qwen_tts registers it as transformers' "default" RoPE when it is imported."""
+        base = config.rope_theta
+        partial_rotary_factor = getattr(config, "partial_rotary_factor", 1.0)
+        head_dim = getattr(config, "head_dim", None) or config.hidden_size // config.num_attention_heads
+        dim = int(head_dim * partial_rotary_factor)
+        inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2, dtype=torch.int64).to(device=device, dtype=torch.float)
+                                   / dim))
+        return inv_freq, 1.0
+
+    compat = module("qwen_tts._transformers_compat", _default_rope_parameters=_default_rope_parameters)
     qwen_modules = {
-        "qwen_tts": module("qwen_tts", Qwen3TTSModel=Qwen3TTSModel),
+        "qwen_tts": module("qwen_tts", Qwen3TTSModel=Qwen3TTSModel, _transformers_compat=compat),
+        "qwen_tts._transformers_compat": compat,
         "faster_qwen3_tts": module("faster_qwen3_tts", FasterQwen3TTS=FasterQwen3TTS),
     }
 
@@ -360,8 +373,15 @@ def install(monkeypatch, tmp_path):
             super().__init__()
             self.device = device
             self.layer = torch.nn.Linear(2, 2, bias=False)
-            self.base_lm = types.SimpleNamespace(kv_cache=StaticKVCache(28))
-            self.residual_lm = types.SimpleNamespace(kv_cache=StaticKVCache(8))
+            self.base_lm = types.SimpleNamespace(kv_cache=StaticKVCache(28), forward_step=lambda *a: None)
+            self.residual_lm = types.SimpleNamespace(kv_cache=StaticKVCache(8), forward_step=lambda *a: None)
+            # the modules VoxCPM2Model.optimize compiles besides the LMs' forward_step
+            self.feat_encoder = torch.nn.Identity()
+            self.feat_decoder = types.SimpleNamespace(estimator=torch.nn.Identity())
+
+        def generate(self, target_text, max_len=2000, **kwargs):
+            record("VoxCPM2Model.generate", target_text=target_text, max_len=max_len)
+            return torch.zeros(1, 480)
 
         def build_prompt_cache(self, prompt_text=None, prompt_wav_path=None, reference_wav_path=None,
                                trim_silence_vad=False):

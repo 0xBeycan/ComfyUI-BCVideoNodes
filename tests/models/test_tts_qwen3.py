@@ -4,6 +4,7 @@ prompt computed once, the languages, max_new_tokens from the line's length at 12
 the cap that raises, and the CUDA-graph runtime rebuilt once ComfyUI moved its weights. Nothing runs a
 model."""
 import math
+import types
 
 import numpy as np
 import pytest
@@ -227,6 +228,64 @@ def test_styles_a_model_cannot_take_are_logged(fake, caplog):
         speak(base, style="happy")
         speak(small, style="sad")
     assert "style 'happy' is not used" in caplog.text and "style 'sad' is not used" in caplog.text
+
+
+@pytest.fixture
+def models():
+    """transformers' Qwen3 and Mimi models, imported before the fakes replace safetensors.torch (it comes first in
+    a test's arguments)."""
+    from transformers import MimiConfig, Qwen3Config, Qwen3Model
+    from transformers.models.mimi.modeling_mimi import MimiRotaryEmbedding
+
+    def tiny_qwen3():
+        """A Transformers 5 model of the default RoPE built from its config (Speech QA's Qwen3-ASR is one): its
+        weight initialisation takes the registry's "default" over the model's own."""
+        return Qwen3Model(Qwen3Config(vocab_size=16, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
+                                      num_attention_heads=2, num_key_value_heads=1, head_dim=8, rope_theta=1000.0))
+
+    return types.SimpleNamespace(MimiConfig=MimiConfig, MimiRotaryEmbedding=MimiRotaryEmbedding, tiny_qwen3=tiny_qwen3)
+
+
+@pytest.mark.parametrize("runtime, loader", [("transformers", "Qwen3TTSModel"), ("cuda_graphs", "FasterQwen3TTS")])
+def test_the_default_rope_reads_the_base_where_the_config_keeps_it(models, fake, monkeypatch, runtime, loader):
+    # qwen_tts registered its "default" RoPE at import (it reads config.rope_theta): the speech tokenizer's Mimi
+    # encoder, a Transformers 5 config with the base in rope_parameters only, failed the load, and so did every
+    # default-RoPE model loaded after it (pod: "'MimiConfig' / 'Qwen3Config' object has no attribute 'rope_theta'")
+    import torch
+    from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
+
+    compat = fake.modules["qwen"]["qwen_tts._transformers_compat"]
+    monkeypatch.setitem(ROPE_INIT_FUNCTIONS, "default", compat._default_rope_parameters)  # qwen_tts imported
+    with pytest.raises(AttributeError, match="rope_theta"):
+        models.tiny_qwen3()
+    during = []
+    cls = fake.modules["qwen"]["qwen_tts" if loader == "Qwen3TTSModel" else "faster_qwen3_tts"].__dict__[loader]
+    build = cls.from_pretrained.__func__
+    monkeypatch.setattr(cls, "from_pretrained", classmethod(
+        lambda c, *a, **k: (during.append(ROPE_INIT_FUNCTIONS.get("default")), build(c, *a, **k))[1]))
+    tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="calm", runtime=runtime))
+    rope = during[0]
+    # the speech tokenizer's encoder_config (1.7B-Base speech_tokenizer/config.json: head_dim 64, rope_theta 10000)
+    mimi = models.MimiConfig(hidden_size=512, num_attention_heads=8, head_dim=64, rope_theta=10000.0)
+    assert "rope_theta" not in vars(mimi) and mimi.rope_parameters["rope_theta"] == 10000.0
+    assert torch.equal(rope(mimi)[0], models.MimiRotaryEmbedding.compute_default_rope_parameters(mimi)[0])
+    # Qwen3-TTS's own configs keep rope_theta: qwen_tts's function, as it is
+    own = types.SimpleNamespace(rope_theta=1000000.0, head_dim=128, hidden_size=2048, num_attention_heads=16)
+    assert torch.equal(rope(own)[0], compat._default_rope_parameters(own)[0])
+    # after the load the registry is Transformers 5's (no "default"): each model computes its own again
+    assert "default" not in ROPE_INIT_FUNCTIONS
+    models.tiny_qwen3()
+
+
+def test_another_librarys_default_rope_is_put_back(fake, monkeypatch):
+    from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
+
+    def theirs(config, device=None, seq_len=None, layer_type=None):
+        raise AssertionError("not called")
+
+    monkeypatch.setitem(ROPE_INIT_FUNCTIONS, "default", theirs)
+    tts.make_voice("qwen3_tts", config(model="1.7B-VoiceDesign", instruct="calm"))
+    assert ROPE_INIT_FUNCTIONS["default"] is theirs
 
 
 def test_a_missing_library_names_the_install(fake, monkeypatch):

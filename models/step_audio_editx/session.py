@@ -1,7 +1,8 @@
 """The worker process seen from ComfyUI: started with the venv's Python, spoken to in JSON lines
 (models/step_audio_editx/worker.py has the protocol), stopped cleanly.
 
-- Started without PYTHONPATH and PYTHONHOME, in the checkout's folder, in a process group of its own
+- Started without PYTHONPATH and PYTHONHOME, and on PyTorch's native allocator (`worker_env`), in the
+  checkout's folder, in a process group of its own
   (POSIX), so a kill reaches the processes vLLM starts too, and whatever of the group outlives the
   worker is killed when it is closed.
 - Two reader threads: stdout's lines (the replies) into a queue, so a reply is awaited with a
@@ -30,12 +31,31 @@ QUIT_TIMEOUT_S = 30.0
 TERMINATE_TIMEOUT_S = 10.0
 # the environment variables the worker never inherits: they would put ComfyUI's modules on its path
 DROPPED_ENV = ("PYTHONPATH", "PYTHONHOME")
+# PyTorch's allocator settings, and the entry the worker never inherits from them: ComfyUI runs on cudaMallocAsync
+# (its cuda_malloc.py adds the entry to PYTORCH_CUDA_ALLOC_CONF by default), under which vLLM's CUDA graph capture
+# fails ("Attempting uncaptured free of a captured allocation", then CUDA error: invalid argument)
+ALLOC_CONF_ENV = ("PYTORCH_CUDA_ALLOC_CONF", "PYTORCH_ALLOC_CONF")
+ASYNC_BACKEND = "backend:cudaMallocAsync"
 
 _EOF = None
 
 
 class WorkerError(RuntimeError):
     """The worker could not be started, failed a request, stopped answering or exited."""
+
+
+def worker_env(environ):
+    """The worker's environment: `environ` without DROPPED_ENV, and without ASYNC_BACKEND in the allocator
+    settings (a setting left empty is dropped; the others stay as they are)."""
+    env = {key: value for key, value in environ.items() if key not in DROPPED_ENV}
+    for name in ALLOC_CONF_ENV:
+        if name in env:
+            kept = [entry for entry in env[name].split(",") if "".join(entry.split()) != ASYNC_BACKEND]
+            if kept:
+                env[name] = ",".join(kept)
+            else:
+                del env[name]
+    return env
 
 
 class Session:
@@ -54,7 +74,7 @@ class Session:
 
     def start(self, timeout_s):
         """Starts the worker and waits for its ready line; returns it."""
-        env = {key: value for key, value in os.environ.items() if key not in DROPPED_ENV}
+        env = worker_env(os.environ)
         try:
             self.process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                             stderr=subprocess.PIPE, cwd=self.repo, env=env,

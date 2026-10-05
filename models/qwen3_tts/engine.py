@@ -16,9 +16,18 @@ faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-grap
   A model ComfyUI evicts is dropped at once, with its graphs and its static cache, which ComfyUI
   neither counts nor moves; one ComfyUI evicted in part (some modules, smallest first, moved out
   and back) is found at its next line by the weights' addresses. Either is built again.
+- qwen_tts registers a "default" RoPE initialiser into transformers' ROPE_INIT_FUNCTIONS when it is
+  imported (Transformers 5 has none: each model computes its own), reading `config.rope_theta`.
+  Transformers 5 configs keep the base only in `config.rope_parameters`, and transformers' weight
+  initialisation takes the registry's "default" over a model's own: the speech tokenizer's Mimi
+  encoder failed the load, and every model loaded after it in the process (Speech QA's Qwen3-ASR)
+  failed too. The registry holds the entry only while a model is built (`_rope_registry`), one
+  that reads the base where the config keeps it.
 """
+import contextlib
 import itertools
 import math
+import types
 
 import torch
 
@@ -80,6 +89,43 @@ def _label(model, load):
     return f"Qwen3-TTS {model} ({load['runtime']}, {load['dtype']}, {load['attention']})"
 
 
+def _default_rope(config, device=None, seq_len=None, layer_type=None):
+    """qwen_tts's default RoPE initialiser, given the base where the config keeps it: Qwen3-TTS's own configs as
+    `rope_theta`, a Transformers 5 config (the speech tokenizer's Mimi encoder, from its checkpoint's
+    encoder_config) only in `rope_parameters`."""
+    from qwen_tts._transformers_compat import _default_rope_parameters
+
+    if not hasattr(config, "rope_theta"):
+        rope = config.rope_parameters
+        config = types.SimpleNamespace(
+            rope_theta=rope["rope_theta"], partial_rotary_factor=rope.get("partial_rotary_factor", 1.0),
+            head_dim=getattr(config, "head_dim", None), hidden_size=config.hidden_size,
+            num_attention_heads=config.num_attention_heads)
+    return _default_rope_parameters(config, device, seq_len, layer_type)
+
+
+@contextlib.contextmanager
+def _rope_registry():
+    """transformers' ROPE_INIT_FUNCTIONS with the "default" entry qwen_tts's models are built with (`_default_rope`),
+    for the block; after it, without one, as Transformers 5 has it (qwen_tts's import adds its own, which the
+    models loaded later would take), or with the one another library had put there."""
+    try:
+        from qwen_tts import _transformers_compat
+    except ImportError as error:
+        raise missing_package("Qwen3-TTS (qwen_tts)", INSTALL, error) from error
+    from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
+
+    before = ROPE_INIT_FUNCTIONS.get("default")
+    ROPE_INIT_FUNCTIONS["default"] = _default_rope
+    try:
+        yield
+    finally:
+        if before is None or before is _transformers_compat._default_rope_parameters:
+            del ROPE_INIT_FUNCTIONS["default"]
+        else:
+            ROPE_INIT_FUNCTIONS["default"] = before
+
+
 def _build(model, load):
     folder = engine.fetch(ENGINE, repo(model), FILES)
     device = engine.make_room(engine.files_bytes(folder, FILES))
@@ -89,16 +135,18 @@ def _build(model, load):
             from faster_qwen3_tts import FasterQwen3TTS
         except ImportError as error:
             raise missing_package("faster-qwen3-tts", INSTALL, error) from error
-        runtime = FasterQwen3TTS.from_pretrained(folder, device=str(device), dtype=dtype,
-                                                 attn_implementation=load["attention"])
+        with _rope_registry():
+            runtime = FasterQwen3TTS.from_pretrained(folder, device=str(device), dtype=dtype,
+                                                     attn_implementation=load["attention"])
         qwen = runtime.model
     else:
         try:
             from qwen_tts import Qwen3TTSModel
         except ImportError as error:
             raise missing_package("Qwen3-TTS (qwen_tts)", INSTALL, error) from error
-        runtime = qwen = Qwen3TTSModel.from_pretrained(folder, device_map=str(device), dtype=dtype,
-                                                       attn_implementation=load["attention"])
+        with _rope_registry():
+            runtime = qwen = Qwen3TTSModel.from_pretrained(folder, device_map=str(device), dtype=dtype,
+                                                           attn_implementation=load["attention"])
     talker = qwen.model
     loaded = engine.EngineModel(_label(model, load), runtime,
                                 {"talker": talker, "codec": talker.speech_tokenizer.model}, qwen=qwen)

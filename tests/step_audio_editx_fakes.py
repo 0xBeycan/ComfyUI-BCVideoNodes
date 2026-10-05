@@ -32,7 +32,7 @@ from names import Names, Ref, Seam, refs, seams
 editx = Names("editx", {
     "worker_module": Ref("models.step_audio_editx.worker"),
     **refs("models.step_audio_editx.worker", "PROTOCOL", "ATTENTION_BACKEND", "write_wav", "read_wav"),
-    **refs("models.step_audio_editx.session", "Session", "WorkerError", "TAIL_LINES"),
+    **refs("models.step_audio_editx.session", "Session", "WorkerError", "TAIL_LINES", "worker_env"),
     **seams("models.step_audio_editx.session", "QUIT_TIMEOUT_S"),
     **refs("models.step_audio_editx.engine", "NAME", "REPO", "TOKENIZER_REPO", "INFOS", "EDITS", "NEEDS_TEXT",
            "Settings", "split_edit", "venv_python", "worker_settings",
@@ -131,7 +131,8 @@ class StepAudioTTS:
                kv_cache_dtype=kv_cache_dtype, max_num_seqs=max_num_seqs, cosyvoice_dtype=cosyvoice_dtype,
                cosyvoice_cuda_graph=cosyvoice_cuda_graph, tokenizer=type(audio_tokenizer).__name__,
                attention_backend=os.environ.get("VLLM_ATTENTION_BACKEND"), path=sys.path,
-               pythonpath=os.environ.get("PYTHONPATH"), cwd=os.getcwd())
+               pythonpath=os.environ.get("PYTHONPATH"), alloc_conf=os.environ.get("PYTORCH_CUDA_ALLOC_CONF"),
+               cwd=os.getcwd())
         self.llm = LLM()
 
     def edit(self, prompt_wav_path, prompt_text, edit_type, edit_info=None, target_text=None):
