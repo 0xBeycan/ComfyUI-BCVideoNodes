@@ -51,7 +51,9 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
   downloaded by Wan S2V Model Loader on first use (its `s2v_module` set to it) from
   `drozbay/Wan2.2-S2V-14B-module` (`wan22_s2v_module_bf16.safetensors`, 4.0 GB) into
   `ComfyUI/models/diffusion_models/`; a copy already in a `diffusion_models` path is used as it
-  is. The trunk goes into `ComfyUI/models/diffusion_models/` by hand (e.g. a Wan 2.2 14B T2V / I2V
+  is. Its int8 convrot conversion (`wan22_s2v_module_int8_convrot.safetensors`, 2.8 GB) is made
+  from it with convert_to_quant ([the recipe](wan-audio.md#wan-s2v-model-loader)) and put there
+  by hand. The trunk goes into `ComfyUI/models/diffusion_models/` by hand (e.g. a Wan 2.2 14B T2V / I2V
   or Bernini-R expert, int8 convrot; or a full S2V file such as
   noctrex/Wan2.2-S2V-14B-int8_convrot), the wav2vec2 audio encoder into
   `ComfyUI/models/audio_encoders/` (Comfy-Org's `wav2vec2_large_english_fp16`), loaded by core's
@@ -63,8 +65,9 @@ conversion and separation files ([Voice conversion and separation](#voice-conver
   as it is. They are read with torch's weights-only reader ([Stand-In](stand-in.md)).
 - HunyuanVideo-Foley: nothing is downloaded (the repository is not gated; the weights are under the
   Tencent Hunyuan Community License). Put into `ComfyUI/models/foley/` the diffusion transformer
-  (`hunyuanvideo_foley.pth` or `hunyuanvideo_foley_xl.pth` from `tencent/HunyuanVideo-Foley`, or a
-  bf16 / fp8 safetensors conversion from `phazei/HunyuanVideo-Foley`), `vae_128d_48k.pth`,
+  (`hunyuanvideo_foley.pth` or `hunyuanvideo_foley_xl.pth` from `tencent/HunyuanVideo-Foley`, a
+  bf16 / fp8 safetensors conversion from `phazei/HunyuanVideo-Foley`, or an int8 convrot one made
+  from phazei's bf16 with convert_to_quant: [the recipe](v2a.md#int8-convrot)), `vae_128d_48k.pth`,
   `synchformer_state_dict.pth` (or their conversions), and the folders `siglip2-base-patch16-512/` and
   `larger_clap_general/` with the files of `google/siglip2-base-patch16-512` and `laion/larger_clap_general`
   ([Video to audio](v2a.md#hunyuanvideo-foley-loader)).

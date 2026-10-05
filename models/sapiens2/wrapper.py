@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from ..common import checkpoint
+from ..common.quant import quantized_operations
 from ..common.wrapper import NativeModel
 from .decode import udp_decode
 from .keypoints import SAPIENS2_70_NAMES, to_coco133
@@ -49,20 +50,15 @@ def quant_compute_dtype(state):
 def operations_for(state, load_device, dtype=None):
     """(operations, build dtype, compute dtype, quantized) for a state dict, as core picks them.
     `dtype` forces the precision of a plain file (float32 for a parity check)."""
-    import types
-
     import comfy.model_management as mm
     import comfy.ops
     import comfy.utils
 
-    quant_config = comfy.utils.detect_layer_quantization(state, "")
-    if quant_config is not None:
+    compute = quant_compute_dtype(state)
+    if compute is not None:
         if dtype is not None:
             raise ValueError("a quantized model file computes in its own orig_dtype; do not force a dtype")
-        compute = quant_compute_dtype(state)
-        ops = comfy.ops.pick_operations(None, compute, load_device=load_device,
-                                        model_config=types.SimpleNamespace(quant_config=quant_config))
-        return ops, compute, compute, True
+        return quantized_operations(state, compute, load_device), compute, compute, True
     if dtype is not None:
         return comfy.ops.pick_operations(dtype, None, load_device=load_device, disable_fast_fp8=True), dtype, dtype, False
     weight_dtype = comfy.utils.weight_dtype(state)

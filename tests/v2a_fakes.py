@@ -23,7 +23,7 @@ v2a = Names("v2a", {
            "MAX_SECONDS"),
     **refs("models.hunyuan_foley.wrapper", "HunyuanFoley", "flow_sigmas", "guided"),
     **refs("models.hunyuan_foley.loader", "weight_files", "encoder_folders", "load_siglip", "load_clap", "unload",
-           "MODEL", "VAE", "SYNCHFORMER", "_loaded_module"),
+           "MODEL", "VAE", "SYNCHFORMER", "_loaded_module", "load_transformer"),
     "hvf_loaded": Ref("models.hunyuan_foley.loader", "_loaded"),
     **seams("models.hunyuan_foley.loader", "load"),
     **refs("models.ltx_foley.adapter", "frozen_video", "conditioning", "guided_model", "guider", "generate",

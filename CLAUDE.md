@@ -139,7 +139,9 @@ models/              __init__ (imports the model packages in registration order)
                      vad: Silero VAD, an optional engine on the CPU, for Speech Segments and Chatterbox's
                      reference; attention: an attention override scoped to one module's forward, installed by
                      object patch; folders: model folders a loader registers on first use, model_folder also
-                     repo_folder's), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
+                     repo_folder's; quant: the operations core builds a quantized diffusion model with
+                     (an int8 convrot file's .comfy_quant layers), for the pack's own model builders:
+                     Sapiens2, the HunyuanVideo-Foley transformer), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
                      postprocess), wan_animate/, wan_animate2/, scail2/ (adapter, rope), asr/ (engine: the ASR interface,
                      Transcript, weights_dir; qwen3_asr; whisper: Whisper large-v3 and Breeze-ASR-25 on one
@@ -147,8 +149,8 @@ models/              __init__ (imports the model packages in registration order)
                      not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
                      chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
                      voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
-                     (loader: the S2V module, downloaded on first use, attached to a trunk, core's
-                     loading; patches: the per-model
+                     (loader: the S2V module, downloaded on first use, or a conversion of it (int8
+                     convrot) from diffusion_models, attached to a trunk, core's loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
                      tokens, the per-token timesteps, the official audio history; in_context: those tokens
                      joined at core's S2V blocks (Bernini's source ids), the timestep layout and where core's
@@ -163,7 +165,9 @@ models/              __init__ (imports the model packages in registration order)
                      Mel-Band-RoFormer; loader), demucs/ (loader of the optional demucs package);
                      hunyuan_foley/ (net, synchformer, dac: ported from Tencent HunyuanVideo-Foley under its
                      licence; features: rates and the encoders' frame preprocessing; wrapper: the five models
-                     as EngineModels, the Euler flow sampler; loader: models/foley, unload) and ltx_foley/
+                     as EngineModels, the Euler flow sampler; loader: models/foley, the transformer
+                     with core's casting operations or, an int8 convrot file, its mixed-precision ones,
+                     unload) and ltx_foley/
                      (adapter: the Foley V2A recipe on core's LTXV nodes), not registered: pipelines/v2a.py
                      imports them;
                      step_audio_editx/ (worker: the script the Step-Audio-EditX venv's Python runs, its

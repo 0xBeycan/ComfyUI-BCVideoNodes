@@ -41,7 +41,7 @@ class BCVHunyuanFoleyLoader:
 
         return {
             "required": {
-                "model": (loader.weight_files(loader.MODEL), {"tooltip": "The diffusion transformer in models/foley: hunyuanvideo_foley.pth (XXL) or hunyuanvideo_foley_xl.pth (XL), or a safetensors conversion (fp8 included); XXL or XL is read from the weights."}),
+                "model": (loader.weight_files(loader.MODEL), {"tooltip": "The diffusion transformer in models/foley: hunyuanvideo_foley.pth (XXL) or hunyuanvideo_foley_xl.pth (XL), or a safetensors conversion (fp8 and int8 convrot included: docs/v2a.md); XXL or XL is read from the weights."}),
                 "vae": (loader.weight_files(loader.VAE), {"tooltip": "The DAC VAE in models/foley: vae_128d_48k.pth or a conversion (a file with \"vae\" in its name)."}),
                 "synchformer": (loader.weight_files(loader.SYNCHFORMER), {"tooltip": "Synchformer in models/foley: synchformer_state_dict.pth or a conversion (a file with \"synch\" in its name)."}),
                 "siglip2": (loader.encoder_folders(), {"tooltip": "The folder in models/foley holding google/siglip2-base-patch16-512 (config and weights; only the vision tower is loaded)."}),

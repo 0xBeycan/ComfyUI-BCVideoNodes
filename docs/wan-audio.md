@@ -55,8 +55,9 @@ clip needs this conditioning.
 
 ## Wan S2V Model Loader
 
-- in: `model_name` (diffusion_models), `s2v_module` (`none`, or
-  `wan22_s2v_module_bf16.safetensors`), `weight_dtype` (as core's Load Diffusion Model)
+- in: `model_name` (diffusion_models), `s2v_module` (`none`,
+  `wan22_s2v_module_bf16.safetensors`, or a conversion of it: below), `weight_dtype` (as core's Load
+  Diffusion Model)
 - out: `model`
 
 The trunk is a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit);
@@ -64,9 +65,30 @@ the module is the 165 S2V-only tensors (audio injector, audio encoder, pose enco
 condition mask: `drozbay/Wan2.2-S2V-14B-module`, bf16, 4.0 GB). No core loader can attach the
 module to a trunk, so the loader downloads it on first use into `ComfyUI/models/diffusion_models/`
 (a copy already in a `diffusion_models` path, `models/unet` included, is used as it is). Core
-detects and loads the two as one Wan S2V model, with the trunk's own key prefix and quantisation.
-With `s2v_module` none the file is a full S2V, IS2V or Bernini-R-S2V model. An MoE trunk is two
-loaders: the high and the low expert, each with the module.
+detects and loads the two as one Wan S2V model, with the trunk's own key prefix and quantisation,
+and the module's. With `s2v_module` none the file is a full S2V, IS2V or Bernini-R-S2V model. An
+MoE trunk is two loaders: the high and the low expert, each with the module.
+
+`s2v_module` also lists every file in the `diffusion_models` paths with `s2v_module` in its name: a
+conversion of the module, read from there (never downloaded). The int8 convrot module (2.8 GB) is
+made from the bf16 one with convert_to_quant (silveroxides/convert_to_quant 1.3.4), on the pod:
+
+```
+ctq -i wan22_s2v_module_bf16.safetensors -o wan22_s2v_module_int8_convrot.safetensors \
+    --int8 --scaling_mode row --simple --convrot --convrot-group-size 256 --comfy_quant --save-quant-metadata \
+    --exclude-layers "casual_audio_encoder|cond_encoder|frame_packer|trainable_cond_mask|injector_adain_layers"
+```
+
+It quantizes the 12 audio injectors' q, k, v and o (48 Linears, 5120 x 5120, 1.26 B of the
+module's 2.0 B parameters). Kept bf16: the audio encoder, the pose encoder and the frame packer
+(convert_to_quant's own exclusion list keeps them unquantized in every Wan model), the condition
+mask (core reads its rows directly, never through a Linear) and the injectors' adaptive-norm
+Linears (the per-frame scale and shift from the audio, a modulation layer, as the `--wan` filter
+keeps the trunk's time projection). Not `--wan`: that filter keeps every S2V-module layer 16-bit
+(noctrex's int8 convrot S2V file quantizes none of them either), so it would write the bf16 module
+back. The audio injector in int8 has not been measured on the real model: compare lip sync
+(SyncNet) against the bf16 module before relying on it. A trunk is converted with the `--wan`
+filter (the 10 Linears of each of its 40 blocks).
 
 The model's patches (per model, core's classes untouched; the S2V and CoInteract samplers add them
 to a model core's Load Diffusion Model loaded, so it samples the same):

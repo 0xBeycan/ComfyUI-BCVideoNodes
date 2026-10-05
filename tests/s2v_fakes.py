@@ -13,7 +13,8 @@ from names import Names, Ref, refs, seams
 
 s2v = Names("s2v", {
     **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "S2V_MODULE", "MODULE_FOLDER", "WEIGHT_DTYPES",
-           "weight_dtype_options", "s2v_module_path", "unet_prefix", "attach_module", "load_s2v_model"),
+           "weight_dtype_options", "s2v_module_path", "unet_prefix", "attach_module", "load_s2v_model", "MODULE_WORD",
+           "module_files", "module_file_path"),
     **refs("models.wan_s2v.patches", "GATE", "WRAPPER_KEY", "INJECTOR_FORWARD", "FRAMEPACK_FORWARD", "CONTEXT_FORWARD",
            "HEAD_FORWARD", "IMAGE_TO_VIDEO", "OFFICIAL", "TEMPORAL", "CORE",
            "token_gate", "is_patched", "s2v_patched", "_gated_injector", "_framepack_forward", "_framepack_temporal_forward",
@@ -48,15 +49,15 @@ def cpu_options():
     return {"load_device": torch.device("cpu"), "offload_device": torch.device("cpu")}
 
 
-def tiny_s2v(in_dim=16, seed=0):
-    """Core's WanModel_S2V, width 128, 2 blocks, `in_dim` input channels (16: a T2V trunk, 36: I2V),
-    random weights: its state dict."""
+def tiny_s2v(in_dim=16, seed=0, width=WIDTH):
+    """Core's WanModel_S2V, `width` wide (128 by default; a 128-wide head each, as core detects them),
+    2 blocks, `in_dim` input channels (16: a T2V trunk, 36: I2V), random weights: its state dict."""
     import comfy.ops
     import torch
     from comfy.ldm.wan.model import WanModel_S2V
 
     torch.manual_seed(seed)
-    net = WanModel_S2V(dim=WIDTH, ffn_dim=256, num_heads=1, num_layers=2, in_dim=in_dim,
+    net = WanModel_S2V(dim=width, ffn_dim=2 * width, num_heads=width // 128, num_layers=2, in_dim=in_dim,
                        operations=comfy.ops.disable_weight_init)
     return {key: torch.randn(value.shape) * 0.05 for key, value in net.state_dict().items()}
 

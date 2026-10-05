@@ -1,7 +1,8 @@
 """The S2V model package against core ComfyUI itself: a tiny Wan S2V model (core's WanModel_S2V, width
 128, 2 blocks, random weights, tests/s2v_fakes.py) written as a full S2V file, a trunk and the S2V
 module. The trunk with the module attached loads through core's own detection and loading exactly
-as core loads the full file (with the trunk's key prefix and its quantisation metadata); the
+as core loads the full file (with the trunk's key prefix and its quantisation metadata, and an int8
+convrot module's: its recipe's layers core's quantized tensors, the output close to bf16's); the
 patched model's forward equals core's where the patches change nothing, gates the audio
 injector's residual per token, takes image_to_video on an I2V trunk, puts the FramePack 4x
 motion tokens at the official temporal positions, runs the official audio history (the official
@@ -100,6 +101,66 @@ def test_the_trunk_s_quantisation_metadata_is_kept(comfy_cpu, tmp_path):
     assert torch.equal(attached.blocks[0].ffn[0].weight.dequantize(), core_trunk.blocks[0].ffn[0].weight.dequantize())
     assert getattr(attached.audio_injector.injector[0].q, "quant_format", None) is None
     assert getattr(attached.blocks[0].ffn[2], "quant_format", None) is None
+
+
+# convert_to_quant's --wan filter on a trunk (docs/wan-audio.md): the block Linears only, 10 a block (the 400
+# int8 convrot layers of a 40-block S2V file); its embeddings, time projection and head stay 16-bit
+WAN_FILTER = r"norm|text_embedding|time_embedding|time_projection|head\.head"
+# the S2V module's int8 convrot recipe (docs/wan-audio.md): no --wan filter (it keeps every S2V-module
+# layer 16-bit), the audio injector's attention quantized, the rest of the module excluded
+MODULE_EXCLUDE = r"casual_audio_encoder|cond_encoder|frame_packer|trainable_cond_mask|injector_adain_layers"
+
+
+@pytest.mark.parametrize("int8_matmul", [False, True])
+@pytest.mark.parametrize("trunk_int8", [False, True])
+def test_an_int8_convrot_module_loads_quantized(comfy_cpu, tmp_path, monkeypatch, trunk_int8, int8_matmul):
+    """The S2V module converted to int8 convrot by its recipe (the injector's q, k, v, o, rotation groups of
+    256), attached to a bf16 trunk or to an int8 convrot one (--wan): it loads exactly as core loads the
+    full file holding both, those layers hold core's quantized tensors and the module's other layers do
+    not, and the model's output is close to the bf16 files' (the cosine is printed), with the quantized
+    layers dequantized (a device without int8 compute: MPS) or through core's int8 matmul (CUDA's path)."""
+    import json
+
+    import comfy.model_management
+    from comfy.quant_ops import QuantizedTensor
+
+    monkeypatch.setattr(comfy.model_management, "supports_int8_compute", lambda device=None: int8_matmul)
+    from quant_fakes import cosine, ctq_layers, int8_convrot
+    from safetensors.torch import load_file, save_file
+
+    state = {key: value.to(torch.bfloat16) for key, value in tiny_s2v(width=256).items()}
+    paths = write_files(str(tmp_path), state)
+    module, trunk = load_file(paths["module"]), load_file(paths["trunk"])
+    module_layers = ctq_layers(module, MODULE_EXCLUDE)
+    injectors = {key.split(".")[2] for key in module if key.startswith("audio_injector.injector.")}
+    assert module_layers == sorted(f"audio_injector.injector.{i}.{p}" for i in injectors for p in "qkvo")
+    trunk_layers = ctq_layers(trunk, WAN_FILTER)
+    assert trunk_layers == sorted(f"blocks.{b}.{name}" for b in range(2) for name in (
+        *(f"{attn}.{p}" for attn in ("self_attn", "cross_attn") for p in "qkvo"), "ffn.0", "ffn.2"))
+    module, module_meta = int8_convrot(module, module_layers)
+    trunk, trunk_meta = int8_convrot(trunk, trunk_layers) if trunk_int8 else (trunk, {})
+    int8 = {name: str(tmp_path / f"{name}_int8_convrot.safetensors") for name in ("module", "trunk", "full")}
+    save_file(module, int8["module"], metadata=module_meta)
+    save_file(trunk, int8["trunk"], metadata=trunk_meta)
+    layers = {**json.loads(trunk_meta.get("_quantization_metadata", '{"layers": {}}'))["layers"],
+              **json.loads(module_meta["_quantization_metadata"])["layers"]}
+    save_file({**trunk, **module}, int8["full"], metadata={"_quantization_metadata": json.dumps({"layers": layers})})
+
+    attached = ours(int8)
+    assert same_weights(weights(attached), weights(core_load(int8["full"])))
+    model = attached.model.diffusion_model
+    for layer in module_layers + (trunk_layers if trunk_int8 else []):
+        weight = model.get_submodule(layer).weight
+        assert isinstance(weight, QuantizedTensor) and weight._params.convrot and weight._params.convrot_groupsize == 256
+        assert model.get_submodule(layer)._full_precision_mm is not int8_matmul
+    for layer in ("audio_injector.injector_adain_layers.0.linear", "casual_audio_encoder.encoder.final_linear",
+                  "text_embedding.0", *([] if trunk_int8 else trunk_layers)):
+        assert not isinstance(model.get_submodule(layer).weight, QuantizedTensor), layer
+    assert not isinstance(model.trainable_cond_mask.weight, QuantizedTensor)
+    similarity = cosine(forward(ours(paths)), forward(attached))
+    print(f"S2V int8 convrot module{' and trunk' if trunk_int8 else ''}, {'int8 matmul' if int8_matmul else 'dequantized'}: "
+          f"cosine {similarity:.6f} to the bf16 files")
+    assert similarity > 0.999
 
 
 def test_the_reload_is_the_loader_itself(files):

@@ -2,14 +2,17 @@
 with einops (the official repository's rearranges, RoPE, modulate, divided attention, weight norm): the
 layouts it reads its weights in, the token orders of its attention, the final layer the reference leaves
 unmodulated, the Euler flow sampler with classifier-free guidance, the encoders' frame preprocessing, the
-model built from ComfyUI's casting operations, and the loaders of the transformers encoders on tiny
-synthetic checkpoints. No real weights."""
+model built from ComfyUI's casting operations, an int8 convrot file (its recipe on the released layouts,
+a tiny one converted by it) built with core's mixed-precision operations, and the loaders of the
+transformers encoders on tiny synthetic checkpoints. No real weights."""
+import re
 import types
 
 import einops
 import pytest
 import torch
 
+from quant_fakes import cosine, ctq_layers, int8_convrot
 from v2a_fakes import v2a
 
 TINY = {"name": "tiny", "hidden_size": 256, "num_heads": 2, "depth_triple": 1, "depth_single": 1}
@@ -206,6 +209,82 @@ def test_the_model_from_comfy_operations_equals_the_plain_one():
     with torch.inference_mode():
         assert torch.allclose(cast.eval()(*inputs), reference(*inputs), atol=1e-4)
     assert cast.triple_blocks[0].audio_mlp.fc1.weight.dtype == torch.bfloat16  # kept as stored
+
+
+# HunyuanVideo-Foley's int8 convrot recipe (docs/v2a.md): every Linear but the input embedders and the
+# final layer (the released file's discarded final modulation included); rotation groups of 256 on XXL
+# (1536 wide), 64 on XL (1408 = 22 x 64)
+FOLEY_EXCLUDE = r"^(time_in|cond_in|visual_proj|sync_in|final_layer)\."
+FOLEY_GROUPS = {"XXL": 256, "XL": 64}
+
+
+@pytest.mark.parametrize("hidden", sorted(v2a.VARIANTS))
+def test_the_int8_recipe_quantizes_every_block_linear_in_whole_rotation_groups(hidden):
+    """On the released layouts: the recipe quantizes each block's Linears (the triple blocks' 15, the single
+    blocks' modulation and qkv; the convs stay as they are), and every one of them is a whole number of
+    rotation groups wide."""
+    name, triple, single = v2a.VARIANTS[hidden]
+    config = {"name": name, "hidden_size": hidden, "num_heads": hidden // v2a.HEAD_DIM, "depth_triple": triple,
+              "depth_single": single}
+    with torch.device("meta"):
+        state = v2a.HunyuanVideoFoley(config).state_dict()
+    layers = ctq_layers(state, FOLEY_EXCLUDE)
+    assert len(layers) == 15 * triple + 2 * single
+    assert all(layer.startswith(("triple_blocks.", "single_blocks.")) for layer in layers)
+    assert all(state[f"{layer}.weight"].shape[1] % FOLEY_GROUPS[name] == 0 for layer in layers)
+    assert "triple_blocks.0.audio_mod.linear" in layers and "single_blocks.0.modulation.linear" in layers
+    assert re.search(FOLEY_EXCLUDE, "final_layer.adaLN_modulation.1.weight")  # in the released file, not built
+
+
+def write_tiny(path, state, metadata=None):
+    from safetensors.torch import save_file
+
+    save_file(state, str(path), metadata=metadata)
+    return str(path)
+
+
+@pytest.mark.parametrize("int8_matmul", [False, True])
+def test_an_int8_convrot_transformer_loads_quantized(tmp_path, monkeypatch, int8_matmul):
+    """A tiny transformer (the released key names, 256 wide) converted by the recipe: the loader builds it
+    with core's mixed-precision operations, the recipe's Linears hold core's int8 convrot tensors and the
+    others not, and its velocity is close to the bf16 file's (the cosine is printed), dequantized (a
+    device without int8 compute: MPS) or through core's int8 matmul (CUDA's path). The bf16 file loads
+    as before: core's casting operations, the weights as stored, the same velocity bit for bit."""
+    import comfy.model_management
+    import comfy.ops
+    from comfy.quant_ops import QuantizedTensor
+
+    monkeypatch.setitem(v2a.VARIANTS, TINY["hidden_size"], (TINY["name"], TINY["depth_triple"], TINY["depth_single"]))
+    monkeypatch.setattr(comfy.model_management, "supports_int8_compute", lambda device=None: int8_matmul)
+    state = {key: value.to(torch.bfloat16) for key, value in tiny_net().state_dict().items()}
+    layers = ctq_layers(state, FOLEY_EXCLUDE)
+    assert len(layers) == 17
+    bf16 = write_tiny(tmp_path / "foley_bf16.safetensors", state)
+    int8 = write_tiny(tmp_path / "foley_int8_convrot.safetensors", *int8_convrot(state, layers))
+    inputs = tiny_inputs()
+
+    plain = v2a.load_transformer(bf16, torch.float32)
+    with torch.device("meta"):  # the loader of 7b7ba39, written out
+        before = v2a.HunyuanVideoFoley(TINY, operations=comfy.ops.manual_cast)
+    before = v2a._loaded_module(before, dict(state), "tiny")
+    assert type(plain.triple_blocks[0].audio_mlp.fc1) is comfy.ops.manual_cast.Linear
+    assert plain.triple_blocks[0].audio_mlp.fc1.weight.dtype == torch.bfloat16
+    with torch.inference_mode():
+        expected = plain(*inputs)
+        assert torch.equal(expected, before(*inputs))
+
+    quantized = v2a.load_transformer(int8, torch.float32)
+    for layer in layers:
+        module = quantized.get_submodule(layer)
+        assert isinstance(module.weight, QuantizedTensor) and module.weight._params.convrot, layer
+        assert module._full_precision_mm is not int8_matmul
+    for layer in ("time_in.mlp.0", "cond_in.linear_1", "visual_proj.w1", "sync_in.0", "final_layer.linear"):
+        assert not isinstance(quantized.get_submodule(layer).weight, QuantizedTensor), layer
+    with torch.inference_mode():
+        similarity = cosine(quantized(*inputs), expected)
+    print(f"HunyuanVideo-Foley int8 convrot, {'int8 matmul' if int8_matmul else 'dequantized'}: cosine {similarity:.6f} "
+          f"to the bf16 file")
+    assert similarity > 0.999
 
 
 def test_loading_names_the_missing_weights():

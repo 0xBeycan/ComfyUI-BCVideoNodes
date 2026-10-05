@@ -3,7 +3,7 @@
 The files are never downloaded: the user puts them into models/foley (tencent/HunyuanVideo-Foley is not
 gated on Hugging Face; its weights are under the Tencent Hunyuan Community License). models/foley holds
 the diffusion transformer (tencent/HunyuanVideo-Foley's hunyuanvideo_foley.pth or hunyuanvideo_foley_xl.pth,
-or a safetensors conversion of either, fp8 ones included), the DAC VAE (vae_128d_48k.pth or a conversion),
+or a safetensors conversion of either, fp8 and int8 convrot ones included), the DAC VAE (vae_128d_48k.pth or a conversion),
 Synchformer (synchformer_state_dict.pth or a conversion), and two folders with the Hugging Face
 repositories google/siglip2-base-patch16-512 and laion/larger_clap_general (their config, weights and, for
 CLAP, tokenizer files)."""
@@ -13,6 +13,7 @@ import torch
 
 from ...libs import log
 from ..common.folders import find_in_folder, model_folder
+from ..common.quant import quantized_operations
 from . import dac as dac_module
 from . import net as net_module
 from . import synchformer as synchformer_module
@@ -79,18 +80,26 @@ def _loaded_module(module, state_dict, what):
     return module.eval()
 
 
-def load_transformer(path):
-    """The diffusion transformer of `path` (XXL or XL, found from its weights) with ComfyUI's casting
-    operations: the weights stay in the file's dtype (bf16, fp8) and are cast per layer to the compute dtype."""
+def load_transformer(path, dtype):
+    """The diffusion transformer of `path` (XXL or XL, found from its weights) with ComfyUI's operations,
+    as core picks them for a diffusion model file: a plain file (bf16, fp8) with the casting operations,
+    the weights kept in the file's dtype and cast per layer to the compute dtype; a quantized one (int8
+    convrot: `.comfy_quant` tensors or the `_quantization_metadata` header, as convert_to_quant writes
+    them) with core's mixed-precision operations computing in `dtype`, its quantized Linears holding
+    core's quantized tensors."""
+    import comfy.model_management as mm
     import comfy.ops
     import comfy.utils
 
-    state_dict = comfy.utils.load_torch_file(path)
+    state_dict, metadata = comfy.utils.load_torch_file(path, return_metadata=True)
+    state_dict, _ = comfy.utils.convert_old_quants(state_dict, "", metadata=metadata)
     config = net_module.config_from_state_dict(state_dict)
     state_dict = {key: value for key, value in state_dict.items() if not key.startswith(net_module.UNUSED_KEYS)}
+    operations = quantized_operations(state_dict, dtype, mm.get_torch_device())
     with torch.device("meta"):
-        net = net_module.HunyuanVideoFoley(config, operations=comfy.ops.manual_cast)
-    log.info(f"HunyuanVideo-Foley {config['name']} ({config['depth_triple']} + {config['depth_single']} blocks)")
+        net = net_module.HunyuanVideoFoley(config, operations=operations or comfy.ops.manual_cast)
+    log.info(f"HunyuanVideo-Foley {config['name']} ({config['depth_triple']} + {config['depth_single']} blocks"
+             f"{', quantized layers' if operations else ''})")
     return _loaded_module(net, state_dict, f"HunyuanVideo-Foley {os.path.basename(path)}")
 
 
@@ -160,7 +169,8 @@ def load(model, vae, synchformer, siglip2, clap):
     unload()
     with log.step(f"loading HunyuanVideo-Foley ({model})"):
         clap_model, tokenizer = load_clap(folders[1])
-        loaded = HunyuanFoley(load_transformer(paths[0]), load_dac(paths[1]), load_synchformer(paths[2]),
-                              load_siglip(folders[0]), clap_model, tokenizer, compute_dtype(), names=key)
+        dtype = compute_dtype()
+        loaded = HunyuanFoley(load_transformer(paths[0], dtype), load_dac(paths[1]), load_synchformer(paths[2]),
+                              load_siglip(folders[0]), clap_model, tokenizer, dtype, names=key)
     _loaded["key"], _loaded["model"] = key, loaded
     return loaded

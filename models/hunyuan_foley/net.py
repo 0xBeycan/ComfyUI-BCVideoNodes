@@ -13,8 +13,9 @@ interleaved RoPE, then to the text) and single-stream audio blocks. The model pr
 velocity (noise - data) at timestep t = 1000 * sigma.
 
 `operations` is ComfyUI's operations namespace (comfy.ops.manual_cast at runtime: weights stay in the
-file's dtype, fp8 included, and are cast to the input's dtype per layer); None builds plain torch.nn
-layers (the tests). Torch only at module level."""
+file's dtype, fp8 included, and are cast to the input's dtype per layer; core's mixed-precision
+operations for an int8 convrot file, loader.py); None builds plain torch.nn layers (the tests). Torch
+only at module level."""
 import math
 
 import torch

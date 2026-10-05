@@ -10,7 +10,9 @@ the trunk loads exactly as it loads alone: its key prefix, its quantisation meta
 and its config. The module's tensors join under the trunk's prefix; a quantised module brings
 its quantisation along as comfy_quant tensors (core's convert_old_quants on the module alone).
 
-The module (S2V_MODULE) is downloaded on first use: no core loader can attach it to a trunk.
+The module (S2V_MODULE) is downloaded on first use: no core loader can attach it to a trunk. A
+conversion of it (int8 convrot, made with convert_to_quant: docs/wan-audio.md) is read from
+models/diffusion_models, listed by the word in its name (MODULE_WORD).
 
 comfy.* and the download (folder_paths) are imported inside the functions, so this module imports
 without ComfyUI.
@@ -29,6 +31,9 @@ HEAD_KEY = "head.modulation"
 S2V_MODULE = ("drozbay/Wan2.2-S2V-14B-module", "wan22_s2v_module_bf16.safetensors")
 # the model folder it is read from and downloaded into: the trunk's (core's Load Diffusion Model's)
 MODULE_FOLDER = "diffusion_models"
+# what the name of a conversion of the module holds (an int8 convrot one: docs/wan-audio.md), so
+# s2v_module lists it
+MODULE_WORD = "s2v_module"
 
 # Load Diffusion Model's weight_dtype widget values and the model options they set (core nodes.py
 # UNETLoader.load_unet)
@@ -53,6 +58,26 @@ def s2v_module_path():
 
     repo, filename = S2V_MODULE
     return model_path(MODULE_FOLDER, filename, repo)
+
+
+def module_files():
+    """The S2V module files s2v_module offers: S2V_MODULE's (listed before it is downloaded), then every
+    other file in the diffusion_models folders with MODULE_WORD in its name (a conversion of it: int8
+    convrot, fp8)."""
+    import os
+
+    import folder_paths
+
+    return [S2V_MODULE[1]] + [name for name in folder_paths.get_filename_list(MODULE_FOLDER)
+                              if MODULE_WORD in os.path.basename(name).lower() and name != S2V_MODULE[1]]
+
+
+def module_file_path(name):
+    """The path of the S2V module file `name` (one of module_files()): S2V_MODULE's downloaded on first
+    use, a conversion's read from the diffusion_models folders."""
+    import folder_paths
+
+    return s2v_module_path() if name == S2V_MODULE[1] else folder_paths.get_full_path_or_raise(MODULE_FOLDER, name)
 
 
 def unet_prefix(state_dict):

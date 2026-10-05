@@ -22,6 +22,7 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("comfy.ops")
 
+from quant_fakes import int8_convrot  # noqa: E402
 from sapiens2_fakes import TINY, sapiens2  # noqa: E402
 
 CPU = torch.device("cpu")
@@ -233,18 +234,6 @@ def test_to_coco133_moves_the_rows_and_leaves_the_face_at_0():
 
 # --- the wrapper: operations, the model file ---------------------------------------------------
 
-def _fake_int8_convrot(state, key, group, orig_dtype="float32"):
-    """`state` with Linear `key` replaced by an int8 ConvRot row-scaled weight, as
-    convert_to_quant --int8 --convrot --scaling_mode row --comfy_quant writes it."""
-    from comfy_kitchen.tensor import TensorWiseINT8Layout
-    qdata, params = TensorWiseINT8Layout.quantize(state[f"{key}.weight"].float(), per_channel=True, convrot=True,
-                                                  convrot_groupsize=group)
-    conf = {"format": "int8_tensorwise", "orig_dtype": orig_dtype, "convrot": True, "convrot_groupsize": group,
-            "per_row": True}
-    return {**state, f"{key}.weight": qdata, f"{key}.weight_scale": params.scale,
-            f"{key}.comfy_quant": torch.tensor(list(json.dumps(conf).encode()), dtype=torch.uint8)}
-
-
 def test_the_wrapper_picks_quantized_ops_from_the_comfy_quant_metadata():
     pytest.importorskip("comfy_kitchen")
     from comfy.quant_ops import QuantizedTensor
@@ -252,7 +241,7 @@ def test_the_wrapper_picks_quantized_ops_from_the_comfy_quant_metadata():
     plain, compute, quantized = sapiens2.build(state, TINY, CPU, dtype=torch.float32)
     assert (compute, quantized) == (torch.float32, False)
     assert "MixedPrecisionOps" not in type(plain.blocks[1].ffn.w12).__qualname__
-    int8 = _fake_int8_convrot(state, "blocks.1.ffn.w12", group=64)
+    int8, _ = int8_convrot(state, ["blocks.1.ffn.w12"], group=64, orig_dtype="float32")
     assert sapiens2.quant_compute_dtype(int8) == torch.float32 and sapiens2.quant_compute_dtype(state) is None
     net, compute, quantized = sapiens2.build(int8, TINY, CPU)
     assert (compute, quantized) == (torch.float32, True)

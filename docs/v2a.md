@@ -28,8 +28,8 @@ The node names, keys and widgets are provisional until the owner confirms them.
 `BCVHunyuanFoleyLoader`, category `BCVideoNodes/Audio`.
 
 - widgets: `model` (the diffusion transformer: `hunyuanvideo_foley.pth` XXL or
-  `hunyuanvideo_foley_xl.pth` XL, or a safetensors conversion, fp8 included;
-  XXL or XL is read from the weights), `vae` (`vae_128d_48k.pth` or a
+  `hunyuanvideo_foley_xl.pth` XL, or a safetensors conversion, fp8 and int8
+  convrot included; XXL or XL is read from the weights), `vae` (`vae_128d_48k.pth` or a
   conversion), `synchformer` (`synchformer_state_dict.pth` or a conversion),
   `siglip2` and `clap` (folders holding the Hugging Face repositories)
 - out: `hunyuan_foley`
@@ -43,6 +43,7 @@ below).
 |----------------|------|
 | `hunyuanvideo_foley.pth`, `hunyuanvideo_foley_xl.pth`, `vae_128d_48k.pth`, `synchformer_state_dict.pth` | `tencent/HunyuanVideo-Foley` |
 | fp8 / fp16 safetensors conversions (same weight names) | `phazei/HunyuanVideo-Foley` |
+| int8 convrot conversions (below) | made from phazei's bf16 safetensors with convert_to_quant |
 | `siglip2-base-patch16-512/` (config and weights) | `google/siglip2-base-patch16-512` |
 | `larger_clap_general/` (config, weights, tokenizer) | `laion/larger_clap_general` |
 
@@ -55,8 +56,39 @@ The models are loaded once and kept while the same files are asked for, under
 ComfyUI's model management: kept on the offload device, brought to the GPU
 before they run, moved out when another model needs the room. The diffusion
 transformer keeps the file's dtype (bf16 or fp8) and is cast per layer to
-bfloat16 (float32 where the GPU has no bfloat16). ComfyUI-BCNodes' full clear
-drops them.
+bfloat16 (float32 where the GPU has no bfloat16). An int8 convrot file (a
+`.comfy_quant` tensor per quantized layer, or the `_quantization_metadata`
+header) is built with core's mixed-precision operations, as core loads a
+quantized diffusion model: its quantized Linears hold core's int8 convrot
+tensors and run core's int8 matmul (dequantized to the compute dtype on a
+device without int8 compute, such as MPS), the other layers as above.
+ComfyUI-BCNodes' full clear drops them.
+
+### int8 convrot
+
+The diffusion transformer converted with convert_to_quant
+(silveroxides/convert_to_quant 1.3.4), on the pod, from phazei's bf16
+safetensors (the released `.pth` files are pickles, which convert_to_quant
+does not read):
+
+```
+ctq -i hunyuanvideo_foley.safetensors -o hunyuanvideo_foley_int8_convrot.safetensors \
+    --int8 --scaling_mode row --simple --convrot --convrot-group-size 256 --comfy_quant --save-quant-metadata \
+    --exclude-layers "^(time_in|cond_in|visual_proj|sync_in|final_layer)\."
+```
+
+XL: the same from `hunyuanvideo_foley_xl.safetensors` with
+`--convrot-group-size 64` (its 1408 channels are 22 groups of 64, not whole
+groups of 256; a Linear that is not a whole number of groups would be written
+int8 without the rotation). The recipe quantizes every Linear of the blocks:
+each triple-stream block's 15 (modulation, attention, MLP) and each
+single-stream block's modulation and qkv, as convert_to_quant's HunyuanVideo
+filter leaves that architecture's modulation quantized. The input embedders
+(timestep, text, SigLIP2 and sync projections) and the final layer stay bf16,
+as its Wan, Flux.2 and Qwen-Image filters keep theirs; the single-stream
+blocks' convolutions are never quantized. XXL: 2.80 B of 5.13 B parameters
+quantized, 9.6 GiB -> 6.9 GiB; XL: 1.57 B of 2.91 B, 5.4 GiB -> 4.0 GiB. Not
+measured on the real model yet: compare against the bf16 file on the pod.
 
 ## HunyuanVideo-Foley
 

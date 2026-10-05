@@ -38,11 +38,22 @@ def model_folders(tmp_path, monkeypatch):
     folder_paths.filename_list_cache.pop("diffusion_models", None)
 
 
-def test_the_loader_s_widgets():
+def test_the_loader_s_widgets(model_folders):
+    """s2v_module: none, the downloaded bf16 module (listed before it is there), then each conversion of it in
+    the diffusion_models folders (a file with s2v_module in its name: an int8 convrot one), read from there."""
     required = spec("BCVWanS2VModelLoader")["required"]
     assert list(required) == ["model_name", "s2v_module", "weight_dtype"]  # the FramePack RoPE fix: always on (a pod A/B switch)
     assert s2v.S2V_MODULE == ("drozbay/Wan2.2-S2V-14B-module", "wan22_s2v_module_bf16.safetensors")
     assert required["s2v_module"][0] == ["none", s2v.S2V_MODULE[1]] and required["s2v_module"][1]["default"] == "none"
+    folder = model_folders / "unet"
+    folder.mkdir(parents=True)
+    for name in ("wan22_s2v_module_int8_convrot.safetensors", s2v.S2V_MODULE[1], "wan2.2_t2v_high_noise_14B_int8_convrot.safetensors"):
+        (folder / name).write_bytes(b"")
+    folder_paths.filename_list_cache.pop("diffusion_models", None)
+    choices = spec("BCVWanS2VModelLoader")["required"]["s2v_module"][0]
+    assert choices == ["none", s2v.S2V_MODULE[1], "wan22_s2v_module_int8_convrot.safetensors"]
+    assert s2v.module_file_path(choices[2]) == str(folder / choices[2])
+    assert s2v.module_file_path(choices[1]) == str(folder / choices[1])  # the download's own lookup (models/unet maps to it)
 
 
 def test_the_module_is_downloaded_once_into_diffusion_models(model_folders, monkeypatch, tmp_path):

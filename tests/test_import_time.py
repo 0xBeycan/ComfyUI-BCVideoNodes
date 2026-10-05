@@ -219,6 +219,7 @@ CHECK3_MODULES = [
     "libs.optional",
     "libs.voice_types",
     "models.common.folders",
+    "models.common.quant",
     "models.rvc",
     "models.rvc.commons",
     "models.rvc.modules",
