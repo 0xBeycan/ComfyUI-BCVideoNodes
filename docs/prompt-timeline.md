@@ -53,19 +53,28 @@ Each enabled keyframe's time is snapped to its generated frame on the clock: the
 chunk can end; a stored time off the grid is snapped and logged. Its file is read as core's Load Image
 reads an image (EXIF orientation applied, RGB, alpha dropped). The output is `{fps, keys: [(frame,
 image), ...]}`, sorted by frame; with no enabled keyframe `keys` is empty, which the samplers take as not
-connected. Errors: a keyframe on frame 0 ("a keyframe at 0 s is the start image: connect it to the
-sampler's start_image / ref_image"), two on one frame, one past the timeline's end (its end frame: the
-duration's frames snapped up to a latent's last frame; a keyframe there ends the video on it, as
-`end_image`), and a file that is missing or not an image ("re-pick it in the timeline"). The node runs
+connected. The enabled keyframes are at least 8 generated frames apart, and the first at least 8 after
+frame 0 (the start image, held to the same rule): 8 frames are the shortest chunk both keyframe samplers
+end on a keyframe after another (the I2V sampler's two latents of new frames, the S2V sampler's two
+latents). Errors: a keyframe closer than
+8 frames to the start image (an image at 0 s is the start image: connect it to the sampler's
+`start_image` / `ref_image`), two closer than 8 frames to each other (the error names both and their
+frames), one past the timeline's end (its end frame: the duration's frames snapped up to a latent's last
+frame; a keyframe there ends the video on it, as `end_image`), and a file that is missing or not an
+image ("re-pick it in the timeline"). The editor never places a keyframe that breaks these rules, so
+they matter only for a `timeline` value written by hand or through the API. The node runs
 again when a keyframe's file changes under the same name (its files are hashed, as core's Load Image
 does).
 
 ### The editor
 
-The ruler reads seconds; each block shows its number, its generated frames (at the clock's
-generated frames' rate, the payload's `frame_rate` after a run, 15 fps before one: the default AV
-Clock's 30 fps / 2) and its prompt. Under the pointer the ruler shows the time and the frame on
-screen there.
+The ruler reads seconds; each block shows its number, its generated frames and its prompt. Under the
+pointer the ruler shows the time and the frame on screen there. The generated frames' rate is the
+clock's `audio_map_fps`, read before any run off the AV Clock node linked to `clock` (also through
+reroutes and subgraphs): `out_fps / multiplier` with `retime` interpolate, `gen_fps` with resample, so
+it follows an edit of that node at once. Without a linked AV Clock (or with one of its widgets linked)
+it is the last run's, else 15 fps (the default AV Clock's 30 fps / 2); the bar's tooltip says which.
+The 4-frame snap, the keyframe spacing and the end frame all use it.
 
 - A click on a block selects it: its prompt is in the text box under the lanes, and the click sets
   the split mark there. A double click splits the block at that point.
@@ -98,24 +107,35 @@ screen there.
 - The token meter (above) counts the global prompt and every block that starts before the end; it
   shows "no count" when there is no Wan text encoder file to count with.
 - The keyframe lane, over the blocks, shows each keyframe's thumbnail at its time, numbered in time
-  order, as soon as it is placed (the server makes the thumbnail from the file; a missing file is drawn
-  red: replace it), with faint marks over the blocks; a disabled one is dimmed and struck through.
+  order, as soon as it is placed (the server makes the thumbnail from the file), with faint marks over
+  the blocks. Each thumbnail sits in a box centred on its time that never overlaps another: it narrows
+  to the space up to the midpoint towards each neighbour (the image fitted inside, its aspect kept), and
+  at the lane's ends it moves inward rather than out of the lane. The outline tells the state at any
+  size: white selected, red a missing or unreadable file (replace it), grey and dashed disabled (the
+  image dimmed).
   - + Keyframe (the bar under the buttons): From outputs… opens the gallery of the output folder's
     images (the input folder's with Input), newest first, with a filter on the name; click the images
     to pick (their order is numbered), Add places them. Upload… uploads image files (PNG, JPEG, WebP)
     into `input/keyframes` and places them. Image files dropped on the lanes from your computer are
     uploaded and placed at the drop; an image dragged from ComfyUI's queue / media assets panel is placed
     at the drop where it is (an output image as `name [output]`).
-  - A new keyframe lands on the end frame when it is free, else in the middle of the widest gap; several
-    take as many such frames, the first picked on the earliest. A drop lands on the free frame nearest
-    it. The end frame is the last run's, or estimated from the duration and the frame rate before one.
+  - Every keyframe, enabled or not (so enabling one never breaks the rule), sits on a valid frame: a
+    multiple of 4, at least 8 generated frames from every other keyframe and from frame 0, at most the
+    end frame. The end frame is the linked AV Clock's (the duration's frames on it, snapped up to a
+    latent's last frame), else the last run's, else estimated from the duration and the frame rate.
+  - A new keyframe lands on the end frame when it is valid, else in the middle of the widest gap that
+    takes one (at least 16 frames between its neighbours, frame 0 one of them); several take as many
+    such frames, the first picked on the earliest. A drop lands on the valid frame nearest it. Images
+    that find no valid frame are not added, and the info line says how many and why.
   - A click selects a keyframe (its image, time and frame in the info line, and whether it is on the
     end or past it); shift or ctrl + click adds one to the selection or takes it out; a click on the
     empty lane clears it. Disable / Enable, Replace (one keyframe: the gallery or an upload, its time
     kept) and Delete act on the selection.
-  - A drag moves a keyframe, snapped to 4 generated frames, from frame 4 up to the end frame; it passes
-    the others but never lands on a frame another keyframe holds (it takes the free frame nearest the
-    pointer).
+  - A drag works as a block's: a press that moves less than a few pixels stays a click; then the
+    keyframe is outlined and a line marks where it lands, the valid frame nearest the pointer (snapped
+    to 4 generated frames, the info line naming it), and it moves there on release. Dragged onto another
+    keyframe's box, the two change places (their times swap). When no frame is valid the outline turns
+    red, the info line says why, and the keyframe stays where it was.
 
 ## On the samplers
 

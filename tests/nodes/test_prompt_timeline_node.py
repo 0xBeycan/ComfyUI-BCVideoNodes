@@ -36,6 +36,9 @@ def test_the_node_surface():
     assert required["duration"][1]["default"] == 5.0 and required["duration"][1]["min"] == 0.25
     assert required["use_speech_length"][1]["default"] is False and required["epsilon"][1]["default"] == 0.001
     assert required["global_prompt"][1]["multiline"] and required["timeline"][1]["default"] == ""
+    # the editor's keyframe spacing, in generated frames
+    assert required["timeline"][1][timeline.KEYFRAME_GAP_OPTION] == timeline.KEYFRAME_MIN_GAP == 8
+    assert timeline.KEYFRAME_GAP_OPTION == "bcv_keyframe_min_gap"
     assert spec["optional"]["speech"][0] == timeline.SPEECH_TYPE == "BCV_SPEECH"
     assert spec["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
     assert node.RETURN_TYPES == ("CONDITIONING", "FLOAT", "BCV_KEYFRAMES") == ("CONDITIONING", "FLOAT", timeline.KEYFRAMES_TYPE)

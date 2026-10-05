@@ -27,6 +27,9 @@ THUMB_SIZES = (16, 512)
 THUMB_CACHE = 256
 # the ui payload the editor reads after a run: the timeline's length and the generated frames' rate
 UI_KEY = "bcv_timeline"
+# the `timeline` input's option the editor reads the keyframes' minimum gap from
+# (pipelines/prompt_timeline.KEYFRAME_MIN_GAP, in generated frames)
+KEYFRAME_GAP_OPTION = "bcv_keyframe_min_gap"
 # the speech view's temp file (pipelines/speech_io.speech_view_payload)
 SPEECH_PREFIX = "bcv.timeline_speech"
 
@@ -34,6 +37,8 @@ SPEECH_PREFIX = "bcv.timeline_speech"
 class BCVPromptTimeline:
     @classmethod
     def INPUT_TYPES(cls):
+        from ..pipelines.prompt_timeline import KEYFRAME_MIN_GAP
+
         return {
             "required": {
                 "clip": ("CLIP", {"tooltip": "Wan's text encoder (umt5-xxl)."}),
@@ -41,7 +46,8 @@ class BCVPromptTimeline:
                 "global_prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "Conditions the whole video: the characters, objects and scene every block shares. Past the last block only this prompt holds."}),
                 "duration": ("FLOAT", {"default": 5.0, "min": 0.25, "max": 3600.0, "step": 0.01, "tooltip": "The timeline's length in seconds (on the clock, as the samplers' duration). Link the duration output into the sampler's duration."}),
                 "use_speech_length": ("BOOLEAN", {"default": False, "tooltip": "With speech connected: the timeline is the speech's whole length (its trailing silence included) instead of duration."}),
-                "timeline": ("STRING", {"default": "", "tooltip": "The blocks and the keyframes, edited in the timeline editor: the blocks contiguous from 0 s, each with its prompt (empty: only the global prompt there); the last block runs to the duration, blocks that start past it are left out. The keyframes: image files of the input or output folder at their times, each enabled or not."}),
+                "timeline": ("STRING", {"default": "", "tooltip": f"The blocks and the keyframes, edited in the timeline editor: the blocks contiguous from 0 s, each with its prompt (empty: only the global prompt there); the last block runs to the duration, blocks that start past it are left out. The keyframes: image files of the input or output folder at their times, each enabled or not, at least {KEYFRAME_MIN_GAP} generated frames apart and after the start image (frame 0).",
+                                     KEYFRAME_GAP_OPTION: KEYFRAME_MIN_GAP}),
                 "epsilon": ("FLOAT", {"default": 0.001, "min": 0.000001, "max": 0.99, "step": 0.0001, "tooltip": "How far a block's prompt fades outside its block: sigma = 1 / ln(1 / epsilon) (Prompt Relay's default 0.001: sharp boundaries)."}),
             },
             "optional": {

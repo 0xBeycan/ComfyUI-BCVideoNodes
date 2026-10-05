@@ -5,7 +5,8 @@ on the samplers' side the seconds -> generated frames -> nearest latent boundary
 grids, the chunk's segments shifted to its first latent, the models patched and the seams sent only
 under a note; the keyframes: their entries read off the widget, the enabled ones snapped to 4 generated
 frames, sorted, their files read as core's Load Image reads an image (EXIF orientation, RGB), the disabled
-ones skipped, the errors (frame 0, two on a frame, past the end; a missing, unreadable or outside file),
+ones skipped, the errors (closer than KEYFRAME_MIN_GAP to the start image or to each other, past the end;
+a missing, unreadable or outside file), KEYFRAME_MIN_GAP against the two keyframe samplers' plans,
 their files' hash; the image files the editor lists and their thumbnails; and the token count off a text
 encoder file's own tokenizer. Expected values written out by hand; the sentencepiece model is a tiny one
 trained here; the image files are small PNGs written in the test's tmp dir."""
@@ -74,16 +75,61 @@ def test_the_enabled_keyframes_snap_to_4_frames_sort_by_frame_and_load_their_fil
 
 
 @pytest.mark.parametrize("entries, message", [
-    ([("a.png", 0.1, True)], "keyframe a.png at 0.1 s: a keyframe at 0 s is the start image: connect it to the sampler's "
-                             "start_image / ref_image"),
+    # 0.1 s: 1.5 frames, snapped to 0, the start image's
+    ([("a.png", 0.1, True)], r"keyframe a.png at 0.1 s \(frame 0\) is closer than 8 frames to the start image \(frame 0\): "
+                             r"move it to frame 8 \(0.533333 s\) or later. An image at 0 s is the start image: connect it to "
+                             r"the sampler's start_image / ref_image"),
+    # 0.3 s: 4.5 frames, snapped to 4
+    ([("a.png", 0.3, True)], r"keyframe a.png at 0.3 s \(frame 4\) is closer than 8 frames to the start image"),
     ([("a.png", 4.2, True)], r"keyframe a.png at 4.2 s \(frame 64\) is past the timeline's end \(frame 60, 4 s\)"),
     # 1.0 s and 1.05 s: 15 and 15.75 frames, both snapped to 16
-    ([("a.png", 1.0, True), ("b.png", 1.05, True)], r"keyframes a.png and b.png are both on frame 16"),
+    ([("a.png", 1.0, True), ("b.png", 1.05, True)], r"keyframes a.png \(frame 16, 1.06667 s\) and b.png \(frame 16, "
+                                                    r"1.06667 s\) are 0 frames apart; keyframes are at least 8 frames apart"),
+    # 1.3 s: 19.5 frames, snapped to 20, 4 after a.png's 16; sorted by frame whatever the order stored
+    ([("c.png", 3.0, True), ("b.png", 1.3, True), ("a.png", 1.0, True)],
+     r"keyframes a.png \(frame 16, 1.06667 s\) and b.png \(frame 20, 1.33333 s\) are 4 frames apart; keyframes are at "
+     r"least 8 frames apart: move one"),
 ])
 def test_a_keyframe_off_the_timeline_is_refused_before_any_file_is_read(folders, entries, message):
     # no file exists: a read would raise "is missing"
     with pytest.raises(ValueError, match=message):
         timeline.keyframes(entries, timeline.make_clock(16.0, 2, 30.0), 4.0)
+
+
+def test_only_the_enabled_keyframes_are_held_to_the_spacing(folders):
+    """A disabled keyframe 4 frames from an enabled one, or on the start image, is skipped, not refused; the two
+    enabled ones 8 frames apart (16 and 24) and the first 8 after the start image are taken."""
+    for name in ("a.png", "b.png", "c.png"):
+        png(folders / "input" / name, solid(RED))
+    entries = [("c.png", 8 / 15, True), ("a.png", 16 / 15, True), ("off.png", 20 / 15, False), ("b.png", 24 / 15, True),
+               ("off.png", 0.0, False)]
+    value = timeline.keyframes(entries, timeline.make_clock(16.0, 2, 30.0), 4.0)
+    assert [frame for frame, _ in value["keys"]] == [8, 16, 24]
+
+
+def test_the_keyframe_gap_is_the_closest_both_keyframe_samplers_end_chunks_on():
+    """KEYFRAME_MIN_GAP, 8 generated frames: the Wan I2V sampler's plan (libs/chunking.end_locked: 81-frame chunks
+    overlapping 5) and the S2V sampler's (pipelines/segment_planner.plan_segments) end chunks on keyframes that far
+    after the start image and that far apart, and refuse two a grid step (4 frames) closer. 4 s at 15 fps: 61 frames,
+    the end frame 60."""
+    gap = timeline.KEYFRAME_MIN_GAP
+    assert gap == timeline.MIN_LOCK_NEW == 4 * timeline.MIN_LOCK_LATENTS == 8
+    clock = timeline.make_clock(16.0, 2, 30.0)
+
+    def s2v(*frames):
+        locks = [timeline.Lock(frame, None, f"the keyframe at frame {frame}") for frame in frames]
+        return [chunk["latent_count"] for chunk in timeline.plan_segments(4.0, [], clock, 20, 12, "fit", locks)["chunks"]]
+
+    def i2v(*frames):
+        return [chunk.end for chunk in timeline.end_locked(61, 81, 5, ends=frames) if chunk.locked]
+
+    assert i2v(gap, 60 - gap, 60) == [8, 52, 60]
+    # the latents up to each lock's: 3 (frames 0-8), 11 (to 52), 2 (to 60)
+    assert s2v(gap, 60 - gap, 60) == [3, 11, 2]
+    with pytest.raises(ValueError, match="space the locks at least 8 frames apart"):
+        i2v(gap, 60 - gap + 4, 60)
+    with pytest.raises(ValueError, match="space the keyframes at least 8 frames apart"):
+        s2v(gap, 60 - gap + 4, 60)
 
 
 def test_a_keyframe_file_is_read_as_core_s_load_image_reads_it(folders):

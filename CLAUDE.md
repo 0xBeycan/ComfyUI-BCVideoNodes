@@ -118,7 +118,8 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      stand_in (the Stand-In reference image; the two T2V experts patched with it), prompt_timeline
                      (the timeline's blocks fitted to the duration, the one encode, each block's token spans,
                      the note on the positive; the keyframes: the timeline's image files, the enabled ones
-                     snapped to 4 frames and read as core's Load Image reads an image, the BCV_KEYFRAMES
+                     snapped to 4 frames, held to KEYFRAME_MIN_GAP (from both keyframe samplers' shortest
+                     lock) and read as core's Load Image reads an image, the BCV_KEYFRAMES
                      output, their files' hash; the image files of a folder, newest first, and a file's
                      thumbnail; TimelineRun, the samplers' side: the blocks at each chunk's
                      place on every model they sample with, the seams sent to the editor; the token
@@ -223,7 +224,9 @@ web/js/              player.js (the player the previews share, and the helpers t
                      save_video.js, video_comparer.js, get_video_info.js (the output groups' colours and
                      dividers), speech_view.js (the speech view: waveform, line bands, playback), speech_io.js
                      (the Speech Preview, Save Speech and Load Speech previews), prompt_timeline.js (the
-                     Prompt Timeline's editor: the blocks, their drag to another place, the keyframe lane)
+                     Prompt Timeline's editor: the blocks, their drag to another place, the keyframe lane:
+                     its spacing rule, boxes that never overlap, the drag that swaps; the linked AV Clock's
+                     rate before a run)
 scripts/             offline model conversion and upload (ComfyUI-free)
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test
 docs/                the user documentation, one page per category, linked from README.md
@@ -654,7 +657,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   workflow's frame_count is never changed); the loader ignores its value (`SECONDS`), so it is
   not one of `PLAN_PARAMS`;
   Save Video's `codec` input carries `bcv_codecs` (codec -> the values of its crf, preset and
-  pix_fmt, `libs/video_encode.widget_values`).
+  pix_fmt, `libs/video_encode.widget_values`); the Prompt Timeline's `timeline` input carries
+  `bcv_keyframe_min_gap` (`pipelines/prompt_timeline.KEYFRAME_MIN_GAP`), the editor's keyframe spacing.
 - The Prompt Timeline's note (`pipelines/prompt_timeline.py`): every conditioning entry of its
   `positive` carries `bcv_prompt_timeline` ({node_id, duration, epsilon, blocks: [{start, end, spans}]},
   seconds and token spans, the blocks with no text left out); the Wan T2V, I2V, S2V and CoInteract
@@ -668,7 +672,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   output/ read where it is), "time": seconds, "enabled": a boolean}]}; the enabled ones are read as core's
   Load Image reads an image (PIL, EXIF orientation, RGB, [1, H, W, 3] float32; a missing or unreadable
   file raises naming it), and IS_CHANGED hashes their files. Its output BCV_KEYFRAMES is {fps: the clock's
-  audio_map_fps, keys: [(frame: a multiple of 4 above 0, image [1, H, W, C])]} sorted by frame
+  audio_map_fps, keys: [(frame: a multiple of 4, at least KEYFRAME_MIN_GAP (8) after frame 0 and after the
+  key before it, image [1, H, W, C])]} sorted by frame
   (`libs/chunking.end_locks` reads it on the samplers' side). Its ui payloads: `bcv_timeline` ({duration,
   frame_rate, end_frame: the frame a keyframe on the end lands on}), and with a speech `bcv_speech`. Its
   image routes (`nodes/prompt_timeline.py`): `GET /bcvideonodes/images?type=output|input` -> {"type",
