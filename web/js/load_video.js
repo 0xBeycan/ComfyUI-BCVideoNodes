@@ -1,7 +1,7 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { fileUrl, installFileInput } from "./file_input.js";
-import { PlayerWidget, drawError, drawMessage, drawTag, fitRect, guard, installPlayer, shortNumber, widget } from "./player.js";
+import { PlayerWidget, changeTracker, drawError, drawMessage, drawTag, fitRect, guard, installPlayer, shortNumber, widget } from "./player.js";
 
 // Load Video: the resolution labels of the chosen model, the upload of a video into input/ and a
 // video dragged from the queue or the media assets panel (file_input.js: the loader, its
@@ -27,7 +27,9 @@ import { PlayerWidget, drawError, drawMessage, drawTag, fitRect, guard, installP
 // pressed; from the slider, the nearest count for its duration. The slider spans one frame to that
 // maximum; at its right end frame_count is empty (the whole clip). A workflow's frame_count is
 // never changed when it loads: only a later change of the file, model, force_fps or start_frame
-// sets it into the new range. The loader ignores the slider's value.
+// sets it into the new range. The loader ignores the slider's value. What a plan answer sets is no
+// edit of its own: it goes into the state the change tracker holds (answerWrite), so it never makes
+// an undo step, clears the redo history or marks a workflow just opened as modified.
 //
 // The preview plays the source file. With force_fps the picture is sampled at that rate (the frame
 // under the playhead at each tick); playback loops over the loaded frames' time span; the part the
@@ -135,6 +137,40 @@ function rangeKey(get) {
 	return RANGE_PARAMS.map((name) => String(get(name) ?? "")).join("\n");
 }
 
+// Runs `write`, what a plan answer sets on `node` (frame_count fitted into a new range, the slider),
+// as part of the state the frontend's change tracker holds (frontend 1.53.6,
+// src/scripts/changeTracker.ts). On a mouseup or a key the tracker takes any difference between the
+// graph and its current state as an edit: an undo step, the redo history cleared
+// (captureCanvasState). An answer lands after the tracker took a state it then changes (the graph as
+// opened, afterLoadNewGraph -> reset; a state an undo or a redo restored, updateState; a file
+// picked, taken as the menu closed), so the next mouseup marked a workflow just opened as modified,
+// and after an undo dropped the redo history. When the graph is the tracker's current state just
+// before the writes, that state becomes the graph with them and the history stays as it is (through
+// the tracker's own reset() while it is also the initial state: the workflow unmodified since it was
+// opened or saved); else the graph holds an edit the tracker has yet to take, and the writes go into
+// that step with it. While the tracker loads or restores a graph (ChangeTracker.isLoadingGraph,
+// _restoringState) its current state is not the graph yet, and the writes wait for it.
+function answerWrite(node, write) {
+	const tracker = changeTracker();
+	const Tracker = tracker?.constructor;
+	if (tracker && (tracker._restoringState || Tracker.isLoadingGraph)) {
+		requestAnimationFrame(() => guard(() => answerWrite(node, write)));
+		return;
+	}
+	const graph = app.rootGraph;
+	const state = () => JSON.parse(JSON.stringify(graph.serialize()));
+	const before = tracker && node.graph?.rootGraph === graph ? state() : null;
+	const held = !!before && Tracker.graphEqual(tracker.activeState, before);
+	const opened = held && Tracker.graphEqual(tracker.initialState, before);
+	write();
+	if (!held) return;
+	const after = state();
+	if (Tracker.graphEqual(before, after)) return;
+	if (opened) tracker.reset(after);
+	else tracker.activeState = after;
+	tracker.updateModified();
+}
+
 // Keeps frame_count and seconds in sync, with the frame_range of the last plan answer. Values are
 // written straight into the widgets, never through their callbacks, so neither sets off the other.
 class FrameSync {
@@ -170,8 +206,7 @@ class FrameSync {
 		if (this.key !== null && key !== this.key) this.pending = true;
 		this.key = key;
 		this.range = answer.frame_range ?? null;
-		if (this.pending && this.current()) this.fit();
-		else this.show();
+		answerWrite(this.node, () => (this.pending && this.current() ? this.fit() : this.show()));
 	}
 
 	// frame_count's callback. The count is set once typing is over: when the focused input (the Vue

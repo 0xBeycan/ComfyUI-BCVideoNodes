@@ -220,7 +220,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      preview's file in the temp folder under a name of its own, never a counter),
                      pose_utils/ (vendored, with its LICENSE)
 web/js/              player.js (the player the previews share, and the helpers the modules share: viewUrl,
-                     storedOutput, widget, shortNumber, the text drawing), file_input.js (a loader's file combo: upload,
+                     storedOutput, widget, shortNumber, changeTracker, the text drawing), file_input.js (a loader's file combo: upload,
                      drop, a file dragged from the queue; Load Video's and Load Speech's; the upload into input/ and
                      the queue drag the keyframe lane shares), image_gallery.js (the image gallery the keyframe
                      lane picks in: a folder's images by the pack's route, their thumbnails), load_video.js,
@@ -659,8 +659,9 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   Load Video's `seconds` (the last widget, after `precision`) is frame_count as a duration: the
   frontend keeps the two in sync from the plan answer's `frame_range` (a count snapped to the
   nearest of the frame rule, a tie to the smaller, clamped to `maximum`, set on commit; a loaded
-  workflow's frame_count is never changed); the loader ignores its value (`SECONDS`), so it is
-  not one of `PLAN_PARAMS`;
+  workflow's frame_count is never changed; what an answer sets goes into the change tracker's
+  current state, never an undo step or a modified mark of its own); the loader ignores its value
+  (`SECONDS`), so it is not one of `PLAN_PARAMS`;
   Save Video's `codec` input carries `bcv_codecs` (codec -> the values of its crf, preset and
   pix_fmt, `libs/video_encode.widget_values`); the Prompt Timeline's `timeline` input carries
   `bcv_keyframe_min_gap` (`pipelines/prompt_timeline.KEYFRAME_MIN_GAP`), the editor's keyframe spacing.

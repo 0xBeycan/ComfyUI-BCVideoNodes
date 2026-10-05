@@ -2,7 +2,7 @@ import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { ASSET_INFO, assetValue, draggedAsset, uploadInput } from "./file_input.js";
 import { openGallery, shownName, thumbUrl } from "./image_gallery.js";
-import { Player, fitText, guard, shortNumber, storedOutput, viewUrl, widget } from "./player.js";
+import { Player, changeTracker, fitText, guard, shortNumber, storedOutput, viewUrl, widget } from "./player.js";
 import { SpeechView, rgba } from "./speech_view.js";
 
 // Prompt Timeline: the editor of the `timeline` widget, which it hides and writes.
@@ -379,11 +379,6 @@ function linkedClock(node) {
 		else return null;
 	}
 	return null;
-}
-
-// The active workflow's change tracker (the frontend's undo history).
-function changeTracker() {
-	return app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
 }
 
 class TimelineEditor {
