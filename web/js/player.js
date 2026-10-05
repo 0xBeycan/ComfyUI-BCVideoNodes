@@ -579,7 +579,29 @@ export class PlayerWidget {
 		return !!b && pos[0] >= b[0] && pos[0] <= b[0] + b[2] && pos[1] >= b[1] && pos[1] <= b[1] + b[3];
 	}
 
+	// The widget that paints and takes the pointer in this one's place: itself while its node is in a
+	// graph. An undo or a redo loads the graph again (ChangeTracker.updateState -> app.loadGraphData), so
+	// the node and this widget are replaced by new objects, and the removed node's graph is null. The Vue
+	// nodes renderer keeps the node's element and this widget's canvas (WidgetLegacy, keyed by the node id
+	// and the widget name) and binds that canvas to a widget only when it mounts, leaves linear mode or
+	// shows another graph (frontend 1.53.6, WidgetLegacy.vue bindWidget): it goes on painting, and handing
+	// the pointer to, the removed widget. So the removed widget passes both on to its successor, the
+	// widget of its name on the node of its id in the canvas's graph (where WidgetLegacy looks it up),
+	// and lends it the canvas's repaint (triggerDraw) for as long as the canvas stays bound to it. The
+	// first paint after the undo is the one the removed widget's unload asks for (Player.stop). Null
+	// when there is no successor (the node is gone).
+	live() {
+		if (this.node.graph) return this;
+		const node = app.canvas?.graph?.getNodeById(this.node.id);
+		const next = node && widget(node, this.name);
+		if (next?.type !== this.type) return null; // not instanceof: addCustomWidget re-prototypes the widget
+		next.triggerDraw ??= () => this.triggerDraw?.();
+		return next;
+	}
+
 	draw(ctx, node, _width, y) {
+		const w = this.live();
+		if (w !== this) return w?.draw(ctx, w.node, _width, y);
 		ctx.save();
 		guard(() => {
 			// On the node canvas the widget spans the node (not the width the Vue renderer leaves on
@@ -604,6 +626,8 @@ export class PlayerWidget {
 	// A press inside the widget: on the node canvas only one inside its own row (the rest come from
 	// the node's onMouseDown), in the Vue renderer any on its canvas.
 	mouse(event, pos) {
+		const w = this.live();
+		if (w !== this) return w?.mouse(event, pos) ?? false;
 		if (event.type !== "pointerdown" && event.type !== "mousedown") return false;
 		return this.player.click(pos, this.inBox(pos));
 	}
@@ -620,15 +644,16 @@ export class PlayerWidget {
 // node unzoomed and the pointer comes in its unzoomed pixels. So the canvas is stretched over the
 // row the node gives the widget and its bitmap sized to its own unzoomed size, at the renderer's
 // pixel ratio. It hands the widget presses and drags but not a pointer that moves without a
-// press: the widget listens for those itself. Returns the canvas's [width, height].
+// press: the widget listens for those itself (and passes them on, as the presses, after an undo:
+// PlayerWidget.live). Returns the canvas's [width, height].
 const fitted = new WeakSet();
 function fill(ctx, widget) {
 	const c = ctx.canvas;
 	if (!fitted.has(c)) {
 		fitted.add(c);
 		c.style.height = "100%";
-		c.addEventListener("pointermove", (e) => guard(() => widget.move(e, [e.offsetX, e.offsetY])));
-		c.addEventListener("pointerleave", () => guard(() => widget.hover?.(null)));
+		c.addEventListener("pointermove", (e) => guard(() => widget.live()?.move(e, [e.offsetX, e.offsetY])));
+		c.addEventListener("pointerleave", () => guard(() => widget.live()?.hover?.(null)));
 	}
 	const scale = ctx.getTransform().a || 1;
 	const size = [c.clientWidth, c.clientHeight];
