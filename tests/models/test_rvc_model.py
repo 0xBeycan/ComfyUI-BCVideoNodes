@@ -363,26 +363,78 @@ def test_discriminator_v2_periods():
     assert len(real) == 9 and len(fmap_r) == 9
 
 
-def test_contentvec_loads_from_a_transformers_folder(tmp_path):
-    """load_hubert builds RVC's HubertModelWithFinalProj (final_proj: hidden -> classifier_proj_size) from a
-    transformers folder, offline; a tiny random one stands in for hubert_base."""
-    from transformers import HubertConfig
-
-    from bcvideonodes.models.rvc.hubert import load_hubert
-
-    config = HubertConfig(hidden_size=32, num_hidden_layers=12, num_attention_heads=2, intermediate_size=64,
-                          classifier_proj_size=8, conv_dim=(16,) * 7, num_conv_pos_embeddings=16,
-                          num_conv_pos_embedding_groups=2)
+def save_tiny_contentvec(folder):
+    """A tiny random RVC ContentVec (a transformers HubertModel with final_proj: hidden 32 -> 8) saved as a
+    transformers folder in `folder`, as hubert_base is: no download."""
     import transformers
+
+    config = transformers.HubertConfig(hidden_size=32, num_hidden_layers=12, num_attention_heads=2,
+                                       intermediate_size=64, classifier_proj_size=8, conv_dim=(16,) * 7,
+                                       num_conv_pos_embeddings=16, num_conv_pos_embedding_groups=2)
 
     class Saved(transformers.HubertModel):
         def __init__(self, config):
             super().__init__(config)
             self.final_proj = torch.nn.Linear(config.hidden_size, config.classifier_proj_size)
 
-    Saved(config).save_pretrained(tmp_path)
+    Saved(config).save_pretrained(folder)
+
+
+def test_contentvec_loads_from_a_transformers_folder(tmp_path):
+    """load_hubert builds RVC's HubertModelWithFinalProj (final_proj: hidden -> classifier_proj_size) from a
+    transformers folder, offline; a tiny random one stands in for hubert_base."""
+    from bcvideonodes.models.rvc.hubert import load_hubert
+
+    save_tiny_contentvec(tmp_path)
     model = load_hubert(str(tmp_path), torch.float32)
     assert not model.training and model.final_proj.out_features == 8
     audio = torch.randn(1, 16000)
     assert voice.extract_features(model, audio, "v2").shape == (1, 49, 32)
     assert voice.extract_features(model, audio, "v1").shape == (1, 49, 8)
+
+
+# --- the loaded models under ComfyUI's model management --------------------------------------------
+
+@pytest.fixture
+def cpu_models(monkeypatch):
+    """Core's model management with the CPU as its compute and offload device (the real ModelPatcher and
+    load_models_gpu), the RVC caches empty; every model it loaded is unloaded after the test."""
+    from comfy import model_management as mm
+
+    cpu = torch.device("cpu")
+    monkeypatch.setattr(mm, "get_torch_device", lambda: cpu)
+    monkeypatch.setattr(mm, "unet_offload_device", lambda: cpu)
+    for name, empty in (("voices", {}), ("indexes", {}), ("hubert", None), ("rmvpe", None)):
+        monkeypatch.setitem(voice.rvc_loaded, name, empty)
+    yield mm
+    mm.free_memory(1e30, cpu)
+
+
+def weight_bytes(module):
+    return sum(t.numel() * t.element_size() for t in module.state_dict().values())
+
+
+def save_tiny_voice(path, epoch=1):
+    config = tiny_config("40k")
+    torch.save(voice.voice_checkpoint(voice.build_generator(config, 40000).state_dict(), config, "40k", epoch), path)
+    return str(path)
+
+
+def test_contentvec_and_a_voice_load_through_core_model_management(tmp_path, monkeypatch, cpu_models):
+    # ContentVec is a transformers model, whose `device` is a read-only property: core's ModelPatcher writes
+    # `device` on the module it holds when load_models_gpu loads it and when it is unloaded, so the patcher
+    # holds a container of it (RVC Convert's prepare and RVC Dataset Prep load it this way)
+    save_tiny_contentvec(tmp_path / "hubert_base")
+    monkeypatch.setattr(voice, "find_in_folder", lambda folder, *parts: str(tmp_path.joinpath(*parts)))
+    rvc_voice = voice.load_voice(save_tiny_voice(tmp_path / "voice.pth"))
+    hubert, rmvpe_model = voice.prepare(rvc_voice)
+    hubert_patcher = voice.rvc_loaded["hubert"][1]
+    loaded = [m.model for m in cpu_models.current_loaded_models]
+    assert hubert_patcher in loaded and rvc_voice.patcher in loaded and rmvpe_model is None
+    assert rvc_voice.device == torch.device("cpu") and hubert.device == torch.device("cpu")
+    assert voice.extract_features(hubert, torch.randn(1, 16000), "v2").shape == (1, 49, 32)
+    cpu_models.free_memory(1e30, torch.device("cpu"))  # unloaded: the patcher writes `device` again
+    assert hubert_patcher not in [m.model for m in cpu_models.current_loaded_models]
+    # the full clear names the models with their own weights' bytes, not the container's
+    held = voice.unload()
+    assert held == {"voice.pth": weight_bytes(rvc_voice.net), "hubert_base": weight_bytes(hubert)}

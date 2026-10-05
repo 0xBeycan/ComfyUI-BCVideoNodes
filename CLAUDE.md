@@ -142,8 +142,9 @@ models/              __init__ (imports the model packages in registration order)
                      common/ (registry, interfaces, checkpoint, download (and model_path: a file of a model
                      folder, downloaded from its repository on first use), loader, wrapper, blocks, pose_input,
                      core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
-                     download), their models under ComfyUI's model management (EngineModel; managed: one
-                     module as its own runtime; on_evict, drop_when_evicted: what a runtime keeps on the
+                     download), their models under ComfyUI's model management (EngineModel; container_patcher: one
+                     ModelPatcher over a container of modules, never on a module itself (a Hugging Face model's `device` is
+                     read-only), the RVC loader's too; managed: one module as its own runtime; on_evict, drop_when_evicted: what a runtime keeps on the
                      device outside its weights, freed when ComfyUI evicts it), the multi-slot cache of
                      everything they build and its unload;
                      vad: Silero VAD, an optional engine on the CPU, for Speech Segments and Chatterbox's

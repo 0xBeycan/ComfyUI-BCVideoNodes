@@ -13,6 +13,7 @@ import torch
 from ...libs import log
 from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes
+from ..common.engine import container_patcher
 from ..common.folders import find_in_folder, model_folder
 from .hubert import FEATURE_DIMS
 
@@ -95,10 +96,9 @@ def _precision(device):
 
 
 def _patcher(net):
-    from comfy import model_management as mm
-    from comfy.model_patcher import ModelPatcher
-
-    return ModelPatcher(net, load_device=mm.get_torch_device(), offload_device=mm.unet_offload_device())
+    """`net` under one ModelPatcher, through a container (ContentVec is a transformers model, whose
+    `device` the patcher cannot write); the callers keep using `net`."""
+    return container_patcher({"model": net})
 
 
 def read_voice(path):

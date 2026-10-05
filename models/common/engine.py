@@ -102,23 +102,29 @@ def make_room(nbytes):
     return device
 
 
+def container_patcher(modules):
+    """One ModelPatcher over the nn.Modules `modules` ({name: module}), held in a torch.nn.ModuleDict:
+    the container, not the modules, is what the patcher writes its bookkeeping on (`device` when it
+    loads and unloads them; a Hugging Face model's `device` is a read-only property). Its model is the
+    container; loading it moves the modules."""
+    from comfy import model_management as mm
+    from comfy.model_patcher import ModelPatcher
+
+    return ModelPatcher(torch.nn.ModuleDict(modules), load_device=mm.get_torch_device(),
+                        offload_device=mm.unet_offload_device())
+
+
 class EngineModel:
     """A loaded engine model: the library's object (`runtime`), the nn.Modules holding its weights
     (`modules`, {name: module}) under one ModelPatcher, and what else the engine keeps with it
     (`extras`). `label` names it in log lines and in the full clear's report."""
 
     def __init__(self, label, runtime, modules, **extras):
-        from comfy import model_management as mm
-        from comfy.model_patcher import ModelPatcher
-
         self.label = label
         self.runtime = runtime
-        self.weights = torch.nn.ModuleDict(modules)
+        self.patcher = container_patcher(modules)
+        self.weights = self.patcher.model
         self.extras = extras
-        # the container, not the library's modules, is what the patcher writes its bookkeeping on
-        # (a Hugging Face model's `device` is a read-only property)
-        self.patcher = ModelPatcher(self.weights, load_device=mm.get_torch_device(),
-                                    offload_device=mm.unet_offload_device())
 
     @property
     def device(self):
