@@ -55,13 +55,14 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 __init__.py          registration only: the 56 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
-                     (register_plan_route), the Prompt Timeline's token route (register_token_route),
-                     the full-clear hook (register_full_clear_hook)
+                     (register_plan_route), the Prompt Timeline's token, image list and thumbnail routes
+                     (register_timeline_routes), the full-clear hook (register_full_clear_hook)
 nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' WAN, WAN_AUDIO, AUDIO and WAN_STAND_IN,
                      the widget specs the samplers share: CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE(_MODELS);
                      SPEECH_SOURCES, where a speech input's speech comes from (the RVC, S2V and CoInteract
                      tooltips); _config, _ConfigNode; the loaders' file helpers
-                     _input_files, _missing_file, _file_changed, and the savers' _workflow_metadata),
+                     _input_files, _missing_file, _annotated_path (a request's file, kept inside its folder),
+                     _file_changed, and the savers' _workflow_metadata),
                      unused_outputs (the
                      unused-heavy-outputs helper: LinkStamp, register_link_stamp, stamps_last, heavy_wanted, wants,
                      drop_unwanted, drop_unlinked_heavy), sampler, pose (Pose Detection, Pose Config, the
@@ -77,8 +78,9 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan S2V Long Video Sampler, Bernini
                      Config),
-                     stand_in (Stand-In Preprocess), prompt_timeline (Prompt Timeline: its keyframe_1 to
-                     keyframe_16 sockets, a declared maximum; the token meter's route),
+                     stand_in (Stand-In Preprocess), prompt_timeline (Prompt Timeline, its IS_CHANGED on the
+                     keyframe files; the token meter's route, the image list and thumbnail routes of the
+                     keyframe gallery and lane),
                      voice (RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset Prep, RVC Train, Separate Audio),
                      v2a (HunyuanVideo-Foley Loader, HunyuanVideo-Foley, LTX Foley; the BCV_HUNYUAN_FOLEY type),
                      speech_edit (Step-Audio-EditX Edit), cointeract (CoInteract Long Video Sampler,
@@ -98,8 +100,8 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      over face_crop_upscale (lowered so the box is never cut; black past the source's edges),
                      the extra reference's mask on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
-                     the node calls), video_input (Load Video, Load Reference Image (fitted and at the source size),
-                     Conform Video), mix
+                     the node calls), video_input (Load Video, read_image (an image file as core's Load Image
+                     reads it), Load Reference Image (fitted and at the source size), Conform Video), mix
                      (Audio Mix: MixConfig, StemConfig, the ducking depth, the stems' gain, the true peak, the
                      loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
@@ -115,8 +117,10 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      continuation),
                      stand_in (the Stand-In reference image; the two T2V experts patched with it), prompt_timeline
                      (the timeline's blocks fitted to the duration, the one encode, each block's token spans,
-                     the note on the positive; the keyframes: their times snapped to 4 frames, the
-                     BCV_KEYFRAMES output, their thumbnails; TimelineRun, the samplers' side: the blocks at each chunk's
+                     the note on the positive; the keyframes: the timeline's image files, the enabled ones
+                     snapped to 4 frames and read as core's Load Image reads an image, the BCV_KEYFRAMES
+                     output, their files' hash; the image files of a folder, newest first, and a file's
+                     thumbnail; TimelineRun, the samplers' side: the blocks at each chunk's
                      place on every model they sample with, the seams sent to the editor; the token
                      count off a Wan text encoder file's tokenizer), rvc (a speech
                      converted line by line on its own samples), golden_pack (a script spoken into an RVC
@@ -213,11 +217,13 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      pose_utils/ (vendored, with its LICENSE)
 web/js/              player.js (the player the previews share, and the helpers the modules share: viewUrl,
                      storedOutput, widget, shortNumber, the text drawing), file_input.js (a loader's file combo: upload,
-                     drop, a file dragged from the queue; Load Video's and Load Speech's), load_video.js,
+                     drop, a file dragged from the queue; Load Video's and Load Speech's; the upload into input/ and
+                     the queue drag the keyframe lane shares), image_gallery.js (the image gallery the keyframe
+                     lane picks in: a folder's images by the pack's route, their thumbnails), load_video.js,
                      save_video.js, video_comparer.js, get_video_info.js (the output groups' colours and
                      dividers), speech_view.js (the speech view: waveform, line bands, playback), speech_io.js
                      (the Speech Preview, Save Speech and Load Speech previews), prompt_timeline.js (the
-                     Prompt Timeline's editor, its keyframe lane and the keyframe sockets it shows)
+                     Prompt Timeline's editor: the blocks, their drag to another place, the keyframe lane)
 scripts/             offline model conversion and upload (ComfyUI-free)
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test
 docs/                the user documentation, one page per category, linked from README.md
@@ -657,13 +663,21 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   start}). Its token route, `POST /bcvideonodes/prompt_timeline/tokens` (`nodes/prompt_timeline.py`):
   {"text"} in, {"count" (the words' tokens and the end token), "limit": 512} out; 400 for another
   body; with no Wan text encoder file to read the tokenizer from, a 200 with "count": null and its "reason".
-  Its keyframes: the `timeline` value's `keyframes` list ({"input": "keyframe_N", "time": seconds}, left
-  out while none is placed) places the images of its keyframe_1 to keyframe_16 sockets; its output
-  BCV_KEYFRAMES is {fps: the clock's audio_map_fps, keys: [(frame: a multiple of 4 above 0, image
-  [1, H, W, C])]} sorted by frame (`libs/chunking.end_locks` reads it on the samplers' side). Its ui
-  payloads: `bcv_timeline` ({duration, frame_rate, end_frame: the frame a keyframe on the end lands
-  on}), `bcv_keyframes` (per key {input, frame, time, filename, subfolder, type}: a PNG thumbnail in
-  temp/), and with a speech `bcv_speech`.
+  Its keyframes, no socket: the `timeline` value is {"version": 1, "blocks": [{"end", "text"}],
+  "keyframes": [{"image": a name as core's Load Image takes it (input/ bare, "name [output]" a file of
+  output/ read where it is), "time": seconds, "enabled": a boolean}]}; the enabled ones are read as core's
+  Load Image reads an image (PIL, EXIF orientation, RGB, [1, H, W, 3] float32; a missing or unreadable
+  file raises naming it), and IS_CHANGED hashes their files. Its output BCV_KEYFRAMES is {fps: the clock's
+  audio_map_fps, keys: [(frame: a multiple of 4 above 0, image [1, H, W, C])]} sorted by frame
+  (`libs/chunking.end_locks` reads it on the samplers' side). Its ui payloads: `bcv_timeline` ({duration,
+  frame_rate, end_frame: the frame a keyframe on the end lands on}), and with a speech `bcv_speech`. Its
+  image routes (`nodes/prompt_timeline.py`): `GET /bcvideonodes/images?type=output|input` -> {"type",
+  "images": [{"name": the name the timeline stores, "mtime"}] (recursive, newest first, hidden files and
+  links out of the folder skipped), "total", "capped": only the newest 1000 listed}, 400 for another
+  type; `GET /bcvideonodes/images/thumb?name=&size=` (16 to 512, default 256) -> WebP at most `size` on
+  its long edge, EXIF orientation applied, kept in memory by (path, mtime, size), an ETag on the same
+  (304), 400 for a bad size, a name outside its folder or a file that is not an image, 404 for a missing
+  file.
 - Load Video's plan route, `GET /bcvideonodes/load_video/plan` (`nodes/video_input.py`): the eight
   widget values the loader reads in (`PLAN_PARAMS`), `pipelines/video_input.LoadPreview` out ({source {fps, frames, width,
   height, start, audio}, info (VideoInfo, what the loader would output, without `audio`: no

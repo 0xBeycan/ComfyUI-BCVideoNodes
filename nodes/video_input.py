@@ -6,7 +6,7 @@ from ..libs import log
 from ..libs.server import prompt_server
 from ..libs.video import FP16, PRECISIONS
 from ..libs.video_info import COMFY_TYPES, VideoInfo
-from .common import VIDEO, _file_changed, _input_files, _missing_file
+from .common import VIDEO, _annotated_path, _file_changed, _input_files, _missing_file
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
 # GET, with Load Video's widget values as the query (PLAN_PARAMS): web/js/load_video.js
@@ -116,7 +116,7 @@ async def plan_route(request):
         start_frame = int(query["start_frame"])
     except ValueError:
         return web.Response(status=400, text="start_frame is not a whole number")
-    path = _video_path(query["video"])
+    path = _annotated_path(query["video"])
     if path is None:
         return web.Response(status=400, text="video must be a file of ComfyUI's input, output or temp folder")
     if error := _missing_file(query["video"], "video"):
@@ -127,24 +127,6 @@ async def plan_route(request):
         video_input.preview, path, query["model"], query["resolution"], query["orientation"], query["force_fps"],
         start_frame, query["frame_count"], query["precision"], probe=_probe))
     return web.json_response(answer)
-
-
-def _video_path(name):
-    """The path Load Video loads `name` from: a file of ComfyUI's input folder, or of the output or
-    temp folder its annotation names ("name [output]", core's annotated file path, which Load Image
-    takes too); None when `name` leaves that folder: an absolute path, a `..` (refused as core's
-    /view refuses them), or a path that resolves outside the folder."""
-    import os
-
-    import folder_paths
-
-    bare, _ = folder_paths.annotated_filepath(name)
-    if not bare or bare[0] in "/\\" or os.path.isabs(bare) or ".." in bare:
-        return None
-    try:
-        return folder_paths.get_annotated_filepath(name)  # refuses a path that resolves outside the folder
-    except ValueError:
-        return None
 
 
 def _probe(path):

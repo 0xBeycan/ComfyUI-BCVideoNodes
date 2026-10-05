@@ -3,86 +3,173 @@ duration, the duration from the speech, the one encode of the global prompt and 
 each block's token span in it, the note on every entry of the positive and its round trip to a sampler;
 on the samplers' side the seconds -> generated frames -> nearest latent boundary mapping on both latent
 grids, the chunk's segments shifted to its first latent, the models patched and the seams sent only
-under a note; the keyframes: their times read off the widget, snapped to 4 generated frames, sorted, each
-image's first frame, the errors (a connected one not placed, frame 0, two on a frame, past the end) and
-their thumbnails; and the token count off a text encoder file's own tokenizer. Expected values written out
-by hand; the sentencepiece model is a tiny one trained here."""
+under a note; the keyframes: their entries read off the widget, the enabled ones snapped to 4 generated
+frames, sorted, their files read as core's Load Image reads an image (EXIF orientation, RGB), the disabled
+ones skipped, the errors (frame 0, two on a frame, past the end; a missing, unreadable or outside file),
+their files' hash; the image files the editor lists and their thumbnails; and the token count off a text
+encoder file's own tokenizer. Expected values written out by hand; the sentencepiece model is a tiny one
+trained here; the image files are small PNGs written in the test's tmp dir."""
+import json
 import logging
 
 import pytest
 
 torch = pytest.importorskip("torch")
 
-from timeline_fakes import (FakeClip, encode, note, positive_with, server, speech, text_encoder_file, timeline,  # noqa: E402,F401
-                            widget)
+from timeline_fakes import (FakeClip, encode, folders, note, png, positive_with, server, speech,  # noqa: E402,F401
+                            text_encoder_file, timeline, widget)
 from wan_fakes import core  # noqa: E402,F401
 
 
 # --- the keyframes ---------------------------------------------------------------------------------------
 
-def image(value, height=4, width=6, frames=1):
-    return torch.full((frames, height, width, 3), float(value))
+RED, GREEN, BLUE = (255, 0, 51), (0, 255, 102), (51, 102, 255)
 
 
-def test_the_widget_s_keyframe_times():
-    assert timeline.parse_keyframes(widget((2.0, "a"), keyframes={"keyframe_2": 1.0, "keyframe_1": 3.25})) == {
-        "keyframe_2": 1.0, "keyframe_1": 3.25}
-    assert timeline.parse_keyframes(widget((2.0, "a"))) == timeline.parse_keyframes("") == timeline.parse_keyframes("{x") == {}
-    with pytest.raises(ValueError, match=r"keyframe entry 1 is \{'input': 'keyframe_1'\}"):
-        timeline.parse_keyframes('{"keyframes": [{"input": "keyframe_1"}]}')
-    with pytest.raises(ValueError, match="keyframe_1 is placed twice"):
-        timeline.parse_keyframes('{"keyframes": [{"input": "keyframe_1", "time": 1}, {"input": "keyframe_1", "time": 2}]}')
+def solid(color, height=2, width=3):
+    """`height` rows of `width` pixels of `color`."""
+    return [[color] * width for _ in range(height)]
 
 
-def test_the_keyframes_snap_to_4_frames_and_sort_by_frame(caplog):
-    """15 fps (16 -> x2 -> 30), a 4 s timeline: 61 frames, its end frame 60. keyframe_1 at 3.2 s is frame 48 as it
-    is; keyframe_2 at 1.0 s (15 frames) snaps to 16 (logged); keyframe_3 on the end (60); a time for an unconnected
-    socket is ignored (logged)."""
+def rgb(color):
+    """A pixel's IMAGE values: its 8-bit levels / 255."""
+    return torch.tensor(color, dtype=torch.float32) / 255
+
+
+def test_the_widget_s_keyframe_entries():
+    text = widget((2.0, "a"), keyframes=[("pic.png", 3.25, True), ("t2i/run_00003_.png [output]", 1, False)])
+    assert timeline.parse_keyframes(text) == [("pic.png", 3.25, True), ("t2i/run_00003_.png [output]", 1.0, False)]
+    assert timeline.parse_keyframes(widget((2.0, "a"))) == timeline.parse_keyframes("") == timeline.parse_keyframes("{x") == []
+    assert timeline.parse_keyframes('{"blocks": []}') == []
+
+
+@pytest.mark.parametrize("entry", [{"image": "a.png", "time": 1}, {"image": "a.png", "time": 1, "enabled": 1},
+                                   {"image": " ", "time": 1, "enabled": True}, {"image": "a.png", "time": True, "enabled": True},
+                                   {"input": "keyframe_1", "time": 1}, "a.png"])
+def test_an_entry_that_is_not_a_keyframe_is_refused(entry):
+    with pytest.raises(ValueError, match=r'keyframe entry 1 is .*; an entry is \{"image": a file name, "time": seconds, '
+                                         r'"enabled": true or false\}'):
+        timeline.parse_keyframes(json.dumps({"keyframes": [entry]}))
+
+
+def test_the_enabled_keyframes_snap_to_4_frames_sort_by_frame_and_load_their_files(folders, caplog):
+    """15 fps (16 -> x2 -> 30), a 4 s timeline: 61 frames, its end frame 60. a.png at 3.2 s is frame 48 as it is;
+    the output file at 1.0 s (15 frames) snaps to 16 (logged); c.png on the end (60). The disabled ones are skipped
+    (logged) though one is at 0 s, one shares frame 48 and neither file exists."""
     caplog.set_level(logging.INFO, logger="BCVideoNodes")
-    clock = timeline.make_clock(16.0, 2, 30.0)
-    images = {"keyframe_1": image(0.1, frames=3), "keyframe_2": image(0.2), "keyframe_3": image(0.3)}
-    value, sockets = timeline.keyframes(images, {"keyframe_1": 3.2, "keyframe_2": 1.0, "keyframe_3": 4.0, "keyframe_9": 2.0},
-                                        clock, 4.0)
+    png(folders / "input" / "a.png", solid(RED))
+    png(folders / "output" / "t2i" / "b.png", solid(GREEN, height=4, width=2))
+    png(folders / "input" / "keyframes" / "c.png", solid(BLUE))
+    entries = [("a.png", 3.2, True), ("t2i/b.png [output]", 1.0, True), ("keyframes/c.png", 4.0, True),
+               ("gone.png", 0.0, False), ("gone.png", 3.2, False)]
+    value = timeline.keyframes(entries, timeline.make_clock(16.0, 2, 30.0), 4.0)
     assert value["fps"] == 15.0 and [frame for frame, _ in value["keys"]] == [16, 48, 60]
-    assert sockets == ["keyframe_2", "keyframe_1", "keyframe_3"]
-    assert [key[1].shape[0] for key in value["keys"]] == [1, 1, 1] and torch.equal(value["keys"][1][1], images["keyframe_1"][:1])
-    assert "keyframe_2 at 1 s is snapped to frame 16" in caplog.text and "keyframe_1 at 3.2 s is snapped" not in caplog.text
-    assert "keyframe_9 is placed at 2 s but nothing is connected to it: ignored" in caplog.text
-    assert timeline.keyframes({}, {}, clock, 4.0) == ({"fps": 15.0, "keys": []}, [])
+    assert [tuple(image.shape) for _, image in value["keys"]] == [(1, 4, 2, 3), (1, 2, 3, 3), (1, 2, 3, 3)]
+    for (_, image), color in zip(value["keys"], (GREEN, RED, BLUE)):
+        assert image.dtype == torch.float32 and torch.equal(image, rgb(color).expand_as(image))
+    assert "keyframe t2i/b.png [output] at 1 s is snapped to frame 16" in caplog.text and "a.png at 3.2 s is snapped" not in caplog.text
+    assert caplog.text.count("keyframe gone.png at") == 2 and "keyframe gone.png at 0 s is disabled: skipped" in caplog.text
+    assert timeline.keyframes([], timeline.make_clock(16.0, 2, 30.0), 4.0) == {"fps": 15.0, "keys": []}
+    assert timeline.keyframes([("gone.png", 1.0, False)], timeline.make_clock(16.0, 2, 30.0), 4.0) == {"fps": 15.0, "keys": []}
 
 
-@pytest.mark.parametrize("times, message", [
-    ({}, "keyframe_1 is connected but not on the timeline: place keyframe_1 on the timeline"),
-    ({"keyframe_1": 0.1}, "keyframe_1: a keyframe at 0 s is the start image: connect it to the sampler's start_image / ref_image"),
-    ({"keyframe_1": 4.2}, r"keyframe_1 at 4.2 s \(frame 64\) is past the timeline's end \(frame 60, 4 s\)"),
-])
-def test_a_keyframe_off_the_timeline_is_refused(times, message):
-    with pytest.raises(ValueError, match=message):
-        timeline.keyframes({"keyframe_1": image(0.1)}, times, timeline.make_clock(16.0, 2, 30.0), 4.0)
-
-
-def test_two_keyframes_on_one_frame_are_refused():
+@pytest.mark.parametrize("entries, message", [
+    ([("a.png", 0.1, True)], "keyframe a.png at 0.1 s: a keyframe at 0 s is the start image: connect it to the sampler's "
+                             "start_image / ref_image"),
+    ([("a.png", 4.2, True)], r"keyframe a.png at 4.2 s \(frame 64\) is past the timeline's end \(frame 60, 4 s\)"),
     # 1.0 s and 1.05 s: 15 and 15.75 frames, both snapped to 16
-    with pytest.raises(ValueError, match=r"keyframe_1 and keyframe_2 are both on frame 16"):
-        timeline.keyframes({"keyframe_1": image(0.1), "keyframe_2": image(0.2)}, {"keyframe_1": 1.0, "keyframe_2": 1.05},
-                           timeline.make_clock(16.0, 2, 30.0), 4.0)
+    ([("a.png", 1.0, True), ("b.png", 1.05, True)], r"keyframes a.png and b.png are both on frame 16"),
+])
+def test_a_keyframe_off_the_timeline_is_refused_before_any_file_is_read(folders, entries, message):
+    # no file exists: a read would raise "is missing"
+    with pytest.raises(ValueError, match=message):
+        timeline.keyframes(entries, timeline.make_clock(16.0, 2, 30.0), 4.0)
 
 
-def test_the_keyframes_thumbnails(tmp_path, monkeypatch):
-    """Each key's image as a PNG in the temp folder, at most THUMBNAIL_EDGE on its long edge (200 x 100 -> 128 x 64),
-    with its socket, frame and time."""
-    import folder_paths
+def test_a_keyframe_file_is_read_as_core_s_load_image_reads_it(folders):
+    """EXIF orientation applied (6: shown turned 90 degrees clockwise, so the left pixel goes on top), alpha
+    dropped, an [output] file read where it is."""
     from PIL import Image
 
-    monkeypatch.setattr(folder_paths, "temp_directory", str(tmp_path))
-    value = {"fps": 15.0, "keys": [(16, image(0.5, height=200, width=100)), (48, image(1.0, height=10, width=20))]}
-    payload = timeline.keyframe_thumbnails(value, ["keyframe_2", "keyframe_1"], "bcv.test")
-    assert [(entry["input"], entry["frame"], entry["subfolder"], entry["type"]) for entry in payload] == [
-        ("keyframe_2", 16, "", "temp"), ("keyframe_1", 48, "", "temp")]
-    assert payload[0]["time"] == pytest.approx(16 / 15) and payload[0]["filename"].startswith("bcv.test.")
-    first, second = (Image.open(tmp_path / entry["filename"]) for entry in payload)
-    assert first.size == (64, timeline.THUMBNAIL_EDGE) == (64, 128) and second.size == (20, 10)
-    assert first.getpixel((10, 10)) == (128, 128, 128) and second.getpixel((0, 0)) == (255, 255, 255)
+    image = Image.new("RGB", (2, 1))
+    image.putdata([RED, BLUE])
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation
+    image.save(folders / "input" / "turned.png", exif=exif)
+    turned = timeline.keyframe_image("turned.png")
+    assert torch.equal(turned, torch.stack([rgb(RED), rgb(BLUE)]).reshape(1, 2, 1, 3))
+    png(folders / "output" / "alpha.png", [[(*RED, 0), (*GREEN, 128)]], mode="RGBA")
+    assert torch.equal(timeline.keyframe_image("alpha.png [output]"), torch.stack([rgb(RED), rgb(GREEN)]).reshape(1, 1, 2, 3))
+
+
+def test_a_missing_unreadable_or_outside_keyframe_file_is_named(folders):
+    with pytest.raises(ValueError, match=r"the keyframe image gone.png is missing \(.*gone.png\): re-pick it in the timeline"):
+        timeline.keyframe_image("gone.png")
+    (folders / "output" / "broken.png").write_bytes(b"not an image")
+    with pytest.raises(ValueError, match=r"the keyframe image broken.png \[output\] cannot be read \(.*\): re-pick it in the "
+                                         r"timeline"):
+        timeline.keyframe_image("broken.png [output]")
+    png(folders / "secret.png", solid(RED))
+    with pytest.raises(ValueError, match=r"the keyframe image ../secret.png is not a file of ComfyUI's input, output or temp "
+                                         r"folder .*: re-pick it in the timeline"):
+        timeline.keyframe_image("../secret.png")
+
+
+def test_the_fingerprint_hashes_the_enabled_keyframes_files(folders):
+    """sha256 over the enabled files' bytes in their order: a file rewritten under its name changes it; a disabled
+    one (even missing) is not read."""
+    import hashlib
+
+    a = png(folders / "input" / "a.png", solid(RED))
+    b = png(folders / "output" / "b.png", solid(GREEN))
+    text = widget((4.0, ""), keyframes=[("a.png", 1.0, True), ("b.png [output]", 2.0, True), ("gone.png", 3.0, False)])
+    first = timeline.keyframes_fingerprint(text)
+    assert first == hashlib.sha256(a.read_bytes() + b.read_bytes()).hexdigest()
+    png(a, solid(BLUE))
+    assert timeline.keyframes_fingerprint(text) == hashlib.sha256(a.read_bytes() + b.read_bytes()).hexdigest() != first
+    assert timeline.keyframes_fingerprint(widget((4.0, ""))) == hashlib.sha256().hexdigest()
+
+
+def test_the_image_files_newest_first(folders, monkeypatch):
+    """Recursive, the image extensions in any case, newest first, annotated; hidden files and folders, other files
+    and a link out of the folder skipped; capped at IMAGE_LIST_CAP with the full count."""
+    import os
+
+    out = folders / "output"
+    for name, mtime in [("t2i/run_1.png", 100), ("t2i/run_2.PNG", 300), ("a.jpg", 200), ("b.webp", 50),
+                        ("sub/deeper/c.jpeg", 150), (".hidden.png", 400), (".cache/x.png", 500), ("notes.txt", 600)]:
+        path = out / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        os.utime(path, (mtime, mtime))
+    (folders / "elsewhere.png").write_bytes(b"x")
+    os.symlink(folders / "elsewhere.png", out / "link.png")
+    assert timeline.IMAGE_EXTENSIONS == (".png", ".jpg", ".jpeg", ".webp")
+    images, total = timeline.image_files(str(out), "output")
+    assert images == [{"name": "t2i/run_2.PNG [output]", "mtime": 300}, {"name": "a.jpg [output]", "mtime": 200},
+                      {"name": "sub/deeper/c.jpeg [output]", "mtime": 150}, {"name": "t2i/run_1.png [output]", "mtime": 100},
+                      {"name": "b.webp [output]", "mtime": 50}] and total == 5
+    assert [entry["name"] for entry in timeline.image_files(str(out))[0]][:2] == ["t2i/run_2.PNG", "a.jpg"]
+    monkeypatch.setattr(timeline, "IMAGE_LIST_CAP", 2)
+    assert timeline.image_files(str(out), "output") == ([{"name": "t2i/run_2.PNG [output]", "mtime": 300},
+                                                         {"name": "a.jpg [output]", "mtime": 200}], 5)
+
+
+def test_a_thumbnail_is_the_turned_image_at_most_size_on_its_long_edge(folders):
+    import io
+
+    from PIL import Image
+
+    png(folders / "input" / "wide.png", solid(RED, height=100, width=200))
+    thumb = Image.open(io.BytesIO(timeline.thumbnail(str(folders / "input" / "wide.png"), 128)))
+    assert thumb.format == "WEBP" and thumb.size == (128, 64)
+    png(folders / "input" / "small.png", solid(RED, height=10, width=20))
+    assert Image.open(io.BytesIO(timeline.thumbnail(str(folders / "input" / "small.png"), 512))).size == (20, 10)
+    image = Image.new("RGB", (40, 20))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    image.save(folders / "input" / "turned.png", exif=exif)
+    assert Image.open(io.BytesIO(timeline.thumbnail(str(folders / "input" / "turned.png"), 16))).size == (8, 16)
 
 
 # --- the blocks ------------------------------------------------------------------------------------------

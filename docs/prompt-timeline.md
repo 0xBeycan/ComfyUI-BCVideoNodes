@@ -16,7 +16,7 @@ it as T2V does is a pod test.
 
 - in: `clip` (Wan's text encoder), `clock` (AV Clock, the sampler's), `global_prompt`, `duration`
   5.0 s (min 0.25), `use_speech_length` off, `timeline` (the editor's value), `epsilon` 0.001;
-  optional `speech`, `keyframe_1` to `keyframe_16` (IMAGE)
+  optional `speech`
 - out: `positive` (CONDITIONING), `duration` (FLOAT seconds), `keyframes` (BCV_KEYFRAMES)
 
 The `timeline` widget is edited in the node's timeline editor: blocks contiguous from 0 s, each with
@@ -36,24 +36,29 @@ encoder file in `ComfyUI/models/text_encoders` (no weights are loaded).
 
 ### Keyframes
 
-Images connected to `keyframe_1`, `keyframe_2`, ... are keyframes: each sits at a time on the
-timeline (the editor's keyframe lane), and the `keyframes` output hands them to the Wan I2V Long
-Video Sampler and, on an I2V trunk, the Wan S2V Long Video Sampler, which end a chunk on each (see
-[Wan video](wan.md#keyframes) and [Wan audio](wan-audio.md#the-plan)). The node declares 16 sockets
-(so an API prompt that links any of them validates); the editor shows the connected ones and one
-empty one after the highest.
+Keyframes are image files placed on the timeline in the editor's keyframe lane, with no cable: picked
+from ComfyUI's output folder (what an earlier workflow saved, such as a T2I run on the same server) or
+input folder, or uploaded from your computer (into `input/keyframes`). The `keyframes` output hands the
+enabled ones to the Wan I2V Long Video Sampler and, on an I2V trunk, the Wan S2V Long Video Sampler,
+which end a chunk on each (see [Wan video](wan.md#keyframes) and [Wan audio](wan-audio.md#the-plan)).
 
-A keyframe's time is snapped to its generated frame on the clock: the nearest multiple of 4
-(`round(time * fps / 4) * 4` at the clock's generated frames' rate), the last frame of a latent,
-where a chunk can end; a stored time off the grid is snapped and logged. The output is
-`{fps, keys: [(frame, image), ...]}`, sorted by frame, each image's first frame; with no keyframe
-connected `keys` is empty, which the samplers take as not connected. Errors: a connected keyframe
-with no time ("place keyframe_N on the timeline"), one on frame 0 ("a keyframe at 0 s is the start
-image: connect it to the sampler's start_image / ref_image"), two on one frame, and one past the
-timeline's end (its end frame: the duration's frames snapped up to a latent's last frame; a
-keyframe there ends the video on it, as `end_image`). A time stored for a socket nothing is
-connected to is ignored (logged). The editor stores the times in the `timeline` value's
-`keyframes` list, `{"input": "keyframe_N", "time": seconds}` each.
+The editor stores them in the `timeline` value's `keyframes` list, `{"image": name, "time": seconds,
+"enabled": true}` each. `image` is a name as core's Load Image takes it: `pic.png` or
+`keyframes/pic.png` is a file of the input folder, `t2i/run_00003_.png [output]` a file of the output
+folder, read where it is (never copied). A disabled keyframe stays on the lane, dimmed, and is skipped
+at run time (logged).
+
+Each enabled keyframe's time is snapped to its generated frame on the clock: the nearest multiple of 4
+(`round(time * fps / 4) * 4` at the clock's generated frames' rate), the last frame of a latent, where a
+chunk can end; a stored time off the grid is snapped and logged. Its file is read as core's Load Image
+reads an image (EXIF orientation applied, RGB, alpha dropped). The output is `{fps, keys: [(frame,
+image), ...]}`, sorted by frame; with no enabled keyframe `keys` is empty, which the samplers take as not
+connected. Errors: a keyframe on frame 0 ("a keyframe at 0 s is the start image: connect it to the
+sampler's start_image / ref_image"), two on one frame, one past the timeline's end (its end frame: the
+duration's frames snapped up to a latent's last frame; a keyframe there ends the video on it, as
+`end_image`), and a file that is missing or not an image ("re-pick it in the timeline"). The node runs
+again when a keyframe's file changes under the same name (its files are hashed, as core's Load Image
+does).
 
 ### The editor
 
@@ -64,6 +69,9 @@ screen there.
 
 - A click on a block selects it: its prompt is in the text box under the lanes, and the click sets
   the split mark there. A double click splits the block at that point.
+- A drag on a block's body moves the block, its prompt and its length together, to another place among
+  the blocks: a line marks where it lands, and the blocks stay contiguous from 0. A press that moves
+  less than a few pixels stays a click.
 - A drag on the edge between two blocks moves it; the neighbour gives or takes the time. Edges snap
   to 4 generated frames, and no block gets shorter than that.
 - Add splits the last block in two (a new timeline is one block over the duration). Split splits
@@ -89,14 +97,25 @@ screen there.
   over the blocks; the next run replaces them.
 - The token meter (above) counts the global prompt and every block that starts before the end; it
   shows "no count" when there is no Wan text encoder file to count with.
-- The keyframe lane, over the blocks while a keyframe socket is connected, shows each keyframe's
-  thumbnail at its time (its number under it; faint marks over the blocks): a core Load Image's
-  preview as it is now, else the thumbnail of the last run. A drag moves it, snapped to 4 generated
-  frames, from frame 4 up to the end frame; a click shows its socket, time and frame in the info line
-  (and whether it is on the end or past it). A newly connected keyframe lands on the end frame when
-  that is free, else in the middle of the widest gap; a disconnected one loses its time (a link
-  replaced on its socket keeps it). The end frame is the last run's, or estimated from the duration
-  and the frame rate before one.
+- The keyframe lane, over the blocks, shows each keyframe's thumbnail at its time, numbered in time
+  order, as soon as it is placed (the server makes the thumbnail from the file; a missing file is drawn
+  red: replace it), with faint marks over the blocks; a disabled one is dimmed and struck through.
+  - + Keyframe (the bar under the buttons): From outputs… opens the gallery of the output folder's
+    images (the input folder's with Input), newest first, with a filter on the name; click the images
+    to pick (their order is numbered), Add places them. Upload… uploads image files (PNG, JPEG, WebP)
+    into `input/keyframes` and places them. Image files dropped on the lanes from your computer are
+    uploaded and placed at the drop; an image dragged from ComfyUI's queue / media assets panel is placed
+    at the drop where it is (an output image as `name [output]`).
+  - A new keyframe lands on the end frame when it is free, else in the middle of the widest gap; several
+    take as many such frames, the first picked on the earliest. A drop lands on the free frame nearest
+    it. The end frame is the last run's, or estimated from the duration and the frame rate before one.
+  - A click selects a keyframe (its image, time and frame in the info line, and whether it is on the
+    end or past it); shift or ctrl + click adds one to the selection or takes it out; a click on the
+    empty lane clears it. Disable / Enable, Replace (one keyframe: the gallery or an upload, its time
+    kept) and Delete act on the selection.
+  - A drag moves a keyframe, snapped to 4 generated frames, from frame 4 up to the end frame; it passes
+    the others but never lands on a frame another keyframe holds (it takes the free frame nearest the
+    pointer).
 
 ## On the samplers
 

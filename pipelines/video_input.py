@@ -247,12 +247,10 @@ def preview(path, model, resolution, orientation, force_fps, start_frame, frame_
     return answer
 
 
-def load_reference_image(path, width, height):
-    """(IMAGE [1, height, width, 3], MASK, source IMAGE [1, H, W, 3], source MASK) of the image file
-    at `path`, loaded as core's Load Image does (EXIF orientation applied, alpha -> MASK as
-    1 - alpha; its first frame). The first two are fitted to `width` x `height` by a centre crop and
-    lanczos, the MASK fitted the same way; the source two are the image at its own resolution, not
-    resized. Without alpha both MASKs are core's 64x64 zeros."""
+def read_image(path):
+    """The image file at `path` read as core's Load Image reads an image (PIL, its EXIF orientation
+    applied, RGB): (the PIL image, its RGB pixels as uint8 [H, W, 3], those pixels as an IMAGE
+    [1, H, W, 3] float32)."""
     import numpy as np
     import node_helpers
     from PIL import Image, ImageOps
@@ -260,10 +258,22 @@ def load_reference_image(path, width, height):
     source = node_helpers.pillow(Image.open, path)
     source = node_helpers.pillow(ImageOps.exif_transpose, source)
     rgb = np.array(source.convert("RGB"))
+    image = torch.empty((1, *rgb.shape), dtype=torch.float32)
+    resize.store(rgb, image[0])
+    return source, rgb, image
+
+
+def load_reference_image(path, width, height):
+    """(IMAGE [1, height, width, 3], MASK, source IMAGE [1, H, W, 3], source MASK) of the image file
+    at `path`, loaded as core's Load Image does (read_image; alpha -> MASK as 1 - alpha; its first
+    frame). The first two are fitted to `width` x `height` by a centre crop and lanczos, the MASK
+    fitted the same way; the source two are the image at its own resolution, not resized. Without
+    alpha both MASKs are core's 64x64 zeros."""
+    import numpy as np
+
+    source, rgb, source_image = read_image(path)
     image = torch.empty((1, height, width, 3), dtype=torch.float32)
     resize.fit(rgb, image[0])
-    source_image = torch.empty((1, *rgb.shape), dtype=torch.float32)
-    resize.store(rgb, source_image[0])
     if "A" not in source.getbands():
         return image, torch.zeros((1, 64, 64), dtype=torch.float32), source_image, torch.zeros((1, 64, 64), dtype=torch.float32)
     alpha = np.array(source.getchannel("A"))

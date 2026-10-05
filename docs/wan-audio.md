@@ -166,7 +166,7 @@ is the clip's last frame: the last chunk ends on the clip's last latent, its ima
 last frame and the 0 to 3 frames past it (cut), and `last_chunk` is not used; so does a keyframe on
 the timeline's end. `chunk_plan` then names them: `5 + 4 + 2 + 5 + 5 + 3 latents -> 93 produced ->
 91 frames (keyframes at frames 40, 92, ending on the last keyframe)`, or `(ending on end_image)`.
-Connect `end_image` or `keyframes`, not both; keyframes with none placed are as if not connected.
+Connect `end_image` or `keyframes`, not both; keyframes with no enabled one placed are as if not connected.
 
 ### Per chunk
 

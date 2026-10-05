@@ -1,5 +1,6 @@
 """The `timeline` Names the Prompt Timeline test bodies read pack names through (tests/names.py), and what
-its tests share: the widget's JSON (widget), a speech (speech), a CLIP whose tokenizer gives one token a
+its tests share: the widget's JSON (widget), ComfyUI's input, output and temp folders in a test's tmp dir
+(`folders`) and a small PNG written there (png), a speech (speech), a CLIP whose tokenizer gives one token a
 word (FakeClip) with core's CLIPTextEncode stubbed (`encode`), a positive carrying a note (positive_with), the `timeline_calls`
 fixture (every Prompt Relay a sampler puts on a model, and every chunk's segments recorded in the core
 stubs' call list, so their order against the sampling calls shows), the `server` fixture (a
@@ -17,14 +18,15 @@ from names import Names, refs, seams
 timeline = Names("timeline", {
     **refs("pipelines.prompt_timeline", "NOTE", "CHUNKS_EVENT", "TOKEN_LIMIT", "UMT5_KEYS", "parse_blocks", "fitted_blocks",
            "timeline_duration", "text_tokens", "timeline", "token_count", "timeline_note", "first_frame", "boundary_latent",
-           "TimelineRun", "parse_keyframes", "keyframes", "keyframe_thumbnails", "KEYFRAME_SLOTS", "KEYFRAME_SOCKET",
-           "THUMBNAIL_EDGE"),
-    **seams("pipelines.prompt_timeline", "_TOKENIZERS"),
+           "TimelineRun", "parse_keyframes", "keyframes", "keyframe_image", "keyframes_fingerprint", "image_files",
+           "thumbnail", "IMAGE_EXTENSIONS"),
+    **seams("pipelines.prompt_timeline", "_TOKENIZERS", "IMAGE_LIST_CAP"),
     **seams("models.prompt_relay.patch", "apply"),
     **refs("models.prompt_relay.patch", "PromptRelay", "KEY"),
     **refs("models.prompt_relay.relay", "token_spans", "full_prompt"),
     **refs("nodes.prompt_timeline", "BCVPromptTimeline", "TOKENS_ROUTE", "UI_KEY", "SPEECH_UI_KEY", "SPEECH_PREFIX",
-           "KEYFRAMES_UI_KEY", "KEYFRAMES_PREFIX", "token_route", "register_token_route"),
+           "token_route", "IMAGES_ROUTE", "images_route", "THUMB_ROUTE", "THUMB_SIZE", "thumb_route", "_thumbnail",
+           "register_timeline_routes"),
     **seams("pipelines.speech_io", "speech_view_payload"),
     **refs("pipelines.speech_io", "view_payload"),
     **refs("pipelines.audio_video", "clip_speech", "SPEECH_LENGTH"),
@@ -34,13 +36,33 @@ timeline = Names("timeline", {
 })
 
 
-def widget(*blocks, keyframes=None):
-    """The timeline widget's JSON of `blocks`, (end, text) each, and with `keyframes` ({socket: seconds}) their
-    times."""
-    value = {"version": 1, "blocks": [{"end": end, "text": text} for end, text in blocks]}
-    if keyframes is not None:
-        value["keyframes"] = [{"input": name, "time": time} for name, time in keyframes.items()]
-    return json.dumps(value)
+def widget(*blocks, keyframes=()):
+    """The timeline widget's JSON of `blocks`, (end, text) each, and its `keyframes`, (image name, seconds,
+    enabled) each."""
+    return json.dumps({"version": 1, "blocks": [{"end": end, "text": text} for end, text in blocks],
+                       "keyframes": [{"image": image, "time": time, "enabled": enabled} for image, time, enabled in keyframes]})
+
+
+@pytest.fixture
+def folders(tmp_path, monkeypatch):
+    """ComfyUI's input, output and temp folders moved into tmp_path (tmp_path / "input", ...)."""
+    import folder_paths
+
+    for name in ("input", "output", "temp"):
+        (tmp_path / name).mkdir()
+        monkeypatch.setattr(folder_paths, f"{name}_directory", str(tmp_path / name))
+    return tmp_path
+
+
+def png(path, pixels, mode="RGB"):
+    """A PNG at `path` (its folders made) of `pixels`, rows of pixel tuples, in `mode`. Returns the path."""
+    from PIL import Image
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = Image.new(mode, (len(pixels[0]), len(pixels)))
+    image.putdata([pixel for row in pixels for pixel in row])
+    image.save(path)
+    return path
 
 
 def speech(seconds, rate=16000):

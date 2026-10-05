@@ -123,6 +123,6 @@ class Keyframes(TypedDict):
     """The Prompt Timeline's keyframes, the frames the Wan I2V and S2V samplers end a chunk on: the
     generated frames' rate they were placed at (the clock's audio_map_fps), and each keyframe's
     generated frame (a multiple of 4, above 0: the last frame of a latent) with its image (an IMAGE
-    [1, H, W, C]), sorted by frame. No keyframe connected: no keys."""
+    [1, H, W, C]), sorted by frame. No enabled keyframe on the timeline: no keys."""
     fps: float
     keys: List[Tuple[int, object]]

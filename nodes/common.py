@@ -49,6 +49,25 @@ def _missing_file(name, kind):
     return None if folder_paths.exists_annotated_filepath(name) else f"Invalid {kind} file: {name}"
 
 
+def _annotated_path(name):
+    """The path of the file `name` names as core's annotated file path does (Load Image's value): a file
+    of ComfyUI's input folder, or of the output or temp folder its annotation names ("name [output]");
+    None when `name` leaves that folder: an absolute path, a `..` (refused as core's /view refuses
+    them), or a path that resolves outside the folder. A request's file (Load Video's plan route, the
+    Prompt Timeline's thumbnails) goes through it."""
+    import os
+
+    import folder_paths
+
+    bare, _ = folder_paths.annotated_filepath(name)
+    if not bare or bare[0] in "/\\" or os.path.isabs(bare) or ".." in bare:
+        return None
+    try:
+        return folder_paths.get_annotated_filepath(name)  # refuses a path that resolves outside the folder
+    except ValueError:
+        return None
+
+
 def _file_changed(name):
     """IS_CHANGED of a node that loads the file `name` (annotated as _missing_file reads it): the
     file's modification time."""

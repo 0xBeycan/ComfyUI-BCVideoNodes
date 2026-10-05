@@ -9,12 +9,15 @@ encoded as ONE prompt (Prompt Relay's construction), each block's token span fou
 note (NOTE) every conditioning entry of the positive carries: {node_id, duration, epsilon, blocks:
 [{start, end, spans}]}, the blocks with no text left out (only the global prompt holds there).
 
-The keyframes (`keyframes`): images connected to the node's keyframe sockets (keyframe_1, ...), each
-placed on the timeline in seconds (the `timeline` widget's `keyframes` list, {"input": the socket,
-"time": seconds}), snapped to the 4-frame grid of the generated frames (libs/av_timing.keyframe_frame:
-a keyframe ends a latent, where a chunk can end) and handed to the Wan I2V and S2V samplers as a
-BCV_KEYFRAMES ({fps, keys: [(frame, image)]}), a chunk ending on each; their thumbnails go to the
-editor after a run (keyframe_thumbnails).
+The keyframes (`keyframes`): image files placed on the timeline in seconds, the `timeline` widget's
+`keyframes` list ({"image": a name as core's Load Image takes it, "time": seconds, "enabled": a boolean};
+"name [output]" is a file of the output folder, referenced where it is), each enabled one snapped to the
+4-frame grid of the generated frames (libs/av_timing.keyframe_frame: a keyframe ends a latent, where a
+chunk can end), read as core's Load Image reads an image (keyframe_image) and handed to the Wan I2V and
+S2V samplers as a BCV_KEYFRAMES ({fps, keys: [(frame, image)]}), a chunk ending on each; a disabled one
+is skipped (logged). keyframes_fingerprint hashes the enabled ones' files (the node's IS_CHANGED), so a
+file changed under the same name runs the node again. The editor lists the image files of the output and
+input folders (image_files) and shows their thumbnails (thumbnail).
 
 The samplers' side (TimelineRun): a sampler whose positive carries the note runs Prompt Relay on every
 model it samples with (both Wan 2.2 experts), patched once per run, the segments set per chunk. A
@@ -54,13 +57,11 @@ TOKEN_LIMIT = 512
 # what marks a Wan text encoder file: umt5's tokenizer, and a relative attention bias in every block
 # (T5's is in block 0 only)
 UMT5_KEYS = ("spiece_model", "encoder.block.1.layer.0.SelfAttention.relative_attention_bias.weight")
-# the node's keyframe sockets: keyframe_1 to keyframe_<KEYFRAME_SLOTS> (the editor shows the connected ones and one more)
-KEYFRAME_SOCKET = "keyframe_"
-KEYFRAME_SLOTS = 16
 # a stored keyframe time this far from its grid frame's time is logged as moved (the editor stores 6 decimals)
 SNAP_TOLERANCE = 1e-6
-# the long edge of a keyframe's thumbnail in the editor's lane, in pixels
-THUMBNAIL_EDGE = 128
+# the image files the editor lists (image_files), and how many of the newest it lists at most
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
+IMAGE_LIST_CAP = 1000
 
 
 # --- the node ----------------------------------------------------------------------------------------
@@ -95,91 +96,140 @@ def parse_blocks(text):
 
 
 def parse_keyframes(text):
-    """The `timeline` widget's keyframe times, {socket name: seconds}, from its `keyframes` list ({"input":
-    "keyframe_N", "time": seconds} each). Empty, not JSON (parse_blocks logs it) or no list: none. An entry
-    that is not one, or a socket placed twice, raises."""
+    """The `timeline` widget's keyframes, [(image name, seconds, enabled)] as stored, from its `keyframes`
+    list ({"image": a name as core's Load Image takes it, "time": seconds, "enabled": a boolean} each).
+    Empty, not JSON (parse_blocks logs it) or no list: none. An entry that is not one raises."""
     try:
         value = json.loads(text) if text.strip() else {}
     except json.JSONDecodeError:
-        return {}
+        return []
     entries = value.get("keyframes") if isinstance(value, dict) else None
-    times = {}
+    parsed = []
     for index, entry in enumerate(entries if isinstance(entries, list) else [], 1):
-        name = entry.get("input") if isinstance(entry, dict) else None
-        time = entry.get("time") if isinstance(entry, dict) else None
-        if not isinstance(name, str) or isinstance(time, bool) or not isinstance(time, (int, float)) or not math.isfinite(time):
-            raise ValueError(f"Prompt Timeline: keyframe entry {index} is {entry!r}; an entry is {{\"input\": \"keyframe_N\", "
-                             f"\"time\": seconds}}. Place the keyframes in the editor.")
-        if name in times:
-            raise ValueError(f"Prompt Timeline: {name} is placed twice on the timeline; place it once in the editor.")
-        times[name] = float(time)
-    return times
+        image, time, enabled = (entry.get(key) if isinstance(entry, dict) else None for key in ("image", "time", "enabled"))
+        if (not isinstance(image, str) or not image.strip() or isinstance(time, bool) or not isinstance(time, (int, float))
+                or not math.isfinite(time) or not isinstance(enabled, bool)):
+            raise ValueError(f"Prompt Timeline: keyframe entry {index} is {entry!r}; an entry is {{\"image\": a file name, "
+                             f"\"time\": seconds, \"enabled\": true or false}}. Place the keyframes in the editor.")
+        parsed.append((image, float(time), enabled))
+    return parsed
 
 
-def keyframe_slot(name):
-    """The number of the keyframe socket `name` (keyframe_N: N)."""
-    return int(name[len(KEYFRAME_SOCKET):])
-
-
-def keyframes(images, times, clock, seconds):
-    """(the BCV_KEYFRAMES, the socket of each of its keys) of the connected keyframe sockets `images`
-    ({socket name: IMAGE}) at their `times` (parse_keyframes) on a timeline `seconds` long on `clock`:
-    each time snapped to its generated frame (libs/av_timing.keyframe_frame at the clock's audio_map_fps;
-    a move logged), sorted by frame, each image's first frame. A time for a socket nothing is connected to
-    is ignored (logged). Raises on a connected socket with no time, a keyframe on frame 0 (the start
-    image), two on one frame, and one past the timeline's end (the frame its video ends on,
-    libs/av_timing.end_frame: a keyframe there ends it)."""
+def keyframes(entries, clock, seconds):
+    """The BCV_KEYFRAMES of the enabled `entries` (parse_keyframes') on a timeline `seconds` long on `clock`:
+    each time snapped to its generated frame (libs/av_timing.keyframe_frame at the clock's audio_map_fps; a
+    move logged), sorted by frame, each image read by keyframe_image. A disabled entry is skipped (logged).
+    Raises on a keyframe on frame 0 (the start image), two on one frame, and one past the timeline's end
+    (the frame its video ends on, libs/av_timing.end_frame: a keyframe there ends it), before any file is
+    read."""
     fps = clock["audio_map_fps"]
     end = end_frame(frames_to_cover(seconds, clock))
-    for name in sorted(set(times) - set(images)):
-        log.info(f"Prompt Timeline: {name} is placed at {times[name]:g} s but nothing is connected to it: ignored")
     keys = []
-    for name in sorted(images, key=keyframe_slot):
-        if name not in times:
-            raise ValueError(f"Prompt Timeline: {name} is connected but not on the timeline: place {name} on the timeline "
-                             f"(the editor's keyframe lane).")
-        frame = keyframe_frame(times[name], fps)
-        if abs(frame / fps - times[name]) > SNAP_TOLERANCE:
-            log.info(f"Prompt Timeline: {name} at {times[name]:g} s is snapped to frame {frame} ({frame / fps:g} s), on the "
-                     f"4-frame grid")
+    for image, time, enabled in entries:
+        if not enabled:
+            log.info(f"Prompt Timeline: keyframe {image} at {time:g} s is disabled: skipped")
+            continue
+        frame = keyframe_frame(time, fps)
+        if abs(frame / fps - time) > SNAP_TOLERANCE:
+            log.info(f"Prompt Timeline: keyframe {image} at {time:g} s is snapped to frame {frame} ({frame / fps:g} s), on "
+                     f"the 4-frame grid")
         if frame <= 0:
-            raise ValueError(f"Prompt Timeline: {name}: a keyframe at 0 s is the start image: connect it to the sampler's "
-                             f"start_image / ref_image")
+            raise ValueError(f"Prompt Timeline: keyframe {image} at {time:g} s: a keyframe at 0 s is the start image: "
+                             f"connect it to the sampler's start_image / ref_image")
         if frame > end:
-            raise ValueError(f"Prompt Timeline: {name} at {times[name]:g} s (frame {frame}) is past the timeline's end (frame "
-                             f"{end}, {end / fps:g} s): move it to the end or before.")
-        keys.append((frame, name, images[name][:1]))
+            raise ValueError(f"Prompt Timeline: keyframe {image} at {time:g} s (frame {frame}) is past the timeline's end "
+                             f"(frame {end}, {end / fps:g} s): move it to the end or before.")
+        keys.append((frame, image))
     keys.sort(key=lambda key: key[0])
-    for (frame, first, _), (other, second, _) in zip(keys, keys[1:]):
+    for (frame, first), (other, second) in zip(keys, keys[1:]):
         if frame == other:
-            raise ValueError(f"Prompt Timeline: {first} and {second} are both on frame {frame} ({frame / fps:g} s): two "
-                             f"keyframes cannot share a frame; move one.")
+            raise ValueError(f"Prompt Timeline: keyframes {first} and {second} are both on frame {frame} ({frame / fps:g} s): "
+                             f"two keyframes cannot share a frame; move one.")
     if keys:
-        log.info("Prompt Timeline: keyframes " + ", ".join(f"{name} at frame {frame} ({frame / fps:g} s)"
-                                                           for frame, name, _ in keys))
-    return {"fps": fps, "keys": [(frame, image) for frame, _, image in keys]}, [name for _, name, _ in keys]
+        log.info("Prompt Timeline: keyframes " + ", ".join(f"{image} at frame {frame} ({frame / fps:g} s)"
+                                                           for frame, image in keys))
+    return {"fps": fps, "keys": [(frame, keyframe_image(image)) for frame, image in keys]}
 
 
-def keyframe_thumbnails(value, sockets, prefix):
-    """The editor's keyframe payload after a run: per key of `value` (keyframes'), its socket (`sockets`),
-    frame and time, and its thumbnail (the image at most THUMBNAIL_EDGE pixels on its long edge, a PNG in
-    ComfyUI's temp folder named by libs/server.temp_file with `prefix`): filename, subfolder, type."""
-    import torch
-    from PIL import Image
+def keyframe_image(name):
+    """The keyframe image file `name` (core's annotated name: a file of the input folder, or of the folder
+    its annotation names) as core's Load Image reads an image: an IMAGE [1, H, W, 3] float32
+    (pipelines/video_input.read_image). Raises naming it when it is missing or unreadable."""
+    import folder_paths
 
-    from ..libs.server import temp_file
-    from ..libs.video import requantized
+    from .video_input import read_image
 
-    payload = []
-    for (frame, image), name in zip(value["keys"], sockets):
-        pixels = (requantized(image[0, :, :, :3]).clamp(0, 1) * 255).round().to("cpu", torch.uint8).numpy()
-        thumbnail = Image.fromarray(pixels)
-        thumbnail.thumbnail((THUMBNAIL_EDGE, THUMBNAIL_EDGE))
-        path, filename = temp_file(prefix, "png")
-        thumbnail.save(path)
-        payload.append({"input": name, "frame": frame, "time": frame / value["fps"], "filename": filename, "subfolder": "",
-                        "type": "temp"})
-    return payload
+    try:
+        path = folder_paths.get_annotated_filepath(name)
+    except ValueError as error:  # a name that leaves its folder
+        raise ValueError(f"Prompt Timeline: the keyframe image {name} is not a file of ComfyUI's input, output or temp "
+                         f"folder ({error}): re-pick it in the timeline.") from error
+    if not os.path.isfile(path):
+        raise ValueError(f"Prompt Timeline: the keyframe image {name} is missing ({path}): re-pick it in the timeline.")
+    try:
+        return read_image(path)[2]
+    except (OSError, ValueError) as error:  # PIL's UnidentifiedImageError is an OSError
+        raise ValueError(f"Prompt Timeline: the keyframe image {name} cannot be read ({error}): re-pick it in the "
+                         f"timeline.") from error
+
+
+def keyframes_fingerprint(text):
+    """The sha256 of the files of the enabled keyframes of the `timeline` widget value `text`, in their
+    order (core's Load Image's IS_CHANGED, over every file): the widget value names the files, this their
+    content. Raises on a malformed entry, a missing file, a name outside its folder."""
+    import hashlib
+
+    import folder_paths
+
+    digest = hashlib.sha256()
+    for image, _, enabled in parse_keyframes(text):
+        if enabled:
+            with open(folder_paths.get_annotated_filepath(image), "rb") as file:
+                digest.update(file.read())
+    return digest.hexdigest()
+
+
+def image_files(folder, annotation=""):
+    """(the newest IMAGE_LIST_CAP image files (IMAGE_EXTENSIONS) under `folder`, recursively, [{"name": the
+    path relative to it with "/" and `annotation` after a space ("output": "t2i/a.png [output]"; "": bare,
+    the input folder's), "mtime": seconds}] newest first, how many there are). Hidden files and folders
+    (a name starting with ".") are skipped, and so is a link that resolves outside `folder`; a linked
+    folder is not entered."""
+    root = os.path.realpath(folder)
+    found = []
+    for directory, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if not name.startswith(".")]
+        for name in files:
+            if name.startswith(".") or not name.lower().endswith(IMAGE_EXTENSIONS):
+                continue
+            path = os.path.join(directory, name)
+            if os.path.islink(path) and os.path.commonpath((root, os.path.realpath(path))) != root:
+                continue
+            try:
+                found.append((os.stat(path).st_mtime, os.path.relpath(path, folder).replace(os.sep, "/")))
+            except OSError:  # gone or a broken link
+                continue
+    found.sort(key=lambda entry: (-entry[0], entry[1]))
+    suffix = f" [{annotation}]" if annotation else ""
+    return [{"name": name + suffix, "mtime": mtime} for mtime, name in found[:IMAGE_LIST_CAP]], len(found)
+
+
+def thumbnail(path, size):
+    """The image file at `path` (its EXIF orientation applied, its first frame) at most `size` pixels on its
+    long edge, as WebP bytes: the editor's thumbnails."""
+    import io
+
+    import node_helpers
+    from PIL import Image, ImageOps
+
+    with node_helpers.pillow(Image.open, path) as source:
+        image = node_helpers.pillow(ImageOps.exif_transpose, source)
+        if image.mode not in ("RGB", "RGBA"):
+            image = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
+        image.thumbnail((size, size))
+        out = io.BytesIO()
+        image.save(out, format="WEBP", quality=80)
+    return out.getvalue()
 
 
 def fitted_blocks(blocks, duration):

@@ -200,8 +200,8 @@ duration that fits. `last_chunk` is not used; the console says so.
 
 ### Keyframes
 
-`keyframes`, a [Prompt Timeline](prompt-timeline.md)'s output: images placed on the timeline, each
-on a generated frame that is a multiple of 4 (a latent's last frame). In both conditionings a chunk
+`keyframes`, a [Prompt Timeline](prompt-timeline.md)'s output: the enabled image files placed on its
+timeline, each on a generated frame that is a multiple of 4 (a latent's last frame). In both conditionings a chunk
 ends on each keyframe as the end-locked chunk ends on the end image: the lock runs
 `frames_per_chunk` and ends on the keyframe's frame, the chunk before it is cut back at its seed (or
 it is shorter, from the previous lock's seed). The chunks after the last keyframe are chained as
@@ -222,7 +222,7 @@ keyframe image is fitted as `end_image` is (the conditioning's kernel).
   order. Untested on the real weights (no SVI training on a known latent past the anchor): a pause
   after each keyframe, or a loose landing, are what the pod checks.
 
-`keyframes` with no keyframe on the timeline is as if not connected; `keyframes` and `end_image`
+`keyframes` with no enabled keyframe on the timeline is as if not connected; `keyframes` and `end_image`
 together, or keyframes placed on another clock's rate, are an error.
 
 ### The colour anchor

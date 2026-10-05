@@ -4,7 +4,8 @@ import { viewUrl, widget } from "./player.js";
 
 // The file combo of a loader node (Load Video's video, Load Speech's speech_file): the upload of a
 // file into input/, a file dropped on the node, a file dragged from the queue or the media assets
-// panel, and where the chosen file is.
+// panel, and where the chosen file is. The Prompt Timeline's keyframe lane uses the upload and the
+// queue drag too (uploadInput, draggedAsset, assetValue).
 //
 // A file dragged from the queue or the media assets panel is selected where it is, as the
 // frontend's Load Image selects an image dragged from there: the widget gets core's annotated
@@ -14,7 +15,7 @@ import { viewUrl, widget } from "./player.js";
 
 // the drag data of an item of the queue or the media assets panel: JSON {filename, subfolder,
 // type, media_kind, ...}, as the frontend's own nodes read it
-const ASSET_INFO = "application/x-comfy-asset-info";
+export const ASSET_INFO = "application/x-comfy-asset-info";
 // the folders a widget value may name (core's folder_paths.annotated_filepath)
 const FOLDERS = ["input", "output", "temp"];
 
@@ -52,24 +53,34 @@ function select(node, spec, value) {
 	node.setDirtyCanvas?.(true, false);
 }
 
-// Uploads `file` into input/ (the endpoint the frontend's own uploads use) and selects it.
-async function upload(node, spec, file) {
+// Uploads `file` into input/, in `subfolder` ("" for input/ itself), with the endpoint the
+// frontend's own uploads use: its widget value (its path in input/, as core names a file there; a
+// name taken by another file gets core's " (n)"), or null after an error toast naming `label`.
+export async function uploadInput(file, label, subfolder = "") {
 	const body = new FormData();
 	body.append("image", file);
 	body.append("type", "input");
+	if (subfolder) body.append("subfolder", subfolder);
 	const resp = await api.fetchApi("/upload/image", { method: "POST", body });
 	if (resp.status !== 200) {
-		notify(`${spec.label}: upload failed`, `${file.name}: ${resp.status} ${resp.statusText}`);
-		return false;
+		notify(`${label}: upload failed`, `${file.name}: ${resp.status} ${resp.statusText}`);
+		return null;
 	}
-	const { name, subfolder } = await resp.json();
-	select(node, spec, subfolder ? `${subfolder}/${name}` : name);
+	const { name, subfolder: folder } = await resp.json();
+	return folder ? `${folder}/${name}` : name;
+}
+
+// Uploads `file` into input/ and selects it.
+async function upload(node, spec, file) {
+	const value = await uploadInput(file, spec.label);
+	if (value == null) return false;
+	select(node, spec, value);
 	return true;
 }
 
-// The asset info of a file of the spec's kind dragged from the queue or the media assets panel,
-// or null.
-function draggedAsset(event, spec) {
+// The asset info of a file of the spec's kind ({kind: a media_kind}) dragged from the queue or the
+// media assets panel, or null.
+export function draggedAsset(event, spec) {
 	try {
 		const asset = JSON.parse(event?.dataTransfer?.getData(ASSET_INFO) || "null");
 		return asset?.filename && asset.media_kind === spec.kind && FOLDERS.includes(asset.type || "input") ? asset : null;
@@ -80,7 +91,7 @@ function draggedAsset(event, spec) {
 
 // The widget value of an asset: its path in its folder, annotated outside input/ (as the
 // frontend writes it for Load Image).
-function assetValue({ filename, subfolder, type }) {
+export function assetValue({ filename, subfolder, type }) {
 	const path = subfolder ? `${subfolder}/${filename}` : filename;
 	return type && type !== "input" ? `${path} [${type}]` : path;
 }
