@@ -185,3 +185,38 @@ def test_one_training_step(tmp_path):
                               torch.device("cpu"), False)
     assert set(losses) == {"disc", "gen", "fm", "mel", "kl"} and all(np.isfinite(v) for v in losses.values())
     assert not torch.equal(before, net_g.enc_p.emb_phone.weight)
+
+
+def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
+    # ComfyUI runs every node under torch.inference_mode(): the nets, the pretrained weights and the dataset
+    # tensors made there are inference tensors, and the first backward fails ("element 0 of tensors does not
+    # require grad"). Train Voice on a tiny generator and discriminator, on the CPU, inside inference mode.
+    from comfy import model_management as mm
+
+    config = tiny_config()
+    data = config["data"]
+    exp, voices = tmp_path / "exp", tmp_path / "voices"
+    exp.mkdir()
+    voices.mkdir()
+    lines = [write_item(str(exp), f"x{i}", 1.0, data) for i in range(2)]
+    (exp / "filelist.txt").write_text("\n".join(lines) + "\n", encoding="utf8")
+    index = exp / "added.index"
+    index.write_bytes(b"index")
+    torch.manual_seed(1)
+    base_g, base_d = str(tmp_path / "f0G40k.pth"), str(tmp_path / "f0D40k.pth")
+    torch.save({"model": voice.build_generator(config, RATE).state_dict()}, base_g)
+    torch.save({"model": TinyDiscriminator().state_dict()}, base_d)
+    monkeypatch.setitem(voice.CONFIGS, "40k", config)
+    monkeypatch.setattr(voice, "pretrained_paths", lambda tag: (base_g, base_d))
+    monkeypatch.setattr(voice, "build_index", lambda dataset: str(index))
+    monkeypatch.setattr(voice, "_voice_folder", lambda name: str(voices))
+    monkeypatch.setattr(voice, "build_discriminator", lambda cfg: TinyDiscriminator())
+    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"))
+    settings = voice.RVCTrainConfig(epochs=1, batch_size=2, save_every=1, cache_in_gpu=True, fp16=True, resume=False)
+    with torch.inference_mode():
+        result = voice.train_voice({"name": "v", "folder": str(exp), "sample_rate": RATE}, settings)
+    assert result["path"] == str(voices / "v.pth") and os.path.exists(result["path"])
+    trained = torch.load(result["path"], map_location="cpu", weights_only=False)
+    base = torch.load(base_g, map_location="cpu", weights_only=True)["model"]
+    assert not torch.equal(trained["weight"]["enc_p.emb_phone.weight"], base["enc_p.emb_phone.weight"].half())
+    assert os.path.exists(exp / "G_latest.pth") and os.path.exists(exp / "D_latest.pth")

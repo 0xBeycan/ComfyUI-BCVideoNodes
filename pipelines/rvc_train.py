@@ -22,7 +22,7 @@ train/train.py, train/train_index.py), in one process and one folder per experim
    into ComfyUI's models/rvc/<name>/ with the index.
 
 The pure parts (slicing, normalising, the file list, the index size, the buckets, the voice file)
-are separate functions with tests; the training loop is written, not yet run.
+are separate functions with tests; training runs in a test on a tiny generator under inference mode.
 """
 import json
 import os
@@ -499,9 +499,14 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
             (("disc", loss_disc), ("gen", loss_gen), ("fm", loss_fm), ("mel", loss_mel), ("kl", loss_kl))}
 
 
+@torch.inference_mode(False)
+@torch.enable_grad()
 def train_voice(dataset, config):
     """Trains the dataset's voice (see the module docstring); the RVCModel of the final voice, saved with
-    its index in models/rvc/<name>/."""
+    its index in models/rvc/<name>/. ComfyUI runs every node under torch.inference_mode(), whose tensors
+    autograd refuses even after it ends, so the whole training (the nets, the pretrained weights, the
+    dataset tensors, the loop and the saves) runs with inference mode off and gradients on: every tensor
+    that reaches autograd is made here, the dataset read from its files."""
     from comfy import model_management as mm
     from comfy.utils import ProgressBar
 
