@@ -111,8 +111,8 @@ The 4-frame snap, the keyframe spacing and the end frame all use it.
   the blocks. Each thumbnail sits in a box centred on its time that never overlaps another: it narrows
   to the space up to the midpoint towards each neighbour (the image fitted inside, its aspect kept), and
   at the lane's ends it moves inward rather than out of the lane. The outline tells the state at any
-  size: white selected, red a missing or unreadable file (replace it), grey and dashed disabled (the
-  image dimmed).
+  size: red a missing or unreadable file (replace it) or a keyframe that needs moving (below), white
+  selected (inside the red outline when both), grey and dashed disabled (the image dimmed).
   - + Keyframe (the bar under the buttons): From outputs… opens the gallery of the output folder's
     images (the input folder's with Input), newest first, with a filter on the name; click the images
     to pick (their order is numbered), Add places them. Upload… uploads image files (PNG, JPEG, WebP)
@@ -123,6 +123,10 @@ The 4-frame snap, the keyframe spacing and the end frame all use it.
     multiple of 4, at least 8 generated frames from every other keyframe and from frame 0, at most the
     end frame. The end frame is the linked AV Clock's (the duration's frames on it, snapped up to a
     latent's last frame), else the last run's, else estimated from the duration and the frame rate.
+  - A keyframe placed before the clock or the duration changed can end up off a valid frame (below
+    frame 8, closer than 8 frames to another, or past the end). It is drawn red, with "N keyframes need
+    moving" in the bar, until you drag it onto a valid frame; nothing moves it on its own, and the run
+    refuses an enabled one with an error naming it.
   - A new keyframe lands on the end frame when it is valid, else in the middle of the widest gap that
     takes one (at least 16 frames between its neighbours, frame 0 one of them); several take as many
     such frames, the first picked on the earliest. A drop lands on the valid frame nearest it. Images

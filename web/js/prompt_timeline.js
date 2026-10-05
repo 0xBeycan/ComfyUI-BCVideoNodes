@@ -39,15 +39,16 @@ import { SpeechView, rgba } from "./speech_view.js";
 //
 // Keyframes: the keyframe lane over the blocks shows each keyframe's thumbnail at its time (the
 // server's thumbnail of its file, image_gallery.thumbUrl, so it shows before any run), in a box that
-// never overlaps another's (keyBoxes); the outline tells the state: white selected, red a missing
-// file, dashed disabled. + Keyframe adds images picked in the gallery (image_gallery.js: the output or
+// never overlaps another's (keyBoxes); the outline tells the state: red a missing file or a keyframe
+// off a valid frame (offRule), white selected, dashed disabled. + Keyframe adds images picked in the gallery (image_gallery.js: the output or
 // input folder) or uploaded (input/keyframes, core's upload); image files dropped on the lanes from
 // the desktop are uploaded and placed at the drop, an image dragged from the queue / media assets
 // panel is placed there where it is ("[output]"). Every keyframe, enabled or not, sits on a valid
 // frame: on the SNAP_FRAMES grid, at least the node's minimum gap (`gap`, generated frames: the
 // `timeline` input's bcv_keyframe_min_gap) from every other and from frame 0 (the start image), at
 // most the end frame (the linked clock's, else the run payload's `end_frame`, else estimated from T).
-// A new keyframe goes to the end frame when it is valid, else to the middle of the widest gap that
+// One placed before a clock or length change can be off it: drawn red and counted in the bar until
+// dragged onto a valid frame; nothing moves it on its own. A new keyframe goes to the end frame when it is valid, else to the middle of the widest gap that
 // takes it (newKeyframeFrame); several go to as many, in the order picked from left to right; a drop
 // goes to the valid frame nearest it; a pick with no valid frame left is not added (a notice says
 // so). A click selects a keyframe, shift / ctrl + click adds or takes one from the selection, a click
@@ -289,7 +290,7 @@ const STYLE = `
   color:var(--descrip-text,#aaa); }
 .bcv-tl-info.error { color:var(--error-text,#ff6b6b); }
 .bcv-tl-tokens { flex:0 0 auto; white-space:nowrap; color:var(--descrip-text,#aaa); }
-.bcv-tl-tokens.over { color:#ff5c5c; font-weight:bold; }
+.bcv-tl-tokens.over, .bcv-tl-time.over { color:#ff5c5c; font-weight:bold; }
 .bcv-tl-menu { position:absolute; z-index:5; display:flex; flex-direction:column; padding:3px; gap:2px; border-radius:5px;
   background:var(--comfy-menu-bg,#202020); border:1px solid var(--border-color,#4e4e4e); box-shadow:0 4px 14px rgba(0,0,0,.5); }
 .bcv-tl-menu button { font:11px sans-serif; text-align:left; padding:3px 10px; border:0; border-radius:3px; cursor:pointer;
@@ -459,7 +460,7 @@ class TimelineEditor {
 		c.addEventListener("pointercancel", (e) => guard(() => this.up(e)));
 		c.addEventListener("pointerleave", () => guard(() => this.hover(null)));
 		c.addEventListener("dblclick", (e) => guard(() => this.doubleClick(e)));
-		c.addEventListener("wheel", (e) => guard(() => this.wheel(e)), { passive: false });
+		c.bcvEditor = this; // the wheel over the lanes reaches the editor through the document (wheelOverLanes)
 		// ctrl + click selects keyframes: on macOS it is also a right click, whose menu (the Vue node's) would
 		// cover the lane
 		c.addEventListener("contextmenu", (e) => guard(() => {
@@ -662,6 +663,13 @@ class TimelineEditor {
 	// The frames the keyframes are on, but `except`'s (a keyframe on its way).
 	otherFrames(except = null) {
 		return this.keys.filter((k) => k !== except).map((k) => this.keyFrame(k.time));
+	}
+
+	// The keyframes off a valid frame (valid): placed before a clock or length change. Drawn red and counted
+	// in the bar until they are dragged onto one; nothing moves them on its own.
+	offRule() {
+		const end = this.endFrame();
+		return new Set(this.keys.filter((k) => !valid(this.keyFrame(k.time), this.otherFrames(k), end, this.gap)));
 	}
 
 	// Why a keyframe found no valid frame (valid), for the info line.
@@ -1255,15 +1263,14 @@ class TimelineEditor {
 		this.draw();
 	}
 
+	// The wheel over the lanes (wheelOverLanes): a pinch or ctrl + wheel zooms the graph, the rest the timeline.
 	wheel(e) {
+		e.preventDefault();
+		e.stopPropagation();
 		if (e.ctrlKey || e.metaKey) {
-			// a pinch or ctrl + wheel zooms the graph
-			e.preventDefault();
 			app.canvas?.processMouseWheel(e);
 			return;
 		}
-		e.preventDefault();
-		e.stopPropagation();
 		const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
 		const [from, to] = this.range();
 		const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
@@ -1373,7 +1380,11 @@ class TimelineEditor {
 		this.replaceKeyButton.disabled = picked.length !== 1;
 		this.deleteKeyButton.disabled = !picked.length;
 		const off = this.keys.filter((k) => !k.enabled).length;
-		this.keyCount.textContent = this.keys.length ? `${this.keys.length} keyframe${this.keys.length > 1 ? "s" : ""}${off ? ` · ${off} disabled` : ""}` : "";
+		const moving = this.offRule().size;
+		const count = this.keys.length ? `${this.keys.length} keyframe${this.keys.length > 1 ? "s" : ""}${off ? ` · ${off} disabled` : ""}` : "";
+		this.keyCount.textContent = moving ? `${moving} keyframe${moving > 1 ? "s need" : " needs"} moving · ${count}` : count;
+		this.keyCount.title = moving ? `Drawn red: drag them onto a valid frame (${this.spacing()})` : "";
+		this.keyCount.classList.toggle("over", !!moving);
 
 		const rate = shortNumber(this.frameRate());
 		const length = `${shortNumber(total)} s${this.speechLength() ? (this.speech ? " (speech)" : " (speech: after a run)") : ""}`;
@@ -1458,6 +1469,7 @@ class TimelineEditor {
 		ctx.fillStyle = "#1b1b1b";
 		ctx.fillRect(PAD, y, this.width(), h);
 		const end = this.endFrame();
+		const off = this.offRule();
 		ctx.save();
 		ctx.beginPath();
 		ctx.rect(PAD, y, this.width(), h);
@@ -1475,8 +1487,10 @@ class TimelineEditor {
 		this.boxedKeys().forEach(({ key, box: [bx, bw] }, i) => {
 			const image = this.thumbImage(key.image);
 			const picked = this.picked.has(key);
-			ctx.globalAlpha = !key.enabled ? 0.35 : this.keyFrame(key.time) > end ? 0.4 : 1;
-			ctx.fillStyle = "#e0c050";
+			// a missing or unreadable file, or a keyframe off a valid frame (offRule)
+			const red = image === "failed" || off.has(key);
+			ctx.globalAlpha = key.enabled ? 1 : 0.35;
+			ctx.fillStyle = off.has(key) ? "#ff6b6b" : "#e0c050";
 			ctx.fillRect(Math.round(this.x(key.time)) - 1, y, 2, h);
 			if (image && image !== "failed") {
 				// the image inside the box, its aspect kept
@@ -1488,13 +1502,19 @@ class TimelineEditor {
 				ctx.fillRect(bx, y + 2, bw, h - 4);
 			}
 			ctx.globalAlpha = 1;
-			// the state in the outline, readable at any width: white selected, red a missing or unreadable file,
-			// grey disabled, else yellow; dashed disabled
-			ctx.strokeStyle = picked ? "#fff" : image === "failed" ? "#ff6b6b" : key.enabled ? "#e0c050" : "#999";
-			ctx.lineWidth = picked ? 2 : 1;
+			// the state in the outline, readable at any width: red a missing file or a keyframe that needs moving,
+			// white selected (inside the red one when both), grey disabled, else yellow; dashed disabled
+			ctx.strokeStyle = red ? "#ff6b6b" : picked ? "#fff" : key.enabled ? "#e0c050" : "#999";
+			const line = picked || red ? 2 : 1;
+			ctx.lineWidth = line;
 			ctx.setLineDash(key.enabled ? [] : [3, 2]);
-			ctx.strokeRect(bx + 0.5, y + 2.5, bw - 1, h - 5);
+			ctx.strokeRect(bx + line / 2, y + 2 + line / 2, bw - line, h - 4 - line);
 			ctx.setLineDash([]);
+			if (red && picked && bw > 8) {
+				ctx.strokeStyle = "#fff";
+				ctx.lineWidth = 1;
+				ctx.strokeRect(bx + 3.5, y + 5.5, bw - 7, h - 11);
+			}
 			if (bw >= 18) {
 				ctx.fillStyle = "rgba(0,0,0,.7)";
 				ctx.fillRect(bx + 1, y + h - 14, bw - 2, 11);
@@ -1737,6 +1757,16 @@ function afterChange(w, then) {
 	};
 }
 
+// A wheel over an editor's lanes goes to the editor (TimelineEditor.wheel), caught on the document before any
+// element sees it. The Vue nodes' layer forwards every wheel over a node to the graph in its capture phase
+// (frontend 1.53.6, GraphView: the TransformPane's onWheelCapture, useCanvasInteractions().forwardEventToCanvas,
+// which stops it there); it keeps a wheel only inside a [data-capture-wheel="true"] element holding the focus,
+// and even there forwards a sideways one (isCanvasGestureWheel), which the timeline scrolls on.
+function wheelOverLanes(e) {
+	const editor = e.target?.bcvEditor;
+	if (editor) guard(() => editor.wheel(e));
+}
+
 // Every editor in the graph reads its node again (TimelineEditor.sync).
 function syncEditors() {
 	for (const graph of graphs()) {
@@ -1751,6 +1781,7 @@ app.registerExtension({
 		// an edit anywhere in the workflow (an AV Clock's widget, a link to `clock`): the editors read their
 		// clock again, also where no canvas paint follows (the Vue nodes)
 		api.addEventListener("graphChanged", () => syncEditors());
+		document.addEventListener("wheel", wheelOverLanes, { capture: true, passive: false });
 	},
 	// the stored outputs replaced (a tab switch, a history click): the editors read theirs, also
 	// where no canvas paint follows (the Vue nodes)
