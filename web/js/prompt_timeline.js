@@ -625,6 +625,9 @@ class TimelineEditor {
 			timeline.callback?.(this.value);
 		}
 		this.node.setDirtyCanvas?.(true, false);
+		// an edit from a button, a menu or the gallery lands after the frontend's change tracker has
+		// looked at the graph: ask it now, so the tab shows the edit (modified, an undo step of its own)
+		app.extensionManager?.workflow?.activeWorkflow?.changeTracker?.checkState?.();
 		this.askTokens();
 		this.draw();
 	}
