@@ -460,7 +460,8 @@ class TimelineEditor {
 		c.addEventListener("pointercancel", (e) => guard(() => this.up(e)));
 		c.addEventListener("pointerleave", () => guard(() => this.hover(null)));
 		c.addEventListener("dblclick", (e) => guard(() => this.doubleClick(e)));
-		c.bcvEditor = this; // the wheel over the lanes reaches the editor through the document (wheelOverLanes)
+		// the wheel over the lanes and over the text box reaches the editor through the document (editorWheel)
+		c.bcvWheel = (e) => this.wheel(e);
 		// ctrl + click selects keyframes: on macOS it is also a right click, whose menu (the Vue node's) would
 		// cover the lane
 		c.addEventListener("contextmenu", (e) => guard(() => {
@@ -474,7 +475,7 @@ class TimelineEditor {
 		c.addEventListener("dragleave", () => guard(() => this.dragOver(null)));
 		c.addEventListener("drop", (e) => guard(() => this.drop(e)));
 		this.text.addEventListener("input", () => guard(() => this.typed()));
-		this.text.addEventListener("wheel", (e) => guard(() => this.textWheel(e)), { passive: false });
+		this.text.bcvWheel = (e) => this.textWheel(e);
 		// the middle button pans the graph, as over the frontend's own text boxes
 		root.addEventListener("pointerdown", (e) => e.button === 1 && app.canvas?.processMouseDown(e));
 		root.addEventListener("pointermove", (e) => e.buttons & 4 && app.canvas?.processMouseMove(e));
@@ -1263,7 +1264,7 @@ class TimelineEditor {
 		this.draw();
 	}
 
-	// The wheel over the lanes (wheelOverLanes): a pinch or ctrl + wheel zooms the graph, the rest the timeline.
+	// The wheel over the lanes (editorWheel): a pinch or ctrl + wheel zooms the graph, the rest the timeline.
 	wheel(e) {
 		e.preventDefault();
 		e.stopPropagation();
@@ -1278,8 +1279,9 @@ class TimelineEditor {
 		else this.zoomAt(this.t(this.local(e)[0]), Math.exp(e.deltaY * scale * 0.0015));
 	}
 
-	// The text box scrolls itself when it can, else the wheel goes to the graph (the frontend's
-	// own text boxes do the same).
+	// The wheel over the text box (editorWheel): it scrolls itself when it can (the browser's own scroll, the
+	// event stopped on its way to the graph), else the wheel goes to the graph (the frontend's own text boxes do
+	// the same).
 	textWheel(e) {
 		const t = this.text;
 		if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && t.scrollHeight > t.clientHeight) {
@@ -1757,14 +1759,15 @@ function afterChange(w, then) {
 	};
 }
 
-// A wheel over an editor's lanes goes to the editor (TimelineEditor.wheel), caught on the document before any
-// element sees it. The Vue nodes' layer forwards every wheel over a node to the graph in its capture phase
-// (frontend 1.53.6, GraphView: the TransformPane's onWheelCapture, useCanvasInteractions().forwardEventToCanvas,
-// which stops it there); it keeps a wheel only inside a [data-capture-wheel="true"] element holding the focus,
-// and even there forwards a sideways one (isCanvasGestureWheel), which the timeline scrolls on.
-function wheelOverLanes(e) {
-	const editor = e.target?.bcvEditor;
-	if (editor) guard(() => editor.wheel(e));
+// A wheel over an editor's lanes or text box goes to the editor (the element's bcvWheel: TimelineEditor.wheel,
+// textWheel), caught on the document before any element sees it. The Vue nodes' layer forwards every wheel over
+// a node to the graph in its capture phase (frontend 1.53.6, GraphView: the TransformPane's onWheelCapture,
+// useCanvasInteractions().forwardEventToCanvas, which stops it there); it keeps a wheel only inside a
+// [data-capture-wheel="true"] element holding the focus, and even there forwards a sideways one
+// (isCanvasGestureWheel), which the timeline scrolls on.
+function editorWheel(e) {
+	const handle = e.target?.bcvWheel;
+	if (handle) guard(() => handle(e));
 }
 
 // Every editor in the graph reads its node again (TimelineEditor.sync).
@@ -1781,7 +1784,7 @@ app.registerExtension({
 		// an edit anywhere in the workflow (an AV Clock's widget, a link to `clock`): the editors read their
 		// clock again, also where no canvas paint follows (the Vue nodes)
 		api.addEventListener("graphChanged", () => syncEditors());
-		document.addEventListener("wheel", wheelOverLanes, { capture: true, passive: false });
+		document.addEventListener("wheel", editorWheel, { capture: true, passive: false });
 	},
 	// the stored outputs replaced (a tab switch, a history click): the editors read theirs, also
 	// where no canvas paint follows (the Vue nodes)
