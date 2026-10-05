@@ -20,14 +20,16 @@ clip's clock and an AV plan's chunks, with core's bugs fixed in our layer:
   control_video[:length] for every chunk, ComfyUI issue #9911), a pose shorter than the plan
   black past its end, the official tail (POSE_TAILS; core: zeros);
 - a chunk's motion is what the loop hands it (pipelines/s2v_long_video.py: the official rolling
-  73-frame buffer encoded, motion_frames); the first chunk's, with start_from_ref, the reference
+  73-frame buffer encoded, motion_frames); the first chunk's, with reference_only off, the reference
   image as the official --start_from_ref places it: its last 6 of the 73 motion frames, grey
   before (core pads one image with grey, 1 frame of 73);
-- the one image (`ref_image`) takes the role the trunk gives it: on a 36-channel trunk (an I2V trunk
+- every image on the time axis comes from a Prompt Timeline's keyframes (s2v_keyframes). The one at
+  frame 0, the reference image, takes the role the trunk gives it: on a 36-channel trunk (an I2V trunk
   with the S2V module, or IS2V) the first frame, the first chunk's I2V concat as the Wan image
   conditioning builds it (pipelines/wan_conditioning.image_to_video: core FLF's, its mask on the pixel
-  rows); on a 16-channel trunk the reference latent (and with start_from_ref the first chunk's motion);
-- on a 36-channel trunk an end_image or keyframes (s2v_locks): the chunk that ends on each (the
+  rows), and no reference latent (such a trunk takes none); on a 16-channel trunk the reference latent
+  (and with reference_only off the first chunk's motion);
+- on a 36-channel trunk the other keyframes (s2v_keyframes' locks): the chunk that ends on each (the
   segment planner's forced chunk ends) gets the I2V standard first-last-frame concat, the image over
   the chunk's last frame rows, known on its rows, as core WanFirstLastFrameToVideo has it (with the
   start image on the first chunk); the motion chaining is unchanged. A 16-channel trunk has no such
@@ -55,7 +57,7 @@ from dataclasses import dataclass
 from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, audio_seconds, check_audio, fit_length, pad_to, resample, s2v_copy
 from ..libs.av_timing import FEATURE_RATE, INTERPOLATE, bucket_source_index, frame_count, pose_slice
-from ..libs.chunking import end_locks, held_frames
+from ..libs.chunking import held_frames, keyframe_locks
 from ..libs.config_widgets import number, widget
 from ..libs.resize import BICUBIC, BILINEAR_AA, CORE_BILINEAR
 from ..libs.video import LAST_FRAME, hold_last, requantized
@@ -80,14 +82,16 @@ WAV2VEC_FRAME_SAMPLES = 400
 # the motion buffer a clip starts from: MOTION_FRAMES (models/wan_s2v/patches.py) grey frames (the official
 # zeros in [-1, 1], speech2video.py:479-482; core's 0.5, comfy_extras/nodes_wan.py:931)
 MOTION_GREY = 0.5
-# the official --start_from_ref: the reference image in the last 6 motion frames (speech2video.py:504-506)
-START_FROM_REF_FRAMES = 6
+# the official --start_from_ref (reference_only off): the reference image in the last 6 motion frames
+# (speech2video.py:504-506)
+REFERENCE_MOTION_FRAMES = 6
 # the official audio history ends audio latent i at bucket 4i + 3 of its window (core: 4i): an S2V chunk's
 # window starts this many buckets before 4 x its first latent, so latent g still ends at bucket 4g
 AUDIO_PREFIX_SHIFT = 3
 # the resize kernel of each S2V image (libs/resize.resized), by the resize_kernel switch: official (the
-# reference, the start_from_ref image and the pose frames as the official S2V resizes them, torchvision's
-# antialiased bilinear; ref_image on an I2V trunk, its start image, as the official Wan I2V, plain bicubic)
+# reference, its motion frames with reference_only off and the pose frames as the official S2V resizes them,
+# torchvision's antialiased bilinear; the reference image on an I2V trunk, its start image, as the official
+# Wan I2V, plain bicubic)
 # or core's bilinear for every one (core_bilinear, the pod's experiment)
 REFERENCE, POSE, START_IMAGE = "reference", "pose", "start_image"
 RESIZE_KERNELS = {OFFICIAL: {REFERENCE: BILINEAR_AA, POSE: BILINEAR_AA, START_IMAGE: BICUBIC},
@@ -113,7 +117,7 @@ class S2VConditioningConfig:
     """The S2V conditioning widgets of the S2V sampler."""
     audio_offset_frames: int = number(0, -32, 32, 1, "Frame d is driven by the audio of frame d + this (at the clock's audio_map_fps): above 0 the mouth moves earlier, below 0 later. Applied to the S2V input copy only (its start cut, or silence put before it), never to the saved audio. 0: frame d is driven by bucket d, each latent's audio ending at the last of its 4 frames; the official S2V code plays the audio 3 frames early (+3: its windows start at its chunks' first frame, and its first chunk's first 3 frames are dropped). Set it from a SyncNet measurement.")
     inject_scale: float = number(1.0, 0.0, 10.0, 0.01, "Scales the audio injection (every audio injector's residual) on the positive and the negative alike. 1.0: core.")
-    start_from_ref: bool = widget(False, "A 16-channel trunk (S2V-14B, T2V or Bernini-R with the module): the first chunk continues from ref_image, as the official --start_from_ref: the image fills the last 6 of the 73 motion frames (the rest grey). Off: the first chunk has no motion frames (the official default), and ref_image is the identity reference only. A 36-channel trunk (I2V with the module, IS2V) already starts the video on ref_image: leave it off.")
+    reference_only: bool = widget(True, "Dense S2V (16-channel) only: on, the image at 0 s is the identity reference only (official default); off, the video also starts from it (official --start_from_ref). 36-channel trunks always start on it.")
 
 
 # --- the inputs ------------------------------------------------------------------------------------
@@ -149,17 +153,21 @@ def trunk_channels(*models):
     return channels.pop()
 
 
-def s2v_locks(keyframes, end_image, fps, frames, *models):
-    """The locks of an S2V clip of `frames` frames at `fps` (the clock's audio_map_fps): end_image on its
-    last frame, or each keyframe of `keyframes` (a BCV_KEYFRAMES; no keys: none) on its frame
-    (libs/chunking.end_locks), each image as its chunk's concat takes it: its first frame over the
-    frames it fills there (held_frames: on the clip's end the hold past its last frame). Raises when
-    there is one and `models` are a 16-channel trunk (trunk_channels)."""
-    locks = end_locks(keyframes, end_image, fps, frames)
+def s2v_keyframes(keyframes, fps, frames, *models):
+    """(the reference image, the locks) of an S2V clip of `frames` frames at `fps` (the clock's audio_map_fps)
+    from `keyframes` (a BCV_KEYFRAMES, libs/chunking.keyframe_locks): the image of the keyframe at frame 0,
+    which takes the role the trunk gives it (prepare), and every other keyframe as a lock on its frame,
+    its image as its chunk's concat takes it: its first frame over the frames it fills there (held_frames:
+    on the clip's end the hold past its last frame). Raises without a keyframe at frame 0, and on a lock
+    when `models` are a 16-channel trunk (trunk_channels)."""
+    image, locks = keyframe_locks(keyframes, fps, frames)
+    if image is None:
+        raise ValueError("No reference image: place the reference image at 0 s on the Prompt Timeline (its keyframe at "
+                         "frame 0 is the S2V sampler's reference).")
     if locks and trunk_channels(*models) != I2V_CHANNELS:
-        raise ValueError("dense S2V has no first/last-frame mask: end_image/keyframes need an I2V trunk with the S2V module "
-                         "or IS2V")
-    return [lock._replace(image=lock.image[:1].expand(held_frames(lock.frame, frames), -1, -1, -1)) for lock in locks]
+        raise ValueError("dense S2V has no first/last-frame mask: keyframes after 0 s need an I2V trunk with the S2V module "
+                         "or IS2V (a 16-channel trunk takes the reference image at 0 s only)")
+    return image, [lock._replace(image=lock.image[:1].expand(held_frames(lock.frame, frames), -1, -1, -1)) for lock in locks]
 
 
 # --- the audio -------------------------------------------------------------------------------------
@@ -265,7 +273,7 @@ def audio_gate(plan, width, height, scale):
 def motion_frames(frames, width, height, reference=None):
     """The 73 motion frames a chunk continues from, the official rolling buffer (speech2video.py:479-507,
     658-667; CoInteract's batch_infer.py the same): the clip starts from 73 grey frames, with
-    start_from_ref `reference` (the fitted reference image, [1, height, width, 3]) in their last 6, and
+    reference_only off `reference` (the fitted reference image, [1, height, width, 3]) in their last 6, and
     every chunk's frames roll in behind them. So: the last 73 of that start buffer followed by `frames`
     (the frames generated so far; None: none), [73, height, width, 3]."""
     import torch
@@ -275,7 +283,7 @@ def motion_frames(frames, width, height, reference=None):
         return requantized(frames[-MOTION_FRAMES:, :, :, :3])
     motion = torch.full((MOTION_FRAMES, height, width, 3), MOTION_GREY)
     if reference is not None:  # the start buffer's last 6 frames, moved `count` frames back
-        motion[max(0, MOTION_FRAMES - START_FROM_REF_FRAMES - count):MOTION_FRAMES - count] = reference
+        motion[max(0, MOTION_FRAMES - REFERENCE_MOTION_FRAMES - count):MOTION_FRAMES - count] = reference
     if count:
         motion[MOTION_FRAMES - count:] = requantized(frames[-count:, :, :, :3])
     return motion
@@ -320,30 +328,30 @@ def _extension_note(name, video, frames, how):
         log.info(f"S2V: the {name}'s {video.shape[0]} frames are extended to the plan's {frames} ({how})")
 
 
-def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, ref_image=None, pose_video=None, locks=(), *,
+def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, reference_image, pose_video=None, locks=(), *,
             mapping=EXACT, audio_prefix=True, padded_encode=False, pose_tail=BLACK, resize_kernel=OFFICIAL):
     """What every chunk of the clip reads, made once: {plan, width, height, buckets (the audio
     embedding of the whole plan, on the plan's clock; with the official audio history front-padded
     with AUDIO_PREFIX_SHIFT copies of bucket 0, so chunk r's window is its bucket_start onwards),
     audio_prefix, reference (the reference latent or None), start_reference (the fitted reference
-    image the motion buffer starts with under start_from_ref, or None), kernels (the resize kernel of
-    each image, RESIZE_KERNELS), motion (the first chunk's motion latent or None), start_image (the
+    image the motion buffer starts with when reference_only is off, or None), kernels (the resize kernel
+    of each image, RESIZE_KERNELS), motion (the first chunk's motion latent or None), start_image (the
     first chunk's I2V concat image or None), locks ({frame: the images the chunk that ends there ends
-    on}, s2v_locks'), pose_video, pose_tail, gate (the audio gate of every latent or None)}. `config` is an S2VConditioningConfig, `audio` the speech's AUDIO. `ref_image`
-    takes the role the trunk's input `channels` (trunk_channels) give it: on an I2V trunk
-    (I2V_CHANNELS) its first frame is the start image; on a 16-channel trunk the identity reference,
-    and with start_from_ref the first chunk's motion. The A/B switches (pod harness arms, at their
-    official defaults): `mapping` (MAPPINGS), `audio_prefix` False (core's audio windows; the model's
-    patch off with it, s2v_long_video), `padded_encode` (audio_buckets), `pose_tail` LAST_FRAME,
-    `resize_kernel` (RESIZE_KERNELS: the clip's kernels, each image's)."""
+    on}, s2v_keyframes'), pose_video, pose_tail, gate (the audio gate of every latent or None)}. `config`
+    is an S2VConditioningConfig, `audio` the speech's AUDIO. `reference_image` (the Prompt Timeline's
+    keyframe at 0 s, s2v_keyframes) takes the role the trunk's input `channels` (trunk_channels) give it:
+    on an I2V trunk (I2V_CHANNELS) its first frame is the start image, whatever reference_only says
+    (logged); on a 16-channel trunk the identity reference, and with reference_only off the first chunk's
+    motion. The A/B switches (pod harness arms, at their official defaults): `mapping` (MAPPINGS),
+    `audio_prefix` False (core's audio windows; the model's patch off with it, s2v_long_video),
+    `padded_encode` (audio_buckets), `pose_tail` LAST_FRAME, `resize_kernel` (RESIZE_KERNELS: the clip's
+    kernels, each image's)."""
     import torch
 
     i2v = channels == I2V_CHANNELS
-    if config.start_from_ref and i2v:
-        raise ValueError("start_from_ref starts a 16-channel trunk's first chunk from ref_image; this I2V trunk (36 channels) "
-                         "already starts the video on ref_image: turn start_from_ref off.")
-    if config.start_from_ref and ref_image is None:
-        raise ValueError("start_from_ref continues the first chunk from ref_image: connect ref_image, or turn start_from_ref off.")
+    if i2v:
+        log.info("S2V: the 36-channel trunk always starts the video on the image at 0 s (reference_only has no effect "
+                 "there)")
     pose_tail = checked_pose_tail(pose_tail)
     if resize_kernel not in RESIZE_KERNELS:
         raise ValueError(f"resize_kernel must be one of {', '.join(RESIZE_KERNELS)}, got {resize_kernel!r}.")
@@ -355,14 +363,14 @@ def prepare(plan, config, audio_encoder, audio, vae, width, height, channels, re
                             plan["total_buckets"] - shift, padded_encode=padded_encode)
     if shift:
         buckets = torch.cat([buckets[..., :1].expand(*buckets.shape[:-1], shift), buckets], dim=-1)
-    reference = None if ref_image is None or i2v else _fitted(ref_image[:1, :, :, :3], width, height, kernels[REFERENCE])
-    start_reference = reference if config.start_from_ref else None
+    reference = None if i2v else _fitted(reference_image[:1, :, :, :3], width, height, kernels[REFERENCE])
+    start_reference = None if config.reference_only else reference
     return {"plan": plan, "width": width, "height": height, "buckets": buckets, "audio_prefix": audio_prefix,
             "kernels": kernels,
             "reference": None if reference is None else vae.encode(reference),
             "start_reference": start_reference,
             "motion": None if start_reference is None else vae.encode(motion_frames(None, width, height, start_reference)),
-            "start_image": ref_image[:1] if i2v and ref_image is not None else None,
+            "start_image": reference_image[:1] if i2v else None,
             "locks": {lock.frame: lock.image for lock in locks},
             "pose_video": pose_video,
             "pose_tail": pose_tail,

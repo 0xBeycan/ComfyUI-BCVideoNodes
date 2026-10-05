@@ -6,35 +6,34 @@ The video is `duration` long on the clock (libs/av_timing.frames_to_cover). Its 
 (libs/chunking.plan_chunks with the `last_chunk` policy) and placed in the video (libs/chunking.placed),
 each chained chunk carrying `continue_motion` n of the video's motion at its start (svi_pro: n latents
 after the anchor, the chunks overlapping 1 + 4n frames; standard: the 4(n - 1) + 1 frames n latents
-decode to; 1, the default, is the official value of both);
-with an `end_image` the plan is end-locked instead (libs/chunking.end_locked: the last chunk runs
-frames_per_chunk and ends on the video's last frame, the chunk before it cut back at its seed;
-last_chunk is not used), and with `keyframes` (a Prompt Timeline's BCV_KEYFRAMES) a chunk ends on each
-keyframe's frame the same way, the chunks after the last one planned with last_chunk (none when it is
-on the video's end: then the plan is end_image's). Each chunk is sampled by Wan 2.2's two experts
+decode to; 1, the default, is the official value of both). Every image on the time axis comes from a
+Prompt Timeline's `keyframes` (a BCV_KEYFRAMES, libs/chunking.keyframe_locks): its keyframe at frame 0 is
+the start image, and a chunk ends on each other keyframe's frame on the end-locked plan
+(libs/chunking.end_locked: a lock's chunk runs frames_per_chunk and ends on its frame, the chunk before
+it cut back at its seed), the chunks after the last one planned with last_chunk (none when it is on the
+video's end: the last chunk ends on it, last_chunk not used). Each chunk is sampled by Wan 2.2's two experts
 (pipelines/sampling.sample_experts), with a Prompt Timeline's positive on its blocks at the chunk's place
 (pipelines/prompt_timeline.py: chunk latent i is the video's latent start / 4 + i). The frames are cut to the duration's: after a given clip
 (`continue_from`, a Wan T2V Sampler's latent) the clip's frames first, then the new ones.
 
 - svi_pro: SVI 2.0 Pro (pipelines/wan_conditioning.svi_pro). Every chunk is conditioned on the anchor
-  latent (the start image fitted with SVI's kernel and encoded alone, or the continued clip's frame 0
+  latent (the start keyframe fitted with SVI's kernel and encoded alone, or the continued clip's frame 0
   decoded alone and encoded again) and the n (`continue_motion`) latents the video holds at its seed. The
   chunks hand their latents on, never decoded and encoded: the latent is the first chunk's (or the
   given clip's) latents and each later chunk's latents after its anchor and motion latents,
   preallocated whole on the intermediate device (the pod's save_latent writes it to a file, which a
   later resume_from_chunk run continues from). The frames are decoded as the official SVI run
   decodes them: each chunk on its own, the first whole, every later one without its first
-  1 + 4n frames (the given clip on its own). With end_image the last chunk is
-  end-locked (wan_conditioning.end_latent: the end image encoded in sequence, known on its own rows),
-  and so is every keyframe's chunk (design B generalised): the anchor stays the start image, and a
-  lock's end latent, as sampled, is the next chunk's motion latent.
+  1 + 4n frames (the given clip on its own). Every keyframe's chunk is end-locked
+  (wan_conditioning.end_latent: the keyframe encoded in sequence, known on its own rows; design B): the
+  anchor stays the start image, and a lock's end latent, as sampled, is the next chunk's motion latent.
 - standard: the official Wan I2V conditioning (pipelines/wan_conditioning.image_to_video, every
   given frame on its own pixel rows of the mask). The first chunk starts from the start image, every
   later one from the video's frames at its start as decoded, which it regenerates and which are
   trimmed back off, as pipelines/long_video.py chains its chunks; with the colour anchor each such
-  chunk is first moved onto them. The end-locked chunk is a first-last-frame clip: those frames
-  first, the end image over its last frames (core WanFirstLastFrameToVideo at frames_per_chunk, at
-  one start frame); a keyframe's chunk the same, the keyframe over its last frame.
+  chunk is first moved onto them. A keyframe's chunk is a first-last-frame clip: those frames first,
+  the keyframe over its last frame (on the video's end over its last frames: core
+  WanFirstLastFrameToVideo at frames_per_chunk, at one start frame).
 
 The pod harness's A/B experiments (EXPERIMENTS, AB_DEFAULTS; nodes/ab.py reads them off the API
 prompt, never widgets) come in as keyword arguments; each default is the official behaviour. The
@@ -49,7 +48,7 @@ import gc
 import logging
 
 from ..libs.av_timing import end_frame, frame_count, frames_to_cover, latent_count, latent_of_frame, svi_overlap
-from ..libs.chunking import (END_IMAGE, LAST_CHUNK, end_locked, end_locks, format_plan, held_frames, lock_notes, placed,
+from ..libs.chunking import (LAST_CHUNK, end_locked, format_plan, held_frames, keyframe_locks, lock_notes, placed,
                               plan_chunks, snap_up)
 from ..libs.color import REINHARD, apply_transfer, lab_transfer, match_segments
 from ..libs.resize import BICUBIC, BICUBIC_AA, CORE_BILINEAR
@@ -79,11 +78,11 @@ EXPERIMENTS = {
     # svi_pro after continue_from: the anchor is the clip's frame 0 decoded and encoded again, E(D(z0)),
     # or its sampled latent 0
     "continue_anchor": (REENCODED, SAMPLED),
-    # svi_pro end_image and keyframes: each lock's end latent encoded in sequence, known on its image's rows
+    # svi_pro keyframes: each lock's end latent encoded in sequence, known on its image's rows
     # (design B); standalone: the image encoded alone, its whole latent known, the sampled latent cut: never
     # shown, never handed on (SA-END; the Well-Made method's lock)
     "end_lock": (IN_SEQUENCE, STANDALONE),
-    # svi_pro end_image and keyframes: the lock's conditioning on both experts, or on the high one only (B-HI)
+    # svi_pro keyframes: the lock's conditioning on both experts, or on the high one only (B-HI)
     "end_lock_experts": (BOTH, HIGH),
     # svi_pro keyframes: every chunk anchored on the start image (official SVI), or every chunk after a lock
     # on the latest keyframe, encoded alone (the Well-Made method)
@@ -99,8 +98,8 @@ SEAM_FRAMES = 5
 # end_lock standalone: the frames of a lock's end latent, cut
 STANDALONE_FRAMES = 4
 # the I2V sampler's pod harness switches (nodes/ab.py), each at its default, the official behaviour: the
-# sampling stack's, the experiments above, resume_from_chunk (j > 0: an svi_pro start_image run from
-# its chunk j on, chunks 0 to j - 1 taken from continue_from, an earlier run's latent of the same plan;
+# sampling stack's, the experiments above, resume_from_chunk (j > 0: an svi_pro run from its start keyframe,
+# resumed at its chunk j, chunks 0 to j - 1 taken from continue_from, an earlier run's latent of the same plan;
 # the frames from chunk j's on) and save_latent (a name: the svi_pro video's latent saved as
 # LATENT_FOLDER/<name>.latent in ComfyUI's output folder, core SaveLatent's format, which core's Load
 # Latent reads back as "latents/<name>.latent [output]" for that later run's continue_from)
@@ -159,14 +158,14 @@ def _check_experiments(switches):
 
 def generate(node_name, high_model, low_model, positive, negative, vae, clock, width, height, duration, conditioning,
              frames_per_chunk, continue_motion, shift, sampler_name, scheduler, steps, denoise,
-             split_step, cfg, cfg_low, seed, seed_mode, last_chunk, start_image=None, continue_from=None, end_image=None,
-             sigmas_override=None, color_anchor_strength=0.0, keyframes=None, *, solver_carry=True, resize_kernel=OFFICIAL,
+             split_step, cfg, cfg_low, seed, seed_mode, last_chunk, keyframes, continue_from=None, sigmas_override=None,
+             color_anchor_strength=0.0, *, solver_carry=True, resize_kernel=OFFICIAL,
              svi_decode=PER_CHUNK, continue_anchor=REENCODED, end_lock=IN_SEQUENCE, end_lock_experts=BOTH,
              keyframe_anchor=START_IMAGE, seam_blend=CUT, resume_from_chunk=0, save_latent=""):
     """(the frames, their count, the chunk plan as text: libs/chunking.format_plan) of the video of
-    `duration` on `clock`: `continue_from` (a latent tensor) is the clip it continues, else it starts
-    from `start_image`; with `end_image` it ends on that image, with `keyframes` (a BCV_KEYFRAMES; no
-    keys: none) a chunk ends on each keyframe (libs/chunking.end_locks).
+    `duration` on `clock`: it starts from the image of the keyframe at frame 0 of `keyframes` (a
+    BCV_KEYFRAMES), or without one it continues the clip `continue_from` (a latent tensor); a chunk ends on
+    each other keyframe (libs/chunking.keyframe_locks), one on the video's end ending it.
     `continue_motion` n: the motion a chained chunk carries, svi_pro n latents after the anchor,
     standard the 4(n - 1) + 1 frames n latents decode to (1: the official value of both). split_step
     -1: the official boundary, SVI 2.0 Pro's for svi_pro, I2V A14B's for standard. The keywords are the
@@ -202,44 +201,43 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
     motion_latents = continue_motion  # svi_pro: the latents a chained chunk carries after the anchor
     # the frames chained chunks share: svi_pro's anchor and motion latents, standard's seed frames
     overlap = svi_overlap(motion_latents) if conditioning == SVI_PRO else frame_count(continue_motion)
+    start_image, locks = keyframe_locks(keyframes, clock["audio_map_fps"], total)
     prefix = None
     if resume_from_chunk:
         if conditioning != SVI_PRO or start_image is None or continue_from is None or color_anchor_strength:
-            raise ValueError("resume_from_chunk (a pod experiment) resumes an svi_pro start_image run without the colour "
-                             "anchor: connect start_image and the earlier run's latent as continue_from, and set "
-                             "color_anchor_strength 0.")
+            raise ValueError("resume_from_chunk (a pod experiment) resumes an svi_pro run from its start image without the "
+                             "colour anchor: place the start image at 0 s on the Prompt Timeline, connect the earlier run's "
+                             "latent as continue_from, and set color_anchor_strength 0.")
         prefix, continue_from = continue_from, None
         _check_size(prefix, vae, width, height, "The resumed run's latent")
-    elif (start_image is None) == (continue_from is None):
-        raise ValueError("Connect start_image (the video starts from it) or continue_from (the video continues that "
-                         "clip's latent): exactly one of them.")
+    elif start_image is not None and continue_from is not None:
+        raise ValueError("continue_from is connected and the Prompt Timeline has a keyframe at 0 s, a start image: the video "
+                         "starts from one of them. Remove the keyframe at 0 s to continue the clip, or disconnect "
+                         "continue_from.")
+    elif start_image is None and continue_from is None:
+        raise ValueError("No start image: place the start image at 0 s on the Prompt Timeline (or connect continue_from to "
+                         "continue a clip).")
     given = None if continue_from is None else _given(continue_from, vae, width, height, total, conditioning,
                                                       continue_motion, overlap)
     produced = 0 if given is None else frame_count(given.shape[2])
-    locks = end_locks(keyframes, end_image, clock["audio_map_fps"], total)
     chunk_length, _ = LAST_CHUNK[last_chunk]
-    ends_video = bool(locks) and locks[-1].frame == end_frame(total)
     if not locks:
         chunks = placed(plan_chunks(total, frames_per_chunk, overlap, chunk_length, produced), overlap, produced)
     else:
         if conditioning == SVI_PRO and given is None and locks[0].frame < 8:
-            if locks[0].name == END_IMAGE:
-                raise ValueError(f"end_image on svi_pro needs a video of at least 6 frames (the anchor, a free latent and the "
-                                 f"end latent); duration gives {total}. Raise duration.")
             raise ValueError(f"{locks[0].name}: on svi_pro the first chunk needs the anchor, a free latent and the "
                              f"keyframe's latent: move it to frame 8 or later.")
         cut = STANDALONE_FRAMES if conditioning == SVI_PRO and end_lock == STANDALONE else 0
-        chunks = end_locked(total, frames_per_chunk, overlap, produced, [lock.frame for lock in locks],
-                            [lock.name for lock in locks], cut, chunk_length)
-        if ends_video:
-            logging.info("%s %s: last_chunk %s is not used; the last chunk runs %d frames and ends on %s", log_prefix,
-                         "end_image" if end_image is not None else "the last keyframe is on the video's end", last_chunk,
-                         chunks[-1].length, "the end image" if end_image is not None else "it")
+        chunks = end_locked(total, frames_per_chunk, overlap, [lock.frame for lock in locks], [lock.name for lock in locks],
+                            produced, cut, chunk_length)
+        if locks[-1].frame == end_frame(total):
+            logging.info("%s the last keyframe is on the video's end: last_chunk %s is not used; the last chunk runs %d "
+                         "frames and ends on it", log_prefix, last_chunk, chunks[-1].length)
     if not 0 <= resume_from_chunk < len(chunks):
         raise ValueError(f"resume_from_chunk must be 0 to {len(chunks) - 1} (the plan has {len(chunks)} chunks); "
                          f"found {resume_from_chunk}.")
     plan_text = format_plan([chunk.length for chunk in chunks], chunks[-1].start + chunks[-1].length, total, conditioning,
-                            "from start_image" if given is None else "after the given {} frames".format(produced),
+                            "from the start image" if given is None else "after the given {} frames".format(produced),
                             "overlap {}".format(overlap), *lock_notes(locks, last_chunk, total))
     logging.info("%s chunk plan: %s; chunks at frames %s, %.3f s on the clock", log_prefix, plan_text,
                  ", ".join(str(chunk.start) for chunk in chunks), duration)

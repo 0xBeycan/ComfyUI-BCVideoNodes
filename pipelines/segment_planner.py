@@ -16,10 +16,11 @@ audio to the video, never cuts speech; the samplers' duration widget, audio_vide
 last chunk runs as the samplers' last_chunk widget says (libs/chunking.LAST_CHUNK), past the clip's
 latents with full and min29, which the sampler cuts back off.
 
-Locks (an I2V trunk's end_image or keyframes, libs/chunking.end_locks) are forced chunk ends: the
-chunk that holds a lock's frame 4g ends on latent g, the chunks before it planned as above up to it
-(each lock's chunk at least MIN_LOCK_LATENTS long), the chunks after the last one as above up to the
-clip's end; a lock on the clip's last latent (end_image) ends the plan there, last_chunk not used.
+Locks (an I2V trunk's keyframes after the one at frame 0, libs/chunking.keyframe_locks) are forced chunk
+ends: the chunk that holds a lock's frame 4g ends on latent g, the chunks before it planned as above up
+to it (each lock's chunk at least MIN_LOCK_LATENTS long), the chunks after the last one as above up to
+the clip's end; a lock on the clip's last latent (a keyframe on the timeline's end line) ends the plan
+there, last_chunk not used.
 """
 import math
 
@@ -87,7 +88,7 @@ def plan_segments(seconds, lines, clock, max_chunk_latents, min_chunk_latents, l
     """The AV plan (libs/av_types.AvPlan) of a clip `seconds` long of a speech with the timed `lines` on
     `clock`: chunks of at most `max_chunk_latents` latents, a seam moved down to `min_chunk_latents`
     to reach a pause, the chunks covering the clip's latents (clip_latents), the last one as
-    `last_chunk` says; with `locks` (libs/chunking.end_locks, on the clip's frames) a chunk ending on
+    `last_chunk` says; with `locks` (libs/chunking.keyframe_locks, on the clip's frames) a chunk ending on
     each lock's latent."""
     if not 1 <= min_chunk_latents <= max_chunk_latents:
         raise ValueError(f"min_chunk_latents ({min_chunk_latents}) must be at least 1 and at most max_chunk_latents "

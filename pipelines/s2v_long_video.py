@@ -2,12 +2,12 @@
 of its place in the clip (pipelines/audio_video.py), as the official Wan2.2 speech2video.py chains them
 (continuation OFFICIAL, the default):
 
-- the clip starts from a 73-frame pixel buffer: grey, with start_from_ref the reference image in its
+- the clip starts from a 73-frame pixel buffer: grey, with reference_only off the reference image in its
   last 6 frames (audio_video.motion_frames);
-- chunk 0 has no motion latents (with start_from_ref: the start buffer encoded) and is decoded behind
+- chunk 0 has no motion latents (with reference_only off: the start buffer encoded) and is decoded behind
   the reference latent, its first 4 frames dropped (the official decode of cat([ref, latents]), its
-  last infer_frames, then [3:]); with start_from_ref behind those motion latents, 76 dropped; with no
-  reference (an I2V trunk: ref_image is its start image) alone;
+  last infer_frames, then [3:]); with reference_only off behind those motion latents, 76 dropped; with no
+  reference (an I2V trunk: the image at 0 s is its start image) alone;
 - chunk r >= 1 continues from the last 73 frames generated (the buffer rolled), VAE-encoded: all 19
   latents are both its motion latents and its decode prefix; it is decoded behind them and its last
   4 x latents frames kept.
@@ -90,7 +90,7 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, frames,
         split = expert_split(split, sigmas, I2V_BOUNDARY if trunk_channels(high) == I2V_CHANNELS else T2V_BOUNDARY, log_prefix)
 
     official = continuation == OFFICIAL
-    # chunk 0's decode prefix: the start_from_ref motion latents, else the reference latent (None: decoded alone)
+    # chunk 0's decode prefix: the motion latents (reference_only off), else the reference latent (None: decoded alone)
     first_prefix = clip["motion"] if clip["motion"] is not None else clip["reference"]
     shift_buckets = AUDIO_PREFIX_SHIFT if clip["audio_prefix"] else 0
     chunks = plan["chunks"]

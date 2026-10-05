@@ -97,7 +97,7 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
 - the audio gate: the conditioning's `inject_scale` scales each audio injector's residual, per
   token (core adds it everywhere at scale 1);
 - FramePack's motion tokens at the official positions (always on; from the second chunk on, and the
-  first with `start_from_ref`): the 4 compressed 4x tokens at the temporal positions -19, -14, -9, -4
+  first with `reference_only` off): the 4 compressed 4x tokens at the temporal positions -19, -14, -9, -4
   (core: -19, -18, -17, -16), and the 2x and 4x tokens at whole spatial positions, as the official
   Wan2.2 and CoInteract code truncate them (`np.linspace(...).astype(int)`; core spreads them as
   fractions, a mean gap of 0.42 to 0.46 tokens at 704 x 1280, 1280 x 720 and 832 x 480);
@@ -118,14 +118,14 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
 ## Wan S2V Long Video Sampler
 
 - in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `clock`,
-  `audio_encoder` (core's Load Audio Encoder, wav2vec2), `speech` (BCV_SPEECH), `width` 720,
-  `height` 1280 (multiples of 16; FramePack's 4x tokens are whole at multiples of 64, elsewhere their
-  grid is floored, as the official conv floors it), `duration` -1, `audio_offset_frames`, `inject_scale` 1.0,
-  `start_from_ref` off, `max_chunk_latents` 20, `min_chunk_latents` 12, `shift` 3, `sampler_name`
-  wan_unipc, `scheduler` wan_flow, `steps` 40, `split_step` -1, `denoise` 1.0, `cfg` 4.5, `cfg_low`
-  -1, `seed`, `seed_mode` increment, `last_chunk` fit; optional `model_low`, `ref_image`,
-  `end_image`, `keyframes` (BCV_KEYFRAMES, a Prompt Timeline's), `pose_video`, `bernini`,
-  `sigmas_override`
+  `audio_encoder` (core's Load Audio Encoder, wav2vec2), `speech` (BCV_SPEECH), `keyframes`
+  (BCV_KEYFRAMES, required: the [Prompt Timeline](prompt-timeline.md)'s, its keyframe at 0 s the
+  reference image), `width` 720, `height` 1280 (multiples of 16; FramePack's 4x tokens are whole at
+  multiples of 64, elsewhere their grid is floored, as the official conv floors it), `duration` -1,
+  `audio_offset_frames`, `inject_scale` 1.0, `reference_only` on, `max_chunk_latents` 20,
+  `min_chunk_latents` 12, `shift` 3, `sampler_name` wan_unipc, `scheduler` wan_flow, `steps` 40,
+  `split_step` -1, `denoise` 1.0, `cfg` 4.5, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk`
+  fit; optional `model_low`, `pose_video`, `bernini`, `sigmas_override`
 - out: `images` (the duration's frames), `frame_count` (INT, the output's frames), `chunk_plan`
   (STRING, the chunk plan as text), `av_plan` (BCV_AV_PLAN, for Segment Color Match)
 
@@ -157,16 +157,17 @@ the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (4
 `20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)`; with full
 `20 + 20 + 20 latents -> 237 produced -> 181 frames (last_chunk full)`.
 
-On a 36-channel trunk (an I2V trunk with the S2V module, or IS2V) `end_image` and a
-[Prompt Timeline](prompt-timeline.md)'s `keyframes` are forced chunk ends: the chunk that holds a
-keyframe's frame (a multiple of 4: latent g's last frame, 4g) ends on its latent g, the chunks
-before it planned as above (seams in the pauses), each such chunk at least 2 latents (keyframes
-at least 8 frames apart); the chunks after the last one as above, `last_chunk` included. `end_image`
-is the clip's last frame: the last chunk ends on the clip's last latent, its image over the clip's
-last frame and the 0 to 3 frames past it (cut), and `last_chunk` is not used; so does a keyframe on
-the timeline's end. `chunk_plan` then names them: `5 + 4 + 2 + 5 + 5 + 3 latents -> 93 produced ->
-91 frames (keyframes at frames 40, 92, ending on the last keyframe)`, or `(ending on end_image)`.
-Connect `end_image` or `keyframes`, not both; keyframes with no enabled one placed are as if not connected.
+Every image on the time axis comes from `keyframes`, the [Prompt Timeline](prompt-timeline.md)'s
+output: its keyframe at 0 s is the reference image (Per chunk, below), required ("place the reference
+image at 0 s on the Prompt Timeline"). On a 36-channel trunk (an I2V trunk with the S2V module, or
+IS2V) the keyframes after it are forced chunk ends: the chunk that holds a keyframe's frame (a
+multiple of 4: latent g's last frame, 4g) ends on its latent g, the chunks before it planned as above
+(seams in the pauses), each such chunk at least 2 latents (keyframes at least 8 frames apart); the
+chunks after the last one as above, `last_chunk` included. A keyframe on the timeline's end line is
+the clip's last frame: the last chunk ends on the clip's last latent, its image over the clip's last
+frame and the 0 to 3 frames past it (cut), and `last_chunk` is not used. `chunk_plan` then names them:
+`5 + 4 + 2 + 5 + 5 + 3 latents -> 93 produced -> 91 frames (keyframes at frames 40, 92, ending on the
+last keyframe)`.
 
 ### Per chunk
 
@@ -178,24 +179,25 @@ as its own, plus:
 - `pose_video` (core's S2V nodes call it `control_video`) shorter than the plan: black frames past
   its end, encoded, as the official code pads a short pose (the body moves freely there; core reads
   zeros past it);
-- `ref_image` (its first frame): the trunk decides its role. A 36-channel trunk (an I2V trunk with
-  the S2V module, or IS2V: its patch embedding takes the video and its image concat) starts the
-  video on it: the first chunk's concat as the Wan image conditioning builds it (core FLF's,
-  pixel-row mask), no reference (such a trunk takes none). A 16-channel trunk (S2V-14B, a T2V or
-  Bernini-R trunk with the module) keeps it as the identity reference; `start_from_ref` there makes
-  the first chunk continue from it, as the official `--start_from_ref` (the image in the last 6 of
-  the 73 motion frames). `start_from_ref` on a 36-channel trunk is an error (the video already
-  starts on the image), and so are a high and a low expert of two different trunks;
-- on a 36-channel trunk, the chunk that ends on a keyframe or on `end_image`: the I2V first-last-frame
+- the reference image, the keyframe at 0 s (its first frame): the trunk decides its role. A
+  36-channel trunk (an I2V trunk with the S2V module, or IS2V: its patch embedding takes the video and
+  its image concat) starts the video on it: the first chunk's concat as the Wan image conditioning
+  builds it (core FLF's, pixel-row mask), no reference (such a trunk takes none). A 16-channel trunk
+  (S2V-14B, a T2V or Bernini-R trunk with the module) keeps it as the identity reference;
+  `reference_only` on (the default, the official default) leaves it there, off makes the first chunk
+  continue from it too, as the official `--start_from_ref` (the image in the last 6 of the 73 motion
+  frames). On a 36-channel trunk `reference_only` has no effect (logged once: the trunk always starts
+  on the image). A high and a low expert of two different trunks are an error;
+- on a 36-channel trunk, the chunk that ends on a keyframe after 0 s: the I2V first-last-frame
   concat on its 36 channels, as core's WanFirstLastFrameToVideo builds it at the chunk's length:
   the image over the chunk's last frame rows, known on its rows (with the start frame on the first
   chunk); the motion chaining is unchanged. A chunk r >= 1 that ends on one gets that concat over
   encoded grey frames where its other chunks get core's zero concat. A 16-channel trunk (S2V-14B, T2V
-  or Bernini-R with the module) has no first/last-frame mask: `end_image` or keyframes there are an
-  error, "dense S2V has no first/last-frame mask: end_image/keyframes need an I2V trunk with the S2V
+  or Bernini-R with the module) has no first/last-frame mask: keyframes after 0 s there are an
+  error, "dense S2V has no first/last-frame mask: keyframes after 0 s need an I2V trunk with the S2V
   module or IS2V";
 - the images are cut to the video's aspect (centre crop) and resized with the official kernels:
-  the reference, the start-from-ref frames and `pose_video` as the official S2V (torchvision's
+  the reference, its motion frames (`reference_only` off) and `pose_video` as the official S2V (torchvision's
   Resize: antialiased bilinear), the start frame as the official Wan I2V (bicubic); an image already
   at the video's size is not resized;
 - `inject_scale` scales the audio injection on every token, the positive and the negative alike,
@@ -207,11 +209,11 @@ Then the chunk is sampled (with `model_low`, the high expert takes steps 0 to `s
 `cfg`, the low expert the rest at `cfg_low`, as core's KSamplerAdvanced pair), and it is continued
 as the official S2V loop (Wan2.2 `speech2video.py`) continues it:
 
-- the clip starts from 73 grey frames (with `start_from_ref` the reference image in the last 6);
-- chunk 0 has no motion (with `start_from_ref` those 73 frames, encoded) and is decoded behind the
+- the clip starts from 73 grey frames (with `reference_only` off the reference image in the last 6);
+- chunk 0 has no motion (with `reference_only` off those 73 frames, encoded) and is decoded behind the
   reference latent, its first 4 frames dropped (the official decode of [reference, latents], its
-  last 80 frames, then 3 dropped); with `start_from_ref` behind its 19 motion latents, 76 dropped;
-  without a reference (an I2V trunk: `ref_image` is its start frame) alone;
+  last 80 frames, then 3 dropped); with `reference_only` off behind its 19 motion latents, 76 dropped;
+  without a reference (an I2V trunk: the image at 0 s is its start frame) alone;
 - chunk r >= 1 continues from the last 73 frames generated (grey before them while the clip is
   shorter): encoded, those 19 latents are both its motion and its decode prefix; it is decoded
   behind them and its last 4L frames are kept.
@@ -268,7 +270,8 @@ speech: Bernini's in-context latents (the source video, an optional reference vi
 images) join the S2V conditioning, which adds the speech.
 
 Wiring: Load Video -> **Bernini Config** (`source_video`) -> the sampler's `bernini` (with Wan S2V
-Model Loader's Bernini-R + module model, the speech and the audio encoder). Connected, the sampler
+Model Loader's Bernini-R + module model, the speech, the audio encoder and the Prompt Timeline's
+`keyframes`: its keyframe at 0 s is the reference image, as on any 16-channel trunk). Connected, the sampler
 builds the context latents itself by core's BerniniConditioning, at its own `width` and `height`
 and the plan's frames: the source and reference video, when shorter, hold their last frame up to
 them (core cuts them to that length). Not connected, nothing changes.
@@ -318,5 +321,5 @@ logged as a warning). The defaults are the official behaviour above.
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `audio_prefix` | `true` | `false`: core's audio encoder, no history (S2V: its windows from 4 x the chunk's first latent; CoInteract: its pairing is `audio_offset_frames` 3, set on CoInteract Config in the same job) |
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `padded_encode` | `false` | `true`: one encode of the speech padded with silence, for every bucket |
 | Wan S2V Long Video Sampler, CoInteract Long Video Sampler | `pose_tail` | `black` | `last_frame`: a short pose's last frame held |
-| Wan S2V Long Video Sampler | `resize_kernel` | `official` | `core_bilinear`: the reference, start_from_ref, pose and start images resized as core's Wan nodes resize them (bilinear, no antialias) |
+| Wan S2V Long Video Sampler | `resize_kernel` | `official` | `core_bilinear`: the reference, its motion frames, the pose and start images resized as core's Wan nodes resize them (bilinear, no antialias) |
 | CoInteract Long Video Sampler | `audio_window_stride` | `official` | `chunk`: the windows 4 x `chunk_latents` apart (80), the video's stride, no drift; official: 4 x `chunk_latents` + 1 (81), back to back |

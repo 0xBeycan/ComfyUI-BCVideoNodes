@@ -509,4 +509,28 @@ def test_the_end_frame_is_the_last_frame_of_the_fewest_latents(frames, end):
     (1.1, 16.0, 16),  # 17.6 -> 4.4 -> 4
 ])
 def test_a_keyframe_snaps_to_the_nearest_multiple_of_4_frames(seconds, fps, frame):
-    assert av.keyframe_frame(seconds, fps) == frame
+    # off the end line (a 60 s timeline ending on frame 900)
+    assert av.keyframe_frame(seconds, fps, 60.0, 900) == frame
+
+
+@pytest.mark.parametrize("clock_args, duration, frames, end", [
+    ((16.0, 2, 30.0), 5.0, 76, 76),  # T on frame 75, the video's last; E its own time 5.067 s, past T
+    ((16.0, 2, 30.0), 73 / 15, 74, 76),  # T on frame 73: the grid frame nearest T is 72, not E
+    ((16.0, 2, 30.0), 5.1, 77, 76),  # T on frame 76.5: E at 5.067 s, half a frame before T
+    ((25.0, 1, 30.0, "resample"), 2.0, 51, 52),  # T on frame 50: round(12.5) is 12 (half to even), 48
+    ((16.0, 1, 16.0), 41 / 16, 41, 40),  # T on frame 41
+])
+def test_a_keyframe_on_the_end_line_lands_on_the_end_frame(clock_args, duration, frames, end):
+    """The timeline's end line is its duration T; the video ends on E = end_frame(frames_to_cover(T)), whose own
+    time lies up to 4 frames past T or half a frame before it. A keyframe stored at T, also as the editor stores
+    it (6 decimals), lands on E; a time off the line by more than the tolerance takes the nearest grid frame; every
+    grid frame before E lies before T, so the end line keeps the frames' order."""
+    clock = av.make_clock(*clock_args)
+    fps = clock["audio_map_fps"]
+    assert av.frames_to_cover(duration, clock) == frames and av.end_frame(frames) == end
+    for stored in (duration, round(duration, 6), duration + av.KEYFRAME_TOLERANCE / 2):
+        assert av.keyframe_frame(stored, fps, duration, end) == end
+    off = duration - 2 * av.KEYFRAME_TOLERANCE
+    assert av.keyframe_frame(off, fps, duration, end) == round(off * fps / 4) * 4
+    assert (end - 4) / fps < duration and abs(end / fps - duration) < 4 / fps
+    assert av.keyframe_frame(end / fps, fps, duration, end) == end  # E's own time, off the line, is E too

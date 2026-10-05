@@ -1,6 +1,7 @@
 """Prompt Timeline: a global prompt and prompts placed on the video's timeline in seconds, applied by the
-Wan samplers with Prompt Relay (pipelines/prompt_timeline.py), keyframe image files placed on it that the
-Wan I2V and S2V samplers end a chunk on, and the routes web/js/prompt_timeline.js calls: the token
+Wan samplers with Prompt Relay (pipelines/prompt_timeline.py), keyframe image files placed on it, every
+image on the Wan I2V and S2V samplers' time axis (the one at 0 s their start or reference image, a chunk
+ending on each other one), and the routes web/js/prompt_timeline.js calls: the token
 meter's (TOKENS_ROUTE, as the text changes), the image files of the output and input folders
 (IMAGES_ROUTE, the keyframe gallery) and their thumbnails (THUMB_ROUTE, the gallery and the keyframe
 lane)."""
@@ -46,7 +47,7 @@ class BCVPromptTimeline:
                 "global_prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "Conditions the whole video: the characters, objects and scene every block shares. Past the last block only this prompt holds."}),
                 "duration": ("FLOAT", {"default": 5.0, "min": 0.25, "max": 3600.0, "step": 0.01, "tooltip": "The timeline's length in seconds (on the clock, as the samplers' duration). Link the duration output into the sampler's duration."}),
                 "use_speech_length": ("BOOLEAN", {"default": False, "tooltip": "With speech connected: the timeline is the speech's whole length (its trailing silence included) instead of duration."}),
-                "timeline": ("STRING", {"default": "", "tooltip": f"The blocks and the keyframes, edited in the timeline editor: the blocks contiguous from 0 s, each with its prompt (empty: only the global prompt there); the last block runs to the duration, blocks that start past it are left out. The keyframes: image files of the input or output folder at their times, each enabled or not, at least {KEYFRAME_MIN_GAP} generated frames apart and after the start image (frame 0).",
+                "timeline": ("STRING", {"default": "", "tooltip": f"The blocks and the keyframes, edited in the timeline editor: the blocks contiguous from 0 s, each with its prompt (empty: only the global prompt there); the last block runs to the duration, blocks that start past it are left out. The keyframes: image files of the input or output folder at their times, each enabled or not, {KEYFRAME_MIN_GAP} generated frames apart counting the start at 0; the one at 0 s is the samplers' start image (I2V) or reference image (S2V), one on the end line ends the video on it.",
                                      KEYFRAME_GAP_OPTION: KEYFRAME_MIN_GAP}),
                 "epsilon": ("FLOAT", {"default": 0.001, "min": 0.000001, "max": 0.99, "step": 0.0001, "tooltip": "How far a block's prompt fades outside its block: sigma = 1 / ln(1 / epsilon) (Prompt Relay's default 0.001: sharp boundaries)."}),
             },
@@ -69,7 +70,10 @@ class BCVPromptTimeline:
                    "samplers see the plain prompt. duration (or the speech's length) is the timeline's length: link it into "
                    "the sampler's duration. Use a plain text encode for the negative. Keyframes: image files placed on the "
                    "editor's keyframe lane (picked from the output or input folder, or uploaded; snapped to 4 generated "
-                   "frames); the keyframes output ends a chunk of the Wan I2V or S2V sampler (an I2V trunk) on each enabled one.")
+                   "frames): every image on the time axis of the Wan I2V and S2V samplers, which require the keyframes "
+                   "output. The one at 0 s is their start image (the I2V first frame, the S2V reference image); the Wan I2V "
+                   "sampler and the S2V sampler on an I2V trunk end a chunk on each other enabled one, and one on the end "
+                   "line ends the video on it.")
 
     def encode(self, clip, clock, global_prompt, duration, use_speech_length, timeline, epsilon, speech=None,
                prompt_graph=None, unique_id=None):

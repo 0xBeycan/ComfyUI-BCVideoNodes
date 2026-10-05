@@ -4,7 +4,7 @@ sampler's duration otherwise), each seam (the next
 chunk's first latent b, frames 4b-3..4b) moved into a pause between lines, from the longest chunk
 down to the shortest; no pause in reach: the longest chunk, the seam inside a line; the last chunk as
 last_chunk says (fit: what remains, full: the longest, min29: at least the 8 latents of 29 frames); an
-I2V trunk's keyframes and end image as forced chunk ends (each lock's chunk ends on its latent, at least 2
+I2V trunk's keyframes after 0 s as forced chunk ends (each lock's chunk ends on its latent, at least 2
 latents long; the chunks before it planned as without it); the plan as the sampler's chunk_plan text.
 Expected chunks written out by hand.
 """
@@ -142,7 +142,7 @@ def test_the_plan_s_log_gives_the_clip_s_frames(caplog, seconds, frames):
     assert f"S2V plan: the clip's {frames} frames ({frames / 15:.2f} s at 15 fps) in " in caplog.text
 
 
-# --- forced chunk ends: an I2V trunk's keyframes and end image ----------------------------------------------------
+# --- forced chunk ends: an I2V trunk's keyframes -----------------------------------------------------------------
 
 def test_a_keyframe_is_a_forced_chunk_end():
     """12 s, 46 latents, a keyframe on frame 100 (latent 25): the chunks up to latent 25 are planned as without it
@@ -158,16 +158,16 @@ def test_a_keyframe_is_a_forced_chunk_end():
 
 
 def test_a_lock_on_the_clip_s_last_latent_ends_the_plan(caplog):
-    """The end image (or a keyframe on the clip's end frame, 180 of 181 frames): the last chunk ends on the clip's
-    last latent, last_chunk not used."""
+    """A keyframe on the clip's end frame (the timeline's end line, 180 of 181 frames): the last chunk ends on the
+    clip's last latent, last_chunk not used."""
     caplog.set_level(logging.INFO, logger="BCVideoNodes")
     talk = speech(12.0, ("A", 0.0, 4.5), ("B", 4.9, 8.0), ("A", 8.4, 12.0))
-    end = [planner.Lock(180, None, planner.END_IMAGE)]
+    end = locks(180)
     assert counts(plan(talk, "full", locks=end)) == [18, 13, 15] == counts(plan(talk, "fit", locks=end))
-    assert "S2V plan: end_image ends the clip: last_chunk full is not used" in caplog.text
+    assert "S2V plan: the keyframe at frame 180 (12.00 s) ends the clip: last_chunk full is not used" in caplog.text
     assert counts(plan(talk, "full", locks=locks(100, 180))) == [18, 8, 20]
     assert planner.plan_text(plan(talk, locks=end), 181, "fit", end) == \
-        "18 + 13 + 15 latents -> 181 produced -> 181 frames (ending on end_image)"
+        "18 + 13 + 15 latents -> 181 produced -> 181 frames (keyframes at frames 180, ending on the last keyframe)"
 
 
 def test_a_lock_s_chunk_keeps_at_least_2_latents():

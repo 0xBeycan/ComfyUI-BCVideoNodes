@@ -13,11 +13,14 @@ import { SpeechView, rgba } from "./speech_view.js";
 // duration; each keyframe an image file (a name as core's Load Image takes it: "pic.png" and
 // "keyframes/pic.png" in input/, "t2i/run_00003_.png [output]" in output/, referenced where it is) at
 // its time, a disabled one skipped at run time. The total T is the `duration` widget, or with
-// `use_speech_length` the speech's length once a run has shown it. The last block absorbs T: it
-// is drawn up to T whatever its stored end (the node extends or cuts it there at run time), and a
-// block that starts at or past T is drawn dimmed and hatched: the node drops it. Nothing is
-// deleted when T shrinks, so a longer T brings it back; an edit after T has grown past the last
-// block's stored end stores the end it is drawn with, T, so the ends stay increasing.
+// `use_speech_length` the speech's length once a run has shown it. T is the end line, the one end of
+// the video: the last block absorbs it (it is drawn up to T whatever its stored end; the node extends
+// or cuts it there at run time) and ends on the end frame E, the ruler's end mark sits on it, Fit shows
+// up to it, and a keyframe on it is stored at T and lands on E (keyFrame, frameTime: as
+// libs/av_timing.keyframe_frame maps it), whose own time E / rate lies up to 4 frames past T. A block
+// that starts at or past T is drawn dimmed and hatched: the node drops it. Nothing is deleted when T
+// shrinks, so a longer T brings it back; an edit after T has grown past the last block's stored end
+// stores the end it is drawn with, T, so the ends stay increasing.
 //
 // The time scale is seconds; frames are the generated frames at the clock's audio_map_fps (generated
 // frame n is shown at n / audio_map_fps s): the clock of the AV Clock node linked to `clock`, read off its
@@ -43,15 +46,18 @@ import { SpeechView, rgba } from "./speech_view.js";
 // off a valid frame (offRule), white selected, dashed disabled. + Keyframe adds images picked in the gallery (image_gallery.js: the output or
 // input folder) or uploaded (input/keyframes, core's upload); image files dropped on the lanes from
 // the desktop are uploaded and placed at the drop, an image dragged from the queue / media assets
-// panel is placed there where it is ("[output]"). Every keyframe, enabled or not, sits on a valid
-// frame: on the SNAP_FRAMES grid, at least the node's minimum gap (`gap`, generated frames: the
-// `timeline` input's bcv_keyframe_min_gap) from every other and from frame 0 (the start image), at
-// most the end frame (the linked clock's, else the run payload's `end_frame`, else estimated from T).
-// One placed before a clock or length change can be off it: drawn red and counted in the bar until
-// dragged onto a valid frame; nothing moves it on its own. A new keyframe goes to the end frame when it is valid, else to the middle of the widest gap that
-// takes it (newKeyframeFrame); several go to as many, in the order picked from left to right; a drop
-// goes to the valid frame nearest it; a pick with no valid frame left is not added (a notice says
-// so). A click selects a keyframe, shift / ctrl + click adds or takes one from the selection, a click
+// panel is placed there where it is ("[output]"). The keyframe at frame 0 is the start image (the Wan
+// I2V sampler's first frame, the S2V sampler's reference image), marked in its box, the info line and
+// the tooltip. Every keyframe, enabled or not, sits on a valid frame: on the SNAP_FRAMES grid, the
+// node's minimum gap (`gap`, generated frames: the `timeline` input's bcv_keyframe_min_gap) from every
+// other, counting the start at frame 0 (0 itself, or `gap` and later), at most the end frame (the
+// linked clock's, else the run payload's `end_frame`, else estimated from T). One placed before a
+// clock or length change can be off it: drawn red and counted in the bar until dragged onto a valid
+// frame; nothing moves it on its own. Keyframes are drawn at the frame they land on (frameTime). A
+// new keyframe goes to frame 0 when it is free, else to the end frame when it is valid, else to the
+// middle of the widest gap that takes it (newKeyframeFrame); several go to as many, in the order
+// picked from left to right; a drop goes to the valid frame nearest it; a pick with no valid frame
+// left is not added (a notice says so). A click selects a keyframe, shift / ctrl + click adds or takes one from the selection, a click
 // on the empty lane clears it; the bar under the buttons enables or disables, replaces (one) and
 // deletes the selected ones. A drag works as a block's: under DRAG_PX it stays a click, then a line
 // marks where the keyframe lands, the valid frame nearest the pointer, or over another keyframe's box
@@ -81,6 +87,10 @@ const NOTICE_MS = 5000; // how long a keyframe notice stays in the info line
 const UPLOAD_FOLDER = "keyframes"; // input/keyframes: where the keyframe uploads go
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"]; // the image files the lanes take (the server lists these)
 const BLOCK_COLORS = ["#3d6fb6", "#b6763d", "#4f9a4f", "#9a4f9a", "#a8963a", "#3a9a9a", "#b64f6a", "#6a6ab6"];
+// the keyframe at frame 0: its role, its box's label and its corner flag's colour
+const START_ROLE = "the start: the Wan I2V sampler's first frame, the S2V sampler's reference image";
+const START_LABEL = "start";
+const START_COLOR = "#5fd38a";
 
 // the lanes, in CSS pixels
 const PAD = 6;
@@ -140,27 +150,27 @@ export function serializeTimeline(blocks, keyframes = []) {
 	});
 }
 
-// Whether a keyframe can go on grid frame `frame` among keyframes on the frames `others`: at least `gap`
-// frames from each of them and from frame 0 (the start image), at most `end`.
+// Whether a keyframe can go on grid frame `frame` among keyframes on the frames `others`: `gap` frames
+// apart, counting the start at frame 0 (frame 0 itself, the start image, or `gap` and later), at most `end`.
 function valid(frame, others, end, gap) {
-	return frame >= gap && frame <= end && others.every((other) => Math.abs(frame - other) >= gap);
+	return (frame === 0 || frame >= gap) && frame <= end && others.every((other) => Math.abs(frame - other) >= gap);
 }
 
 // The valid frame (valid) nearest `frame` on the grid, a tie to the earlier; null when there is none.
 export function nearestValidFrame(frame, others, end, gap, step = SNAP_FRAMES) {
-	const at = Math.min(Math.max(Math.round(frame / step) * step, gap), Math.max(gap, end));
-	for (let d = 0; at - d >= gap || at + d <= end; d += step) {
+	const at = Math.min(Math.max(Math.round(frame / step) * step, 0), Math.max(0, end));
+	for (let d = 0; at - d >= 0 || at + d <= end; d += step) {
 		if (valid(at - d, others, end, gap)) return at - d;
 		if (valid(at + d, others, end, gap)) return at + d;
 	}
 	return null;
 }
 
-// Where a new keyframe goes among keyframes on the frames `others`: the end frame when it is valid
-// (valid), else the middle (on the grid) of the widest gap between frame 0 and the keyframes that takes
-// it; null when none does.
+// Where a new keyframe goes among keyframes on the frames `others`: frame 0, the start image, when it is
+// free (valid), else the end frame when it is valid, else the middle (on the grid) of the widest gap
+// between frame 0 and the keyframes that takes it; null when none does.
 export function newKeyframeFrame(others, end, gap, step = SNAP_FRAMES) {
-	if (valid(end, others, end, gap)) return end;
+	for (const frame of [0, end]) if (valid(frame, others, end, gap)) return frame;
 	const bounds = [0, ...[...others].sort((a, b) => a - b)];
 	let best = null;
 	for (let i = 0; i + 1 < bounds.length; i++) {
@@ -537,13 +547,11 @@ class TimelineEditor {
 		return spansOf(this.blocks, this.total());
 	}
 
-	// Where the drawing ends: T, or the end of the last block, of the speech or of the keyframes (the end
-	// frame's time, or one placed past it) past it.
+	// Where the drawing ends: the end line T, or the end of a block, of the speech or of a keyframe placed
+	// past it.
 	full() {
 		const spans = this.spans();
-		const keys = this.keys.map((k) => k.time);
-		if (keys.length) keys.push(this.endFrame() / this.frameRate());
-		return Math.max(this.total(), spans[spans.length - 1].end, this.speech ? this.view.duration() : 0, ...keys);
+		return Math.max(this.total(), spans[spans.length - 1].end, this.speech ? this.view.duration() : 0, ...this.keys.map((k) => this.keyTime(k)));
 	}
 
 	range() {
@@ -551,11 +559,12 @@ class TimelineEditor {
 	}
 
 	// The first and last generated frame inside [start, end): frame n is shown at n / rate s; a time
-	// within the stored resolution of a frame's time (a snapped edge, stored at 6 decimals) is on it.
+	// within the stored resolution of a frame's time (a snapped edge, stored at 6 decimals) is on it. A span
+	// that ends on the end line ends on the end frame, as a keyframe there does.
 	frames(start, end) {
 		const r = this.frameRate();
 		const first = (t) => Math.ceil(t * r - r / STORED);
-		return [first(start), Math.max(first(start), first(end) - 1)];
+		return [first(start), Math.max(first(start), this.onEndLine(end) ? this.endFrame() : first(end) - 1)];
 	}
 
 	// The text the node encodes: the global prompt, then each kept block's text (trimmed, as the node
@@ -644,10 +653,34 @@ class TimelineEditor {
 
 	// ---- keyframes -----------------------------------------------------------------------------
 
-	// The frame a keyframe at t lands on: the nearest multiple of SNAP_FRAMES (the node's rule,
-	// libs/av_timing.keyframe_frame).
+	// Whether a time is on the end line T (to the stored resolution).
+	onEndLine(t) {
+		return Math.abs(t - this.total()) <= 1 / STORED;
+	}
+
+	// The frame a keyframe at t lands on (the node's rule, libs/av_timing.keyframe_frame): on the end line the
+	// end frame, elsewhere the nearest multiple of SNAP_FRAMES.
 	keyFrame(t) {
-		return Math.round((t * this.frameRate()) / SNAP_FRAMES) * SNAP_FRAMES;
+		return this.onEndLine(t) ? this.endFrame() : Math.round((t * this.frameRate()) / SNAP_FRAMES) * SNAP_FRAMES;
+	}
+
+	// The time a keyframe on `frame` is stored and drawn at: the end frame on the end line T, every other frame
+	// at its own time; keyFrame maps it back to `frame`.
+	frameTime(frame) {
+		return frame === this.endFrame() ? this.total() : frame / this.frameRate();
+	}
+
+	// Where a keyframe is drawn: at the frame it lands on.
+	keyTime(key) {
+		return this.frameTime(this.keyFrame(key.time));
+	}
+
+	// The grid frame drawn nearest the pointer's time t (frameTime): the end frame nearest the end line, any
+	// other at its own time. A drag or a drop on the end line lands on the end frame.
+	frameAt(t) {
+		const end = this.endFrame();
+		const grid = Math.round((t * this.frameRate()) / SNAP_FRAMES) * SNAP_FRAMES;
+		return grid >= end || Math.abs(t - this.total()) < Math.abs(t - grid / this.frameRate()) ? end : grid;
 	}
 
 	// The frame the video ends on: the linked clock's (clockEndFrame), else the run's (end_frame) when it ran
@@ -675,7 +708,7 @@ class TimelineEditor {
 
 	// Why a keyframe found no valid frame (valid), for the info line.
 	spacing() {
-		return `keyframes are at least ${this.gap} frames apart, from frame ${this.gap} to the end frame (${this.endFrame()})`;
+		return `keyframes are ${this.gap} frames apart counting the start at 0, up to the end frame (${this.endFrame()})`;
 	}
 
 	// Adds keyframes of the image `names`, one after the other: each on the frame newKeyframeFrame gives,
@@ -683,18 +716,17 @@ class TimelineEditor {
 	// from left to right. One with no valid frame left is not added (a notice says so). The new ones are
 	// selected.
 	addKeys(names, at = null) {
-		const rate = this.frameRate();
 		const end = this.endFrame();
 		const placed = this.otherFrames();
 		const frames = [];
 		for (let n = 0; n < names.length; n++) {
-			const frame = at == null ? newKeyframeFrame(placed, end, this.gap) : nearestValidFrame(this.keyFrame(at), placed, end, this.gap);
+			const frame = at == null ? newKeyframeFrame(placed, end, this.gap) : nearestValidFrame(this.frameAt(at), placed, end, this.gap);
 			if (frame == null) break;
 			placed.push(frame);
 			frames.push(frame);
 		}
 		frames.sort((a, b) => a - b);
-		const added = frames.map((frame, i) => ({ image: names[i], time: frame / rate, enabled: true }));
+		const added = frames.map((frame, i) => ({ image: names[i], time: this.frameTime(frame), enabled: true }));
 		this.keys.push(...added);
 		this.picked = new Set(added);
 		if (added.length < names.length) this.flash(`No room for ${names.length - added.length} of ${names.length} image${names.length > 1 ? "s" : ""}: ${this.spacing()}`);
@@ -851,16 +883,16 @@ class TimelineEditor {
 		return image.complete && image.naturalWidth ? image : null;
 	}
 
-	// The keyframes by time, each with its box [x, width] in the lane (keyBoxes): its thumbnail's width
-	// (the lane's height minus 4, at the image's aspect, 16 to 64 px; 28 while it loads) at most.
+	// The keyframes by where they are drawn (keyTime), each with its box [x, width] in the lane (keyBoxes): its
+	// thumbnail's width (the lane's height minus 4, at the image's aspect, 16 to 64 px; 28 while it loads) at most.
 	boxedKeys() {
 		const h = this.lanes().keys[1];
-		const keys = [...this.keys].sort((a, b) => a.time - b.time);
+		const keys = [...this.keys].sort((a, b) => this.keyTime(a) - this.keyTime(b));
 		const widths = keys.map((key) => {
 			const image = this.thumbImage(key.image);
 			return image?.naturalWidth ? Math.min(64, Math.max(16, ((h - 4) * image.naturalWidth) / image.naturalHeight)) : 28;
 		});
-		const boxes = keyBoxes(keys.map((key) => this.x(key.time)), widths, PAD, PAD + this.width());
+		const boxes = keyBoxes(keys.map((key) => this.x(this.keyTime(key))), widths, PAD, PAD + this.width());
 		return keys.map((key, i) => ({ key, box: boxes[i] }));
 	}
 
@@ -879,7 +911,7 @@ class TimelineEditor {
 	keyTarget(key, x) {
 		const other = this.keyAt(x, key);
 		if (other) return { swap: other };
-		const frame = nearestValidFrame(this.keyFrame(this.t(x)), this.otherFrames(key), this.endFrame(), this.gap);
+		const frame = nearestValidFrame(this.frameAt(this.t(x)), this.otherFrames(key), this.endFrame(), this.gap);
 		return frame == null ? null : { frame };
 	}
 
@@ -887,7 +919,7 @@ class TimelineEditor {
 	// the target frame.
 	dropKey(key, to) {
 		if (to?.swap) [key.time, to.swap.time] = [to.swap.time, key.time];
-		else if (to) key.time = to.frame / this.frameRate();
+		else if (to) key.time = this.frameTime(to.frame);
 		else return;
 		this.commit(this.blocks);
 	}
@@ -1253,14 +1285,19 @@ class TimelineEditor {
 	hover(x, y) {
 		this.hoverX = x;
 		let cursor = "default";
+		let title = "";
 		if (x != null) {
 			const lane = this.laneAt(y);
+			// the tooltip over the start image's box
+			const key = lane === "keys" && !this.drag ? this.keyAt(x) : null;
+			if (key && this.keyFrame(key.time) === 0) title = `${shownName(key.image)}: ${START_ROLE}`;
 			if (this.drag?.kind === "edge" || (lane === "blocks" && this.edgeAt(x) != null)) cursor = "col-resize";
 			else if (["block", "key"].includes(this.drag?.kind) && this.drag.moved) cursor = "grabbing";
 			else if (lane === "blocks" || (lane === "keys" && this.keyAt(x)) || (lane === "speech" && this.view.lineAt(this.t(x)))) cursor = "pointer";
 			else if (lane === "ruler" || lane === "scroll") cursor = this.drag ? "grabbing" : "grab";
 		}
 		this.canvas.style.cursor = cursor;
+		if (this.canvas.title !== title) this.canvas.title = title;
 		this.draw();
 	}
 
@@ -1357,6 +1394,7 @@ class TimelineEditor {
 		if (lanes.chunks) this.paintChunks(ctx, lanes.chunks);
 		this.paintPast(ctx, lanes);
 		this.paintPlayhead(ctx, lanes);
+		this.paintHover(ctx, lanes.ruler);
 		if (lanes.scroll) this.paintScroll(ctx, lanes.scroll);
 	}
 
@@ -1411,10 +1449,10 @@ class TimelineEditor {
 			const frame = this.keyFrame(key.time);
 			const end = this.endFrame();
 			// a keyframe placed before a clock or length change can be off the rule: shown, to drag it back on
-			const where = frame > end ? ` · past the end (frame ${end}): the run refuses it` : !valid(frame, this.otherFrames(key), end, this.gap) ? ` · closer than ${this.gap} frames to another keyframe or the start: drag it` : frame === end ? " · on the end: the video ends on it" : "";
+			const where = frame > end ? ` · past the end (frame ${end}): the run refuses it` : !valid(frame, this.otherFrames(key), end, this.gap) ? ` · closer than ${this.gap} frames to another keyframe or the start: drag it` : frame === end ? " · on the end: the video ends on it" : frame === 0 ? ` · ${START_ROLE}` : "";
 			const missing = this.thumbImage(key.image) === "failed" ? " · missing or unreadable: replace it" : "";
 			this.info.textContent = `${shownName(key.image)} · ${shortNumber(key.time)} s · frame ${frame}${key.enabled ? "" : " · disabled: skipped at run time"}${where}${missing}`;
-			this.info.title = key.image;
+			this.info.title = frame === 0 ? `${key.image}: ${START_ROLE}` : key.image;
 		} else if (picked.length) {
 			const disabled = picked.filter((k) => !k.enabled).length;
 			this.info.textContent = `${picked.length} keyframes selected${disabled ? ` · ${disabled} disabled` : ""}`;
@@ -1447,15 +1485,23 @@ class TimelineEditor {
 			const x = Math.round(this.x(k * step));
 			ctx.fillStyle = "#666";
 			ctx.fillRect(x, y + h - 8, 1, 8);
+			// a label that would run off the lane's end (a tick on it) is left out: the end mark is there
+			const label = clock(k * step, step);
+			if (x + 3 + ctx.measureText(label).width > PAD + w) continue;
 			ctx.fillStyle = "#999";
-			ctx.fillText(clock(k * step, step), x + 3, y + h / 2 - 1);
+			ctx.fillText(label, x + 3, y + h / 2 - 1);
 		}
-		// where the pointer is
+	}
+
+	// Where the pointer is, over the ruler at y, h high: its time and frame at the ruler's end, over the end mark.
+	paintHover(ctx, [y, h]) {
+		const w = this.width();
 		if (this.hoverX != null && this.hoverX >= PAD && this.hoverX <= PAD + w) {
 			const t = this.t(this.hoverX);
 			// the generated frame on screen at t
 			const label = `${t.toFixed(2)} s · frame ${Math.max(0, Math.floor(t * this.frameRate() + 1e-6))}`;
 			ctx.font = "bold 10px sans-serif";
+			ctx.textBaseline = "middle";
 			ctx.textAlign = "right";
 			const lw = ctx.measureText(label).width + 8;
 			ctx.fillStyle = "rgba(29,29,29,.95)";
@@ -1483,17 +1529,21 @@ class TimelineEditor {
 			ctx.font = "italic 11px sans-serif";
 			ctx.textBaseline = "middle";
 			ctx.fillStyle = "#777";
-			ctx.fillText(fitText(ctx, "Keyframes: + Keyframe, or drop images here", this.width() - 8), PAD + this.width() / 2, y + h / 2);
+			ctx.fillText(fitText(ctx, "Keyframes: + Keyframe, or drop images here (the first goes to 0 s: the start image)", this.width() - 8), PAD + this.width() / 2, y + h / 2);
 		}
 		const held = this.drag?.kind === "key" && this.drag.moved ? this.drag : null;
-		this.boxedKeys().forEach(({ key, box: [bx, bw] }, i) => {
+		const boxed = this.boxedKeys();
+		// numbered in time order after the start image's, which is labelled START_LABEL
+		const counted = boxed.length && this.keyFrame(boxed[0].key.time) === 0 ? 0 : 1;
+		boxed.forEach(({ key, box: [bx, bw] }, i) => {
 			const image = this.thumbImage(key.image);
 			const picked = this.picked.has(key);
+			const start = this.keyFrame(key.time) === 0;
 			// a missing or unreadable file, or a keyframe off a valid frame (offRule)
 			const red = image === "failed" || off.has(key);
 			ctx.globalAlpha = key.enabled ? 1 : 0.35;
 			ctx.fillStyle = off.has(key) ? "#ff6b6b" : "#e0c050";
-			ctx.fillRect(Math.round(this.x(key.time)) - 1, y, 2, h);
+			ctx.fillRect(Math.round(this.x(this.keyTime(key))) - 1, y, 2, h);
 			if (image && image !== "failed") {
 				// the image inside the box, its aspect kept
 				const scale = Math.min(bw / image.naturalWidth, (h - 4) / image.naturalHeight);
@@ -1517,22 +1567,32 @@ class TimelineEditor {
 				ctx.lineWidth = 1;
 				ctx.strokeRect(bx + 3.5, y + 5.5, bw - 7, h - 11);
 			}
+			if (start) {
+				// the start image: a corner flag in its own colour
+				ctx.fillStyle = START_COLOR;
+				ctx.beginPath();
+				ctx.moveTo(bx, y + 2);
+				ctx.lineTo(bx + 10, y + 2);
+				ctx.lineTo(bx, y + 12);
+				ctx.closePath();
+				ctx.fill();
+			}
 			if (bw >= 18) {
 				ctx.fillStyle = "rgba(0,0,0,.7)";
 				ctx.fillRect(bx + 1, y + h - 14, bw - 2, 11);
-				ctx.fillStyle = "#fff";
-				ctx.fillText(fitText(ctx, `#${i + 1}`, bw - 2), bx + bw / 2, y + h - 3);
+				ctx.fillStyle = start ? START_COLOR : "#fff";
+				ctx.fillText(fitText(ctx, start ? START_LABEL : `#${i + counted}`, bw - 2), bx + bw / 2, y + h - 3);
 			}
 			if (held?.key === key) heldOutline(ctx, bx, y, bw, h, held.to ? "#4a90e2" : "#ff6b6b");
 			else if (held?.to?.swap === key) heldOutline(ctx, bx, y, bw, h, "#4a90e2");
 		});
 		// where the keyframe in the hand lands: the frame, or the place of the keyframe it changes places with
 		const to = held?.to;
-		if (to && (to.swap || to.frame !== this.keyFrame(held.key.time))) this.landing(ctx, to.swap ? to.swap.time : to.frame / this.frameRate(), y, h);
+		if (to && (to.swap || to.frame !== this.keyFrame(held.key.time))) this.landing(ctx, to.swap ? this.keyTime(to.swap) : this.frameTime(to.frame), y, h);
 		// where a dragged image would land
 		if (this.dropAt != null) {
-			const frame = nearestValidFrame(this.keyFrame(this.dropAt), this.otherFrames(), end, this.gap);
-			if (frame != null) this.landing(ctx, frame / this.frameRate(), y, h);
+			const frame = nearestValidFrame(this.frameAt(this.dropAt), this.otherFrames(), end, this.gap);
+			if (frame != null) this.landing(ctx, this.frameTime(frame), y, h);
 		}
 		ctx.restore();
 	}
@@ -1601,7 +1661,7 @@ class TimelineEditor {
 		// the keyframes, faint (fainter when disabled)
 		for (const key of this.keys) {
 			ctx.fillStyle = key.enabled ? "rgba(224,192,80,.55)" : "rgba(224,192,80,.2)";
-			ctx.fillRect(Math.round(this.x(key.time)), y, 1, h);
+			ctx.fillRect(Math.round(this.x(this.keyTime(key))), y, 1, h);
 		}
 		// the chunk seams, faint
 		ctx.strokeStyle = "rgba(255,255,255,.35)";
@@ -1675,31 +1735,33 @@ class TimelineEditor {
 		}
 	}
 
-	// Past T: dimmed and hatched over every lane, T marked.
+	// The end line T over every lane, marked "end" on the ruler; past it, dimmed and hatched.
 	paintPast(ctx, lanes) {
-		const total = this.total();
-		const x = this.x(total);
+		const x = this.x(this.total());
 		const right = PAD + this.width();
-		if (x >= right) return;
+		if (x > right + 0.5) return;
 		const top = (lanes.keys ?? lanes.blocks)[0];
 		const bottom = lanes.height - (lanes.scroll ? SCROLL_H + GAP : 0);
-		const x0 = Math.max(x, PAD);
-		ctx.fillStyle = "rgba(0,0,0,.45)";
-		ctx.fillRect(x0, top, right - x0, bottom - top);
-		hatch(ctx, x0, top, right - x0, bottom - top, "rgba(255,255,255,.06)");
+		if (x < right - 0.5) {
+			const x0 = Math.max(x, PAD);
+			ctx.fillStyle = "rgba(0,0,0,.45)";
+			ctx.fillRect(x0, top, right - x0, bottom - top);
+			hatch(ctx, x0, top, right - x0, bottom - top, "rgba(255,255,255,.06)");
+		}
 		if (x >= PAD) {
 			ctx.fillStyle = "#e0a050";
 			ctx.fillRect(Math.round(x) - 1, 0, 2, bottom);
 			ctx.font = "bold 10px sans-serif";
 			ctx.textBaseline = "middle";
 			ctx.textAlign = "left";
-			if (right - x > 34) {
-				// on the ruler's colour, over the label of a tick at T or just before it
-				ctx.fillStyle = "#1d1d1d";
-				ctx.fillRect(Math.round(x) + 1, lanes.ruler[0], ctx.measureText("end").width + 6, RULER_H);
-				ctx.fillStyle = "#e0a050";
-				ctx.fillText("end", x + 4, lanes.ruler[0] + RULER_H / 2 - 1);
-			}
+			// on the ruler's colour, over the label of a tick at T or just before it: right of the line, or left of
+			// it where the line is at the lane's end (Fit ends there)
+			const w = ctx.measureText("end").width + 6;
+			const lx = right - x > 34 ? Math.round(x) + 1 : Math.round(x) - 1 - w;
+			ctx.fillStyle = "#1d1d1d";
+			ctx.fillRect(lx, lanes.ruler[0], w, RULER_H);
+			ctx.fillStyle = "#e0a050";
+			ctx.fillText("end", lx + 3, lanes.ruler[0] + RULER_H / 2 - 1);
 		}
 	}
 

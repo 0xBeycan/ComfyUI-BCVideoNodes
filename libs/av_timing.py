@@ -37,6 +37,9 @@ FEATURE_RATE = 30
 # passes rope_encode(4, ..., t_start=-19), positions -19..-16 (comfy/ldm/wan/model.py:1283).
 FRAMEPACK_4X_ROPE = MappingProxyType({"t": 16, "t_start": -19, "steps_t": 4})
 
+# a keyframe's stored time this close to a time is on it (the timeline editor stores 6 decimals)
+KEYFRAME_TOLERANCE = 1e-6
+
 
 # --- the clock ------------------------------------------------------------------------------------
 
@@ -133,17 +136,23 @@ def latent_frames(latent):
 def end_frame(frames):
     """The frame a video of `frames` frames ends on, on the latent grid: the last frame of the fewest
     latents that hold them, 4 * ceil((frames - 1) / 4), 0 to 3 frames past frames - 1. A video that
-    ends on an image (an end image, a keyframe at its end) shows it from frames - 1 on, its frames
-    past that cut."""
+    ends on an image (a keyframe on its end line) shows it from frames - 1 on, its frames past that
+    cut."""
     if frames < 1:
         raise ValueError(f"frames must be at least 1, got {frames!r}.")
     return -(-(frames - 1) // 4) * 4
 
 
-def keyframe_frame(seconds, fps):
-    """The generated frame a keyframe at `seconds` is snapped to at `fps`: the nearest multiple of 4,
-    round(seconds * fps / 4) * 4, the last frame of a latent (frame 4g ends latent g), where a chunk
-    can end."""
+def keyframe_frame(seconds, fps, duration, end):
+    """The generated frame a keyframe at `seconds` lands on, at `fps`, on a timeline `duration` seconds
+    long whose video ends on frame `end` (end_frame of its frames_to_cover). The timeline's end line is
+    `duration`: a keyframe on it (to KEYFRAME_TOLERANCE) lands on `end`, whose own time, end / fps, lies
+    up to 4 frames past it or half a frame before it. Elsewhere the nearest multiple of 4,
+    round(seconds * fps / 4) * 4, the last frame of a latent (frame 4g ends latent g), where a chunk can
+    end. The editor's keyFrame (web/js/prompt_timeline.js) maps a time the same way, and stores a keyframe
+    dropped on the end line at `duration`."""
+    if abs(seconds - duration) <= KEYFRAME_TOLERANCE:
+        return end
     return round(seconds * fps / 4) * 4
 
 

@@ -2,7 +2,7 @@
 
 The Wan 2.2 A14B samplers of the silent video path of an audio-video generation: one T2V clip
 (with Stand-In's identity when a reference is connected) and an arbitrarily long I2V video, chunked,
-from a start image or after a given clip. The conditioning is built inside the samplers. Category
+from the Prompt Timeline's start image or after a given clip. The conditioning is built inside the samplers. Category
 `BCVideoNodes/Wan`. Their keys, names and widgets are provisional.
 
 Both take their length as `duration` in seconds on the AV Clock: the fewest generated frames whose
@@ -81,20 +81,20 @@ An arbitrarily long Wan 2.2 I2V A14B video in chunks, on one of two conditioning
 
 - in: `high_model`, `low_model` (the I2V A14B experts; with the SVI 2.0 Pro LoRAs for `svi_pro`),
   `positive`, `negative`, `vae`, `clock`, `width` 720, `height` 1280, `duration` 15.0 s,
-  `conditioning` svi_pro / standard, `frames_per_chunk` 81, `continue_motion` 1 (1 to 8), `shift` 5,
-  `sampler_name` euler, `scheduler` simple, `steps` 4, `denoise` 1, `split_step` -1, `cfg` 1,
-  `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk` full; optional `start_image`,
-  `end_image`, `keyframes` (BCV_KEYFRAMES, a Prompt Timeline's), `continue_from` (LATENT),
-  `sigmas_override`, `color_anchor_strength` 0
+  `keyframes` (BCV_KEYFRAMES, required: the [Prompt Timeline](prompt-timeline.md)'s), `conditioning`
+  svi_pro / standard, `frames_per_chunk` 81, `continue_motion` 1 (1 to 8), `shift` 5, `sampler_name`
+  euler, `scheduler` simple, `steps` 4, `denoise` 1, `split_step` -1, `cfg` 1, `cfg_low` -1, `seed`,
+  `seed_mode` increment, `last_chunk` full; optional `continue_from` (LATENT), `sigmas_override`,
+  `color_anchor_strength` 0
 - out: `images`, `frame_count` (INT, the output's frames), `chunk_plan` (STRING, the chunk plan as
   text, as the long-video samplers give it)
 
 `chunk_plan` lists every chunk's frames, the frames the chunks reach (each later one overlapping the
 one before), the frames the output keeps, then the conditioning, where the video starts, the overlap
 and the last chunk's rule. The defaults, 15 s at 16 -> x2 -> 30 fps: `81 + 81 + 81 -> 233 produced
--> 226 frames (svi_pro, from start_image, overlap 5, last_chunk full)`; after a given clip it reads
-`after the given 81 frames`, with `end_image` `ending on end_image`, with keyframes `keyframes at
-frames 48, 120` and then `ending on the last keyframe` or the last chunk's rule. The console prints it with the
+-> 226 frames (svi_pro, from the start image, overlap 5, last_chunk full)`; after a given clip it reads
+`after the given 81 frames`, with keyframes after 0 s `keyframes at frames 48, 120` and then `ending on
+the last keyframe` (one on the timeline's end) or the last chunk's rule. The console prints it with the
 frame each chunk starts at. With `images` not connected the video is still generated
 (`frame_count` counts its frames) and `images` comes out empty ([Unused outputs](unused-outputs.md)).
 
@@ -104,19 +104,21 @@ standard its last 4(n - 1) + 1 frames (1, 5, 9, ...: the frames n latents decode
 is the official value of both: one motion latent for SVI 2.0 Pro (5 overlap frames), one known frame
 for Wan I2V.
 
-The video starts from `start_image` (its first frame) or continues the clip of `continue_from`:
-connect exactly one. `duration` is the whole video's length: with `continue_from`, the given clip
-followed by the new frames (an error when the clip is already as long); `width` and `height` must
-be the clip's.
+Every image on the time axis comes from `keyframes`, the Prompt Timeline's output. The video starts
+from its keyframe at 0 s, the start image (its first frame), or, with none there, continues the clip
+of `continue_from`: a keyframe at 0 s and `continue_from` together are an error, and so is neither
+("place the start image at 0 s on the Prompt Timeline"). `duration` is the whole video's length: with
+`continue_from`, the given clip followed by the new frames (an error when the clip is already as
+long); `width` and `height` must be the clip's.
 
 The chunks are planned as the long-video samplers plan theirs: every chunk samples
 `frames_per_chunk` frames (rounded down to 4k+1), every chunk after the first (all of them after a
 given clip) adds that minus the overlap, and `last_chunk` says how long the last one runs (`full`,
 the default: the full `frames_per_chunk`, as every official SVI 2.0 Pro and Wan I2V clip runs 81
 frames; `fit`: the frames still needed, snapped up to 4k+1; `min29`: `fit`, at least 29 frames);
-the output is cut to the duration either way. With `end_image` the plan is end-locked instead and
-`last_chunk` is not used (The end image, below); with `keyframes` a chunk ends on each keyframe the
-same way, and `last_chunk` plans the chunks after the last one (Keyframes, below). `seed_mode` increment seeds chunk i with `seed` + i
+the output is cut to the duration either way. With keyframes after 0 s the plan is end-locked
+instead: a chunk ends on each, and `last_chunk` plans the chunks after the last one (Keyframes,
+below); with one on the timeline's end `last_chunk` is not used (The end keyframe, below). `seed_mode` increment seeds chunk i with `seed` + i
 (the first new chunk after a given clip is chunk 0).
 
 The images are cut to the video's aspect (core's centre crop) and resized with the conditioning's
@@ -130,7 +132,7 @@ SVI 2.0 Pro. Every chunk's conditioning is the anchor latent, the n (`continue_m
 video holds at the chunk's seed (the previous chunk's last ones) and padding, the anchor known, the
 motion latents not, as the official SVI 2.0 Pro pipeline builds it; the padding is zero in the
 model's normalised latent space (Wan 2.1's latent mean as a raw latent), not an encoded image. The
-first chunk is the anchor and padding only. The anchor is `start_image` encoded alone, or after a
+first chunk is the anchor and padding only. The anchor is the start image encoded alone, or after a
 given clip its frame 0: latent 0 decoded alone (exactly its frame 0, the Wan VAE is causal) and
 encoded again, as the official run encodes an image (the authors' recipe for continuing a T2V
 video: the anchor is the VAE encode of one good frame); the first new chunk continues the clip's
@@ -157,7 +159,7 @@ The official Wan I2V conditioning: a clip of gray frames with the given frames f
 every given frame known on its own pixel rows of the mask (the pixel-row layout of core's
 First-Last-Frame node and the official Wan `get_i2v_mask`; core's WanImageToVideo marks whole
 latents, so a start of 2, 3, 4, 6, ... frames leaves the frames of its partial latent unknown).
-The first chunk starts from `start_image`; every later one from the video's 4(n - 1) + 1 frames at
+The first chunk starts from the start image; every later one from the video's 4(n - 1) + 1 frames at
 its start (`continue_motion` n) as decoded, which it regenerates and which are
 trimmed back off, as the Wan Animate samplers chain their chunks; after a given clip, from the
 clip's last frames (the clip decoded once). The default of 1 is the official Wan I2V conditioning
@@ -170,47 +172,48 @@ Long video by last-frames continuation has known flaws: motion jumps at the seam
 sharpness drift from every chunk's VAE decode and encode, error accumulation and identity drift.
 svi_pro gives the more consistent long video.
 
-### The end image
+### The end keyframe
 
-`end_image` (its first frame), in both conditionings: the video ends on it. The plan is
-end-locked: the last chunk runs `frames_per_chunk` and ends on the frame E = the duration's frames
-snapped up to 4k+1, minus 1, so the end image fills its last E - (frames - 1) + 1 frames (1 to 4)
-and the output, cut to the duration, ends on it; the duration never changes. The chunks before it
-run `frames_per_chunk` as usual; the last of them is cut back where the end-locked chunk starts
-(its frames and latents past the lock's seed are the lock's), so the end chunk always has its
-full-length runway: 75 free frames at 81 for svi_pro, 79 for standard at 1 seed frame. It costs as
-many chunks as `last_chunk` full without an end image; the frames cut back are fewer than a chunk
-adds. A video of at most one chunk is that one chunk (standard: core's First-Last-Frame at its
-length; svi_pro: one end-locked SVI Pro chunk, below); after
-a given clip the end chunk never starts before the clip's seed, so it is shorter when the clip ends
-close to the duration, and an end chunk that would add fewer than 8 frames is an error naming the
-duration that fits. `last_chunk` is not used; the console says so.
+A keyframe on the timeline's end line (its duration; the Prompt Timeline stores it there and gives it
+the video's end frame), in both conditionings: the video ends on it. The plan is end-locked: the last
+chunk runs `frames_per_chunk` and ends on the frame E = the duration's frames snapped up to 4k+1,
+minus 1, so the keyframe fills its last E - (frames - 1) + 1 frames (1 to 4) and the output, cut to
+the duration, ends on it; the duration never changes. The chunks before it run `frames_per_chunk` as
+usual; the last of them is cut back where the end-locked chunk starts (its frames and latents past
+the lock's seed are the lock's), so the end chunk always has its full-length runway: 75 free frames
+at 81 for svi_pro, 79 for standard at 1 seed frame. It costs as many chunks as `last_chunk` full
+without it; the frames cut back are fewer than a chunk adds. A video of at most one chunk is that one
+chunk (standard: core's First-Last-Frame at its length; svi_pro: one end-locked SVI Pro chunk, below);
+after a given clip the end chunk never starts before the clip's seed, so it is shorter when the clip
+ends close to the duration, and an end chunk that would add fewer than 8 frames is an error naming
+the duration that fits. `last_chunk` is not used; the console says so.
 
 - standard: the end chunk is the official first-last-frame clip: its seed frames first, the end
-  image over its last frames, each on its own mask rows. At one seed frame and 81 frames it is
+  keyframe over its last frames, each on its own mask rows. At one seed frame and 81 frames it is
   exactly core's WanFirstLastFrameToVideo at 81 frames (rows 0-3 and 83 known, 79 free frames).
 - svi_pro: the end chunk is the SVI 2.0 Pro chunk (anchor, motion, padding) with its last latent
-  the end image's: a clip of [the anchor frame, gray, the end image over the last frames] encoded
-  once, its last latent (an in-sequence code of the clip's last 4 frames; the end image is never
-  encoded alone, which gives a frame-0 code), known on the end image's own rows. Its first and last
+  the end keyframe's: a clip of [the anchor frame, gray, the keyframe over the last frames] encoded
+  once, its last latent (an in-sequence code of the clip's last 4 frames; the keyframe is never
+  encoded alone, which gives a frame-0 code), known on the keyframe's own rows. Its first and last
   latent are what core's WanFirstLastFrameToVideo encodes for (anchor, end). Untested on the real
   weights: the SVI authors have not trained an end frame (the LoRA never saw a known latent past
-  the anchor), so the landing may be loose, or the end image's look may bleed in early. After a
+  the anchor), so the landing may be loose, or the keyframe's look may bleed in early. After a
   given clip the anchor frame is the clip's frame 0 decoded.
 
 ### Keyframes
 
 `keyframes`, a [Prompt Timeline](prompt-timeline.md)'s output: the enabled image files placed on its
-timeline, each on a generated frame that is a multiple of 4 (a latent's last frame). In both conditionings a chunk
-ends on each keyframe as the end-locked chunk ends on the end image: the lock runs
-`frames_per_chunk` and ends on the keyframe's frame, the chunk before it is cut back at its seed (or
-it is shorter, from the previous lock's seed). The chunks after the last keyframe are chained as
-without keyframes, up to the duration, and `last_chunk` says how long the last one runs; a keyframe
-on the timeline's end frame (the frame `end_image` would land on) ends the video on it, and the plan
-is `end_image`'s. Each lock adds at least 8 frames after its seed: keyframes closer than that, or a
-keyframe in the given clip of `continue_from`, are an error naming the keyframe; on svi_pro from a
-start image the first keyframe is on frame 8 or later (the anchor, a free latent, its latent). A
-keyframe image is fitted as `end_image` is (the conditioning's kernel).
+timeline, each on a generated frame that is a multiple of 4 (a latent's last frame). The one at frame
+0 is the start image (above). In both conditionings a chunk ends on each other keyframe as the
+end-locked chunk ends on the end keyframe: the lock runs `frames_per_chunk` and ends on the
+keyframe's frame, the chunk before it is cut back at its seed (or it is shorter, from the previous
+lock's seed). The chunks after the last keyframe are chained as without keyframes, up to the
+duration, and `last_chunk` says how long the last one runs; a keyframe on the timeline's end line
+ends the video on it (The end keyframe, above). Each lock adds at least 8 frames after its seed:
+keyframes closer than that, or a keyframe in the given clip of `continue_from`, are an error naming
+the keyframe; on svi_pro from a start image the first keyframe after it is on frame 8 or later (the
+anchor, a free latent, its latent). Every keyframe image, the start image included, is fitted with
+the conditioning's kernel.
 
 - standard: each lock is a first-last-frame chunk: its seed frames first, the keyframe over its last
   frame, each on its own mask rows; the next chunk starts from the frames at its start as decoded,
@@ -222,15 +225,13 @@ keyframe image is fitted as `end_image` is (the conditioning's kernel).
   order. Untested on the real weights (no SVI training on a known latent past the anchor): a pause
   after each keyframe, or a loose landing, are what the pod checks.
 
-`keyframes` with no enabled keyframe on the timeline is as if not connected; `keyframes` and `end_image`
-together, or keyframes placed on another clock's rate, are an error.
+Keyframes placed on another clock's rate are an error.
 
 ### The colour anchor
 
 `color_anchor_strength` above 0 gives every chunk after the first one colour transform (Lab mean
 and std), blended in by the value (1 = the full transform), so the colours stay anchored to the
-first chunk; an end-locked chunk (the end image's, a keyframe's) is left as it is, so it ends on its
-image:
+first chunk; an end-locked chunk (a keyframe's) is left as it is, so it ends on its image:
 
 - standard: the transform maps the chunk's regenerated seed frames onto the frames it was seeded
   with and is applied to the whole chunk before it is trimmed and carried, as the Wan Animate
@@ -249,9 +250,9 @@ default is the official behaviour. Besides `solver_carry`:
 - `resize_kernel`: `official` / `core_bilinear` (core's Wan nodes' resize, no antialias).
 - `svi_decode`: `per_chunk` / `once` (the assembled latent decoded in one pass).
 - `continue_anchor`: `reencoded` / `sampled` (the given clip's sampled latent 0 as the anchor).
-- `end_lock`: `in_sequence` / `standalone` (svi_pro: the end image or a keyframe encoded alone as the
-  lock's last latent, its 4 rows known, and the sampled latent cut: never decoded, never handed on.
-  On the end image the video stops 4 frames before the lock's end and never shows it; after a
+- `end_lock`: `in_sequence` / `standalone` (svi_pro: a keyframe encoded alone as the lock's last
+  latent, its 4 rows known, and the sampled latent cut: never decoded, never handed on. On the end
+  keyframe the video stops 4 frames before the lock's end and never shows it; after a
   keyframe the next chunk continues from the latent before it, the timeline unchanged; the
   community construction, the Well-Made method's lock).
 - `end_lock_experts`: `both` / `high` (svi_pro: the end-locked conditioning on the high expert only,
@@ -267,7 +268,8 @@ default is the official behaviour. Besides `solver_carry`:
 The Well-Made method (Well-Made/ComfyUI-Wan-SVI2Pro-FLF) is `end_lock` standalone, `keyframe_anchor`
 keyframe and `seam_blend` linear5 together. These three are svi_pro arms: on standard any value but
 the default is an error, and `seam_blend` linear5 needs `svi_decode` per_chunk.
-- `resume_from_chunk`: 0 / j: an svi_pro start_image run resumed at chunk j, `continue_from` the
+- `resume_from_chunk`: 0 / j: an svi_pro run from its start image (the keyframe at 0 s, kept)
+  resumed at chunk j, `continue_from` the
   latent of an earlier run of the same plan (its chunks 0 to j - 1 are taken from it, not sampled;
   the colour anchor off), saved by that run's `save_latent`; the output is the frames from chunk j's
   first new frame on.

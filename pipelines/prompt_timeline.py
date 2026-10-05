@@ -13,10 +13,11 @@ The keyframes (`keyframes`): image files placed on the timeline in seconds, the 
 `keyframes` list ({"image": a name as core's Load Image takes it, "time": seconds, "enabled": a boolean};
 "name [output]" is a file of the output folder, referenced where it is), each enabled one snapped to the
 4-frame grid of the generated frames (libs/av_timing.keyframe_frame: a keyframe ends a latent, where a
-chunk can end), at least KEYFRAME_MIN_GAP frames after the start image and from each other, read as
-core's Load Image reads an image (keyframe_image) and handed to the Wan I2V and S2V samplers as a
-BCV_KEYFRAMES ({fps, keys: [(frame, image)]}), a chunk ending on each; a disabled one is skipped
-(logged). keyframes_fingerprint hashes the enabled ones' files (the node's IS_CHANGED), so a
+chunk can end; one on the timeline's end line, its duration, on the frame the video ends on), at least
+KEYFRAME_MIN_GAP frames apart counting the start at frame 0, read as core's Load Image reads an image
+(keyframe_image) and handed to the Wan I2V and S2V samplers as a BCV_KEYFRAMES ({fps, keys: [(frame,
+image)]}): the keyframe at frame 0 is their start image (the I2V first frame, the S2V reference image), a
+chunk ends on each other one; a disabled one is skipped (logged). keyframes_fingerprint hashes the enabled ones' files (the node's IS_CHANGED), so a
 file changed under the same name runs the node again. The editor lists the image files of the output and
 input folders (image_files) and shows their thumbnails (thumbnail).
 
@@ -44,7 +45,7 @@ import os
 
 from ..libs import log
 from ..libs.audio import audio_seconds
-from ..libs.av_timing import end_frame, frame_time, frames_to_cover, keyframe_frame
+from ..libs.av_timing import KEYFRAME_TOLERANCE, end_frame, frame_time, frames_to_cover, keyframe_frame
 from ..libs.chunking import MIN_LOCK_NEW
 from ..libs.server import prompt_server
 from ..models.common.core_nodes import call_node
@@ -60,11 +61,9 @@ TOKEN_LIMIT = 512
 # what marks a Wan text encoder file: umt5's tokenizer, and a relative attention bias in every block
 # (T5's is in block 0 only)
 UMT5_KEYS = ("spiece_model", "encoder.block.1.layer.0.SelfAttention.relative_attention_bias.weight")
-# a stored keyframe time this far from its grid frame's time is logged as moved (the editor stores 6 decimals)
-SNAP_TOLERANCE = 1e-6
 # the fewest generated frames between two keyframes: the shortest chunk both keyframe samplers end on a keyframe
 # after another, the Wan I2V sampler's (libs/chunking.MIN_LOCK_NEW frames) and the S2V sampler's
-# (pipelines/segment_planner.MIN_LOCK_LATENTS latents of 4 frames); the start image (frame 0) is held to it too.
+# (pipelines/segment_planner.MIN_LOCK_LATENTS latents of 4 frames); the start (frame 0) counts as one.
 # The editor reads it off the `timeline` input's options (nodes/prompt_timeline.py)
 KEYFRAME_MIN_GAP = max(MIN_LOCK_NEW, 4 * MIN_LOCK_LATENTS)
 # the image files the editor lists (image_files), and how many of the newest it lists at most
@@ -125,11 +124,12 @@ def parse_keyframes(text):
 
 def keyframes(entries, clock, seconds):
     """The BCV_KEYFRAMES of the enabled `entries` (parse_keyframes') on a timeline `seconds` long on `clock`:
-    each time snapped to its generated frame (libs/av_timing.keyframe_frame at the clock's audio_map_fps; a
-    move logged), sorted by frame, each image read by keyframe_image. A disabled entry is skipped (logged).
-    Raises, before any file is read, on a keyframe fewer than KEYFRAME_MIN_GAP frames after the start image
-    (frame 0), two fewer than KEYFRAME_MIN_GAP frames apart, and one past the timeline's end (the frame its
-    video ends on, libs/av_timing.end_frame: a keyframe there ends it)."""
+    each time snapped to its generated frame (libs/av_timing.keyframe_frame at the clock's audio_map_fps: one
+    on the end line, `seconds`, is the frame the video ends on, libs/av_timing.end_frame; a move logged),
+    sorted by frame, each image read by keyframe_image. The keyframe at frame 0 is the start image (the
+    samplers' first frame or reference). A disabled entry is skipped (logged). Raises, before any file is
+    read, on two keyframes fewer than KEYFRAME_MIN_GAP frames apart, counting the start at frame 0 (one at
+    frame 1 to KEYFRAME_MIN_GAP - 1 is too close to it), and on one past the video's end frame."""
     fps = clock["audio_map_fps"]
     end = end_frame(frames_to_cover(seconds, clock))
     keys = []
@@ -137,18 +137,18 @@ def keyframes(entries, clock, seconds):
         if not enabled:
             log.info(f"Prompt Timeline: keyframe {image} at {time:g} s is disabled: skipped")
             continue
-        frame = keyframe_frame(time, fps)
-        if abs(frame / fps - time) > SNAP_TOLERANCE:
+        frame = keyframe_frame(time, fps, seconds, end)
+        if abs(frame / fps - time) > KEYFRAME_TOLERANCE and abs(seconds - time) > KEYFRAME_TOLERANCE:  # off its frame, off the end line
             log.info(f"Prompt Timeline: keyframe {image} at {time:g} s is snapped to frame {frame} ({frame / fps:g} s), on "
                      f"the 4-frame grid")
-        if frame < KEYFRAME_MIN_GAP:
+        if 0 < frame < KEYFRAME_MIN_GAP:
             raise ValueError(f"Prompt Timeline: keyframe {image} at {time:g} s (frame {frame}) is closer than "
-                             f"{KEYFRAME_MIN_GAP} frames to the start image (frame 0): move it to frame {KEYFRAME_MIN_GAP} "
-                             f"({KEYFRAME_MIN_GAP / fps:g} s) or later. An image at 0 s is the start image: connect it to "
-                             f"the sampler's start_image / ref_image.")
+                             f"{KEYFRAME_MIN_GAP} frames to the start (frame 0): keyframes are {KEYFRAME_MIN_GAP} frames "
+                             f"apart, counting the start at 0. Move it to 0 s (the start image) or to frame "
+                             f"{KEYFRAME_MIN_GAP} ({KEYFRAME_MIN_GAP / fps:g} s) or later.")
         if frame > end:
             raise ValueError(f"Prompt Timeline: keyframe {image} at {time:g} s (frame {frame}) is past the timeline's end "
-                             f"(frame {end}, {end / fps:g} s): move it to the end or before.")
+                             f"(frame {end}, {seconds:g} s): move it to the end or before.")
         keys.append((frame, image))
     keys.sort(key=lambda key: key[0])
     for (frame, first), (other, second) in zip(keys, keys[1:]):

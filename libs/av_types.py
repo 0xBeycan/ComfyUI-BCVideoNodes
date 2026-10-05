@@ -120,9 +120,10 @@ class StandIn(TypedDict):
 
 
 class Keyframes(TypedDict):
-    """The Prompt Timeline's keyframes, the frames the Wan I2V and S2V samplers end a chunk on: the
+    """The Prompt Timeline's keyframes, every image on the Wan I2V and S2V samplers' time axis: the
     generated frames' rate they were placed at (the clock's audio_map_fps), and each keyframe's
-    generated frame (a multiple of 4, above 0: the last frame of a latent) with its image (an IMAGE
-    [1, H, W, C]), sorted by frame. No enabled keyframe on the timeline: no keys."""
+    generated frame (a multiple of 4: the last frame of a latent; 0 the start image, the samplers' first
+    frame or reference, a chunk ending on every other one) with its image (an IMAGE [1, H, W, C]), sorted
+    by frame. No enabled keyframe on the timeline: no keys."""
     fps: float
     keys: List[Tuple[int, object]]

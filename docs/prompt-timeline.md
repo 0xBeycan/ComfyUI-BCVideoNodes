@@ -38,9 +38,12 @@ encoder file in `ComfyUI/models/text_encoders` (no weights are loaded).
 
 Keyframes are image files placed on the timeline in the editor's keyframe lane, with no cable: picked
 from ComfyUI's output folder (what an earlier workflow saved, such as a T2I run on the same server) or
-input folder, or uploaded from your computer (into `input/keyframes`). The `keyframes` output hands the
-enabled ones to the Wan I2V Long Video Sampler and, on an I2V trunk, the Wan S2V Long Video Sampler,
-which end a chunk on each (see [Wan video](wan.md#keyframes) and [Wan audio](wan-audio.md#the-plan)).
+input folder, or uploaded from your computer (into `input/keyframes`). The enabled ones are every image
+on the time axis of the Wan I2V Long Video Sampler and the Wan S2V Long Video Sampler, which both
+require the `keyframes` output: the keyframe at 0 s is their start image (the I2V sampler's first
+frame, the S2V sampler's reference image), and the I2V sampler, and the S2V sampler on an I2V trunk,
+end a chunk on each other one (see [Wan video](wan.md#keyframes) and
+[Wan audio](wan-audio.md#the-plan)).
 
 The editor stores them in the `timeline` value's `keyframes` list, `{"image": name, "time": seconds,
 "enabled": true}` each. `image` is a name as core's Load Image takes it: `pic.png` or
@@ -50,18 +53,18 @@ at run time (logged).
 
 Each enabled keyframe's time is snapped to its generated frame on the clock: the nearest multiple of 4
 (`round(time * fps / 4) * 4` at the clock's generated frames' rate), the last frame of a latent, where a
-chunk can end; a stored time off the grid is snapped and logged. Its file is read as core's Load Image
-reads an image (EXIF orientation applied, RGB, alpha dropped). The output is `{fps, keys: [(frame,
-image), ...]}`, sorted by frame; with no enabled keyframe `keys` is empty, which the samplers take as not
-connected. The enabled keyframes are at least 8 generated frames apart, and the first at least 8 after
-frame 0 (the start image, held to the same rule): 8 frames are the shortest chunk both keyframe samplers
-end on a keyframe after another (the I2V sampler's two latents of new frames, the S2V sampler's two
-latents). Errors: a keyframe closer than
-8 frames to the start image (an image at 0 s is the start image: connect it to the sampler's
-`start_image` / `ref_image`), two closer than 8 frames to each other (the error names both and their
-frames), one past the timeline's end (its end frame: the duration's frames snapped up to a latent's last
-frame; a keyframe there ends the video on it, as `end_image`), and a file that is missing or not an
-image ("re-pick it in the timeline"). The editor never places a keyframe that breaks these rules, so
+chunk can end; a stored time off the grid is snapped and logged. The timeline's end line is its
+duration: a keyframe stored there lands on the frame the video ends on, its end frame E (the
+duration's frames snapped up to a latent's last frame), whose own time lies up to 4 frames past the
+duration (or half a frame before it): the video ends on that keyframe. Its file is read as core's Load
+Image reads an image (EXIF orientation applied, RGB, alpha dropped). The output is `{fps, keys: [(frame,
+image), ...]}`, sorted by frame; the keyframe at 0 s is `keys[0]`, on frame 0. The enabled keyframes are
+8 generated frames apart, counting the start at frame 0: one at 0 s (the start image), the others on
+frame 8 or later and 8 apart. 8 frames are the shortest chunk both keyframe samplers end on a keyframe
+after another (the I2V sampler's two latents of new frames, the S2V sampler's two latents). Errors: a
+keyframe on frame 4 (closer than 8 frames to the start), two closer than 8 frames to each other (the
+error names both and their frames), one past the end frame, and a file that is missing or not an image
+("re-pick it in the timeline"). The editor never places a keyframe that breaks these rules, so
 they matter only for a `timeline` value written by hand or through the API. The node runs
 again when a keyframe's file changes under the same name (its files are hashed, as core's Load Image
 does).
@@ -94,10 +97,12 @@ The 4-frame snap, the keyframe spacing and the end frame all use it.
 - The wheel over the lanes zooms around the pointer; shift + wheel, a sideways swipe, a drag on the
   ruler or on the scroll bar scrolls; Fit shows everything. Ctrl + wheel, a pinch and the middle
   button move the graph as elsewhere.
-- The end is the `duration` widget, or with `use_speech_length` the speech's length once a run has
-  shown it (before that, where the blocks end); it is marked on the ruler. The last block always reaches it; what lies past it is
-  dimmed and hatched: a block that starts there is left out at run time but kept in the timeline, so
-  a longer duration brings it back.
+- The end line is the `duration` widget, or with `use_speech_length` the speech's length once a run
+  has shown it (before that, where the blocks end): the video's one end. It is marked on the ruler,
+  the last block always reaches it (its frames run to the end frame E, as a keyframe on the end
+  line's), Fit shows up to it, and a keyframe on it is drawn on it (its box pulled inward). What lies
+  past it is dimmed and hatched: a block that starts there is left out at run time but kept in the
+  timeline, so a longer duration brings it back.
 - After a run with `speech` connected, the speech lane under the blocks shows its waveform and
   lines (speaker, language, text). Play / pause in the bar plays the speech, a click on a line plays
   that line, a click on the ruler or the waveform seeks; the playhead runs over the blocks and
@@ -120,24 +125,31 @@ The 4-frame snap, the keyframe spacing and the end frame all use it.
     uploaded and placed at the drop; an image dragged from ComfyUI's queue / media assets panel is placed
     at the drop where it is (an output image as `name [output]`).
   - Every keyframe, enabled or not (so enabling one never breaks the rule), sits on a valid frame: a
-    multiple of 4, at least 8 generated frames from every other keyframe and from frame 0, at most the
-    end frame. The end frame is the linked AV Clock's (the duration's frames on it, snapped up to a
-    latent's last frame), else the last run's, else estimated from the duration and the frame rate.
-  - A keyframe placed before the clock or the duration changed can end up off a valid frame (below
-    frame 8, closer than 8 frames to another, or past the end). It is drawn red, with "N keyframes need
+    multiple of 4, 8 generated frames from every other keyframe counting the start at frame 0 (frame 0
+    itself, or frame 8 and later), at most the end frame. The end frame is the linked AV Clock's (the
+    duration's frames on it, snapped up to a latent's last frame), else the last run's, else estimated
+    from the duration and the frame rate. A keyframe is drawn at the frame it lands on, one on the end
+    frame on the end line.
+  - The keyframe at 0 s is the start image (the Wan I2V sampler's first frame, the S2V sampler's
+    reference image): its box is labelled "start" with a green corner flag, the others numbered after
+    it, and the info line and the tooltip over it say so.
+  - A keyframe placed before the clock or the duration changed can end up off a valid frame (on frame
+    4, closer than 8 frames to another, or past the end). It is drawn red, with "N keyframes need
     moving" in the bar, until you drag it onto a valid frame; nothing moves it on its own, and the run
     refuses an enabled one with an error naming it.
-  - A new keyframe lands on the end frame when it is valid, else in the middle of the widest gap that
-    takes one (at least 16 frames between its neighbours, frame 0 one of them); several take as many
-    such frames, the first picked on the earliest. A drop lands on the valid frame nearest it. Images
-    that find no valid frame are not added, and the info line says how many and why.
-  - A click selects a keyframe (its image, time and frame in the info line, and whether it is on the
-    end or past it); shift or ctrl + click adds one to the selection or takes it out; a click on the
-    empty lane clears it. Disable / Enable, Replace (one keyframe: the gallery or an upload, its time
+  - A new keyframe lands on frame 0 when it is free, else on the end frame when it is valid, else in
+    the middle of the widest gap that takes one (at least 16 frames between its neighbours, frame 0
+    one of them); several take as many such frames, the first picked on the earliest. A drop lands on
+    the valid frame nearest it (the end frame at the end line). Images that find no valid frame are
+    not added, and the info line says how many and why.
+  - A click selects a keyframe (its image, time and frame in the info line, and whether it is the
+    start, on the end or past it); shift or ctrl + click adds one to the selection or takes it out; a
+    click on the empty lane clears it. Disable / Enable, Replace (one keyframe: the gallery or an upload, its time
     kept) and Delete act on the selection.
   - A drag works as a block's: a press that moves less than a few pixels stays a click; then the
     keyframe is outlined and a line marks where it lands, the valid frame nearest the pointer (snapped
-    to 4 generated frames, the info line naming it), and it moves there on release. Dragged onto another
+    to 4 generated frames, the end frame at the end line, the info line naming it), and it moves there
+    on release (a keyframe dropped on the end line is stored at the duration). Dragged onto another
     keyframe's box, the two change places (their times swap). When no frame is valid the outline turns
     red, the info line says why, and the keyframe stays where it was.
 

@@ -4,10 +4,11 @@ space (each chunk conditioned on the anchor and the video's latents at its seed,
 appended) and its official per-chunk decode (each chunk on its own, the first whole, every later one
 without its first 1 + 4k frames; the single decode a pod experiment); standard's chain on decoded
 frames (each chunk started from the video's frames at its start, which it regenerates and which are
-trimmed back off); the end image on the end-locked plan in both (FLF design B for svi_pro, core FLF for
-standard; the chunk before the lock cut back; the colour anchor skipping the lock); a Prompt Timeline's
-keyframes, a chunk ending on each (design B generalised: the anchor kept, the lock's end latent the next
-chunk's motion; one on the video's end is end_image's plan; the chunks after the last one as last_chunk
+trimmed back off); every image from a Prompt Timeline's keyframes: the one at frame 0 the start image
+(none with continue_from, which refuses one; neither raises), a keyframe on the video's end on the
+end-locked plan in both (FLF design B for svi_pro, core FLF for standard; the chunk before the lock cut
+back; the colour anchor skipping the lock), a chunk ending on each other keyframe (design B generalised:
+the anchor kept, the lock's end latent the next chunk's motion; the chunks after the last one as last_chunk
 says; the errors naming the keyframe) and the Well-Made arms (the standalone cut, the keyframe anchor,
 the 5-frame linear seam blend, svi_pro only); continue_from in
 both (svi_pro's anchor re-encoded from the clip's frame 0); the pod experiments (SA-END, B-HI, resume,
@@ -63,9 +64,10 @@ def start_image():
     return torch.rand(1, 40, 36, 3, generator=torch.Generator().manual_seed(0))
 
 
-def outputs(frames=41, conditioning="svi_pro", continue_motion=None, seed=7,
-            seed_mode="increment", last_chunk="fit", color_anchor_strength=0.0, start=True, vae=None, **overrides):
-    """(images, frame_count, chunk_plan) of a run."""
+def outputs(frames=41, conditioning="svi_pro", continue_motion=None, seed=7, seed_mode="increment", last_chunk="fit",
+            color_anchor_strength=0.0, start=True, ending=None, vae=None, **overrides):
+    """(images, frame_count, chunk_plan) of a run. Its keyframes (the keyframes override, else the start image at 0 s
+    unless `start` is False) and the keyframe `ending` (an image) on the video's end frame."""
     kwargs = dict(node_name="Test", high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]],
                   vae=vae or PixelVAE(), clock=clock(), width=WIDTH, height=HEIGHT, duration=frames / 16,
                   conditioning=conditioning, frames_per_chunk=LENGTH,
@@ -73,9 +75,13 @@ def outputs(frames=41, conditioning="svi_pro", continue_motion=None, seed=7,
                   continue_motion=(1 if conditioning == "svi_pro" else 2) if continue_motion is None else continue_motion,
                   shift=5.0, sampler_name="euler",
                   scheduler="simple", steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=seed, seed_mode=seed_mode,
-                  last_chunk=last_chunk, start_image=start_image() if start else None,
-                  color_anchor_strength=color_anchor_strength)
+                  last_chunk=last_chunk, color_anchor_strength=color_anchor_strength)
     kwargs.update(overrides)
+    fps = kwargs["clock"]["audio_map_fps"]
+    keys = kwargs.get("keyframes") or {"fps": fps, "keys": [(0, start_image())] if start else []}
+    if ending is not None:
+        keys = dict(keys, keys=[*keys["keys"], (wan.end_frame(wan.frames_to_cover(kwargs["duration"], kwargs["clock"])), ending)])
+    kwargs["keyframes"] = keys
     return wan.generate(**kwargs)
 
 
@@ -137,7 +143,7 @@ def test_the_frames_and_the_chunks_come_from_the_duration_the_clock_and_last_chu
     assert images.shape == (total, HEIGHT, WIDTH, 3) and frame_count == total
     # the chunks, the frames they cover (each later one overlapping the one before by 5), the frames kept
     produced = sum(plan) - 5 * (len(plan) - 1)
-    assert chunk_plan == (f"{' + '.join(map(str, plan))} -> {produced} produced -> {total} frames ({conditioning}, from start_image, "
+    assert chunk_plan == (f"{' + '.join(map(str, plan))} -> {produced} produced -> {total} frames ({conditioning}, from the start image, "
                           f"overlap 5, last_chunk {last_chunk})")
     if svi_pro:  # the saved latent: the fewest latents the frames decode from
         assert saved().shape[2] == wan.latent_count(wan.snap_up(total))
@@ -249,17 +255,17 @@ def test_svi_pro_resizes_with_core_s_bilinear_as_a_pod_experiment(loop):
         run(resize_kernel="lanczos")
 
 
-# --- the end image on svi_pro: FLF design B on the end-locked plan -------------------------------------------------
+# --- a keyframe on the video's end on svi_pro: FLF design B on the end-locked plan --------------------------------
 
-def end_image():
+def end_key():
     return torch.rand(1, 40, 36, 3, generator=torch.Generator().manual_seed(5))
 
 
-def test_svi_pro_ends_on_the_end_image_in_sequence(loop):
+def test_svi_pro_ends_on_the_end_keyframe_in_sequence(loop):
     vae = PixelVAE()
     # 30 frames: the lock ends on 32 (hold 3) and runs 17 frames from 16; chunk 1 (at 12) is cut back at the
     # lock's seed, so the lock's motion is latent 5, chunk 1's latent 2
-    images, latent = run_saved(frames=30, vae=vae, end_image=end_image())
+    images, latent = run_saved(frames=30, vae=vae, ending=end_key())
     assert chunk_lengths(loop) == [17, 17, 17]
     lock = first_passes(loop)[2]["positive"][0][1]
     concat = lock["concat_latent_image"]
@@ -267,7 +273,7 @@ def test_svi_pro_ends_on_the_end_image_in_sequence(loop):
     assert concat[0, 0, 1, 0, 0].item() == sampled(8)[2]
     # the end latent: the last latent of one encode of [anchor, gray, end x 4]
     clip = vae.encoded[1]
-    fitted = wan.resized(end_image(), WIDTH, HEIGHT, wan.BICUBIC_AA)[0]
+    fitted = wan.resized(end_key(), WIDTH, HEIGHT, wan.BICUBIC_AA)[0]
     assert len(vae.encoded) == 2 and clip.shape[0] == 17
     assert torch.equal(clip[0], wan.resized(start_image()[:1], WIDTH, HEIGHT, wan.BICUBIC_AA)[0])
     assert all(torch.equal(frame, fitted) for frame in clip[13:]) and bool((clip[1:13] == 0.5).all())
@@ -286,36 +292,38 @@ def test_svi_pro_ends_on_the_end_image_in_sequence(loop):
 
 
 def test_svi_pro_s_end_lock_decoded_once(loop):
-    images, latent = run_saved(frames=30, end_image=end_image(), svi_decode="once")
+    images, latent = run_saved(frames=30, ending=end_key(), svi_decode="once")
     (decode,) = loop.of("VAEDecode")
     assert torch.equal(decode["samples"]["samples"], latent) and latent.shape[2] == 9
     assert images.shape[0] == 30 and images[29, 0, 0, 0].item() == sampled(9)[4]
 
 
 @pytest.mark.parametrize("last_chunk", ["fit", "full", "min29"])
-def test_last_chunk_is_not_used_with_an_end_image(loop, last_chunk, caplog):
+def test_last_chunk_is_not_used_with_a_keyframe_on_the_end(loop, last_chunk, caplog):
     import logging
 
     with caplog.at_level(logging.INFO):
-        images = run(frames=30, last_chunk=last_chunk, end_image=end_image())
+        images = run(frames=30, last_chunk=last_chunk, ending=end_key())
     assert chunk_lengths(loop) == [17, 17, 17] and images.shape[0] == 30
     assert "last_chunk {} is not used".format(last_chunk) in caplog.text
 
 
-def test_the_chunk_plan_names_the_given_clip_and_the_end_image(loop):
-    """30 frames ending on the end image: the lock ends on frame 32 (the 4k + 1 grid past 30), the chunks
-    cover 33; after a given clip of 17 frames, the one lock from its seed (12) to 28."""
-    _, _, ending = outputs(frames=30, end_image=end_image())
-    assert ending == "17 + 17 + 17 -> 33 produced -> 30 frames (svi_pro, from start_image, overlap 5, ending on end_image)"
-    _, count, after = outputs(frames=29, start=False, continue_from=given_clip(5), end_image=end_image())
-    assert after == "17 -> 29 produced -> 29 frames (svi_pro, after the given 17 frames, overlap 5, ending on end_image)"
+def test_the_chunk_plan_names_the_given_clip_and_the_end_keyframe(loop):
+    """30 frames ending on a keyframe on the end line: the lock ends on frame 32 (the 4k + 1 grid past 30), the
+    chunks cover 33; after a given clip of 17 frames, the one lock from its seed (12) to 28."""
+    _, _, ending = outputs(frames=30, ending=end_key())
+    assert ending == ("17 + 17 + 17 -> 33 produced -> 30 frames (svi_pro, from the start image, overlap 5, keyframes at "
+                      "frames 32, ending on the last keyframe)")
+    _, count, after = outputs(frames=29, start=False, continue_from=given_clip(5), ending=end_key())
+    assert after == ("17 -> 29 produced -> 29 frames (svi_pro, after the given 17 frames, overlap 5, keyframes at frames 28, "
+                     "ending on the last keyframe)")
     assert count == 29
 
 
 def test_svi_pro_end_lock_after_a_given_clip(loop):
     vae = PixelVAE()
     given = given_clip(5)  # 17 frames: the lock starts at the clip's seed (12) and runs 17 frames to 28
-    images, latent = run_saved(frames=29, start=False, continue_from=given, vae=vae, end_image=end_image())
+    images, latent = run_saved(frames=29, start=False, continue_from=given, vae=vae, ending=end_key())
     assert chunk_lengths(loop) == [17]
     frame0 = PixelVAE().decode(given[:, :, :1])
     # two encodes: the anchor (frame 0 decoded alone) and the lock's clip, which starts on that frame
@@ -324,17 +332,12 @@ def test_svi_pro_end_lock_after_a_given_clip(loop):
     assert latent_values(latent) == [500.0 + t for t in range(5)] + sampled(7)[2:]
 
 
-def test_svi_pro_end_image_needs_six_frames(loop):
-    with pytest.raises(ValueError, match="at least 6 frames"):
-        run(frames=5, end_image=end_image())
-
-
 def test_the_standalone_end_is_a_pod_experiment(loop):
     vae = PixelVAE()
     # SA-END: the end image encoded alone at the last slot, its 4 rows known; that slot is never shown
-    images, latent = run_saved(frames=30, vae=vae, end_image=end_image(), end_lock="standalone")
+    images, latent = run_saved(frames=30, vae=vae, ending=end_key(), end_lock="standalone")
     lock = first_passes(loop)[2]["positive"][0][1]
-    fitted = wan.resized(end_image(), WIDTH, HEIGHT, wan.BICUBIC_AA)
+    fitted = wan.resized(end_key(), WIDTH, HEIGHT, wan.BICUBIC_AA)
     assert torch.equal(lock["concat_latent_image"][:, :, 4:], PixelVAE().encode(fitted))
     assert torch.equal(lock["concat_mask"], wan.concat_mask(5, 1, 4, 3, 4))
     # the output ends 4 frames before the lock's end (frame 28), its latent without the end slot
@@ -344,7 +347,7 @@ def test_the_standalone_end_is_a_pod_experiment(loop):
 
 
 def test_the_end_lock_on_the_high_expert_only_is_a_pod_experiment(loop):
-    run(frames=30, end_image=end_image(), end_lock_experts="high")
+    run(frames=30, ending=end_key(), end_lock_experts="high")
     high, low = loop.of("SamplerCustom")[4:6]  # the lock's two passes
     assert torch.equal(high["positive"][0][1]["concat_mask"], wan.concat_mask(5, 1, 4, 3, 4))
     assert torch.equal(low["positive"][0][1]["concat_mask"], wan.concat_mask(5, 1, 0, 3, 4))
@@ -354,7 +357,7 @@ def test_the_end_lock_on_the_high_expert_only_is_a_pod_experiment(loop):
     assert not torch.equal(plain[:, :, 4:], high["positive"][0][1]["concat_latent_image"][:, :, 4:])
     # both passes get the lock's conditioning by default
     loop.calls.clear()
-    run(frames=30, end_image=end_image())
+    run(frames=30, ending=end_key())
     high, low = loop.of("SamplerCustom")[4:6]
     assert high["positive"] is low["positive"]
 
@@ -364,7 +367,7 @@ def test_a_resumed_run_equals_the_full_run(loop, svi_decode, caplog):
     # every locked arm shares chunks 0-1: the earlier run (no end image: the same chunks 0-1) saves its latent
     # (save_latent), core's Load Latent reads it back as the next run's continue_from, and that run samples only
     # the lock
-    full_images, full_latent = run_saved(frames=30, end_image=end_image(), svi_decode=svi_decode)
+    full_images, full_latent = run_saved(frames=30, ending=end_key(), svi_decode=svi_decode)
     loop.calls.clear()
     with caplog.at_level(logging.WARNING):
         run(frames=41, svi_decode=svi_decode, save_latent="earlier")
@@ -372,15 +375,16 @@ def test_a_resumed_run_equals_the_full_run(loop, svi_decode, caplog):
            "'latents/earlier.latent [output]'" in caplog.text
     prefix = saved("earlier")
     loop.calls.clear()
-    images, latent = run_saved(frames=30, end_image=end_image(), svi_decode=svi_decode, continue_from=prefix,
+    images, latent = run_saved(frames=30, ending=end_key(), svi_decode=svi_decode, continue_from=prefix,
                                resume_from_chunk=2)
     assert [call["noise_seed"] for call in first_passes(loop)] == [9]  # chunk 2 only, its own seed
     assert torch.equal(latent, full_latent)
     assert torch.equal(images, full_images[21:])  # the frames from the lock's first new frame on
-    with pytest.raises(ValueError, match="resumes an svi_pro start_image run"):
-        run(frames=30, end_image=end_image(), start=False, continue_from=prefix, resume_from_chunk=2)
+    with pytest.raises(ValueError, match="resumes an svi_pro run from its start image without the colour anchor: place the "
+                                         "start image at 0 s on the Prompt Timeline"):
+        run(frames=30, ending=end_key(), start=False, continue_from=prefix, resume_from_chunk=2)
     with pytest.raises(ValueError, match="resume_from_chunk must be 0 to 2"):
-        run(frames=30, end_image=end_image(), continue_from=prefix, resume_from_chunk=3)
+        run(frames=30, ending=end_key(), continue_from=prefix, resume_from_chunk=3)
 
 
 # --- keyframes on svi_pro: design B generalised, and the Well-Made arms ------------------------------------------
@@ -390,8 +394,8 @@ def key_image(seed):
 
 
 def keyframes(*frames, fps=16.0):
-    """A BCV_KEYFRAMES of keyframes at `frames` (images key_image(10 + i))."""
-    return {"fps": fps, "keys": [(frame, key_image(10 + index)) for index, frame in enumerate(frames)]}
+    """A BCV_KEYFRAMES of the start image at frame 0 and keyframes at `frames` (images key_image(10 + i))."""
+    return {"fps": fps, "keys": [(0, start_image())] + [(frame, key_image(10 + index)) for index, frame in enumerate(frames)]}
 
 
 def fitted(image, kernel=None):
@@ -423,28 +427,11 @@ def test_svi_pro_ends_a_chunk_on_each_keyframe_in_sequence(loop):
     assert torch.equal(images, PixelVAE().decode(latent)[:41])
 
 
-def test_a_keyframe_on_the_video_s_end_plans_as_the_end_image(loop):
-    """30 frames end on frame 32: a keyframe there is end_image's plan, conditioning and frames."""
-    key = key_image(10)
-    images, latent = run_saved(frames=30, keyframes={"fps": 16.0, "keys": [(32, key)]})
-    end_calls = [call["positive"][0][1] for call in first_passes(loop)]
-    loop.calls.clear()
-    end_images, end_latent = run_saved(frames=30, end_image=key)
-    assert chunk_lengths(loop) == [17, 17, 17]
-    for got, want in zip(end_calls, (call["positive"][0][1] for call in first_passes(loop))):
-        assert torch.equal(got["concat_latent_image"], want["concat_latent_image"])
-        assert torch.equal(got["concat_mask"], want["concat_mask"])
-    assert torch.equal(images, end_images) and torch.equal(latent, end_latent)
-    _, _, chunk_plan = outputs(frames=30, keyframes={"fps": 16.0, "keys": [(32, key)]})
-    assert chunk_plan == ("17 + 17 + 17 -> 33 produced -> 30 frames (svi_pro, from start_image, overlap 5, keyframes at "
-                          "frames 32, ending on the last keyframe)")
-
-
 def test_the_chunks_after_the_last_keyframe_run_as_last_chunk_says(loop):
     # 41 frames, a keyframe on 16: the lock is chunk 0; then chained chunks of 17 at 12 and 24 (fit)
     _, _, chunk_plan = outputs(frames=41, keyframes=keyframes(16))
     assert chunk_lengths(loop) == [17, 17, 17]
-    assert chunk_plan == ("17 + 17 + 17 -> 41 produced -> 41 frames (svi_pro, from start_image, overlap 5, keyframes at "
+    assert chunk_plan == ("17 + 17 + 17 -> 41 produced -> 41 frames (svi_pro, from the start image, overlap 5, keyframes at "
                           "frames 16, last_chunk fit)")
     loop.calls.clear()
     # 35 frames: after 29 made, 6 more: fit snaps the last chunk to 13 frames, full runs 17
@@ -455,13 +442,7 @@ def test_the_chunks_after_the_last_keyframe_run_as_last_chunk_says(loop):
     assert chunk_lengths(loop) == [17, 17, 17]
 
 
-def test_empty_keyframes_are_as_not_connected(loop):
-    assert outputs(frames=41, keyframes={"fps": 16.0, "keys": []})[2] == outputs(frames=41)[2]
-
-
 def test_the_keyframe_input_errors(loop):
-    with pytest.raises(ValueError, match="Connect end_image or keyframes, not both"):
-        run(frames=41, keyframes=keyframes(16), end_image=end_image())
     with pytest.raises(ValueError, match="placed at 15 fps .* at 16 fps"):
         run(frames=41, keyframes=keyframes(16, fps=15.0))
     with pytest.raises(ValueError, match=r"the keyframe at frame 44 \(2.75 s\) is past the video's end \(frame 40"):
@@ -570,11 +551,11 @@ def test_standard_continue_motion_n_seeds_a_chunk_with_the_frames_of_n_latents(l
     assert images.shape[0] == frames
 
 
-def test_standard_ends_on_the_end_image_on_the_end_locked_plan(loop):
-    vae, end = PixelVAE(), end_image()
+def test_standard_ends_on_the_end_keyframe_on_the_end_locked_plan(loop):
+    vae, end = PixelVAE(), end_key()
     # 30 frames at overlap 5: the lock runs 17 frames from 16 and ends on 32 (hold 3); chunk 1 is cut back at
     # its seed, frames 16-20
-    images = run(frames=30, conditioning="standard", end_image=end, vae=vae)
+    images = run(frames=30, conditioning="standard", ending=end, vae=vae)
     assert chunk_lengths(loop) == [17, 17, 17]
     masks = [call["positive"][0][1]["concat_mask"] for call in first_passes(loop)]
     assert torch.equal(masks[0], wan.concat_mask(5, 1, 0, 3, 4)) and torch.equal(masks[1], wan.concat_mask(5, 5, 0, 3, 4))
@@ -589,9 +570,9 @@ def test_standard_ends_on_the_end_image_on_the_end_locked_plan(loop):
     assert torch.equal(images[17:21], decodes[1][5:9]) and torch.equal(images[21:], decodes[2][5:14])
 
 
-def test_standard_end_image_in_one_chunk_is_core_first_last_frame(loop):
+def test_standard_end_keyframe_in_one_chunk_is_core_first_last_frame(loop):
     vae = PixelVAE()
-    run(frames=17, conditioning="standard", continue_motion=1, end_image=end_image(), vae=vae)
+    run(frames=17, conditioning="standard", continue_motion=1, ending=end_key(), vae=vae)
     (mask,) = [call["positive"][0][1]["concat_mask"] for call in first_passes(loop)]
     known = [4 * latent + row for latent in range(5) for row in range(4) if mask[0, row, latent, 0, 0] == 0]
     assert known == [0, 1, 2, 3, 19]  # core WanFirstLastFrameToVideo at 17 frames: the first and the last frame
@@ -619,9 +600,9 @@ def test_standard_ends_a_chunk_on_each_keyframe_as_core_first_last_frame(loop):
     assert torch.equal(vae.encoded[1][0], images[16])
 
 
-def test_standard_end_image_is_not_colour_anchored(loop):
+def test_standard_end_keyframe_is_not_colour_anchored(loop):
     # the lock is left as decoded: the output's last frame is the decoded end frame bit for bit
-    images = run(frames=30, conditioning="standard", end_image=end_image(), color_anchor_strength=0.5)
+    images = run(frames=30, conditioning="standard", ending=end_key(), color_anchor_strength=0.5)
     lock = PixelVAE().decode(loop.of("VAEDecode")[-1]["samples"]["samples"])
     assert torch.equal(images[21:], lock[5:14])
 
@@ -693,13 +674,21 @@ def test_save_latent_is_an_svi_pro_file_name(loop):
     assert loop.of("SamplerCustom") == []  # refused before anything is sampled
 
 
+@pytest.mark.parametrize("conditioning", ["svi_pro", "standard"])
 @pytest.mark.parametrize("start, given, message", [
-    (False, False, "exactly one of them"),
-    (True, True, "exactly one of them"),
+    (False, False, r"No start image: place the start image at 0 s on the Prompt Timeline \(or connect continue_from to "
+                   r"continue a clip\)"),
+    (True, True, "continue_from is connected and the Prompt Timeline has a keyframe at 0 s, a start image: the video "
+                 "starts from one of them"),
 ])
-def test_the_video_starts_from_one_source(loop, start, given, message):
+def test_the_video_starts_from_the_keyframe_at_0_s_or_continues_a_clip(loop, conditioning, start, given, message):
+    """The keyframe at frame 0 is the start image; without one, continue_from's clip is the start; both, or
+    neither, raise before anything is sampled. Later keyframes do not start the video."""
     with pytest.raises(ValueError, match=message):
-        run(start=start, continue_from=given_clip() if given else None)
+        run(conditioning=conditioning, start=start, continue_from=given_clip() if given else None)
+    with pytest.raises(ValueError, match="No start image"):
+        run(conditioning=conditioning, keyframes={"fps": 16.0, "keys": [(16, key_image(10))]})
+    assert loop.of("SamplerCustom") == []
 
 
 @pytest.mark.parametrize("conditioning", ["svi_pro", "standard"])
@@ -801,7 +790,7 @@ def test_the_svi_pro_color_anchor_leaves_the_end_locked_chunk(loop):
     loop.mappings["VAEDecode"] = loop.node("VAEDecode", lambda vae, samples: (
         clip[[0, 12, 16][int(samples["samples"][0, 0, 0, 0, 0].item() // 1000) - 7]:][
             :wan.frame_count(samples["samples"].shape[2])].clone(),))
-    images = run(frames=30, end_image=end_image(), color_anchor_strength=1.0)
+    images = run(frames=30, ending=end_key(), color_anchor_strength=1.0)
     assert torch.equal(images[21:], clip[21:30])  # the lock as decoded: the video ends on the end image
     assert lab_statistics(images[17:21]) == pytest.approx(lab_statistics(clip[:LENGTH]), abs=0.02)
 

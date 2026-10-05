@@ -1,16 +1,15 @@
 import pytest
 
-from bcvideonodes.libs.av_timing import known_rows
+from bcvideonodes.libs.av_timing import end_frame, known_rows
 from bcvideonodes.libs.chunking import (
-    END_IMAGE,
     LAST_CHUNK,
     MIN_CHUNK,
     MIN_LOCK_NEW,
     Chunk,
     Lock,
     end_locked,
-    end_locks,
     held_frames,
+    keyframe_locks,
     keyframe_name,
     lock_notes,
     format_plan,
@@ -203,7 +202,7 @@ def test_a_continued_clip_plans_chained_chunks_only(policy, plan):
     assert plan_chunks(81, 81, 5, chunk_length, produced=81) == []
 
 
-# --- placed chunks and the end-locked plan (the Wan I2V sampler with end_image) ---------------------------------
+# --- placed chunks and the end-locked plan (the Wan I2V sampler with a keyframe on the video's end) ---------------
 
 def test_placed_chunks_start_overlap_frames_before_the_previous_end():
     assert placed([81, 81, 81], 5) == [Chunk(0, 81), Chunk(76, 81), Chunk(152, 81)]
@@ -226,14 +225,19 @@ def kept(chunks, overlap, total, produced):
     return spans
 
 
+def ending(total, frames_per_chunk, overlap, produced=0):
+    """The plan of one lock on the video's end frame (a keyframe on the timeline's end line)."""
+    return end_locked(total, frames_per_chunk, overlap, [end_frame(total)], produced=produced)
+
+
 def check_end_plan(total, frames_per_chunk, overlap, produced=0):
     """The end-locked rule (FLF design B, rd2 planner rule) stated on one plan; returns it."""
     chunk = snap_down(frames_per_chunk)
-    chunks = end_locked(total, frames_per_chunk, overlap, produced)
+    chunks = ending(total, frames_per_chunk, overlap, produced)
     lock = chunks[-1]
     end = lock.start + lock.length - 1
     hold = end - (total - 1)
-    # (1) the lock ends on snap_up(T) - 1; the end image's first row is the output's last frame T - 1
+    # (1) the lock ends on snap_up(T) - 1; the end keyframe's first row is the output's last frame T - 1
     assert lock.locked and not any(c.locked for c in chunks[:-1])
     assert end == snap_up(total) - 1 and 0 <= hold <= 3
     assert lock.start + (lock.length - 1 - hold) == total - 1
@@ -266,7 +270,7 @@ def check_end_plan(total, frames_per_chunk, overlap, produced=0):
 def test_the_end_locked_plan_over_every_duration(frames_per_chunk, overlap):
     for total in range(2, 1200):
         chunks = check_end_plan(total, frames_per_chunk, overlap)
-        # (5) as many chunks as last_chunk full or fit plan without an end
+        # (5) as many chunks as last_chunk full or fit plan without a lock on the end
         assert len(chunks) == len(plan_chunks(total, frames_per_chunk, overlap, full_chunk_length)) == \
             len(plan_chunks(total, frames_per_chunk, overlap, next_chunk_length))
 
@@ -278,7 +282,7 @@ def test_the_end_locked_plan_after_a_given_clip(frames_per_chunk, overlap, produ
     for total in range(produced + 1, produced + 400):
         if snap_up(total) - produced < MIN_LOCK_NEW:
             with pytest.raises(ValueError, match="raise it to at least {} frames".format(produced + MIN_LOCK_NEW - 3)):
-                end_locked(total, frames_per_chunk, overlap, produced)
+                ending(total, frames_per_chunk, overlap, produced)
             continue
         check_end_plan(total, frames_per_chunk, overlap, produced)
     check_end_plan(produced + MIN_LOCK_NEW - 3, frames_per_chunk, overlap, produced)  # the shortest that fits
@@ -292,16 +296,16 @@ def test_the_end_locked_plan_after_a_given_clip(frames_per_chunk, overlap, produ
     (85, 5, [(0, 81, False), (4, 81, True)]),  # cut back 72 (fit: 81 + 9)
     (81, 1, [(0, 81, True)]),  # one chunk: core WanFirstLastFrameToVideo at 81 frames
     (233, 1, [(0, 81, False), (80, 81, False), (152, 81, True)]),  # standard N = 1: cut back 8
-    (2, 5, [(0, 5, True)]),  # the shortest: 5 frames, the end image over the last 4 (hold 3)
+    (2, 5, [(0, 5, True)]),  # the shortest: 5 frames, the end keyframe over the last 4 (hold 3)
 ])
 def test_end_locked_examples(total, overlap, chunks):
-    assert end_locked(total, 81, overlap) == [Chunk(*chunk) for chunk in chunks]
+    assert ending(total, 81, overlap) == [Chunk(*chunk) for chunk in chunks]
 
 
 def test_end_locked_after_a_given_clip_examples():
     # 81 frames given (svi_pro k = 1): the lock starts at the clip's seed, 76, and is shorter
-    assert end_locked(100, 81, 5, produced=81) == [Chunk(76, 25, True)]
-    assert end_locked(200, 81, 5, produced=81) == [Chunk(76, 81), Chunk(120, 81, True)]
+    assert ending(100, 81, 5, produced=81) == [Chunk(76, 25, True)]
+    assert ending(200, 81, 5, produced=81) == [Chunk(76, 81), Chunk(120, 81, True)]
 
 
 def test_keyframe_locks():
@@ -315,12 +319,14 @@ def test_keyframe_locks():
 def test_end_locked_errors():
     with pytest.raises(ValueError, match="space the locks at least 8 frames apart"):
         end_locked(233, 81, 5, ends=[80, 84, 232])
-    with pytest.raises(ValueError, match="raise it to at least 86 frames"):
-        end_locked(85, 81, 5, produced=81)  # 4 new frames after the clip
+    with pytest.raises(ValueError, match=r"the lock on frame 84, the video's end, would add only 4 frames after the given "
+                                         r"clip's 81 \(at least 8\): duration gives 85 frames on the clock; raise it to at "
+                                         r"least 86 frames"):
+        ending(85, 81, 5, produced=81)  # 4 new frames after the clip
     with pytest.raises(ValueError, match="raise frames_per_chunk to at least 13"):
-        end_locked(40, 9, 5)  # every chunk adds 4
-    with pytest.raises(ValueError, match="at least 2 frames"):
-        end_locked(1, 81, 5)
+        ending(40, 9, 5)  # every chunk adds 4
+    with pytest.raises(ValueError, match=r"the last at most 0"):
+        ending(1, 81, 5)  # one frame: no frame to lock after the start
     with pytest.raises(ValueError, match="increasing multiples of 4"):
         end_locked(233, 81, 5, ends=[81, 232])
 
@@ -413,38 +419,39 @@ def test_keyframe_lock_errors_name_the_keyframe():
         end_locked(41, 17, 5, ends=[0, 40])
 
 
-def test_the_locks_of_an_end_image_or_keyframes():
-    image, other = object(), object()
-    assert end_locks(None, None, 16.0, 41) == [] and end_locks({"fps": 16.0, "keys": []}, None, 16.0, 41) == []
-    # the end image on the video's end frame: 30 frames end on 32
-    assert end_locks(None, image, 16.0, 30) == [Lock(32, image, END_IMAGE)]
-    # empty keyframes are as not connected
-    assert end_locks({"fps": 16.0, "keys": []}, image, 16.0, 30) == [Lock(32, image, END_IMAGE)]
+def test_the_start_image_and_the_locks_of_the_keyframes():
+    """The keyframe at frame 0 is the start image, every other one a lock on its frame (one on the video's end
+    frame, 32 for 30 frames, ends it); no keyframe at 0: no start image."""
+    start, image, other = object(), object(), object()
+    assert keyframe_locks({"fps": 16.0, "keys": []}, 16.0, 41) == (None, [])
+    assert keyframe_locks({"fps": 16.0, "keys": [(0, start)]}, 16.0, 41) == (start, [])
+    assert keyframe_locks({"fps": 16.0, "keys": [(0, start), (32, image)]}, 16.0, 30) == (
+        start, [Lock(32, image, "the keyframe at frame 32 (2.00 s)")])
     keys = {"fps": 16.0, "keys": [(16, image), (40, other)]}
-    assert end_locks(keys, None, 16.0, 41) == [Lock(16, image, "the keyframe at frame 16 (1.00 s)"),
-                                               Lock(40, other, "the keyframe at frame 40 (2.50 s)")]
-    with pytest.raises(ValueError, match="Connect end_image or keyframes, not both"):
-        end_locks(keys, image, 16.0, 41)
+    assert keyframe_locks(keys, 16.0, 41) == (None, [Lock(16, image, "the keyframe at frame 16 (1.00 s)"),
+                                                     Lock(40, other, "the keyframe at frame 40 (2.50 s)")])
     with pytest.raises(ValueError, match="placed at 15 fps .* at 16 fps: connect the same AV Clock"):
-        end_locks({"fps": 15.0, "keys": [(16, image)]}, None, 16.0, 41)
+        keyframe_locks({"fps": 15.0, "keys": [(16, image)]}, 16.0, 41)
     with pytest.raises(ValueError, match=r"frame 44 \(2.75 s\) is past the video's end \(frame 40, 2.50 s\)"):
-        end_locks({"fps": 16.0, "keys": [(44, image)]}, None, 16.0, 41)
-    for frame in (0, 18, -4):
-        with pytest.raises(ValueError, match="a keyframe sits on a multiple of 4 frames above 0"):
-            end_locks({"fps": 16.0, "keys": [(frame, image)]}, None, 16.0, 41)
+        keyframe_locks({"fps": 16.0, "keys": [(44, image)]}, 16.0, 41)
+    for frame in (18, -4, True):
+        with pytest.raises(ValueError, match="a keyframe sits on a multiple of 4 frames from 0"):
+            keyframe_locks({"fps": 16.0, "keys": [(frame, image)]}, 16.0, 41)
     with pytest.raises(ValueError, match="is not after the keyframe at frame 24"):
-        end_locks({"fps": 16.0, "keys": [(24, image), (16, other)]}, None, 16.0, 41)
+        keyframe_locks({"fps": 16.0, "keys": [(24, image), (16, other)]}, 16.0, 41)
+    with pytest.raises(ValueError, match=r"the keyframe at frame 0 \(0.00 s\) is not after the keyframe at frame 0"):
+        keyframe_locks({"fps": 16.0, "keys": [(0, start), (0, image)]}, 16.0, 41)
 
 
 def test_a_lock_s_image_fills_its_frame_and_the_hold_past_the_video_s_end():
     assert held_frames(16, 41) == 1 and held_frames(40, 41) == 1  # interior, and on the end of 41 frames (40 = T - 1)
-    assert [held_frames(32, total) for total in (30, 31, 32, 33)] == [4, 3, 2, 1]  # the end image's hold 3 to 0
+    assert [held_frames(32, total) for total in (30, 31, 32, 33)] == [4, 3, 2, 1]  # the end keyframe's hold 3 to 0
 
 
 def test_the_plan_notes_of_the_locks():
     image = object()
     assert lock_notes([], "fit", 41) == ["last_chunk fit"]
-    assert lock_notes([Lock(32, image, END_IMAGE)], "full", 30) == ["ending on end_image"]
+    assert lock_notes([Lock(32, image, "e")], "full", 30) == ["keyframes at frames 32", "ending on the last keyframe"]
     keys = [Lock(16, image, "a"), Lock(40, image, "b")]
     assert lock_notes(keys, "fit", 41) == ["keyframes at frames 16, 40", "ending on the last keyframe"]
     assert lock_notes(keys[:1], "full", 41) == ["keyframes at frames 16", "last_chunk full"]

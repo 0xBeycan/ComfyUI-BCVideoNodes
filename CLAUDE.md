@@ -90,8 +90,9 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      chunk seed and two-expert split the Wan samplers share), wan_conditioning (the I2V / FLF and
                      SVI 2.0 Pro conditioning, the end-locked SVI Pro chunk's in-sequence end latent),
                      wan_chunk_loop (the Wan I2V chunk loop: svi_pro chained in latent space and decoded chunk
-                     by chunk as the official SVI run, standard chained on the decoded frames, both on the
-                     end-locked plan with end_image or keyframes (a chunk ending on each); the two shifted
+                     by chunk as the official SVI run, standard chained on the decoded frames, both from the
+                     Prompt Timeline's keyframe at frame 0 (the start image) or a given clip, on the
+                     end-locked plan with the other keyframes (a chunk ending on each); the two shifted
                      experts and their schedule, the decode; the pod experiments it takes, the Well-Made
                      method's arms among them), wan_t2v (the Wan T2V clip),
                      frame_resample (Frame Interpolate and Frame Resample on the clock), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
@@ -107,9 +108,10 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
                      (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join),
                      audio_video (the S2V conditioning: the audio buckets of a whole plan, the trunk's
-                     channels and the role they give ref_image (an I2V trunk's start frame, else the
-                     reference), an I2V trunk's end_image and keyframes (s2v_locks: the first-last-frame
-                     concat of the chunk that ends on each), the inject scale's audio gate, Bernini's
+                     channels and the role they give the keyframe at frame 0, the reference image (an I2V
+                     trunk's start frame, else the reference; reference_only), an I2V trunk's other keyframes
+                     (s2v_keyframes: the first-last-frame concat of the chunk that ends on each), the inject
+                     scale's audio gate, Bernini's
                      context latents by core's node, a chunk's conditioning at its place in the clip; the
                      official continuation's motion buffer and decode and the pose window, which CoInteract
                      shares), segment_planner (the S2V chunks, seams in the speech's pauses, the locks'
@@ -189,7 +191,8 @@ models/              __init__ (imports the model packages in registration order)
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking (and the Wan I2V sampler's
-                     placed chunks and end-locked plan, its locks on keyframes (end_locks, Lock, the
+                     placed chunks and end-locked plan, its locks on keyframes (keyframe_locks: the start
+                     image at frame 0 and the locks, Lock, the
                      chunks after the last one, SA-END's cut), which the S2V planner shares; format_plan,
                      the long-video samplers' chunk_plan text), sigmas, video (tail padding;
                      Load Video's precision values; requantized and HalfFrames, a half clip read as float32),
@@ -206,7 +209,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      selection, audio), video_encode (the codec table, the writer), video_compare (the
                      Video Comparer's side by side), av_types (the AV contract's TypedDicts and type names),
                      av_timing (the AV timing math: the clock, the Wan latent grid, a video's end frame and a
-                     keyframe's 4-frame grid, S2V chunks and audio buckets, the mask rows, interpolation and resampling counts, the stems' lengths, a
+                     keyframe's 4-frame grid and end line, S2V chunks and audio buckets, the mask rows, interpolation and resampling counts, the stems' lengths, a
                      speech's line spans; resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
                      one clip, its seconds (a speech's whole length, everywhere), mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
                      silence, a 1-D clip resampled), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
@@ -225,7 +228,9 @@ web/js/              player.js (the player the previews share, and the helpers t
                      dividers), speech_view.js (the speech view: waveform, line bands, playback), speech_io.js
                      (the Speech Preview, Save Speech and Load Speech previews), prompt_timeline.js (the
                      Prompt Timeline's editor: the blocks, their drag to another place, the keyframe lane:
-                     its spacing rule, boxes that never overlap, the drag that swaps; the linked AV Clock's
+                     its spacing rule from frame 0, the start image at 0 s, the one end line (the duration:
+                     a keyframe stored there lands on the end frame), boxes that never overlap, the drag
+                     that swaps; the linked AV Clock's
                      rate before a run)
 scripts/             offline model conversion and upload (ComfyUI-free)
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test
@@ -672,9 +677,11 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   output/ read where it is), "time": seconds, "enabled": a boolean}]}; the enabled ones are read as core's
   Load Image reads an image (PIL, EXIF orientation, RGB, [1, H, W, 3] float32; a missing or unreadable
   file raises naming it), and IS_CHANGED hashes their files. Its output BCV_KEYFRAMES is {fps: the clock's
-  audio_map_fps, keys: [(frame: a multiple of 4, at least KEYFRAME_MIN_GAP (8) after frame 0 and after the
-  key before it, image [1, H, W, C])]} sorted by frame
-  (`libs/chunking.end_locks` reads it on the samplers' side). Its ui payloads: `bcv_timeline` ({duration,
+  audio_map_fps, keys: [(frame: a multiple of 4, KEYFRAME_MIN_GAP (8) after the key before it counting the
+  start at frame 0, image [1, H, W, C])]} sorted by frame: `keys[0]` on frame 0 is the start image (the Wan
+  I2V sampler's first frame, the S2V sampler's reference image), a key stored on the end line (the duration,
+  `libs/av_timing.keyframe_frame`) lands on the video's end frame; both keyframe samplers require it
+  (`libs/chunking.keyframe_locks` reads it on the samplers' side). Its ui payloads: `bcv_timeline` ({duration,
   frame_rate, end_frame: the frame a keyframe on the end lands on}), and with a speech `bcv_speech`. Its
   image routes (`nodes/prompt_timeline.py`): `GET /bcvideonodes/images?type=output|input` -> {"type",
   "images": [{"name": the name the timeline stores, "mtime"}] (recursive, newest first, hidden files and

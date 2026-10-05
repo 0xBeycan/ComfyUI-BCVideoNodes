@@ -4,9 +4,10 @@ each block's token span in it, the note on every entry of the positive and its r
 on the samplers' side the seconds -> generated frames -> nearest latent boundary mapping on both latent
 grids, the chunk's segments shifted to its first latent, the models patched and the seams sent only
 under a note; the keyframes: their entries read off the widget, the enabled ones snapped to 4 generated
-frames, sorted, their files read as core's Load Image reads an image (EXIF orientation, RGB), the disabled
-ones skipped, the errors (closer than KEYFRAME_MIN_GAP to the start image or to each other, past the end;
-a missing, unreadable or outside file), KEYFRAME_MIN_GAP against the two keyframe samplers' plans,
+frames (one on the end line, the duration, on the video's end frame; one at 0 s the start image), sorted,
+their files read as core's Load Image reads an image (EXIF orientation, RGB), the disabled ones skipped, the
+errors (closer than KEYFRAME_MIN_GAP to each other counting the start at 0, past the end; a missing,
+unreadable or outside file), KEYFRAME_MIN_GAP against the two keyframe samplers' plans,
 their files' hash; the image files the editor lists and their thumbnails; and the token count off a text
 encoder file's own tokenizer. Expected values written out by hand; the sentencepiece model is a tiny one
 trained here; the image files are small PNGs written in the test's tmp dir."""
@@ -75,12 +76,14 @@ def test_the_enabled_keyframes_snap_to_4_frames_sort_by_frame_and_load_their_fil
 
 
 @pytest.mark.parametrize("entries, message", [
-    # 0.1 s: 1.5 frames, snapped to 0, the start image's
-    ([("a.png", 0.1, True)], r"keyframe a.png at 0.1 s \(frame 0\) is closer than 8 frames to the start image \(frame 0\): "
-                             r"move it to frame 8 \(0.533333 s\) or later. An image at 0 s is the start image: connect it to "
-                             r"the sampler's start_image / ref_image"),
-    # 0.3 s: 4.5 frames, snapped to 4
-    ([("a.png", 0.3, True)], r"keyframe a.png at 0.3 s \(frame 4\) is closer than 8 frames to the start image"),
+    # 0.3 s: 4.5 frames, snapped to 4: 4 after the start, with or without a keyframe at 0 s
+    ([("a.png", 0.3, True)], r"keyframe a.png at 0.3 s \(frame 4\) is closer than 8 frames to the start \(frame 0\): "
+                             r"keyframes are 8 frames apart, counting the start at 0. Move it to 0 s \(the start image\) "
+                             r"or to frame 8 \(0.533333 s\) or later"),
+    ([("s.png", 0.0, True), ("a.png", 0.3, True)], r"keyframe a.png at 0.3 s \(frame 4\) is closer than 8 frames to the start"),
+    # 0 s and 0.1 s (1.5 frames): both on frame 0
+    ([("s.png", 0.0, True), ("a.png", 0.1, True)], r"keyframes s.png \(frame 0, 0 s\) and a.png \(frame 0, 0 s\) are 0 frames "
+                                                   r"apart"),
     ([("a.png", 4.2, True)], r"keyframe a.png at 4.2 s \(frame 64\) is past the timeline's end \(frame 60, 4 s\)"),
     # 1.0 s and 1.05 s: 15 and 15.75 frames, both snapped to 16
     ([("a.png", 1.0, True), ("b.png", 1.05, True)], r"keyframes a.png \(frame 16, 1.06667 s\) and b.png \(frame 16, "
@@ -105,6 +108,23 @@ def test_only_the_enabled_keyframes_are_held_to_the_spacing(folders):
                ("off.png", 0.0, False)]
     value = timeline.keyframes(entries, timeline.make_clock(16.0, 2, 30.0), 4.0)
     assert [frame for frame, _ in value["keys"]] == [8, 16, 24]
+
+
+def test_the_keyframe_at_0_s_is_the_start_and_one_on_the_end_line_ends_the_video(folders, caplog):
+    """15 fps, a timeline of 73 / 15 s (frame 73's time, 74 frames): the video ends on frame 76, whose grid frame
+    nearest the end line is 72. The keyframe at 0 s is frame 0 (the samplers' start image), one at 32 / 15 s frame
+    32, 32 after it, and one stored on the end line, as the editor stores it (6 decimals), the end frame 76: none
+    logged as snapped. Counting the start at 0, a keyframe on frame 8 needs none at 0 s."""
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    for name in ("s.png", "m.png", "e.png"):
+        png(folders / "input" / name, solid(RED))
+    seconds = 73 / 15
+    entries = [("e.png", round(seconds, 6), True), ("s.png", 0.0, True), ("m.png", 32 / 15, True)]
+    value = timeline.keyframes(entries, timeline.make_clock(16.0, 2, 30.0), seconds)
+    assert [frame for frame, _ in value["keys"]] == [0, 32, 76]
+    assert "snapped" not in caplog.text and "keyframes s.png at frame 0 (0 s), m.png at frame 32" in caplog.text
+    eight = timeline.keyframes([("m.png", 8 / 15, True)], timeline.make_clock(16.0, 2, 30.0), seconds)
+    assert [frame for frame, _ in eight["keys"]] == [8]
 
 
 def test_the_keyframe_gap_is_the_closest_both_keyframe_samplers_end_chunks_on():

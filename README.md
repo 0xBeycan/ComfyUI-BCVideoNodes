@@ -98,8 +98,8 @@ nodes' engines are optional too, each imported only by the node that needs it (`
   on it; Segment Color Match.
 - [Wan video](docs/wan.md): Wan T2V Sampler (one T2V clip, Stand-In when a reference is connected)
   and Wan I2V Long Video Sampler (SVI 2.0 Pro chunks chained in latent space, or the official I2V
-  conditioning chained on the last frames; from a start image or after a given clip, optionally
-  ending on an end image).
+  conditioning chained on the last frames; from the Prompt Timeline's start image or after a given
+  clip, a chunk ending on each of its keyframes).
 - [Stand-In](docs/stand-in.md): Stand-In Preprocess, one person's identity from a reference face on
   the Wan T2V Sampler.
 - [Prompt Timeline](docs/prompt-timeline.md): prompts placed on the video's timeline in seconds, applied

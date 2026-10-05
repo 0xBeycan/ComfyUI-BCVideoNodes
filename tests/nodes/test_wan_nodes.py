@@ -45,7 +45,7 @@ class Patcher:
 
 T2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration", "shift",
               "sampler_name", "scheduler", "steps", "denoise", "split_step", "cfg", "cfg_low", "seed"]
-I2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration",
+I2V_INPUTS = ["high_model", "low_model", "positive", "negative", "vae", "clock", "width", "height", "duration", "keyframes",
               "conditioning", "frames_per_chunk", "continue_motion", "shift", "sampler_name", "scheduler", "steps",
               "denoise", "split_step", "cfg", "cfg_low", "seed", "seed_mode", "last_chunk"]
 
@@ -54,9 +54,9 @@ def test_the_samplers_surfaces():
     t2v, i2v = wan.BCVWanT2VSampler.INPUT_TYPES(), wan.BCVWanI2VLongVideoSampler.INPUT_TYPES()
     assert list(t2v["required"]) == T2V_INPUTS and list(t2v["optional"]) == ["stand_in", "sigmas_override"]
     assert list(i2v["required"]) == I2V_INPUTS
-    assert list(i2v["optional"]) == ["start_image", "end_image", "keyframes", "continue_from", "sigmas_override",
-                                     "color_anchor_strength"]
-    assert i2v["optional"]["keyframes"][0] == wan.KEYFRAMES_TYPE == "BCV_KEYFRAMES"
+    # every image on the time axis comes from the Prompt Timeline's keyframes, a required link
+    assert list(i2v["optional"]) == ["continue_from", "sigmas_override", "color_anchor_strength"]
+    assert i2v["required"]["keyframes"][0] == wan.KEYFRAMES_TYPE == "BCV_KEYFRAMES"
     assert t2v["required"]["clock"][0] == i2v["required"]["clock"][0] == wan.CLOCK_TYPE
     assert t2v["optional"]["stand_in"][0] == wan.STAND_IN_TYPE == "BCV_STAND_IN" and i2v["optional"]["continue_from"][0] == "LATENT"
     assert t2v["required"]["duration"][1]["default"] == 5.0 and i2v["required"]["duration"][1]["default"] == 15.0
@@ -101,13 +101,18 @@ def clock():
     return wan.make_clock(16.0, 1, 16.0)
 
 
+def start_keys(image=None):
+    """The Prompt Timeline's keyframes of a start image at 0 s (random by default)."""
+    return {"fps": 16.0, "keys": [(0, torch.rand(1, HEIGHT, WIDTH, 3) if image is None else image)]}
+
+
 def run_i2v(**overrides):
     node = wan.BCVWanI2VLongVideoSampler()
     kwargs = dict(high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]], vae=PixelVAE(),
                   clock=clock(), width=WIDTH, height=HEIGHT, duration=29 / 16, conditioning="svi_pro", frames_per_chunk=17,
                   continue_motion=1, shift=5.0, sampler_name="euler", scheduler="simple",
                   steps=4, denoise=1.0, split_step=2, cfg=1.0, cfg_low=-1.0, seed=3, seed_mode="increment", last_chunk="fit",
-                  start_image=torch.rand(1, HEIGHT, WIDTH, 3))
+                  keyframes=start_keys())
     kwargs.update(overrides)
     return node.generate(**kwargs)
 
@@ -124,8 +129,8 @@ def run_t2v(stamp=None, **overrides):
 
 
 @pytest.mark.parametrize("conditioning, plan", [
-    ("svi_pro", "17 + 17 -> 29 produced -> 29 frames (svi_pro, from start_image, overlap 5, last_chunk fit)"),
-    ("standard", "17 + 13 -> 29 produced -> 29 frames (standard, from start_image, overlap 1, last_chunk fit)")])
+    ("svi_pro", "17 + 17 -> 29 produced -> 29 frames (svi_pro, from the start image, overlap 5, last_chunk fit)"),
+    ("standard", "17 + 13 -> 29 produced -> 29 frames (standard, from the start image, overlap 1, last_chunk fit)")])
 def test_the_i2v_sampler_outputs_its_frames_their_count_and_its_chunk_plan(core, conditioning, plan):
     images, frame_count, chunk_plan = run_i2v(conditioning=conditioning)
     assert len(core.of("VAEDecode")) == 2 and images.shape == (17 + 12, HEIGHT, WIDTH, 3) and frame_count == 29
@@ -176,12 +181,12 @@ def test_the_pod_harness_resumes_an_i2v_run_from_its_saved_latent(core, tmp_path
         return {"prompt_graph": {"9": {"inputs": {"bcv_ab": switches}}}, "unique_id": "9"}
 
     image = torch.rand(1, HEIGHT, WIDTH, 3, generator=torch.Generator().manual_seed(1))  # both runs' start image
-    full, *_ = run_i2v(start_image=image, **bcv_ab(save_latent="earlier"))
+    full, *_ = run_i2v(keyframes=start_keys(image), **bcv_ab(save_latent="earlier"))
     assert (tmp_path / "latents" / "earlier.latent").is_file()
     latent = load_latent("latents/earlier.latent [output]")
     assert latent["samples"].shape == (1, 16, 5 + 3, 3, 4)
     core.calls.clear()
-    resumed, *_ = run_i2v(start_image=image, continue_from=latent, **bcv_ab(resume_from_chunk=1))
+    resumed, *_ = run_i2v(keyframes=start_keys(image), continue_from=latent, **bcv_ab(resume_from_chunk=1))
     assert [call["noise_seed"] for call in core.of("SamplerCustom")] == [4, 4]  # chunk 1 only: its high and low pass
     assert torch.equal(resumed, full[17:])
 
@@ -203,7 +208,7 @@ def test_the_samplers_hand_their_widgets_on(core):
     assert core.of("BasicScheduler")[0]["denoise"] == 0.5
     latent = {"samples": torch.zeros(1, 16, 5, 3, 4)}
     before = len(core.of("VAEDecode"))
-    images, *_ = run_i2v(start_image=None, continue_from=latent, duration=21 / 16, conditioning="standard")
+    images, *_ = run_i2v(keyframes={"fps": 16.0, "keys": []}, continue_from=latent, duration=21 / 16, conditioning="standard")
     # the clip decoded first (its frames open the video), then 4 new frames
     assert torch.equal(core.of("VAEDecode")[before]["samples"]["samples"], latent["samples"]) and images.shape[0] == 21
     _, t2v = run_t2v(seed=9, split_step=0, sigmas_override=torch.tensor([1.0, 0.5, 0.0]))
