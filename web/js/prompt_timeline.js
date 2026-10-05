@@ -46,7 +46,8 @@ import { SpeechView, rgba } from "./speech_view.js";
 // off a valid frame (offRule), white selected, dashed disabled. + Keyframe adds images picked in the gallery (image_gallery.js: the output or
 // input folder) or uploaded (input/keyframes, core's upload); image files dropped on the lanes from
 // the desktop are uploaded and placed at the drop, an image dragged from the queue / media assets
-// panel is placed there where it is ("[output]"). The keyframe at frame 0 is the start image (the Wan
+// panel is placed there where it is ("[output]"), a preview (temp/, emptied at startup) copied into
+// input/keyframes first. The keyframe at frame 0 is the start image (the Wan
 // I2V sampler's first frame, the S2V sampler's reference image), marked in its box, the info line and
 // the tooltip. Every keyframe, enabled or not, sits on a valid frame: on the SNAP_FRAMES grid, the
 // node's minimum gap (`gap`, generated frames: the `timeline` input's bcv_keyframe_min_gap) from every
@@ -884,8 +885,19 @@ class TimelineEditor {
 		if (!files.length && !asset) return; // not ours: the canvas takes it
 		e.preventDefault();
 		e.stopPropagation();
-		if (asset) this.addKeys([assetValue(asset)], at);
+		if (asset) this.dropAsset(asset, at);
 		else this.upload(files, null, at);
+	}
+
+	// An image dragged from the queue / media assets panel, added at `at` where it is (input/, "[output]"),
+	// but a file of temp/ (a preview: core empties temp/ at startup), which is copied into input/UPLOAD_FOLDER
+	// as an upload first.
+	async dropAsset(asset, at) {
+		if (asset.type !== "temp") return this.addKeys([assetValue(asset)], at);
+		const resp = await fetch(viewUrl(asset));
+		if (!resp.ok) return this.flash(`${asset.filename} could not be read from temp/ (${resp.status} ${resp.statusText}): not added`);
+		const blob = await resp.blob();
+		await this.upload([new File([blob], asset.filename, { type: blob.type })], null, at);
 	}
 
 	// The thumbnail of a keyframe's image: an <img> once loaded, "failed" for a missing or unreadable

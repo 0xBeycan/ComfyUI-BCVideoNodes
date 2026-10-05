@@ -231,7 +231,7 @@ web/js/              player.js (the player the previews share, and the helpers t
                      Prompt Timeline's editor: the blocks, their drag to another place, the keyframe lane:
                      its spacing rule from frame 0, the start image at 0 s, the one end line (the duration:
                      a keyframe stored there lands on the end frame), boxes that never overlap, the drag
-                     that swaps; the linked AV Clock's
+                     that swaps; a preview dragged from the queue copied into input/keyframes; the linked AV Clock's
                      rate before a run)
 scripts/             offline model conversion and upload (ComfyUI-free)
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test

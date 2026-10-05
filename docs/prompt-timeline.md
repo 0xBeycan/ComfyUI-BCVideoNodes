@@ -124,7 +124,8 @@ The 4-frame snap, the keyframe spacing and the end frame all use it.
     to pick (their order is numbered), Add places them. Upload… uploads image files (PNG, JPEG, WebP)
     into `input/keyframes` and places them. Image files dropped on the lanes from your computer are
     uploaded and placed at the drop; an image dragged from ComfyUI's queue / media assets panel is placed
-    at the drop where it is (an output image as `name [output]`).
+    at the drop where it is (an output image as `name [output]`), but a preview's (a file of ComfyUI's
+    temp folder, which ComfyUI empties when it starts) is first copied into `input/keyframes` as an upload.
   - Every keyframe, enabled or not (so enabling one never breaks the rule), sits on a valid frame: a
     multiple of 4, 8 generated frames from every other keyframe counting the start at frame 0 (frame 0
     itself, or frame 8 and later), at most the end frame. The end frame is the linked AV Clock's (the
