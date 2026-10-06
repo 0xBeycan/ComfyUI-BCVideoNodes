@@ -111,3 +111,34 @@ def test_the_missing_engine_message():
     assert isinstance(error, ImportError)
     assert "pip install --no-deps thing==1" in str(error) and "No module named 'thing'" in str(error)
     assert str(error).startswith("Thing is not installed in ComfyUI's Python")
+
+
+def test_a_model_dropped_on_eviction_survives_comfyuis_free_loop(monkeypatch):
+    """ComfyUI's own free_memory evicting a model kept with drop_when_evicted (the cuda_graphs runtime):
+    model_unload runs the eviction callback before it detaches its weakref finalizer on the patcher's
+    model, so the last reference dropped inside the callback freed that model there, the finalizer
+    (cleanup_models) popped it from current_loaded_models while free_memory indexed into it, and the
+    IndexError killed ComfyUI's prompt worker. Real model management, a real patcher, no fakes."""
+    import gc
+    import weakref
+
+    from comfy import model_management as mm
+
+    monkeypatch.setattr(mm, "current_loaded_models", [])
+    monkeypatch.setattr(tts, "_loaded", {})
+    monkeypatch.setattr(tts, "_released", [])
+    key = ("e", "cg")
+    kept = tts.loaded(key, "cg", lambda: model("cg", 10))
+    tts.drop_when_evicted(key, kept)
+    kept.load()
+    assert len(mm.current_loaded_models) == 1
+    runtime_holder, weights = weakref.ref(kept), weakref.ref(kept.weights)
+    del kept
+    mm.unload_all_models()  # the runner's /free
+    assert key not in tts._loaded and mm.current_loaded_models == []
+    gc.collect()
+    assert runtime_holder() is None  # the runtime with what it holds outside its weights is gone at once
+    assert weights() is not None  # what ComfyUI tracked stays until the next engine call
+    tts.loaded(("e", "other"), "other", lambda: model("other", 5))
+    gc.collect()
+    assert weights() is None and tts._released == []

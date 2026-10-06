@@ -44,6 +44,8 @@ SHARED_INSTALL = ("pip install --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader
                   "pycparser")
 
 _loaded = {}
+# the patchers of models dropped on eviction (drop_when_evicted), kept until the next engine call
+_released = []
 
 
 def repo_folder(folder, path, repo, files, patterns=None):
@@ -169,6 +171,7 @@ def managed(label, model):
 def loaded(key, label, build):
     """The object kept under `key`, built by `build()` the first time (an EngineModel, an ASR engine,
     Silero VAD: anything with held())."""
+    _released.clear()  # outside ComfyUI's free loop: the weights of models evicted since then go now
     if key not in _loaded:
         with log.step(f"loading {label}"):
             _loaded[key] = build()
@@ -182,12 +185,18 @@ def drop(key):
 
 def drop_when_evicted(key, kept):
     """Forgets `kept`, the EngineModel kept under `key`, as soon as ComfyUI evicts it, with all it holds:
-    for a runtime that cannot follow its weights (the next `loaded` builds it again)."""
+    for a runtime that cannot follow its weights (the next `loaded` builds it again).
+
+    The runtime (and what it keeps on the device outside its weights) goes at once; its patcher, with
+    the weights ComfyUI just moved to the offload device, stays referenced until the next `loaded` or
+    `unload`. ComfyUI's model_unload calls the eviction callback before it detaches its weakref
+    finalizer on the patcher's model: freeing that model inside the callback runs the finalizer, which
+    removes the model from current_loaded_models while free_memory still indexes into that list."""
     ref = weakref.ref(kept)  # the patcher's callback must not keep the model alive
 
     def evicted():
         if key in _loaded and _loaded[key] is ref():  # not a newer model kept under the same key
-            del _loaded[key]
+            _released.append(_loaded.pop(key).patcher)
 
     kept.on_evict(evicted)
 
@@ -199,6 +208,7 @@ def unload():
     for kept in _loaded.values():
         held.update(kept.held())
     _loaded.clear()
+    _released.clear()
     return held
 
 
