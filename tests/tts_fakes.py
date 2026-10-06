@@ -25,7 +25,7 @@ tts = Names("tts", {
     **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "weights_dir", "fetch", "files_bytes", "loaded", "drop",
            "drop_when_evicted", "unload", "mono_samples", "wav_file", "output_samples", "seed_everything"),
     "missing_engine": Ref("libs.optional", "missing_package"),
-    **seams("models.common.engine", "make_room", "_loaded", "_released"),
+    **seams("models.common.engine", "make_room", "compute_device", "_loaded", "_released"),
     "load_models": Seam(Ref("models.common.wrapper", "load_models")),
     "registry": Ref("models.common.registry"),
     "qwen3": Ref("models.qwen3_tts.engine"),
@@ -80,7 +80,8 @@ def install(monkeypatch, tmp_path):
     # speakers: the CustomVoice models' talker_config.spk_id, as get_supported_speakers lists them
     speakers = ["aiden", "dylan", "eric", "ono_anna", "ryan", "serena", "sohee", "uncle_fu", "vivian"]
     fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, speakers=speakers, readings={}, downloads=[],
-                                 rooms=[], loads=[], device=torch.device("cpu"), prefill=60)
+                                 rooms=[], loads=[], device=torch.device("cpu"), prefill=60,
+                                 compute=torch.device("cuda"))
 
     def record(name, **kwargs):
         fake.calls.append((name, kwargs))
@@ -123,6 +124,8 @@ def install(monkeypatch, tmp_path):
         return fake.device
 
     monkeypatch.setattr(tts, "make_room", make_room)
+    # the device the engines check (Qwen3-TTS's cuda_graphs runtime needs CUDA); `device` is where the fakes build
+    monkeypatch.setattr(tts, "compute_device", lambda: fake.compute)
     monkeypatch.setattr(tts, "load_models", lambda *models: fake.loads.extend(m.label for m in models))
     monkeypatch.setattr(tts, "_loaded", {})
 

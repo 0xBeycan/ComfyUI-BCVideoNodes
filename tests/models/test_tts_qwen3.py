@@ -35,7 +35,7 @@ def speak(voice, text="Hello there.", lang="en", style="", seed=7):
 
 
 def test_the_files_and_the_load(fake):
-    voice = design(instruct="a calm low voice")
+    voice = design(instruct="a calm low voice", runtime="transformers")
     repo = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
     assert [r for r, _ in fake.downloads] == [repo] * 11
     assert {f for _, f in fake.downloads} == {
@@ -55,7 +55,7 @@ def test_the_files_and_the_load(fake):
 
 def test_base_clones_with_the_prompt_computed_once(fake):
     reference = tts_fakes.reference(seconds=2.0, rate=24000)
-    voice = clone(reference, reference_text="Words of the reference.")
+    voice = clone(reference, reference_text="Words of the reference.", runtime="transformers")
     prompt_call = fake.named("create_voice_clone_prompt")
     assert len(prompt_call) == 1 and prompt_call[0]["rate"] == 24000
     assert prompt_call[0]["ref_text"] == "Words of the reference." and prompt_call[0]["x_vector_only_mode"] is False
@@ -188,6 +188,35 @@ def test_the_cap_reaches_generate_and_a_line_at_it_raises(fake):
         speak(voice, text)
 
 
+def test_the_default_runtime_is_cuda_graphs(fake):
+    voice = design()
+    assert voice["load"] == {"runtime": "cuda_graphs"}
+    assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 1 and not fake.named("Qwen3TTSModel.from_pretrained")
+
+
+@pytest.mark.parametrize("device", ["mps", "cpu"])
+def test_cuda_graphs_falls_back_to_transformers_off_cuda(fake, caplog, device):
+    import torch
+
+    fake.compute = torch.device(device)
+    with caplog.at_level("WARNING"):
+        voice = design(runtime="cuda_graphs")
+    assert voice["load"] == {"runtime": "transformers"}
+    assert len(fake.named("Qwen3TTSModel.from_pretrained")) == 1 and not fake.named("FasterQwen3TTS.from_pretrained")
+    assert f"needs a CUDA device and this one is {device}" in caplog.text
+    assert caplog.text.count("Qwen3-TTS") == 1
+
+
+def test_cuda_graphs_falls_back_to_transformers_without_faster_qwen3_tts(fake, monkeypatch, caplog):
+    tts_fakes.remove(monkeypatch, "faster_qwen3_tts")
+    with caplog.at_level("WARNING"):
+        voice = design(runtime="cuda_graphs")
+    assert voice["load"] == {"runtime": "transformers"}
+    assert len(fake.named("Qwen3TTSModel.from_pretrained")) == 1
+    assert "faster-qwen3-tts is not installed" in caplog.text
+    assert "pip install --no-deps faster-qwen3-tts==0.5.3" in caplog.text
+
+
 def test_the_cuda_graphs_runtime(fake):
     import torch
 
@@ -260,7 +289,7 @@ def test_an_evicted_cuda_graphs_runtime_is_dropped_at_once(fake):
     second.patcher.detach(unpatch_all=False)  # only let go of: the weights stay
     first.patcher.detach(unpatch_all=True)  # an older model evicted later leaves the newer one
     assert tts._loaded[key] is second
-    design(instruct="x")
+    design(instruct="x", runtime="transformers")
     transformers = ("qwen3_tts", "1.7B-VoiceDesign", "transformers")
     tts._loaded[transformers].patcher.detach(unpatch_all=True)
     assert transformers in tts._loaded  # nothing of its own on the device: ComfyUI brings it back
@@ -269,7 +298,7 @@ def test_an_evicted_cuda_graphs_runtime_is_dropped_at_once(fake):
 def test_the_transformers_runtime_is_not_rebuilt_when_its_weights_move(fake):
     import torch
 
-    voice = design(instruct="x")
+    voice = design(instruct="x", runtime="transformers")
     for p in tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers")].weights.parameters():
         with torch.no_grad():
             p.data = p.data.clone()
@@ -347,7 +376,4 @@ def test_another_librarys_default_rope_is_put_back(fake, monkeypatch):
 def test_a_missing_library_names_the_install(fake, monkeypatch):
     tts_fakes.remove(monkeypatch, "qwen_tts")
     with pytest.raises(ImportError, match="qwen-tts-hf"):
-        design(instruct="x")
-    tts_fakes.remove(monkeypatch, "faster_qwen3_tts")
-    with pytest.raises(ImportError, match="faster-qwen3-tts"):
-        design(instruct="x", runtime="cuda_graphs")
+        design(instruct="x", runtime="transformers")

@@ -155,7 +155,7 @@ def test_the_custom_voice_speaker_select():
 def test_the_official_defaults():
     for node_id in ("BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice", "BCVQwen3TTSVoiceDesign"):
         qwen = defaults(node_id)
-        assert qwen["runtime"] == "transformers" and not {"dtype", "attention"} & set(qwen)
+        assert qwen["runtime"] == "cuda_graphs" and not {"dtype", "attention"} & set(qwen)
         assert (qwen["temperature"], qwen["top_k"], qwen["top_p"], qwen["repetition_penalty"]) == (0.9, 50, 1.0, 1.05)
     assert defaults("BCVQwen3TTSClone")["model"] == "1.7B-Base"
     assert defaults("BCVQwen3TTSCustomVoice")["model"] == "1.7B-CustomVoice"
@@ -215,7 +215,7 @@ def test_a_design_node_speaks_its_sample_once_as_one_passage(monkeypatch, tmp_pa
     assert audio["waveform"].min() == -0.5 and audio["waveform"].max() == 0.5
     if call == "generate_voice_design":
         assert calls[0]["instruct"] == "a calm low voice" and calls[0]["language"] == "Auto"
-        assert fake.named("Qwen3TTSModel.from_pretrained")[0]["path"].endswith("Qwen--Qwen3-TTS-12Hz-1.7B-VoiceDesign")
+        assert fake.named("FasterQwen3TTS.from_pretrained")[0]["path"].endswith("Qwen--Qwen3-TTS-12Hz-1.7B-VoiceDesign")
     else:
         assert text == "(a calm low voice)First sentence. Second sentence." and calls[0]["prompt_cache"] is None
 

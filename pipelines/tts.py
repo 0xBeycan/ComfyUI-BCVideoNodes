@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from ..libs.config_widgets import choice, number, widget
 from ..libs.script import language_labels
 from ..models.breezyvoice.engine import BOPOMOFO, LANGUAGES as BREEZYVOICE_LANGUAGES, RARE
-from ..models.qwen3_tts.engine import (AUTO as QWEN3_AUTO, CODES as QWEN3_CODES, LANGUAGE_LABELS as QWEN3_LANGUAGES,
-                                       MODELS as QWEN3_MODELS, PER_LINE as QWEN3_PER_LINE, RUNTIMES, SPEAKER_LABELS,
-                                       TRANSFORMERS)
+from ..models.qwen3_tts.engine import (AUTO as QWEN3_AUTO, CODES as QWEN3_CODES, CUDA_GRAPHS,
+                                       LANGUAGE_LABELS as QWEN3_LANGUAGES, MODELS as QWEN3_MODELS,
+                                       PER_LINE as QWEN3_PER_LINE, RUNTIMES, SPEAKER_LABELS)
 from ..models.voxcpm2.engine import (CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROLLED_CLONE, DESIGN as VOXCPM2_DESIGN,
                                      LANGUAGES as VOXCPM2_LANGUAGES)
 
@@ -56,8 +56,10 @@ def _qwen3_language():
 @dataclass
 class Qwen3Settings:
     """The load and sampling settings of the Qwen3-TTS nodes (models/qwen3_tts/engine.py)."""
-    runtime: str = choice(TRANSFORMERS, RUNTIMES, "transformers: the official qwen_tts generate. cuda_graphs: the "
-                                                  "faster-qwen3-tts runtime (CUDA graphs; CUDA only).")
+    runtime: str = choice(CUDA_GRAPHS, RUNTIMES, "cuda_graphs: the faster-qwen3-tts runtime (CUDA graphs, about 5x "
+                                                 "faster). Without a CUDA device or without faster-qwen3-tts installed "
+                                                 "it falls back to transformers, with a warning in the log. "
+                                                 "transformers: the official qwen_tts generate.")
     temperature: float = number(0.9, 0.05, 2.0, 0.05, "Sampling temperature.")
     top_k: int = number(50, 1, 1000, 1, "Top-k sampling.")
     top_p: float = number(1.0, 0.0, 1.0, 0.01, "Nucleus sampling.")

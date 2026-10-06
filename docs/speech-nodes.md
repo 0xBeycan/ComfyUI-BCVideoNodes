@@ -108,10 +108,14 @@ Qwen3-TTS (Alibaba Qwen): Chinese, English, Japanese, Korean, German, French,
 Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz. Its three nodes
 share these settings:
 
-- `runtime`: `transformers` (qwen_tts's generate) or `cuda_graphs`
-  (faster-qwen3-tts: the same model with CUDA-graph decoding; CUDA only; it
+- `runtime`: `cuda_graphs` (the default; faster-qwen3-tts: the same model
+  with CUDA-graph decoding, about 5x faster at the same quality; CUDA only; it
   is built again after ComfyUI has moved any of its weights, since its graphs
-  hold their addresses)
+  hold their addresses) or `transformers` (qwen_tts's generate). Where
+  `cuda_graphs` cannot run (a compute device that is not CUDA, such as macOS
+  or CPU, or faster-qwen3-tts not installed: `pip install --no-deps
+  faster-qwen3-tts==0.5.3`) the voice runs on `transformers` and the log
+  says so in one warning.
 - no dtype or attention setting: the weights load in bfloat16 (the pack
   targets bfloat16-capable GPUs) with transformers' `sdpa` attention
 - `temperature` 0.9, `top_k` 50, `top_p` 1.0, `repetition_penalty` 1.05: the
@@ -398,7 +402,7 @@ needs, then the engine's own.
 | Engine | Install |
 |--------|---------|
 | Every engine, first | `pip install --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader==0.6 numba==0.68.0 llvmlite==0.50.0 audioread==3.1.0 pooch==1.9.0 platformdirs msgpack decorator scikit-learn==1.9.1 threadpoolctl==3.7.0 narwhals==2.26.0 joblib==1.6.0 cloudpickle==3.1.2 soundfile==0.14.0 cffi pycparser` |
-| Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0`; the `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3`. qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
+| Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0`; the default `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3` (without it the nodes fall back to `transformers`). qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
 | VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0 addict==2.4.0 wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1 simplejson==4.2.0 sortedcontainers==2.4.0 pydantic argbind==0.3.9 docstring-parser==0.18.0 safetensors` |
 | BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml==1.2.3 onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 openai-whisper==20250625 tiktoken==0.14.0 more-itertools==11.1.0 inflect==7.5.0 typeguard==4.6.0 WeTextProcessing==1.2.0 pynini==2.1.7 importlib-resources==7.1.0 g2pw==0.1.1 opencc-python-reimplemented==0.1.7 conformer==0.3.2 lightning==2.6.6 lightning-utilities==0.15.3 torchmetrics==1.9.0 hydra-core==1.3.7 rich omegaconf==2.3.1 antlr4-python3-runtime==4.9.3 diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 pyarrow==25.0.1 matplotlib==3.11.2 contourpy==1.3.3 cycler==0.12.1 fonttools==4.66.1 kiwisolver==1.5.1 pyparsing==3.3.3 python-dateutil==2.9.0.post0 six gdown==6.4.1 wget==3.2` |
 

@@ -101,12 +101,19 @@ def files_bytes(folder, files):
     return sum(os.path.getsize(os.path.join(folder, name)) for name in files)
 
 
+def compute_device():
+    """ComfyUI's compute device, where the engines build their models."""
+    from comfy import model_management as mm
+
+    return mm.get_torch_device()
+
+
 def make_room(nbytes):
     """Frees `nbytes` of the compute device, and the inference reserve, for a model the engine is
     about to build there (ComfyUI evicts other models as for any load); returns the device."""
     from comfy import model_management as mm
 
-    device = mm.get_torch_device()
+    device = compute_device()
     mm.free_memory(nbytes + mm.minimum_inference_memory(), device)
     return device
 

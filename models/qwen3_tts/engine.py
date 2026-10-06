@@ -13,6 +13,8 @@ faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-grap
   line that reaches it raises instead of coming out cut. The faster runtime also stops, silently,
   where its static cache ends (its max_seq_len, 2048 tokens with the prompt); a line that reaches
   that end raises too.
+- The faster runtime is the default. Where it cannot run (a compute device that is not CUDA, or
+  faster_qwen3_tts not installed) the voice falls back to the transformers runtime with a warning.
 - The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on.
   A model ComfyUI evicts is dropped at once, with its graphs and its static cache, which ComfyUI
   neither counts nor moves; one ComfyUI evicted in part (some modules, smallest first, moved out
@@ -214,10 +216,29 @@ def _check(settings):
     model = settings["model"]
     if model not in MODELS:
         raise ValueError(f"unknown Qwen3-TTS model {model!r}; expected one of {', '.join(MODELS)}.")
-    load = {"runtime": settings["runtime"]}
-    if load["runtime"] not in RUNTIMES:
-        raise ValueError(f"unknown Qwen3-TTS runtime {load['runtime']!r}; expected one of {', '.join(RUNTIMES)}.")
-    return model, MODELS[model], load
+    runtime = settings["runtime"]
+    if runtime not in RUNTIMES:
+        raise ValueError(f"unknown Qwen3-TTS runtime {runtime!r}; expected one of {', '.join(RUNTIMES)}.")
+    return model, MODELS[model], {"runtime": _runnable(runtime)}
+
+
+def _runnable(runtime):
+    """`runtime`, or transformers (with a warning) when it is cuda_graphs and cannot run here: the compute
+    device is not CUDA (macOS, CPU), or faster-qwen3-tts is not installed."""
+    if runtime != CUDA_GRAPHS:
+        return runtime
+    device = engine.compute_device()
+    if device.type != "cuda":
+        log.warning(f"Qwen3-TTS: the cuda_graphs runtime needs a CUDA device and this one is {device.type}; "
+                    f"running on the transformers runtime")
+        return TRANSFORMERS
+    try:
+        import faster_qwen3_tts  # noqa: F401
+    except ImportError as error:
+        log.warning(f"Qwen3-TTS: faster-qwen3-tts is not installed ({error}), so the cuda_graphs runtime falls back "
+                    f"to transformers; for the faster runtime: pip install --no-deps faster-qwen3-tts==0.5.3")
+        return TRANSFORMERS
+    return runtime
 
 
 class Qwen3TTSEngine:
