@@ -134,7 +134,7 @@ def test_the_custom_voice_speaker_select():
 def test_the_official_defaults():
     for node_id in ("BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice", "BCVQwen3TTSVoiceDesign"):
         qwen = defaults(node_id)
-        assert (qwen["runtime"], qwen["dtype"], qwen["attention"]) == ("transformers", "bfloat16", "sdpa")
+        assert qwen["runtime"] == "transformers" and not {"dtype", "attention"} & set(qwen)
         assert (qwen["temperature"], qwen["top_k"], qwen["top_p"], qwen["repetition_penalty"]) == (0.9, 50, 1.0, 1.05)
     assert defaults("BCVQwen3TTSClone")["model"] == "1.7B-Base"
     assert defaults("BCVQwen3TTSCustomVoice")["model"] == "1.7B-CustomVoice"

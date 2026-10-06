@@ -108,7 +108,8 @@ share these settings:
   (faster-qwen3-tts: the same model with CUDA-graph decoding; CUDA only; it
   is built again after ComfyUI has moved any of its weights, since its graphs
   hold their addresses)
-- `dtype` bfloat16, `attention` sdpa
+- no dtype or attention setting: the weights load in bfloat16 (the pack
+  targets bfloat16-capable GPUs) with transformers' `sdpa` attention
 - `temperature` 0.9, `top_k` 50, `top_p` 1.0, `repetition_penalty` 1.05: the
   models' generation_config
 - `chars_per_second` 2: generation stops silently at `max_new_tokens`, 12.5

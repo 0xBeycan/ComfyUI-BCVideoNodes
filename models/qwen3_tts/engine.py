@@ -49,8 +49,9 @@ FILES = ("config.json", "generation_config.json", "merges.txt", "model.safetenso
          "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json")
 TRANSFORMERS, CUDA_GRAPHS = "transformers", "cuda_graphs"
 RUNTIMES = (TRANSFORMERS, CUDA_GRAPHS)
-DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
-ATTENTIONS = ("sdpa", "flash_attention_2", "eager")
+# the weights' precision and the attention implementation, fixed: the pack targets bfloat16-capable GPUs
+DTYPE = torch.bfloat16
+ATTENTION = "sdpa"
 # the CustomVoice models' built-in speakers (talker_config.spk_id; the package lists them only once a model is
 # loaded): speaker -> (native language, character), from the official README's table (QwenLM/Qwen3-TTS 022e286).
 # Every speaker speaks every language of LANGUAGES, most naturally its native one.
@@ -118,11 +119,11 @@ def speaker_name(speaker):
 
 
 def _key(model, load):
-    return (ENGINE, model, load["runtime"], load["dtype"], load["attention"])
+    return (ENGINE, model, load["runtime"])
 
 
 def _label(model, load):
-    return f"Qwen3-TTS {model} ({load['runtime']}, {load['dtype']}, {load['attention']})"
+    return f"Qwen3-TTS {model} ({load['runtime']})"
 
 
 def _default_rope(config, device=None, seq_len=None, layer_type=None):
@@ -165,15 +166,14 @@ def _rope_registry():
 def _build(model, load):
     folder = engine.fetch(ENGINE, repo(model), FILES)
     device = engine.make_room(engine.files_bytes(folder, FILES))
-    dtype = DTYPES[load["dtype"]]
     if load["runtime"] == CUDA_GRAPHS:
         try:
             from faster_qwen3_tts import FasterQwen3TTS
         except ImportError as error:
             raise missing_package("faster-qwen3-tts", INSTALL, error) from error
         with _rope_registry():
-            runtime = FasterQwen3TTS.from_pretrained(folder, device=str(device), dtype=dtype,
-                                                     attn_implementation=load["attention"])
+            runtime = FasterQwen3TTS.from_pretrained(folder, device=str(device), dtype=DTYPE,
+                                                     attn_implementation=ATTENTION)
         qwen = runtime.model
     else:
         try:
@@ -181,8 +181,8 @@ def _build(model, load):
         except ImportError as error:
             raise missing_package("Qwen3-TTS (qwen_tts)", INSTALL, error) from error
         with _rope_registry():
-            runtime = qwen = Qwen3TTSModel.from_pretrained(folder, device_map=str(device), dtype=dtype,
-                                                           attn_implementation=load["attention"])
+            runtime = qwen = Qwen3TTSModel.from_pretrained(folder, device_map=str(device), dtype=DTYPE,
+                                                           attn_implementation=ATTENTION)
     talker = qwen.model
     loaded = engine.EngineModel(_label(model, load), runtime,
                                 {"talker": talker, "codec": talker.speech_tokenizer.model}, qwen=qwen)
@@ -214,10 +214,9 @@ def _check(settings):
     model = settings["model"]
     if model not in MODELS:
         raise ValueError(f"unknown Qwen3-TTS model {model!r}; expected one of {', '.join(MODELS)}.")
-    load = {"runtime": settings["runtime"], "dtype": settings["dtype"], "attention": settings["attention"]}
-    for name, allowed in (("runtime", RUNTIMES), ("dtype", tuple(DTYPES)), ("attention", ATTENTIONS)):
-        if load[name] not in allowed:
-            raise ValueError(f"unknown Qwen3-TTS {name} {load[name]!r}; expected one of {', '.join(allowed)}.")
+    load = {"runtime": settings["runtime"]}
+    if load["runtime"] not in RUNTIMES:
+        raise ValueError(f"unknown Qwen3-TTS runtime {load['runtime']!r}; expected one of {', '.join(RUNTIMES)}.")
     return model, MODELS[model], load
 
 

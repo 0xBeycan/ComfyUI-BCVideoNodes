@@ -47,9 +47,9 @@ def test_the_files_and_the_load(fake):
     load = fake.named("Qwen3TTSModel.from_pretrained")
     assert load == [{"path": tts.weights_dir("qwen3_tts", repo), "device_map": "cpu", "dtype": torch.bfloat16,
                      "attn_implementation": "sdpa"}]
-    loaded = tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers", "bfloat16", "sdpa")]
+    loaded = tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers")]
     assert list(loaded.weights) == ["talker", "codec"]
-    assert voice["load"] == {"runtime": "transformers", "dtype": "bfloat16", "attention": "sdpa"}
+    assert voice["load"] == {"runtime": "transformers"}
     assert voice["prompt"] is None and voice["params"]["mode"] == "design"
 
 
@@ -191,10 +191,10 @@ def test_the_cap_reaches_generate_and_a_line_at_it_raises(fake):
 def test_the_cuda_graphs_runtime(fake):
     import torch
 
-    voice = clone(runtime="cuda_graphs", dtype="float16", attention="flash_attention_2", reference_text="ref words")
+    voice = clone(runtime="cuda_graphs", reference_text="ref words")
     assert fake.named("FasterQwen3TTS.from_pretrained") == [{
         "path": tts.weights_dir("qwen3_tts", "Qwen/Qwen3-TTS-12Hz-1.7B-Base"), "device": "cpu",
-        "dtype": torch.float16, "attn_implementation": "flash_attention_2"}]
+        "dtype": torch.bfloat16, "attn_implementation": "sdpa"}]
     assert not fake.named("Qwen3TTSModel.from_pretrained")
     speak(voice)
     call = fake.named("generate_voice_clone")[0]
@@ -221,7 +221,7 @@ def test_the_cuda_graphs_runtime_is_rebuilt_once_its_weights_moved(fake):
     voice = design(runtime="cuda_graphs")
     speak(voice)
     assert len(fake.named("FasterQwen3TTS.from_pretrained")) == 1
-    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs", "bfloat16", "sdpa")
+    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs")
     first = tts._loaded[key]
     with torch.no_grad():  # as ComfyUI's eviction and reload give the weights new storage
         for p in first.weights.parameters():
@@ -237,7 +237,7 @@ def test_the_cuda_graphs_runtime_is_rebuilt_once_some_of_its_weights_moved(fake)
     import torch
 
     voice = design(runtime="cuda_graphs")
-    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs", "bfloat16", "sdpa")
+    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs")
     first = tts._loaded[key]
     codec = first.weights["codec"].layer.weight
     assert codec is not next(first.weights.parameters())
@@ -250,7 +250,7 @@ def test_the_cuda_graphs_runtime_is_rebuilt_once_some_of_its_weights_moved(fake)
 def test_an_evicted_cuda_graphs_runtime_is_dropped_at_once(fake):
     # its CUDA graphs and static cache stay on the GPU outside the weights, which ComfyUI does not count
     voice = design(runtime="cuda_graphs")
-    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs", "bfloat16", "sdpa")
+    key = ("qwen3_tts", "1.7B-VoiceDesign", "cuda_graphs")
     first = tts._loaded[key]
     first.patcher.detach(unpatch_all=True)  # ComfyUI evicts it for another model
     assert key not in tts._loaded
@@ -261,7 +261,7 @@ def test_an_evicted_cuda_graphs_runtime_is_dropped_at_once(fake):
     first.patcher.detach(unpatch_all=True)  # an older model evicted later leaves the newer one
     assert tts._loaded[key] is second
     design(instruct="x")
-    transformers = ("qwen3_tts", "1.7B-VoiceDesign", "transformers", "bfloat16", "sdpa")
+    transformers = ("qwen3_tts", "1.7B-VoiceDesign", "transformers")
     tts._loaded[transformers].patcher.detach(unpatch_all=True)
     assert transformers in tts._loaded  # nothing of its own on the device: ComfyUI brings it back
 
@@ -270,7 +270,7 @@ def test_the_transformers_runtime_is_not_rebuilt_when_its_weights_move(fake):
     import torch
 
     voice = design(instruct="x")
-    for p in tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers", "bfloat16", "sdpa")].weights.parameters():
+    for p in tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers")].weights.parameters():
         with torch.no_grad():
             p.data = p.data.clone()
     speak(voice)

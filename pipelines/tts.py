@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from ..libs.config_widgets import choice, number, widget
 from ..models.breezyvoice.engine import BOPOMOFO, RARE
-from ..models.qwen3_tts.engine import (ATTENTIONS, AUTO as QWEN3_AUTO, DTYPES, LANGUAGE_LABELS as QWEN3_LANGUAGES,
+from ..models.qwen3_tts.engine import (AUTO as QWEN3_AUTO, LANGUAGE_LABELS as QWEN3_LANGUAGES,
                                        MODELS as QWEN3_MODELS, PER_LINE as QWEN3_PER_LINE, RUNTIMES, SPEAKER_LABELS,
                                        TRANSFORMERS)
 from ..models.voxcpm2.engine import CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROLLED_CLONE, DESIGN as VOXCPM2_DESIGN
@@ -51,8 +51,6 @@ class Qwen3Settings:
     """The load and sampling settings of the Qwen3-TTS nodes (models/qwen3_tts/engine.py)."""
     runtime: str = choice(TRANSFORMERS, RUNTIMES, "transformers: the official qwen_tts generate. cuda_graphs: the "
                                                   "faster-qwen3-tts runtime (CUDA graphs; CUDA only).")
-    dtype: str = choice("bfloat16", DTYPES, "The weights' precision.")
-    attention: str = choice("sdpa", ATTENTIONS, "The attention implementation.")
     temperature: float = number(0.9, 0.05, 2.0, 0.05, "Sampling temperature.")
     top_k: int = number(50, 1, 1000, 1, "Top-k sampling.")
     top_p: float = number(1.0, 0.0, 1.0, 0.01, "Nucleus sampling.")
