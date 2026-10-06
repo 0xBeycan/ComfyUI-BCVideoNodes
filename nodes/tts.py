@@ -1,13 +1,15 @@
-"""The speech nodes: Script Parse (text -> BCV_SCRIPT), one voice node per TTS engine (-> BCV_TTS_VOICE),
-and the Speech Router (script + voices -> BCV_SPEECH and its AUDIO). The engines are optional
-libraries, imported only when a voice node runs (models/<engine>/engine.py)."""
+"""The speech nodes: Script Parse (text -> BCV_SCRIPT), the voice nodes (-> BCV_TTS_VOICE: Qwen3-TTS Clone
+and Custom Voice, VoxCPM2 Clone, BreezyVoice Voice), the design nodes (a voice described in words -> one
+sample AUDIO, the reference a clone node takes: Qwen3-TTS and VoxCPM2 Voice Design), and the Speech Router
+(script + voices -> BCV_SPEECH and its AUDIO). The engines are optional libraries, imported only when a
+voice or design node runs (models/<engine>/engine.py)."""
 
 from ..libs.av_types import SCRIPT_TYPE, SPEECH_TYPE
 from ..libs.script import VOICE_TYPE
 from .common import AUDIO, _config
 
-# the voice nodes' text widgets that hold sentences
-_MULTILINE = ("reference_text", "instruct", "control")
+# the speech nodes' text widgets that hold sentences
+_MULTILINE = ("reference_text", "instruct", "control", "sample_text")
 _REFERENCE = ("AUDIO", {"tooltip": "The voice to clone: one clip of the speaker, alone, at 16 kHz or more."})
 
 
@@ -36,49 +38,117 @@ class BCVScriptParse:
         return (parse_script(text, default_speaker.strip(), default_lang.strip(), default_style.strip(), pause_s),)
 
 
-class _VoiceNode:
-    """A voice node: its widgets are its engine's config (pipelines/tts.CONFIGS), plus reference_audio."""
+class _SpeechNode:
+    """A voice or design node: its widgets are its configs' fields (pipelines/tts.node_configs of its KIND)."""
 
-    ENGINE = None
-    RETURN_TYPES = (VOICE_TYPE,)
-    RETURN_NAMES = ("voice",)
-    FUNCTION = "voice"
+    KIND = None
     CATEGORY = AUDIO
 
     @classmethod
-    def INPUT_TYPES(cls):
-        from ..libs.config_widgets import config_inputs
-        from ..pipelines.tts import CONFIGS
+    def _configs(cls):
+        from ..pipelines.tts import node_configs
 
-        required = config_inputs(CONFIGS[cls.ENGINE])
+        return node_configs(cls.KIND)
+
+    @classmethod
+    def _widgets(cls):
+        from ..libs.config_widgets import config_inputs
+
+        widgets = {}
+        for config in cls._configs():
+            widgets.update(config_inputs(config))
         for name in _MULTILINE:
-            if name in required:
-                required[name][1]["multiline"] = True
-        return {"required": required, "optional": {"reference_audio": _REFERENCE}}
+            if name in widgets:
+                widgets[name][1]["multiline"] = True
+        return widgets
+
+    def _built(self, values):
+        return [_config(config, values) for config in self._configs()]
+
+
+class _VoiceNode(_SpeechNode):
+    """A voice node: its widgets and its reference_audio, as REFERENCE says: "required" (a clone node: the
+    first input, and its reference_text an optional widget), "optional", or None (no reference)."""
+
+    REFERENCE = "required"
+    RETURN_TYPES = (VOICE_TYPE,)
+    RETURN_NAMES = ("voice",)
+    FUNCTION = "voice"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        widgets = cls._widgets()
+        if cls.REFERENCE == "required":
+            optional = {"reference_text": widgets.pop("reference_text")}
+            return {"required": {"reference_audio": _REFERENCE, **widgets}, "optional": optional}
+        if cls.REFERENCE == "optional":
+            return {"required": widgets, "optional": {"reference_audio": _REFERENCE}}
+        return {"required": widgets}
 
     def voice(self, reference_audio=None, **values):
-        from ..pipelines.tts import CONFIGS, make_voice
+        from ..pipelines.tts import make_voice
 
-        return (make_voice(self.ENGINE, _config(CONFIGS[self.ENGINE], values), reference_audio),)
-
-
-class BCVChatterboxVoice(_VoiceNode):
-    ENGINE = "chatterbox"
-    DESCRIPTION = "A Chatterbox Multilingual V3 voice (23 languages; the pt_br model is the Brazilian Portuguese pack): cloned from reference_audio, prepared as the official V3 Space prepares it, or the model's built-in voice without one. Perth watermark on by default. Feed it to the Speech Router."
+        return (make_voice(self.KIND, self._built(values), reference_audio),)
 
 
-class BCVQwen3TTSVoice(_VoiceNode):
-    ENGINE = "qwen3_tts"
-    DESCRIPTION = "A Qwen3-TTS voice (10 languages, no Turkish): Base clones reference_audio (with its transcript, or from the speaker embedding alone), VoiceDesign speaks a voice described in words, CustomVoice a built-in speaker. The clone prompt is computed once here. Feed it to the Speech Router."
+class _DesignNode(_SpeechNode):
+    """A design node: a voice described in words, one sample of it spoken once (pipelines/tts.design_sample)."""
+
+    RETURN_TYPES = ("AUDIO",)
+    RETURN_NAMES = ("reference_audio",)
+    FUNCTION = "design"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": cls._widgets()}
+
+    def design(self, **values):
+        from ..pipelines.tts import design_sample
+
+        return (design_sample(self.KIND, self._built(values)),)
 
 
-class BCVVoxCPM2Voice(_VoiceNode):
-    ENGINE = "voxcpm2"
-    DESCRIPTION = "A VoxCPM2 voice (30 languages, 48 kHz): designed from words, a controlled clone of reference_audio, or an ultimate clone continuing from reference_audio and its transcript. The reference is encoded once here. Feed it to the Speech Router."
+_DESIGN_FLOW = ("It is not a voice: designing on every line would give every line another speaker. Design once, "
+                "audition seeds, save the sample you like and feed it to a clone node's reference_audio.")
+
+
+class BCVQwen3TTSVoiceDesign(_DesignNode):
+    KIND = "qwen3_tts_design"
+    DESCRIPTION = ("Qwen3-TTS VoiceDesign (1.7B): a voice described in instruct speaks sample_text once, as one "
+                   "passage with seed, and comes out as one AUDIO clip at 24 kHz, as generated. " + _DESIGN_FLOW)
+
+
+class BCVQwen3TTSClone(_VoiceNode):
+    KIND = "qwen3_tts_clone"
+    DESCRIPTION = ("A Qwen3-TTS voice (10 languages, no Turkish) cloned by a Base model from reference_audio: in "
+                   "context with its exact words (reference_text), or from the speaker embedding alone. The clone "
+                   "prompt is computed once here. Feed it to the Speech Router.")
+
+
+class BCVQwen3TTSCustomVoice(_VoiceNode):
+    KIND = "qwen3_tts_custom_voice"
+    REFERENCE = None
+    DESCRIPTION = ("A Qwen3-TTS CustomVoice built-in speaker (9 speakers, each speaking all 10 languages, most "
+                   "naturally its native one), optionally steered by instruct (1.7B only). Feed it to the Speech "
+                   "Router.")
+
+
+class BCVVoxCPM2VoiceDesign(_DesignNode):
+    KIND = "voxcpm2_design"
+    DESCRIPTION = ("VoxCPM2 design: a voice described in control speaks sample_text once, as one passage with seed, "
+                   "and comes out as one AUDIO clip at 48 kHz, as generated. " + _DESIGN_FLOW)
+
+
+class BCVVoxCPM2Clone(_VoiceNode):
+    KIND = "voxcpm2_clone"
+    DESCRIPTION = ("A VoxCPM2 voice (30 languages, 48 kHz) cloned from reference_audio: a controlled clone of its "
+                   "timbre, steered by control, or an ultimate clone continuing from it and its exact words "
+                   "(reference_text). The reference is encoded once here. Feed it to the Speech Router.")
 
 
 class BCVBreezyVoiceVoice(_VoiceNode):
-    ENGINE = "breezyvoice"
+    KIND = "breezyvoice"
+    REFERENCE = "optional"
     DESCRIPTION = "A BreezyVoice voice (Taiwanese Mandarin, with English): cloned from reference_audio and its transcript, with bopomofo for rare characters and polyphones. Feed it to the Speech Router."
 
 

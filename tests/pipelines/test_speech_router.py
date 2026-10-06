@@ -105,15 +105,15 @@ def test_a_bad_routing_table_raises(recorder):
 
 def test_two_real_engines_through_their_libraries(monkeypatch, tmp_path):
     fake = tts_fakes.install(monkeypatch, tmp_path)
-    chatterbox = tts.make_voice("chatterbox", tts.ChatterboxVoiceConfig(model="pt_br", seed=5), tts_fakes.reference())
-    vox = tts.make_voice("voxcpm2", tts.VoxCPM2VoiceConfig(mode="design", control="a calm voice", seed=9))
+    qwen = tts_fakes.voice("qwen3_tts_clone", tts_fakes.reference(), x_vector_only=True, seed=5)
+    vox = tts_fakes.voice("voxcpm2_clone", tts_fakes.reference(), control="a calm voice", seed=9)
     script = tts.parse_script("[B|pt-BR] Olá.\n[A|zh-TW] 你好。", pause_s=0.2)
-    speech = tts.speak(script, {1: chatterbox, 2: vox}, "B|* = 1\n*|* = 2", 48000)
-    assert [c["text"] for c in fake.named("chatterbox.generate")] == ["Olá."]
-    assert fake.named("chatterbox.generate")[0]["seed"] == 5
+    speech = tts.speak(script, {1: qwen, 2: vox}, "B|* = 1\n*|* = 2", 48000)
+    assert [(c["text"], c["language"], c["seed"]) for c in fake.named("generate_voice_clone")] == [
+        ("Olá.", "Portuguese", 5)]
     assert [(c["target_text"], c["seed"]) for c in fake.named("generate_with_prompt_cache")] == [
         ("(a calm voice)你好。", 10)]
-    first = tts.resample(tts.audio_dict(torch.ones(1, 1, len("Olá.") * 960), 24000), 48000)["waveform"].shape[-1]
+    first = tts.resample(tts.audio_dict(torch.ones(1, 1, len("Olá.") * 1920), 24000), 48000)["waveform"].shape[-1]
     assert speech["lines"][0]["end_s"] == first / 48000
     assert speech["lines"][1]["start_s"] == (first + round(0.2 * 48000)) / 48000
     # VoxCPM2 speaks at 48 kHz: its line is not resampled (the fake speaks 2000 samples per character)
@@ -122,12 +122,11 @@ def test_two_real_engines_through_their_libraries(monkeypatch, tmp_path):
 
 def test_a_real_engine_refuses_a_language_before_anything_is_spoken(monkeypatch, tmp_path):
     fake = tts_fakes.install(monkeypatch, tmp_path)
-    qwen = tts.make_voice("qwen3_tts", tts.Qwen3TTSVoiceConfig(model="1.7B-VoiceDesign", instruct="a calm voice"))
-    breezy = tts.make_voice("breezyvoice", tts.BreezyVoiceVoiceConfig(reference_text="好", bopomofo="off"),
-                            tts_fakes.reference())
+    qwen = tts_fakes.voice("qwen3_tts_custom_voice", speaker=tts_fakes.speaker("Serena"))
+    breezy = tts_fakes.voice("breezyvoice", tts_fakes.reference(), reference_text="好", bopomofo="off")
     script = tts.parse_script("[A|zh-TW] 你好。\n[B|tr] Merhaba.")
     with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_1: Qwen3-TTS does not speak 'tr'"):
         tts.speak(script, {1: qwen}, "*|* = 1", 48000)
     with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_2: BreezyVoice speaks Taiwanese Mandarin"):
         tts.speak(script, {1: qwen, 2: breezy}, "A|* = 1\nB|* = 2", 48000)
-    assert not fake.named("generate_voice_design") and not fake.named("CosyVoiceModel.inference")
+    assert not fake.named("generate_custom_voice") and not fake.named("CosyVoiceModel.inference")

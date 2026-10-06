@@ -13,8 +13,8 @@ from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.wan import BCVWanI2VLongVideoSampler, BCVWanT2VSampler
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.color import BCVSegmentColorMatch
-from .nodes.tts import (BCVBreezyVoiceVoice, BCVChatterboxVoice, BCVQwen3TTSVoice, BCVScriptParse, BCVSpeechRouter,
-                        BCVVoxCPM2Voice)
+from .nodes.tts import (BCVBreezyVoiceVoice, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign,
+                        BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign)
 from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader
 from .nodes.stand_in import BCVStandInPreprocess
 from .nodes.prompt_timeline import BCVPromptTimeline, register_timeline_routes
@@ -59,9 +59,11 @@ NODE_CLASS_MAPPINGS = {
     "BCVFrameResample": BCVFrameResample,
     "BCVSegmentColorMatch": BCVSegmentColorMatch,
     "BCVScriptParse": BCVScriptParse,
-    "BCVChatterboxVoice": BCVChatterboxVoice,
-    "BCVQwen3TTSVoice": BCVQwen3TTSVoice,
-    "BCVVoxCPM2Voice": BCVVoxCPM2Voice,
+    "BCVQwen3TTSVoiceDesign": BCVQwen3TTSVoiceDesign,
+    "BCVQwen3TTSClone": BCVQwen3TTSClone,
+    "BCVQwen3TTSCustomVoice": BCVQwen3TTSCustomVoice,
+    "BCVVoxCPM2VoiceDesign": BCVVoxCPM2VoiceDesign,
+    "BCVVoxCPM2Clone": BCVVoxCPM2Clone,
     "BCVBreezyVoiceVoice": BCVBreezyVoiceVoice,
     "BCVSpeechRouter": BCVSpeechRouter,
     "BCVWanS2VModelLoader": BCVWanS2VModelLoader,
@@ -118,9 +120,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVFrameResample": "Frame Resample",
     "BCVSegmentColorMatch": "Segment Color Match",
     "BCVScriptParse": "Script Parse",
-    "BCVChatterboxVoice": "Chatterbox Voice",
-    "BCVQwen3TTSVoice": "Qwen3-TTS Voice",
-    "BCVVoxCPM2Voice": "VoxCPM2 Voice",
+    "BCVQwen3TTSVoiceDesign": "Qwen3-TTS Voice Design",
+    "BCVQwen3TTSClone": "Qwen3-TTS Clone",
+    "BCVQwen3TTSCustomVoice": "Qwen3-TTS Custom Voice",
+    "BCVVoxCPM2VoiceDesign": "VoxCPM2 Voice Design",
+    "BCVVoxCPM2Clone": "VoxCPM2 Clone",
     "BCVBreezyVoiceVoice": "BreezyVoice Voice",
     "BCVSpeechRouter": "Speech Router",
     "BCVWanS2VModelLoader": "Wan S2V Model Loader",

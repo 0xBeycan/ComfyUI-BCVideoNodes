@@ -46,6 +46,8 @@ FILES = ("config.json", "model.safetensors", "audiovae.pth", "special_tokens_map
          "tokenizer.json", "tokenizer_config.json")
 DESIGN, CONTROLLED_CLONE, ULTIMATE_CLONE = "design", "controlled_clone", "ultimate_clone"
 MODES = (DESIGN, CONTROLLED_CLONE, ULTIMATE_CLONE)
+# the modes VoxCPM2 Clone picks from (design is VoxCPM2 Voice Design's)
+CLONE_MODES = (CONTROLLED_CLONE, ULTIMATE_CLONE)
 MODEL = "VoxCPM2"
 
 
@@ -117,12 +119,13 @@ class VoxCPM2Engine:
     MODELS = (MODEL,)
 
     def make_voice(self, settings, reference):
-        """The voice of `settings` (pipelines/tts.VoxCPM2VoiceConfig's fields), its model loaded; the
-        reference of the clone modes is encoded here into the prompt cache."""
+        """The voice of `settings` (the fields of the VoxCPM2 configs in pipelines/tts.py: the generation settings,
+        `mode` and each mode's own), its model loaded; the reference of the clone modes is encoded here into the
+        prompt cache."""
         mode = settings["mode"]
         if mode not in MODES:
             raise ValueError(f"unknown VoxCPM2 mode {mode!r}; expected one of {', '.join(MODES)}.")
-        control, ref_text = settings["control"].strip(), settings["reference_text"].strip()
+        control = settings["control"].strip()
         load = {"optimize": settings["optimize"]}
         prompt = None
         if mode == DESIGN:
@@ -133,12 +136,14 @@ class VoxCPM2Engine:
         else:
             if reference is None:
                 raise ValueError(f"VoxCPM2 {mode} clones a voice: connect reference_audio.")
-            if mode == ULTIMATE_CLONE and not ref_text:
-                raise ValueError("VoxCPM2 ultimate_clone continues from the reference: write its exact words in "
-                                 "reference_text.")
-            if mode == ULTIMATE_CLONE and control:
-                raise ValueError("VoxCPM2 ultimate_clone takes no control text (it continues the reference as it "
-                                 "is); clear control or use controlled_clone.")
+            if mode == ULTIMATE_CLONE:
+                ref_text = settings["reference_text"].strip()
+                if not ref_text:
+                    raise ValueError("VoxCPM2 ultimate_clone continues from the reference: write its exact words in "
+                                     "reference_text.")
+                if control:
+                    raise ValueError("VoxCPM2 ultimate_clone takes no control text (it continues the reference as it "
+                                     "is); clear control or use controlled_clone.")
         _, vox = _model(load)
         if mode != DESIGN:
             samples, rate = engine.mono_samples(reference)

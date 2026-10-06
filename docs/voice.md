@@ -5,7 +5,8 @@ names and widgets are provisional until the owner confirms them.
 
 The flows:
 
-- **Training a voice**: Script Parse (a multi-language corpus) and the designed voice's voice nodes ->
+- **Training a voice**: Script Parse (a multi-language corpus) and the designed voice's clone nodes
+  (a design node's sample as their reference, docs/speech-nodes.md) ->
   RVC Golden Pack -> `dataset_path` into RVC Dataset Prep's `folder` -> RVC Train.
 - **Identity pass on generated speech**: speech (BCV_SPEECH) -> RVC Convert -> the converted speech,
   on the same timeline, into the mix.

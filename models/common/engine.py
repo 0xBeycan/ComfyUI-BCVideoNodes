@@ -1,5 +1,5 @@
 """The optional engines: speech libraries the pack drives but does not ship (the TTS engines of
-models/{chatterbox,qwen3_tts,voxcpm2,breezyvoice}/, the ASR engines of models/asr/, Silero VAD in
+models/{qwen3_tts,voxcpm2,breezyvoice}/, the ASR engines of models/asr/, Silero VAD in
 vad.py).
 
 - An engine library is imported inside the function that uses it, never at module level, so a

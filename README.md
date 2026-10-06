@@ -41,9 +41,11 @@ it, save the result, compare two videos in the node.
 | [**Wan T2V Sampler**](docs/wan.md#wan-t2v-sampler) | `BCVWanT2VSampler` | `BCVideoNodes/Wan` |
 | [**Wan I2V Long Video Sampler**](docs/wan.md#wan-i2v-long-video-sampler) | `BCVWanI2VLongVideoSampler` | `BCVideoNodes/Wan` |
 | [**Script Parse**](docs/speech-nodes.md#script-parse) | `BCVScriptParse` | `BCVideoNodes/Audio` |
-| [**Chatterbox Voice**](docs/speech-nodes.md#chatterbox-voice) | `BCVChatterboxVoice` | `BCVideoNodes/Audio` |
-| [**Qwen3-TTS Voice**](docs/speech-nodes.md#qwen3-tts-voice) | `BCVQwen3TTSVoice` | `BCVideoNodes/Audio` |
-| [**VoxCPM2 Voice**](docs/speech-nodes.md#voxcpm2-voice) | `BCVVoxCPM2Voice` | `BCVideoNodes/Audio` |
+| [**Qwen3-TTS Voice Design**](docs/speech-nodes.md#qwen3-tts-voice-design) | `BCVQwen3TTSVoiceDesign` | `BCVideoNodes/Audio` |
+| [**Qwen3-TTS Clone**](docs/speech-nodes.md#qwen3-tts-clone) | `BCVQwen3TTSClone` | `BCVideoNodes/Audio` |
+| [**Qwen3-TTS Custom Voice**](docs/speech-nodes.md#qwen3-tts-custom-voice) | `BCVQwen3TTSCustomVoice` | `BCVideoNodes/Audio` |
+| [**VoxCPM2 Voice Design**](docs/speech-nodes.md#voxcpm2-voice-design) | `BCVVoxCPM2VoiceDesign` | `BCVideoNodes/Audio` |
+| [**VoxCPM2 Clone**](docs/speech-nodes.md#voxcpm2-clone) | `BCVVoxCPM2Clone` | `BCVideoNodes/Audio` |
 | [**BreezyVoice Voice**](docs/speech-nodes.md#breezyvoice-voice) | `BCVBreezyVoiceVoice` | `BCVideoNodes/Audio` |
 | [**Speech Router**](docs/speech-nodes.md#speech-router) | `BCVSpeechRouter` | `BCVideoNodes/Audio` |
 | [**Wan S2V Model Loader**](docs/wan-audio.md#wan-s2v-model-loader) | `BCVWanS2VModelLoader` | `BCVideoNodes/Wan/Audio` |
@@ -114,8 +116,8 @@ nodes' engines are optional too, each imported only by the node that needs it (`
 
 ### Speech nodes
 
-- [Speech nodes](docs/speech-nodes.md): Script Parse, the Chatterbox, Qwen3-TTS, VoxCPM2 and
-  BreezyVoice voices, the Speech Router; installing the TTS engines (optional, each with
+- [Speech nodes](docs/speech-nodes.md): Script Parse, the Qwen3-TTS and VoxCPM2 voice design
+  and clone nodes, Qwen3-TTS Custom Voice and BreezyVoice Voice, the Speech Router; installing the TTS engines (optional, each with
   `--no-deps`); Step-Audio-EditX Edit, the edit pass before the speech is locked, run by a worker
   in Step-Audio-EditX's own venv; Speech Preview, Save Speech and Load Speech (a speech as one
   FLAC file with its lines).
@@ -203,8 +205,8 @@ header (`libs/pose_utils/LICENSE`):
 `models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's
 `single_inference.py`, Apache-2.0, with its header and `models/breezyvoice/LICENSE`.
 The TTS engines are not shipped: each is installed separately under its own
-licence (Chatterbox MIT, qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT,
-BreezyVoice Apache-2.0; Resemble AI's Perth watermarker MIT). Neither is
+licence (qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT, BreezyVoice
+Apache-2.0). Neither is
 Step-Audio-EditX: the user clones its code (Apache-2.0), which runs in its own
 venv; `models/step_audio_editx/worker.py` is this package's own code.
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
@@ -235,7 +237,6 @@ The model weights keep their own licences:
 | Qwen3-ASR-1.7B, Qwen3-ForcedAligner-0.6B | `Qwen/Qwen3-ASR-1.7B-hf`, `Qwen/Qwen3-ForcedAligner-0.6B-hf` | Apache-2.0 |
 | Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
-| Chatterbox Multilingual V3, pt-BR pack | `ResembleAI/chatterbox`, `ResembleAI/Chatterbox-Multilingual-pt-br` | MIT |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |

@@ -2,20 +2,18 @@
 libraries.
 
 `install(monkeypatch, tmp_path)` puts stand-ins for every library the TTS engines import into
-sys.modules: chatterbox, perth, silero_vad, librosa, soundfile, safetensors.torch, qwen_tts,
-faster_qwen3_tts, voxcpm, the BreezyVoice checkout's cosyvoice (with its utils/word_utils.py on disk),
+sys.modules: soundfile, qwen_tts, faster_qwen3_tts, voxcpm, the BreezyVoice checkout's cosyvoice (with its utils/word_utils.py on disk),
 hyperpyyaml, g2pw, onnxruntime, and huggingface_hub.snapshot_download; ComfyUI's models folder is moved under tmp_path,
 the VRAM make_room and the GPU load are recorded instead of run. Each fake records the calls it gets
 in `fake.calls` as (name, kwargs) with the arguments by name, so a test states which API calls an
 engine makes, with which values. The fakes have the signatures of the sources the engines were
-written from (resemble-ai/chatterbox 5de7a54 and the V3 Space, QwenLM/Qwen3-TTS 022e286,
+written from (QwenLM/Qwen3-TTS 022e286,
 faster-qwen3-tts 0.5.3, voxcpm 2.0.3, mtkresearch/BreezyVoice d592c9d).
 
 Standard library only at module level; torch and numpy are imported inside install().
 """
 import sys
 import types
-import unicodedata
 
 from names import Names, Ref, Seam, refs, seams
 
@@ -30,17 +28,16 @@ tts = Names("tts", {
     **seams("models.common.engine", "make_room", "_loaded"),
     "load_models": Seam(Ref("models.common.wrapper", "load_models")),
     "registry": Ref("models.common.registry"),
-    "chatterbox": Ref("models.chatterbox.engine"),
-    "reference": Ref("models.chatterbox.reference"),
     "qwen3": Ref("models.qwen3_tts.engine"),
     "voxcpm2": Ref("models.voxcpm2.engine"),
     "breezyvoice": Ref("models.breezyvoice.engine"),
     "frontend": Ref("models.breezyvoice.frontend"),
-    **refs("pipelines.tts", "CONFIGS", "ChatterboxVoiceConfig", "Qwen3TTSVoiceConfig", "VoxCPM2VoiceConfig",
-           "BreezyVoiceVoiceConfig", "make_voice", "tts_engine"),
+    **refs("pipelines.tts", "VOICES", "DESIGNS", "node_configs", "Qwen3Settings", "Qwen3VoiceDesignConfig",
+           "Qwen3CloneConfig", "Qwen3CustomVoiceConfig", "VoxCPM2Settings", "VoxCPM2VoiceDesignConfig",
+           "VoxCPM2CloneConfig", "BreezyVoiceVoiceConfig", "make_voice", "design_sample", "one_passage", "tts_engine"),
     **refs("pipelines.speech_router", "SLOTS", "plan", "speak", "speak_line", "spoken_language"),
-    **refs("nodes.tts", "BCVScriptParse", "BCVChatterboxVoice", "BCVQwen3TTSVoice", "BCVVoxCPM2Voice",
-           "BCVBreezyVoiceVoice", "BCVSpeechRouter"),
+    **refs("nodes.tts", "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
+           "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVBreezyVoiceVoice", "BCVSpeechRouter"),
     "drop_cached_models": Ref("nodes.full_clear", "drop_cached_models"),
     "AUDIO_CATEGORY": Ref("nodes.common", "AUDIO"),
 })
@@ -79,8 +76,10 @@ def install(monkeypatch, tmp_path):
     import comfy.model_patcher  # noqa: F401
     import folder_paths
 
-    fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, timestamps=[], speakers=["vivian", "ryan"],
-                                 readings={}, downloads=[], rooms=[], loads=[], device=torch.device("cpu"), prefill=60)
+    # speakers: the CustomVoice models' talker_config.spk_id, as get_supported_speakers lists them
+    speakers = ["aiden", "dylan", "eric", "ono_anna", "ryan", "serena", "sohee", "uncle_fu", "vivian"]
+    fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, speakers=speakers, readings={}, downloads=[],
+                                 rooms=[], loads=[], device=torch.device("cpu"), prefill=60)
 
     def record(name, **kwargs):
         fake.calls.append((name, kwargs))
@@ -126,24 +125,16 @@ def install(monkeypatch, tmp_path):
     monkeypatch.setattr(tts, "load_models", lambda *models: fake.loads.extend(m.label for m in models))
     monkeypatch.setattr(tts, "_loaded", {})
 
-    # --- soundfile and librosa ----------------------------------------------------------------------
+    # --- soundfile ----------------------------------------------------------------------------------
     def sf_write(path, data, samplerate, subtype=None):
         record("soundfile.write", path=path, samplerate=samplerate, subtype=subtype)
         fake.wavs[path] = (np.array(data, dtype=np.float32), samplerate)
         with open(path, "wb") as f:
             f.write(b"RIFF")
 
-    def resample(y, orig_sr, target_sr):
-        record("librosa.resample", orig_sr=orig_sr, target_sr=target_sr)
-        n = round(len(y) * target_sr / orig_sr)
-        return np.interp(np.arange(n) * orig_sr / target_sr, np.arange(len(y)), y).astype(np.float32)
-
     monkeypatch.setitem(sys.modules, "soundfile", module("soundfile", write=sf_write))
-    monkeypatch.setitem(sys.modules, "librosa", module("librosa", resample=resample))
-    monkeypatch.setitem(sys.modules, "safetensors.torch", module(
-        "safetensors.torch", load_file=lambda path: (record("load_file", path=path), {"weight": torch.zeros(4)})[1]))
 
-    # --- Chatterbox (mtl_tts.py and its models), Perth, Silero VAD -----------------------------------
+    # --- model weights ----------------------------------------------------------------------------
     class Weights(torch.nn.Module):
         """A model's weights: one tiny layer; load_state_dict records what it got."""
 
@@ -155,107 +146,6 @@ def install(monkeypatch, tmp_path):
         def load_state_dict(self, state, strict=True):
             record(f"{self.name}.load_state_dict", keys=sorted(state), strict=strict)
             return types.SimpleNamespace(missing_keys=["layer.weight"], unexpected_keys=sorted(state))
-
-    class T3Config:
-        @classmethod
-        def multilingual(cls):
-            record("T3Config.multilingual")
-            return cls()
-
-    class Conditionals:
-        def __init__(self, t3, gen):
-            self.t3, self.gen = t3, gen
-
-        @classmethod
-        def load(cls, fpath, map_location="cpu"):
-            record("Conditionals.load", fpath=fpath, map_location=map_location)
-            return cls("builtin_t3", {"builtin": True})
-
-        def to(self, device):
-            return self
-
-    class PerthImplicitWatermarker:
-        """apply_watermark adds a mark the output keeps (the real one runs PerthNet on the CPU)."""
-
-        def apply_watermark(self, wav, sample_rate):
-            record("perth.apply_watermark", sample_rate=sample_rate)
-            return wav + np.float32(0.25)
-
-    class ChatterboxMultilingualTTS:
-        def __init__(self, t3, s3gen, ve, tokenizer, device, conds=None):
-            record("ChatterboxMultilingualTTS", device=device, conds=conds)
-            self.t3, self.s3gen, self.ve, self.tokenizer, self.device, self.conds = t3, s3gen, ve, tokenizer, device, conds
-            self.sr = 24000
-            self.watermarker = PerthImplicitWatermarker()
-
-        def prepare_conditionals(self, wav_fpath, exaggeration=0.5):
-            wav, rate = fake.wavs[wav_fpath]
-            record("prepare_conditionals", wav=wav, rate=rate, exaggeration=exaggeration)
-            self.conds = Conditionals(("t3", exaggeration), {"ref": wav})
-
-        def generate(self, text, language_id, audio_prompt_path=None, exaggeration=0.5, cfg_weight=0.5,
-                     temperature=0.8, repetition_penalty=1.2, min_p=0.05, top_p=1.0):
-            # as generate tokenizes (after its punc_norm, which these texts pass unchanged)
-            self.tokenizer.text_to_tokens(text, language_id=language_id.lower() if language_id else None)
-            record("chatterbox.generate", text=text, language_id=language_id, audio_prompt_path=audio_prompt_path,
-                   exaggeration=exaggeration, cfg_weight=cfg_weight, temperature=temperature,
-                   repetition_penalty=repetition_penalty, min_p=min_p, top_p=top_p, conds=self.conds,
-                   watermarker=type(self.watermarker).__name__, seed=torch.initial_seed())
-            self.conds.t3 = ("replaced", exaggeration)  # as generate does when the exaggeration differs
-            wav, _ = samples(text, 24000, 960)
-            return torch.from_numpy(self.watermarker.apply_watermark(wav, sample_rate=self.sr)).unsqueeze(0)
-
-    class MTLTokenizer:
-        """The package's tokenizer (5de7a54 models/tokenizers/tokenizer.py): encode lowercases and NFKD-decomposes by
-        default, runs its zh (Cangjie), ja, he, ko and ru processing, prepends [lang] and writes the spaces as [SPACE];
-        the ids are the code points of the string it encodes, which "MTLTokenizer.encode" records."""
-
-        def __init__(self, path):
-            record("MTLTokenizer", path=path)
-
-        def cangjie_converter(self, text):
-            return "".join(f"[cj_{c}]" if unicodedata.category(c) == "Lo" else c for c in text)
-
-        def text_to_tokens(self, text, language_id=None, lowercase=True, nfkd_normalize=True):
-            return torch.IntTensor(self.encode(text, language_id, lowercase, nfkd_normalize)).unsqueeze(0)
-
-        def encode(self, txt, language_id=None, lowercase=True, nfkd_normalize=True):
-            txt = txt.lower() if lowercase else txt
-            txt = unicodedata.normalize("NFKD", txt) if nfkd_normalize else txt
-            if language_id == "zh":
-                txt = self.cangjie_converter(txt)
-            elif language_id in ("ja", "he", "ko", "ru"):
-                txt = f"<{language_id} processing:{txt}>"
-            txt = (f"[{language_id.lower()}]{txt}" if language_id else txt).replace(" ", "[SPACE]")
-            record("MTLTokenizer.encode", text=txt)
-            return [ord(c) for c in txt]
-
-    def add_russian_stress(text):
-        record("add_russian_stress", text=text)
-        return text.replace("о", "о\u0301")
-
-    chatterbox_modules = {
-        "chatterbox": module("chatterbox"),
-        "chatterbox.models": module("chatterbox.models"),
-        "chatterbox.models.s3gen": module("chatterbox.models.s3gen", S3Gen=lambda: Weights("s3gen")),
-        "chatterbox.models.t3": module("chatterbox.models.t3", T3=lambda config: Weights("t3")),
-        "chatterbox.models.t3.modules": module("chatterbox.models.t3.modules"),
-        "chatterbox.models.t3.modules.t3_config": module("chatterbox.models.t3.modules.t3_config", T3Config=T3Config),
-        "chatterbox.models.tokenizers": module("chatterbox.models.tokenizers", MTLTokenizer=MTLTokenizer),
-        "chatterbox.models.tokenizers.tokenizer": module("chatterbox.models.tokenizers.tokenizer",
-                                                         MTLTokenizer=MTLTokenizer, add_russian_stress=add_russian_stress),
-        "chatterbox.models.voice_encoder": module("chatterbox.models.voice_encoder", VoiceEncoder=lambda: Weights("ve")),
-        "chatterbox.mtl_tts": module("chatterbox.mtl_tts", ChatterboxMultilingualTTS=ChatterboxMultilingualTTS,
-                                     Conditionals=Conditionals),
-        "perth": module("perth", PerthImplicitWatermarker=PerthImplicitWatermarker),
-    }
-
-    def get_speech_timestamps(audio, model, sampling_rate, speech_pad_ms):
-        record("get_speech_timestamps", samples=audio.numel(), sampling_rate=sampling_rate, speech_pad_ms=speech_pad_ms)
-        return list(fake.timestamps)
-
-    chatterbox_modules["silero_vad"] = module("silero_vad", get_speech_timestamps=get_speech_timestamps,
-                                              load_silero_vad=lambda: (record("load_silero_vad"), "vad")[1])
 
     # --- Qwen3-TTS (qwen_tts.Qwen3TTSModel) and faster-qwen3-tts ---------------------------------------
     class Codec(torch.nn.Module):
@@ -526,10 +416,9 @@ def install(monkeypatch, tmp_path):
         "onnxruntime": onnxruntime,
     }
 
-    for name, mod in {**chatterbox_modules, **qwen_modules, **vox_modules, **breezy_modules}.items():
+    for name, mod in {**qwen_modules, **vox_modules, **breezy_modules}.items():
         monkeypatch.setitem(sys.modules, name, mod)
-    fake.modules = {"chatterbox": chatterbox_modules, "qwen": qwen_modules, "voxcpm": vox_modules,
-                    "breezyvoice": breezy_modules}
+    fake.modules = {"qwen": qwen_modules, "voxcpm": vox_modules, "breezyvoice": breezy_modules}
     return fake
 
 
@@ -548,3 +437,36 @@ def reference(seconds=3.0, rate=44100, channels=2):
     t = torch.arange(round(seconds * rate), dtype=torch.float32) / rate
     wave = torch.stack([0.3 * torch.sin(2 * math.pi * (200 + 50 * c) * t) for c in range(channels)])
     return {"waveform": wave[None], "sample_rate": rate}
+
+
+def configs(kind, **changes):
+    """The config dataclasses of the speech node `kind` (pipelines/tts.VOICES or DESIGNS), each with the
+    `changes` that are its fields on its defaults."""
+    import dataclasses
+
+    built, used = [], set()
+    for cls in tts.node_configs(kind):
+        names = {f.name for f in dataclasses.fields(cls)} & set(changes)
+        built.append(cls(**{name: changes[name] for name in names}))
+        used |= names
+    if set(changes) - used:
+        raise TypeError(f"{kind} has no setting {sorted(set(changes) - used)}")
+    return built
+
+
+def voice(kind, reference=None, **changes):
+    """The engine's voice of the speech node `kind` with `changes`: a voice node's through make_voice; a design
+    node's as design_sample makes it before speaking its sample (the engine tests speak lines with it too)."""
+    import dataclasses
+
+    if kind in tts.VOICES:
+        return tts.make_voice(kind, configs(kind, **changes), reference)
+    engine, _, design = tts.DESIGNS[kind]
+    settings = {k: v for c in configs(kind, **changes) for k, v in dataclasses.asdict(c).items()}
+    del settings["sample_text"]
+    return tts.tts_engine(engine).make_voice({**settings, **design}, reference)
+
+
+def speaker(name):
+    """The Qwen3-TTS Custom Voice speaker widget's label of the speaker `name`."""
+    return next(label for label, speaker in tts.qwen3.SPEAKER_LABELS.items() if speaker == name)

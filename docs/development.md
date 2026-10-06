@@ -47,11 +47,10 @@ interpolator written out; the colour transfers
 (`tests/libs/test_color_mkl.py`) against hand-written expectations.
 The speech tests (`tests/libs/test_script.py`, `tests/models/test_tts_*.py`,
 `tests/pipelines/test_speech_router.py`, `tests/nodes/test_tts_nodes.py`) run the TTS engines
-against fake engine libraries (`tests/tts_fakes.py`, put in `sys.modules`: chatterbox, qwen_tts,
+against fake engine libraries (`tests/tts_fakes.py`, put in `sys.modules`: qwen_tts,
 faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice and their helpers), with the signatures of the
-sources the engines were written from; they state the API calls each engine makes, and compare the
-Chatterbox V3 Space's reference preparation and BreezyVoice's text functions with the originals
-written out in the tests. No engine is installed and no model runs.
+sources the engines were written from; they state the API calls each engine makes, and compare
+BreezyVoice's text functions with the originals written out in the tests. No engine is installed and no model runs.
 The S2V tests (`tests/models/test_wan_s2v.py`, `tests/pipelines/test_audio_video.py`,
 `test_segment_planner.py`, `test_s2v_long_video.py`, `tests/nodes/test_wan_audio_nodes.py`) build
 a tiny Wan S2V model with core's own classes (width 128, 2 blocks, random weights), load it

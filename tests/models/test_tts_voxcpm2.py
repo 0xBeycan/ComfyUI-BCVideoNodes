@@ -16,8 +16,12 @@ def fake(monkeypatch, tmp_path):
     return tts_fakes.install(monkeypatch, tmp_path)
 
 
-def config(**changes):
-    return tts.VoxCPM2VoiceConfig(**changes)
+def design(**changes):
+    return tts_fakes.voice("voxcpm2_design", **{"control": "calm", **changes})
+
+
+def clone(reference=None, **changes):
+    return tts_fakes.voice("voxcpm2_clone", reference or tts_fakes.reference(), **changes)
 
 
 def speak(voice, text="Hello there.", style="", seed=3):
@@ -25,7 +29,7 @@ def speak(voice, text="Hello there.", style="", seed=3):
 
 
 def test_the_files_and_the_load(fake):
-    voice = tts.make_voice("voxcpm2", config(mode="design", control="a young woman, gentle voice", optimize=False))
+    voice = design(control="a young woman, gentle voice", optimize=False)
     assert sorted(fake.downloads) == sorted(("openbmb/VoxCPM2", f) for f in (
         "config.json", "model.safetensors", "audiovae.pth", "special_tokens_map.json", "tokenization_voxcpm2.py",
         "tokenizer.json", "tokenizer_config.json"))
@@ -41,7 +45,7 @@ def test_optimize_gets_the_device_name_it_compiles_on(fake, monkeypatch):
 
     monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: "native")
     fake.device = torch.device("cuda", 0)
-    tts.make_voice("voxcpm2", config(mode="design", control="calm"))
+    design(control="calm")
     assert fake.named("VoxCPM.from_pretrained")[0]["device"] == "cuda"
 
 
@@ -65,7 +69,7 @@ def test_optimize_under_cuda_malloc_async_compiles_without_cuda_graphs(fake, mon
     monkeypatch.setattr(torch, "compile", compile)
     monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: "cudaMallocAsync")
     fake.device = torch.device("cuda", 0)
-    tts.make_voice("voxcpm2", config(mode="design", control="calm"))
+    design(control="calm")
     assert fake.named("VoxCPM.from_pretrained")[0]["optimize"] is False
     model = tts._loaded[("voxcpm2", "VoxCPM2", True)].runtime.tts_model
     encoder = model._feat_encoder_raw
@@ -87,7 +91,7 @@ def test_otherwise_optimize_is_voxcpms_own(fake, monkeypatch, backend, device, o
     monkeypatch.setattr(torch, "compile", lambda *a, **k: pytest.fail("compiled outside voxcpm"))
     monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: backend)
     fake.device = torch.device(*device)
-    tts.make_voice("voxcpm2", config(mode="design", control="calm", optimize=optimize))
+    design(control="calm", optimize=optimize)
     assert fake.named("VoxCPM.from_pretrained")[0]["optimize"] is optimize
     assert fake.named("VoxCPM2Model.generate") == []
 
@@ -97,14 +101,14 @@ def test_retry_badcase_max_times_counts_attempts_from_one():
     # would leave it unset and crash every line
     from names import spec
 
-    options = spec("BCVVoxCPM2Voice")["required"]["retry_badcase_max_times"][1]
+    options = spec("BCVVoxCPM2Clone")["required"]["retry_badcase_max_times"][1]
     assert options["min"] == 1 and options["default"] == 3
 
 
 def test_the_kv_caches_leave_the_device_with_the_weights(fake):
     # minicpm4's StaticKVCache is a plain tensor: neither ComfyUI nor Module.to moves it, so an evicted model kept
     # about 300 MB on the GPU that ComfyUI does not count
-    voice = tts.make_voice("voxcpm2", config(mode="design", control="calm"))
+    voice = design(control="calm")
     loaded = tts._loaded[("voxcpm2", "VoxCPM2", True)]
     model = loaded.runtime.tts_model
     caches = (model.base_lm.kv_cache, model.residual_lm.kv_cache)
@@ -119,7 +123,7 @@ def test_the_kv_caches_leave_the_device_with_the_weights(fake):
 
 
 def test_design_writes_the_description_before_each_line(fake):
-    voice = tts.make_voice("voxcpm2", config(mode="design", control="a young woman, gentle voice"))
+    voice = design(control="a young woman, gentle voice")
     samples, rate = speak(voice, "Hello,\n  welcome   here.", style="cheerful")
     call = fake.named("generate_with_prompt_cache")[0]
     assert call["target_text"] == "(a young woman, gentle voice, cheerful)Hello, welcome here."
@@ -133,7 +137,7 @@ def test_design_writes_the_description_before_each_line(fake):
 
 def test_controlled_clone_caches_the_reference_once(fake):
     reference = tts_fakes.reference(seconds=1.5, rate=44100)
-    voice = tts.make_voice("voxcpm2", config(control="slightly faster"), reference)
+    voice = clone(reference, control="slightly faster")
     cache = fake.named("build_prompt_cache")
     assert len(cache) == 1 and cache[0]["prompt_text"] is None and cache[0]["prompt_wav"] is None
     wav, rate = cache[0]["reference_wav"]
@@ -148,14 +152,13 @@ def test_controlled_clone_caches_the_reference_once(fake):
 
 
 def test_a_controlled_clone_without_control_has_no_parentheses(fake):
-    voice = tts.make_voice("voxcpm2", config(), tts_fakes.reference())
+    voice = clone()
     speak(voice, "Plain.")
     assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "Plain."
 
 
 def test_ultimate_clone_continues_from_the_reference_and_its_words(fake, caplog):
-    voice = tts.make_voice("voxcpm2", config(mode="ultimate_clone", reference_text="The reference's words."),
-                           tts_fakes.reference())
+    voice = clone(mode="ultimate_clone", reference_text="The reference's words.")
     cache = fake.named("build_prompt_cache")[0]
     assert cache["prompt_text"] == "The reference's words." and cache["same_file"]
     assert cache["prompt_wav"] is not None and cache["reference_wav"] is not None
@@ -163,36 +166,40 @@ def test_ultimate_clone_continues_from_the_reference_and_its_words(fake, caplog)
         speak(voice, "Next.", style="angry")
     assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "Next."
     assert "style 'angry' is not used" in caplog.text
-    tts.make_voice("voxcpm2", config(mode="ultimate_clone", reference_text="x", ultimate_reference=False),
-                   tts_fakes.reference())
+    clone(mode="ultimate_clone", reference_text="x", ultimate_reference=False)
     assert fake.named("build_prompt_cache")[1]["reference_wav"] is None
 
 
 def test_normalize_runs_the_package_normaliser_on_the_whole_text(fake):
-    voice = tts.make_voice("voxcpm2", config(mode="design", control="calm", normalize=True))
+    voice = design(control="calm", normalize=True)
     speak(voice, "Room 2.")
     assert fake.named("TextNormalizer.normalize") == [{"text": "(calm)Room 2."}]
     assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "(CALM)ROOM 2."
 
 
-@pytest.mark.parametrize("changes, reference, match", [
-    ({"mode": "design"}, False, "describe one"),
-    ({"mode": "design", "control": "x"}, True, "takes no reference_audio"),
-    ({}, False, "connect reference_audio"),
-    ({"mode": "ultimate_clone"}, True, "reference_text"),
-    ({"mode": "ultimate_clone", "reference_text": "x", "control": "y"}, True, "takes no control"),
-    ({"mode": "clone"}, True, "unknown VoxCPM2 mode"),
+@pytest.mark.parametrize("kind, changes, reference, match", [
+    ("voxcpm2_design", {"control": ""}, False, "describe one"),
+    ("voxcpm2_design", {"control": "x"}, True, "takes no reference_audio"),
+    ("voxcpm2_clone", {}, False, "connect reference_audio"),
+    ("voxcpm2_clone", {"mode": "ultimate_clone"}, True, "reference_text"),
+    ("voxcpm2_clone", {"mode": "ultimate_clone", "reference_text": "x", "control": "y"}, True, "takes no control"),
+    ("voxcpm2_clone", {"mode": "clone"}, True, "unknown VoxCPM2 mode"),
 ])
-def test_what_a_voice_refuses(fake, changes, reference, match):
+def test_what_a_voice_refuses(fake, kind, changes, reference, match):
     with pytest.raises(ValueError, match=match):
-        tts.make_voice("voxcpm2", config(**changes), tts_fakes.reference() if reference else None)
+        tts_fakes.voice(kind, tts_fakes.reference() if reference else None, **changes)
     assert not fake.downloads
+
+
+def test_a_controlled_clone_does_not_read_the_reference_text(fake):
+    clone(reference_text="words")
+    assert fake.named("build_prompt_cache")[0]["prompt_text"] is None
 
 
 def test_a_missing_voxcpm_names_the_install(fake, monkeypatch):
     tts_fakes.remove(monkeypatch, "voxcpm")
     with pytest.raises(ImportError, match="pip install --no-deps voxcpm==2.0.3"):
-        tts.make_voice("voxcpm2", config(mode="design", control="x"))
+        design(control="x")
 
 
 def test_the_text_cleaning_is_voxcpm_generates():

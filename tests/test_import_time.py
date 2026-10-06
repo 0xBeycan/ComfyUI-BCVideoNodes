@@ -53,8 +53,8 @@ HEAVY = [
     "comfy", "comfy_extras", "tqdm", "onnx", "nodes",
     # the optional audio engines: VAD, loudness (imported inside the functions that run them)
     "silero_vad", "pyloudnorm",
-    # the optional TTS engines (models/{chatterbox,qwen3_tts,voxcpm2,breezyvoice}) and their libraries
-    "chatterbox", "perth", "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm",
+    # the optional TTS engines (models/{qwen3_tts,voxcpm2,breezyvoice}) and their libraries
+    "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm",
     "cosyvoice", "matcha", "hyperpyyaml", "g2pw", "whisper", "onnxruntime",
     # the voice nodes' optional engines (RVC retrieval, pitch, separation, index clustering)
     "faiss", "pyworld", "parselmouth", "demucs", "sklearn",
@@ -71,8 +71,8 @@ NODE_KEYS = [
     "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA",
     "BCVWanT2VSampler", "BCVWanI2VLongVideoSampler", "BCVFrameInterpolate", "BCVFrameResample",
     "BCVSegmentColorMatch",
-    "BCVScriptParse", "BCVChatterboxVoice", "BCVQwen3TTSVoice", "BCVVoxCPM2Voice", "BCVBreezyVoiceVoice",
-    "BCVSpeechRouter",
+    "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
+    "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVBreezyVoiceVoice", "BCVSpeechRouter",
     "BCVWanS2VModelLoader", "BCVWanS2VLongVideoSampler", "BCVBerniniConfig",
     "BCVStandInPreprocess", "BCVPromptTimeline",
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateAudio",
@@ -185,9 +185,6 @@ CHECK3_MODULES = [
     "pipelines.frame_resample",
     "libs.script",
     "models.common.engine",
-    "models.chatterbox",
-    "models.chatterbox.engine",
-    "models.chatterbox.reference",
     "models.qwen3_tts",
     "models.qwen3_tts.engine",
     "models.voxcpm2",

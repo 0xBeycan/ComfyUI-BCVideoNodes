@@ -3,8 +3,9 @@ the Transformers-5 build of qwen-tts 0.1.1), imported when a voice is made, or t
 faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-graph decoding).
 
 - The model picks the mode: Base clones a reference (with its transcript: in-context; or from the
-  speaker embedding alone, x_vector_only), VoiceDesign speaks a voice described in words
-  (`instruct`), CustomVoice one of its built-in speakers (with an optional `instruct`).
+  speaker embedding alone, x_vector_only, also when no transcript is given), VoiceDesign speaks a
+  voice described in words (`instruct`), CustomVoice one of its built-in speakers (SPEAKERS, with an
+  optional `instruct`). Each mode reads only its own settings.
 - The voice clone prompt (create_voice_clone_prompt: the reference's codes and speaker embedding)
   is computed once by the voice node and reused for every line.
 - A generate call stops at max_new_tokens, one per 1/12.5 s of speech, with no message; the cap is
@@ -50,6 +51,22 @@ TRANSFORMERS, CUDA_GRAPHS = "transformers", "cuda_graphs"
 RUNTIMES = (TRANSFORMERS, CUDA_GRAPHS)
 DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 ATTENTIONS = ("sdpa", "flash_attention_2", "eager")
+# the CustomVoice models' built-in speakers (talker_config.spk_id; the package lists them only once a model is
+# loaded): speaker -> (native language, character), from the official README's table (QwenLM/Qwen3-TTS 022e286).
+# Every speaker speaks every language of LANGUAGES, most naturally its native one.
+SPEAKERS = {
+    "Vivian": ("Chinese", "bright, slightly edgy young female"),
+    "Serena": ("Chinese", "warm, gentle young female"),
+    "Uncle_Fu": ("Chinese", "seasoned, low mellow male"),
+    "Dylan": ("Chinese (Beijing dialect)", "youthful, clear male"),
+    "Eric": ("Chinese (Sichuan dialect)", "lively, slightly husky male"),
+    "Ryan": ("English", "dynamic, rhythmic male"),
+    "Aiden": ("English", "sunny American male"),
+    "Ono_Anna": ("Japanese", "playful, light female"),
+    "Sohee": ("Korean", "warm, emotional female"),
+}
+# the speaker widget's choices: "Serena — Chinese, warm, gentle young female" -> "Serena"
+SPEAKER_LABELS = {f"{name} — {native}, {character}": name for name, (native, character) in SPEAKERS.items()}
 # the languages of the models' codec_language_id, by primary language code; "auto" lets the model decide
 LANGUAGES = {"zh": "Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "de": "German", "fr": "French",
              "ru": "Russian", "pt": "Portuguese", "es": "Spanish", "it": "Italian", "auto": "Auto"}
@@ -79,6 +96,13 @@ def language(lang):
         raise ValueError(f"Qwen3-TTS does not speak {lang!r}; it speaks {', '.join(sorted(LANGUAGES))}. Route these "
                          f"lines to another voice.")
     return name
+
+
+def speaker_name(speaker):
+    """The CustomVoice speaker the speaker widget's choice (a label of SPEAKER_LABELS) names."""
+    if speaker not in SPEAKER_LABELS:
+        raise ValueError(f"Qwen3-TTS CustomVoice has no speaker {speaker!r}; pick one of: {'; '.join(SPEAKER_LABELS)}.")
+    return SPEAKER_LABELS[speaker]
 
 
 def _key(model, load):
@@ -190,37 +214,39 @@ class Qwen3TTSEngine:
     MODELS = tuple(MODELS)
 
     def make_voice(self, settings, reference):
-        """The voice of `settings` (pipelines/tts.Qwen3TTSVoiceConfig's fields), its model loaded; a
-        Base model's voice clone prompt is computed from `reference` (AUDIO) here."""
+        """The voice of `settings` (the fields of the Qwen3-TTS configs in pipelines/tts.py: the load and sampling
+        settings, plus each mode's own), its model loaded; a Base model's voice clone prompt is computed from
+        `reference` (AUDIO) here."""
         model, mode, load = _check(settings)
         lang = settings["language"].strip()
         if lang:
             language(lang)
-        instruct, speaker = settings["instruct"].strip(), settings["speaker"].strip()
-        ref_text = settings["reference_text"].strip()
+        if mode != "clone" and reference is not None:
+            raise ValueError(f"Qwen3-TTS {model} takes no reference_audio (only the Base models clone); disconnect it.")
+        instruct, speaker = "", ""
         if mode == "clone":
             if reference is None:
                 raise ValueError(f"Qwen3-TTS {model} clones a voice: connect reference_audio.")
+            ref_text = settings["reference_text"].strip()
+            x_vector_only = settings["x_vector_only"] or not ref_text
             if not ref_text and not settings["x_vector_only"]:
-                raise ValueError("Qwen3-TTS clones in context from the reference and its transcript: write the "
-                                 "reference's words in reference_text, or turn x_vector_only on.")
-            if instruct:
-                raise ValueError(f"Qwen3-TTS {model} takes no instruct (Base has no instruction control); clear it.")
-        elif reference is not None:
-            raise ValueError(f"Qwen3-TTS {model} takes no reference_audio (only the Base models clone); disconnect it.")
-        if mode != "custom_voice" and speaker:
-            raise ValueError(f"speaker names a built-in voice of the CustomVoice models; {model} has none, clear it.")
-        if mode == "custom_voice" and instruct and model.startswith("0.6B"):
-            raise ValueError("The 0.6B CustomVoice model takes no instruct; clear it or use 1.7B-CustomVoice.")
-        if mode == "design" and not instruct:
-            raise ValueError("Qwen3-TTS VoiceDesign speaks the voice described in instruct; describe one.")
+                log.info("Qwen3-TTS: no reference_text, so the voice is cloned from the speaker embedding alone "
+                         "(x_vector_only); the reference's exact words clone closer")
+        elif mode == "design":
+            instruct = settings["instruct"].strip()
+            if not instruct:
+                raise ValueError("Qwen3-TTS VoiceDesign speaks the voice described in instruct; describe one.")
+        else:
+            instruct, speaker = settings["instruct"].strip(), speaker_name(settings["speaker"])
+            if instruct and model.startswith("0.6B"):
+                raise ValueError("The 0.6B CustomVoice model takes no instruct; clear it or use 1.7B-CustomVoice.")
         loaded, _ = _model(model, load)
         qwen = loaded.extras["qwen"]
         prompt = None
         if mode == "clone":
             samples, rate = engine.mono_samples(reference)
             prompt = qwen.create_voice_clone_prompt(ref_audio=(samples, rate), ref_text=ref_text or None,
-                                                    x_vector_only_mode=settings["x_vector_only"])
+                                                    x_vector_only_mode=x_vector_only)
         elif mode == "custom_voice":
             speakers = qwen.get_supported_speakers() or []
             if speaker.lower() not in speakers:

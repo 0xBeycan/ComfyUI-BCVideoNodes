@@ -1,22 +1,41 @@
-"""The voice nodes' settings, one config dataclass per TTS engine (the node's widgets are generated
-from it), and the voice they make: the engine (models/<engine>/, by its tts_engine registry name)
-loads its model, computes the speaker prompt from the reference once, and returns the voice handle
-(libs/script.TtsVoice) the speech router speaks lines with."""
+"""The speech nodes' settings, as config dataclasses (the nodes' widgets are generated from them), and
+what the nodes make with them through the engine (models/<engine>/, by its tts_engine registry name):
+
+- a voice (make_voice): the engine loads its model, computes the speaker prompt from the reference
+  once, and returns the voice handle (libs/script.TtsVoice) the speech router speaks lines with;
+- a designed voice's sample (design_sample): the engine's design mode speaks one passage once, as
+  one AUDIO clip, the reference a clone node then takes. A design node is not a voice: designing
+  again on every line would give every line another speaker.
+
+An engine with several nodes keeps the settings they share in one dataclass (Qwen3Settings,
+VoxCPM2Settings) beside each node's own."""
 import dataclasses
 from dataclasses import dataclass
 
 from ..libs.config_widgets import choice, number, widget
 from ..models.breezyvoice.engine import BOPOMOFO, RARE
-from ..models.chatterbox.engine import MODELS as CHATTERBOX_MODELS
-from ..models.qwen3_tts.engine import ATTENTIONS, DTYPES, MODELS as QWEN3_MODELS, RUNTIMES, TRANSFORMERS
-from ..models.voxcpm2.engine import CONTROLLED_CLONE, MODES as VOXCPM2_MODES
+from ..models.qwen3_tts.engine import (ATTENTIONS, DTYPES, MODELS as QWEN3_MODELS, RUNTIMES, SPEAKER_LABELS,
+                                       TRANSFORMERS)
+from ..models.voxcpm2.engine import CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROLLED_CLONE, DESIGN as VOXCPM2_DESIGN
 
 SEED_MAX = 0xFFFFFFFF
+# the Qwen3-TTS model of the design node
+QWEN3_DESIGN_MODEL = "1.7B-VoiceDesign"
 
 
 def _seed():
-    return number(0, 0, SEED_MAX, 1, "Line k of the script is generated with seed + k, so a line comes out the "
-                                     "same on every run.")
+    return number(0, 0, SEED_MAX, 1, "The Speech Router speaks line k of the script with seed + k, so a line comes "
+                                     "out the same on every run; a design node speaks its sample with seed.")
+
+
+def _sample_text():
+    return widget("", "The passage the designed voice speaks: aim for about 8-12 s of speech, not much more or less "
+                      "(Qwen3-TTS Base clones from as little as 3 s; a longer reference only slows every line). "
+                      "Multi-line text is spoken as one passage.")
+
+
+def _reference_text(what):
+    return widget("", f"The reference's exact words. {what}")
 
 
 _LANGUAGE = ("Empty: each line is spoken in its own language (the script's). A code (zh-TW, pt-BR, tr, en, ...) "
@@ -24,49 +43,12 @@ _LANGUAGE = ("Empty: each line is spoken in its own language (the script's). A c
 
 
 @dataclass
-class ChatterboxVoiceConfig:
-    """Chatterbox Multilingual V3 (models/chatterbox/engine.py)."""
-    model: str = choice("multilingual_v3", CHATTERBOX_MODELS,
-                        "multilingual_v3: the 23-language V3 checkpoint (ResembleAI/chatterbox). pt_br: the "
-                        "Brazilian Portuguese single-language pack (ResembleAI/Chatterbox-Multilingual-pt-br), "
-                        "Portuguese lines only.")
-    language: str = widget("", _LANGUAGE)
-    exaggeration: float = number(0.5, 0.25, 2.0, 0.05, "Emotion intensity; 0.5 is neutral. Expressive speech: about "
-                                                       "0.7 with cfg_weight about 0.3.")
-    cfg_weight: float = number(0.5, 0.0, 1.0, 0.05, "Guidance (pace). 0 keeps the reference's accent out when it "
-                                                    "speaks another language than the lines.")
-    temperature: float = number(0.8, 0.05, 5.0, 0.05, "Sampling temperature.")
-    top_p: float = number(0.95, 0.0, 1.0, 0.01, "Nucleus sampling: 0.95 is the official V3 Space's value (the pip "
-                                                "package passes 1.0).")
-    min_p: float = number(0.05, 0.0, 1.0, 0.01, "Min-p sampling.")
-    repetition_penalty: float = number(1.2, 1.0, 2.0, 0.05, "Penalty on repeated speech tokens.")
-    reference_vad: bool = widget(True, "On: the reference is prepared as the official V3 Space prepares it: the speech "
-                                       "Silero VAD finds, up to reference_seconds, with 10 ms fades, for both of the "
-                                       "model's conditionings. Off: the pip package's raw first 10 s and 6 s.")
-    reference_seconds: float = number(6.0, 1.0, 10.0, 0.5, "With reference_vad: how much of the reference's speech "
-                                                           "conditions the voice (the Space's 6 s).")
-    watermark: bool = widget(True, "Resemble AI's Perth watermark in every line, as the package applies it. Off: no "
-                                   "watermark, the samples as the model makes them.")
-    seed: int = _seed()
-
-
-@dataclass
-class Qwen3TTSVoiceConfig:
-    """Qwen3-TTS (models/qwen3_tts/engine.py)."""
-    model: str = choice("1.7B-Base", QWEN3_MODELS,
-                        "Base: clones reference_audio. VoiceDesign: the voice described in instruct. CustomVoice: "
-                        "a built-in speaker (speaker), optionally steered by instruct (1.7B only).")
+class Qwen3Settings:
+    """The load and sampling settings of the Qwen3-TTS nodes (models/qwen3_tts/engine.py)."""
     runtime: str = choice(TRANSFORMERS, RUNTIMES, "transformers: the official qwen_tts generate. cuda_graphs: the "
                                                   "faster-qwen3-tts runtime (CUDA graphs; CUDA only).")
     dtype: str = choice("bfloat16", DTYPES, "The weights' precision.")
     attention: str = choice("sdpa", ATTENTIONS, "The attention implementation.")
-    language: str = widget("", _LANGUAGE + " auto lets the model pick.")
-    reference_text: str = widget("", "Base: the reference's exact words (in-context cloning).")
-    x_vector_only: bool = widget(False, "Base: clone from the speaker embedding alone, without reference_text (less "
-                                        "close, but no reference words leak into other languages).")
-    instruct: str = widget("", "VoiceDesign: the voice, described in words. CustomVoice 1.7B: an optional style "
-                               "instruction. A line's style is added after it.")
-    speaker: str = widget("", "CustomVoice: the built-in speaker's name.")
     temperature: float = number(0.9, 0.05, 2.0, 0.05, "Sampling temperature.")
     top_k: int = number(50, 1, 1000, 1, "Top-k sampling.")
     top_p: float = number(1.0, 0.0, 1.0, 0.01, "Nucleus sampling.")
@@ -79,18 +61,42 @@ class Qwen3TTSVoiceConfig:
 
 
 @dataclass
-class VoxCPM2VoiceConfig:
-    """VoxCPM2 (models/voxcpm2/engine.py). VoxCPM2 reads each line's language from its text."""
-    mode: str = choice(CONTROLLED_CLONE, VOXCPM2_MODES,
-                       "design: the voice described in control, no reference. controlled_clone: reference_audio's "
-                       "timbre, steered by control. ultimate_clone: reference_audio continued from its exact words "
-                       "(reference_text).")
-    control: str = widget("", "Written in parentheses before each line: design: the voice (\"a young woman, gentle "
-                              "and sweet voice\"); controlled_clone: an optional style (\"slightly faster, cheerful "
-                              "tone\"). A line's style is added after it.")
-    reference_text: str = widget("", "ultimate_clone: the reference's exact words.")
-    ultimate_reference: bool = widget(True, "ultimate_clone: the reference also as the isolated voice reference, as "
-                                            "the official README advises for better similarity.")
+class Qwen3VoiceDesignConfig:
+    """Qwen3-TTS Voice Design: the 1.7B-VoiceDesign model speaks one sample of a voice described in words."""
+    instruct: str = widget("", "The voice, described in words (age, gender, timbre, accent, manner).")
+    sample_text: str = _sample_text()
+    language: str = widget("auto", "The sample's language: a code (en, zh, ja, ko, de, fr, ru, pt, es, it) or auto "
+                                   "(the model picks).")
+
+
+@dataclass
+class Qwen3CloneConfig:
+    """Qwen3-TTS Clone: a Base model clones reference_audio."""
+    model: str = choice("1.7B-Base", [m for m, mode in QWEN3_MODELS.items() if mode == "clone"],
+                        "The Base model that clones reference_audio.")
+    language: str = widget("", _LANGUAGE + " auto lets the model pick.")
+    reference_text: str = _reference_text("Given: in-context cloning, closer to the reference. Empty: the voice is "
+                                          "cloned from the speaker embedding alone (as x_vector_only).")
+    x_vector_only: bool = widget(False, "Clone from the speaker embedding alone, even with reference_text (less "
+                                        "close, but no reference words leak into other languages).")
+
+
+@dataclass
+class Qwen3CustomVoiceConfig:
+    """Qwen3-TTS Custom Voice: a CustomVoice model's built-in speaker."""
+    model: str = choice("1.7B-CustomVoice", [m for m, mode in QWEN3_MODELS.items() if mode == "custom_voice"],
+                        "The CustomVoice model; only 1.7B takes instruct.")
+    speaker: str = choice(next(iter(SPEAKER_LABELS)), SPEAKER_LABELS,
+                          "The built-in speaker: its native language and character. Every speaker speaks all 10 "
+                          "Qwen3-TTS languages, most naturally its native one.")
+    language: str = widget("", _LANGUAGE + " auto lets the model pick.")
+    instruct: str = widget("", "1.7B-CustomVoice only: an optional style instruction (the 0.6B model takes none). A "
+                               "line's style is added after it.")
+
+
+@dataclass
+class VoxCPM2Settings:
+    """The generation settings of the VoxCPM2 nodes (models/voxcpm2/engine.py)."""
     cfg_value: float = number(2.0, 0.1, 10.0, 0.1, "Guidance scale.")
     inference_timesteps: int = number(10, 1, 100, 1, "Diffusion steps per patch.")
     min_len: int = number(2, 1, 1000, 1, "The shortest line, in model tokens.")
@@ -106,6 +112,27 @@ class VoxCPM2VoiceConfig:
 
 
 @dataclass
+class VoxCPM2VoiceDesignConfig:
+    """VoxCPM2 Voice Design: one sample of a voice described in words. VoxCPM2 reads the language from the text."""
+    control: str = widget("", "The voice, described in words (\"a young woman, gentle and sweet voice\"), written in "
+                              "parentheses before the sample.")
+    sample_text: str = _sample_text()
+
+
+@dataclass
+class VoxCPM2CloneConfig:
+    """VoxCPM2 Clone: reference_audio's voice. VoxCPM2 reads each line's language from its text."""
+    mode: str = choice(CONTROLLED_CLONE, VOXCPM2_CLONE_MODES,
+                       "controlled_clone: reference_audio's timbre, steered by control. ultimate_clone: "
+                       "reference_audio continued from its exact words (reference_text).")
+    control: str = widget("", "controlled_clone: an optional style (\"slightly faster, cheerful tone\"), written in "
+                              "parentheses before each line. A line's style is added after it.")
+    reference_text: str = _reference_text("ultimate_clone needs them; controlled_clone does not read them.")
+    ultimate_reference: bool = widget(True, "ultimate_clone: the reference also as the isolated voice reference, as "
+                                            "the official README advises for better similarity.")
+
+
+@dataclass
 class BreezyVoiceVoiceConfig:
     """BreezyVoice (models/breezyvoice/engine.py): Taiwanese Mandarin."""
     reference_text: str = widget("", "The reference's exact words (BreezyVoice clones from the reference and its "
@@ -117,13 +144,23 @@ class BreezyVoiceVoiceConfig:
     seed: int = _seed()
 
 
-# the voice node of each engine: its config and its tts_engine registry name
-CONFIGS = {
-    "chatterbox": ChatterboxVoiceConfig,
-    "qwen3_tts": Qwen3TTSVoiceConfig,
-    "voxcpm2": VoxCPM2VoiceConfig,
-    "breezyvoice": BreezyVoiceVoiceConfig,
+# each voice node, by its kind: its engine (tts_engine registry name) and its configs, in widget order
+VOICES = {
+    "qwen3_tts_clone": ("qwen3_tts", (Qwen3CloneConfig, Qwen3Settings)),
+    "qwen3_tts_custom_voice": ("qwen3_tts", (Qwen3CustomVoiceConfig, Qwen3Settings)),
+    "voxcpm2_clone": ("voxcpm2", (VoxCPM2CloneConfig, VoxCPM2Settings)),
+    "breezyvoice": ("breezyvoice", (BreezyVoiceVoiceConfig,)),
 }
+# each design node, by its kind: its engine, its configs, and the settings that pick the engine's design mode
+DESIGNS = {
+    "qwen3_tts_design": ("qwen3_tts", (Qwen3VoiceDesignConfig, Qwen3Settings), {"model": QWEN3_DESIGN_MODEL}),
+    "voxcpm2_design": ("voxcpm2", (VoxCPM2VoiceDesignConfig, VoxCPM2Settings), {"mode": VOXCPM2_DESIGN}),
+}
+
+
+def node_configs(kind):
+    """The config dataclasses of the speech node `kind` (a VOICES or DESIGNS key), in widget order."""
+    return (VOICES.get(kind) or DESIGNS[kind])[1]
 
 
 def tts_engine(name):
@@ -135,9 +172,41 @@ def tts_engine(name):
     return registry.get("tts_engine", name).implementation()
 
 
-def make_voice(name, config, reference=None):
-    """The voice of engine `name` with `config` (its CONFIGS dataclass), cloned from `reference`
-    (AUDIO) when given."""
-    if not isinstance(config, CONFIGS[name]):
-        raise TypeError(f"the {name} voice takes a {CONFIGS[name].__name__}, got {type(config).__name__}.")
-    return tts_engine(name).make_voice(dataclasses.asdict(config), reference)
+def _settings(kind, configs):
+    """The engine settings of the configs `configs` of the speech node `kind`: their fields in one dict."""
+    expected = node_configs(kind)
+    if tuple(type(c) for c in configs) != expected:
+        raise TypeError(f"the {kind} node takes {', '.join(c.__name__ for c in expected)}, got "
+                        f"{', '.join(type(c).__name__ for c in configs)}.")
+    settings = {}
+    for config in configs:
+        settings.update(dataclasses.asdict(config))
+    return settings
+
+
+def make_voice(kind, configs, reference=None):
+    """The voice of the voice node `kind` (a VOICES key) with `configs` (its config dataclasses, in order), cloned
+    from `reference` (AUDIO) when given."""
+    return tts_engine(VOICES[kind][0]).make_voice(_settings(kind, configs), reference)
+
+
+def one_passage(text):
+    """`text` as one passage: its lines and runs of white space joined by single spaces."""
+    passage = " ".join(text.split())
+    if not passage:
+        raise ValueError("The design node speaks sample_text: write the passage the designed voice speaks.")
+    return passage
+
+
+def design_sample(kind, configs):
+    """The sample of the design node `kind` (a DESIGNS key) with `configs`: its sample_text, as one passage, spoken
+    once by the engine's design mode with the configs' seed; AUDIO, mono, at the engine's own rate, as generated."""
+    from ..libs.audio import audio_dict
+
+    name, _, design = DESIGNS[kind]
+    settings = {**_settings(kind, configs), **design}
+    text = one_passage(settings.pop("sample_text"))
+    engine = tts_engine(name)
+    voice = engine.make_voice(settings, None)
+    samples, rate = engine.speak(voice, text, voice["lang"], "", voice["seed"])
+    return audio_dict(samples[None, None], rate)

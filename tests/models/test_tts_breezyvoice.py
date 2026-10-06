@@ -18,8 +18,8 @@ def fake(monkeypatch, tmp_path):
     return tts_fakes.install(monkeypatch, tmp_path)
 
 
-def config(**changes):
-    return tts.BreezyVoiceVoiceConfig(**{"reference_text": "在密碼學中，加密是方法。", **changes})
+def configs(**changes):
+    return [tts.BreezyVoiceVoiceConfig(**{"reference_text": "在密碼學中，加密是方法。", **changes})]
 
 
 # --- the original single_inference.py, written out as the reference ------------------------------------
@@ -100,7 +100,7 @@ def frontend_and_utils(fake):
 # --- the build and the voice ----------------------------------------------------------------------------
 
 def test_the_model_is_built_as_its_script_builds_it(fake):
-    tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference(rate=44100))
+    tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference(rate=44100))
     folder = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice-300M")
     assert sorted(f for _, f in fake.downloads) == sorted(["cosyvoice.yaml", "llm.pt", "flow.pt", "hift.pt",
                                                            "campplus.onnx", "speech_tokenizer_v1.onnx", "spk2info.pt"])
@@ -118,7 +118,7 @@ def test_the_model_is_built_as_its_script_builds_it(fake):
 def test_the_speech_tokenizer_runs_on_the_cpu(fake):
     # the frontend builds it on CUDA, outside ComfyUI's model management (522 MB and its arena would stay on the
     # GPU while Wan samples); the voice node is its only user
-    tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference())
+    tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())
     folder = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice-300M")
     session = tts._loaded[("breezyvoice", "BreezyVoice-300M")].extras["frontend"].speech_tokenizer_session
     assert session.path == f"{folder}/speech_tokenizer_v1.onnx" and session.providers == ["CPUExecutionProvider"]
@@ -128,7 +128,7 @@ def test_the_speech_tokenizer_runs_on_the_cpu(fake):
 
 def test_the_reference_is_read_at_16_khz_with_its_transcript_once(fake):
     reference = tts_fakes.reference(seconds=2.0, rate=44100)
-    voice = tts.make_voice("breezyvoice", config(bopomofo="off"), reference)
+    voice = tts.make_voice("breezyvoice", configs(bopomofo="off"), reference)
     expected = tts.resample(tts.audio_dict(reference["waveform"].mean(1, keepdim=True), 44100), 16000)["waveform"][0]
     (call,) = fake.named("frontend_zero_shot")
     assert call["prompt_speech_16k"].shape == (1, 32000)
@@ -142,7 +142,7 @@ def test_the_reference_is_read_at_16_khz_with_its_transcript_once(fake):
 
 
 def test_a_line_is_spoken_whole_in_one_call(fake):
-    voice = tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference())
+    voice = tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())
     text = "今天天氣真好。我們去散步吧！好嗎？"
     samples, rate = tts.tts_engine("breezyvoice").speak(voice, text, "zh-TW", "", 11)
     tts.tts_engine("breezyvoice").speak(voice, "好", "zh-TW", "", 12)
@@ -157,12 +157,12 @@ def test_a_line_is_spoken_whole_in_one_call(fake):
 
 @pytest.mark.parametrize("lang", ["zh-TW", "zh", "en"])
 def test_taiwanese_mandarin_and_english(fake, lang):
-    voice = tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference())
+    voice = tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())
     tts.tts_engine("breezyvoice").speak(voice, "好", lang, "", 0)
 
 
 def test_other_languages_raise(fake):
-    voice = tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference())
+    voice = tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())
     with pytest.raises(ValueError, match="Taiwanese Mandarin"):
         tts.tts_engine("breezyvoice").speak(voice, "Olá", "pt-BR", "", 0)
 
@@ -175,14 +175,14 @@ def test_other_languages_raise(fake):
 ])
 def test_what_a_voice_refuses(fake, changes, reference, match):
     with pytest.raises(ValueError, match=match):
-        tts.make_voice("breezyvoice", config(**changes), reference() if reference else None)
+        tts.make_voice("breezyvoice", configs(**changes), reference() if reference else None)
 
 
 # --- bopomofo ---------------------------------------------------------------------------------------------
 
 def test_bopomofo_rare_annotates_as_the_script_does(fake):
     fake.readings = {"鱻": "ㄒㄧㄢ1", "行": "ㄏㄤ2", "長": "ㄓㄤ3", "好": "ㄏㄠ4", "天": "ㄊㄧㄢ1"}
-    voice = tts.make_voice("breezyvoice", config(reference_text="銀行很長"), tts_fakes.reference())
+    voice = tts.make_voice("breezyvoice", configs(reference_text="銀行很長"), tts_fakes.reference())
     tables = tts.frontend.read_word_tables(str(fake.checkout / "utils" / "word_utils.py"))
     converter = lambda text: [[fake.readings.get(c) for c in text]]  # noqa: E731
     frontend, utils = frontend_and_utils(fake)
@@ -201,7 +201,7 @@ def test_g2pw_keeps_its_model_in_the_tts_models_folder(fake, tmp_path):
     import folder_paths
 
     # not G2PWConverter's default, G2PWModel/ in ComfyUI's working directory: the breezyvoice folder of the tts models
-    tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+    tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
     assert fake.named("G2PWConverter") == [{"model_dir": os.path.join(folder_paths.models_dir, "tts", "breezyvoice",
                                                                       "G2PWModel")}]
     # a tts folder of the extra model paths that holds it already
@@ -210,7 +210,7 @@ def test_g2pw_keeps_its_model_in_the_tts_models_folder(fake, tmp_path):
     (extra / "breezyvoice" / "G2PWModel" / "version").write_text("2")
     folder_paths.add_model_folder_path("tts", str(extra))
     tts.drop(("breezyvoice", "BreezyVoice-300M"))
-    tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+    tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
     assert fake.named("G2PWConverter")[1] == {"model_dir": str(extra / "breezyvoice" / "G2PWModel")}
 
 
@@ -267,18 +267,18 @@ def test_another_cosyvoice_is_refused(fake):
 
     os.remove(fake.checkout / "utils" / "word_utils.py")
     with pytest.raises(ImportError, match="not BreezyVoice's checkout"):
-        tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+        tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
     assert "cosyvoice" in sys.modules
 
 
 def test_a_missing_checkout_names_the_install(fake, monkeypatch):
     tts_fakes.remove(monkeypatch, "cosyvoice.cli.model")
     with pytest.raises(ImportError, match="git clone https://github.com/mtkresearch/BreezyVoice, check out d592c9d"):
-        tts.make_voice("breezyvoice", config(), tts_fakes.reference())
+        tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
 
 
 def test_a_missing_g2pw_names_the_install(fake, monkeypatch):
     tts_fakes.remove(monkeypatch, "g2pw")
     with pytest.raises(ImportError, match="pip install --no-deps g2pw"):
-        tts.make_voice("breezyvoice", config(), tts_fakes.reference())
-    tts.make_voice("breezyvoice", config(bopomofo="off"), tts_fakes.reference())
+        tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
+    tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())

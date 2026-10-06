@@ -1,5 +1,5 @@
 """The error an optional library raises when it is not installed: the pack imports such a library
-(an engine: Chatterbox, Silero VAD, pyloudnorm, faiss, ...) inside the function that needs it, so a
+(an engine: Qwen3-TTS, Silero VAD, pyloudnorm, faiss, ...) inside the function that needs it, so a
 missing one never breaks the pack's import and fails only the node that needs it, with the command
 that installs it."""
 

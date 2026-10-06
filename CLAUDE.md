@@ -16,18 +16,18 @@ node shares, Contracts below), its first node, AV Clock (`BCVAVClock`, the 22nd 
 nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
 `BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), the silent Wan video path (Wan T2V Sampler,
 Wan I2V Long Video Sampler, Frame Interpolate, Frame Resample, Segment Color Match, keys 26 to
-30), the speech nodes (keys 31 to 36): Script Parse, a voice node per TTS engine (Chatterbox,
-Qwen3-TTS, VoxCPM2, BreezyVoice) and the Speech Router, and the audio-driven Wan (S2V) nodes (keys
-37 to 39): Wan S2V Model Loader, Wan S2V Long Video Sampler (the segment planner inside) and
+30), the speech nodes (keys 31 to 38): Script Parse, the voice and design nodes (Qwen3-TTS Voice
+Design, Clone and Custom Voice, VoxCPM2 Voice Design and Clone, BreezyVoice Voice) and the Speech
+Router, and the audio-driven Wan (S2V) nodes (keys 39 to 41): Wan S2V Model Loader, Wan S2V Long Video Sampler (the segment planner inside) and
 Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess and Prompt Timeline
-(`BCVStandInPreprocess`, `BCVPromptTimeline`, keys 40 and 41), and the voice conversion and separation
-nodes (`nodes/voice.py`, keys 42 to 47): RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset
-Prep, RVC Train and Separate Audio, the video-to-audio nodes (`nodes/v2a.py`, keys 48 to 50):
+(`BCVStandInPreprocess`, `BCVPromptTimeline`, keys 42 and 43), and the voice conversion and separation
+nodes (`nodes/voice.py`, keys 44 to 49): RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset
+Prep, RVC Train and Separate Audio, the video-to-audio nodes (`nodes/v2a.py`, keys 50 to 52):
 HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and Step-Audio-EditX Edit
-(`BCVStepAudioEdit`, key 51), the speech's edit pass before it is locked, run by a worker in
+(`BCVStepAudioEdit`, key 53), the speech's edit pass before it is locked, run by a worker in
 Step-Audio-EditX's own venv, and CoInteract Long Video Sampler and CoInteract Config
-(`BCVCoInteractLongVideoSampler`, `BCVCoInteractConfig`, keys 52 and 53), and Speech Preview, Save
-Speech and Load Speech (`BCVSpeechPreview`, `BCVSaveSpeech`, `BCVLoadSpeech`, keys 54 to 56): a
+(`BCVCoInteractLongVideoSampler`, `BCVCoInteractConfig`, keys 54 and 55), and Speech Preview, Save
+Speech and Load Speech (`BCVSpeechPreview`, `BCVSaveSpeech`, `BCVLoadSpeech`, keys 56 to 58): a
 speech shown in the node, kept as one FLAC file with its lines, loaded back. The AV nodes are
 pre-release: their keys, display names and widgets are provisional until the owner confirms them.
 
@@ -52,7 +52,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 56 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 58 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the Prompt Timeline's token, image list and thumbnail routes
@@ -75,7 +75,7 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock), audio (Audio
                      Mix, Speech Segments, Speech QA), wan (Wan T2V Sampler, Wan I2V Long Video
                      Sampler), interpolation (Frame Interpolate, Frame Resample), color
-                     (Segment Color Match), tts (Script Parse, the four voice nodes, the Speech Router),
+                     (Segment Color Match), tts (Script Parse, the voice and design nodes, the Speech Router),
                      wan_audio (the S2V nodes: Wan S2V Model Loader, Wan S2V Long Video Sampler, Bernini
                      Config),
                      stand_in (Stand-In Preprocess), prompt_timeline (Prompt Timeline, its IS_CHANGED on the
@@ -106,7 +106,7 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      (Audio Mix: MixConfig, StemConfig, the ducking depth, the stems' gain, the true peak, the
                      loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
-                     (the voice nodes' configs, make_voice), speech_router (a script's speech: route, speak, join),
+                     (the voice and design nodes' configs, make_voice, design_sample), speech_router (a script's speech: route, speak, join),
                      audio_video (the S2V conditioning: the audio buckets of a whole plan, the trunk's
                      channels and the role they give the keyframe at frame 0, the reference image (an I2V
                      trunk's start frame, else the reference; reference_only), an I2V trunk's other keyframes
@@ -147,8 +147,7 @@ models/              __init__ (imports the model packages in registration order)
                      read-only), the RVC loader's too; managed: one module as its own runtime; on_evict, drop_when_evicted: what a runtime keeps on the
                      device outside its weights, freed when ComfyUI evicts it), the multi-slot cache of
                      everything they build and its unload;
-                     vad: Silero VAD, an optional engine on the CPU, for Speech Segments and Chatterbox's
-                     reference; attention: an attention override scoped to one module's forward, installed by
+                     vad: Silero VAD, an optional engine on the CPU, for Speech Segments; attention: an attention override scoped to one module's forward, installed by
                      object patch; folders: model folders a loader registers on first use, model_folder also
                      repo_folder's; quant: the operations core builds a quantized diffusion model with
                      (an int8 convrot file's .comfy_quant layers), for the pack's own model builders:
@@ -158,8 +157,7 @@ models/              __init__ (imports the model packages in registration order)
                      Transcript, weights_dir; qwen3_asr; whisper: Whisper large-v3 and Breeze-ASR-25 on one
                      code path; loader: ENGINES, load_engine); it is
                      not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
-                     chatterbox/ (engine, reference: the V3 Space's reference preparation), qwen3_tts/,
-                     voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
+                     qwen3_tts/ (the CustomVoice speakers' labels too), voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
                      (loader: the S2V module, downloaded on first use, or a conversion of it (int8
                      convrot) from diffusion_models, attached to a trunk, core's loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
@@ -518,7 +516,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   - `pipelines/sam3_1_multiplex/__init__.py` and `models/sam3_1_multiplex/__init__.py` stay empty,
     so importing either package triggers neither E1 nor E3.
 - The optional engines (Silero VAD, pyloudnorm; the transformers ASR models; the TTS libraries:
-  chatterbox, perth, librosa, soundfile, qwen_tts, faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice,
+  librosa, soundfile, qwen_tts, faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice,
   hyperpyyaml, g2pw; huggingface_hub for their weights) are imported inside the function that runs
   them, never at module level; their top-level names are in the gate's `HEAVY`; a missing one
   raises at run time with its install command (`pip install --no-deps ...`, the lines run in the
@@ -534,7 +532,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 56 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 58 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the

@@ -1,5 +1,5 @@
 """Silero VAD (snakers4/silero-vad, MIT): the speech of 16 kHz mono audio, for Speech Segments
-(pipelines/speech_qa.py) and Chatterbox's reference preparation (models/chatterbox/engine.py).
+(pipelines/speech_qa.py).
 
 `silero-vad` is an optional engine, imported on first use: a missing package raises with its install
 command (libs/optional.missing_package) and never breaks the pack's import. The package ships its model

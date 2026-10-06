@@ -1,20 +1,26 @@
 # Speech nodes
 
-Turn a script into speech: Script Parse reads the lines, a voice node per
-engine sets up a voice (an engine, a model and a speaker), and the Speech
-Router speaks every line with the voice its routing rule names and joins them
-into one speech track, with the timing of every line, for the audio-video
-nodes. Speech Preview shows a speech in the node, Save Speech keeps it as a
+Turn a script into speech: Script Parse reads the lines, a voice node sets up
+a voice (an engine, a model and a speaker: cloned from a reference or built
+in), a design node makes the reference of a voice described in words, and
+the Speech Router speaks every line with the voice its routing rule names and
+joins them into one speech track, with the timing of every line, for the
+audio-video nodes. Speech Preview shows a speech in the node, Save Speech keeps it as a
 file and Load Speech gives it back, so a speech is generated once. Category
 `BCVideoNodes/Audio`; the keys, names and widgets are provisional
 (pre-release).
 
 ```
-Script Parse ─ script ─┐
-Chatterbox Voice ─ voice ─┤
-Qwen3-TTS Voice ─ voice ──┼─ Speech Router ─ speech (BCV_SPEECH), audio (AUDIO)
-VoxCPM2 Voice ─ voice ────┤
-BreezyVoice Voice ─ voice ┘
+Qwen3-TTS Voice Design ─ reference_audio ─┐
+VoxCPM2 Voice Design ─── reference_audio ─┴─ Save Audio (the seed you like)
+
+Load Audio ─ audio ─ reference_audio of Qwen3-TTS Clone or VoxCPM2 Clone
+
+Script Parse ─ script ────────────┐
+Qwen3-TTS Clone ─ voice ──────────┤
+Qwen3-TTS Custom Voice ─ voice ───┼─ Speech Router ─ speech (BCV_SPEECH), audio (AUDIO)
+VoxCPM2 Clone ─ voice ────────────┤
+BreezyVoice Voice ─ voice ────────┘
 
 Speech Router ─ speech ─ Step-Audio-EditX Edit (optional) ─ speech, audio
 
@@ -52,22 +58,34 @@ the start of a spoken line, or before the first line, raises: a line is spoken
 whole. Brackets inside the
 text are text (BreezyVoice's readings, `好[:ㄏㄠ3]`).
 
+## Design once, clone always
+
+A voice described in words is not the same voice twice: the design models draw
+a new speaker from the description on every call, so a design voice speaking a
+script line by line (seed + k per line) changes speaker mid-clip. So a design
+node is not a voice: it speaks one sample passage once, with its `seed`, and
+outputs that clip as AUDIO. Audition seeds, save the sample you like (Save
+Audio), and load it into a clone node's `reference_audio` with the sample's
+words in `reference_text`: the clone keeps that one speaker on every line.
+
 ## The voice nodes
 
 Every voice node outputs a `voice` (BCV_TTS_VOICE) for the Speech Router. Its
 model is loaded when the node runs, and a reference is turned into the
-engine's speaker prompt there, once (Chatterbox's conditionals, Qwen3-TTS's
-voice clone prompt, VoxCPM2's prompt cache), so every line reuses it.
+engine's speaker prompt there, once (Qwen3-TTS's voice clone prompt, VoxCPM2's
+prompt cache), so every line reuses it.
 
-- in: `reference_audio` (AUDIO, optional): one clip of the speaker, alone.
+- in: `reference_audio` (AUDIO; required and first on the clone nodes,
+  optional on BreezyVoice Voice): one clip of the speaker, alone.
+- `reference_text` (an optional widget on the clone nodes): the reference's
+  exact words.
 - `seed`: line k of the script is generated with `seed + k`, so a line comes
   out the same on every run.
-- `language` (Chatterbox, Qwen3-TTS): empty speaks each line in its own
-  language; a code speaks every line routed to the voice in that language.
-- A line's `style` reaches the engines that take one (Qwen3-TTS VoiceDesign
-  and 1.7B CustomVoice, after `instruct`; VoxCPM2 design and
-  controlled_clone, inside the parentheses); the others log that they do not
-  use it.
+- `language` (Qwen3-TTS): empty speaks each line in its own language; a code
+  speaks every line routed to the voice in that language.
+- A line's `style` reaches the engines that take one (Qwen3-TTS 1.7B
+  CustomVoice, after `instruct`; VoxCPM2 controlled_clone, inside the
+  parentheses); the others log that they do not use it.
 
 The models go through ComfyUI's model management: loading Wan evicts them
 like any other model, and they come back on their next line. What an engine
@@ -81,44 +99,10 @@ Their weights are downloaded from the engines' official Hugging Face
 repositories on first use into `ComfyUI/models/tts/<engine>/` (see Models
 below).
 
-### Chatterbox Voice
-
-Chatterbox Multilingual V3 (Resemble AI): 23 languages, 24 kHz.
-
-- `model`: `multilingual_v3` (the V3 checkpoint; the package's own default is
-  V2) or `pt_br` (the Brazilian Portuguese single-language pack, Portuguese
-  lines only, loaded as its Space loads it: the pack's T3 and S3Gen V3 with the
-  base voice encoder, tokenizer and built-in voice)
-- `exaggeration` 0.5, `cfg_weight` 0.5, `temperature` 0.8, `top_p` 0.95,
-  `min_p` 0.05, `repetition_penalty` 1.2: the official V3 Space's sampling
-  (the pip package passes `top_p` 1.0)
-- `reference_vad` on, `reference_seconds` 6: the reference prepared as the
-  official V3 Space prepares it: the speech Silero VAD finds (each interval
-  padded 100 ms), up to 6 s, with 10 ms fades, for both conditionings. Off:
-  the package's raw first 10 s (S3Gen) and 6 s (T3). The pt-BR pack's own
-  Space uses the raw prefix.
-- The text is tokenized as each model's Space tokenizes it: V3 with its case
-  kept, NFKD-decomposed (Chinese as Cangjie codes and Russian with stress marks
-  first), the pt-BR pack as written. The pip package lowercases and decomposes
-  every line. Its generate still capitalises a line's first letter, as the
-  pt-BR Space does; the V3 Space keeps it.
-- `watermark` on: Resemble AI's Perth watermark in every line, as the package
-  applies it; off: no watermark, the samples as the model makes them (Perth is
-  not called; its DummyWatermarker would round them to 5 decimals).
-- No reference: the model's built-in voice.
-- A generate call stops at 1000 speech tokens (40 s); a line that reaches it
-  raises: split it in the script.
-
-### Qwen3-TTS Voice
-
 Qwen3-TTS (Alibaba Qwen): Chinese, English, Japanese, Korean, German, French,
-Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz.
+Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz. Its three nodes
+share these settings:
 
-- `model`: `1.7B-Base` / `0.6B-Base` clone `reference_audio`, in context with
-  its words in `reference_text`, or from the speaker embedding alone
-  (`x_vector_only`); `1.7B-VoiceDesign` speaks the voice described in
-  `instruct`; `1.7B-CustomVoice` / `0.6B-CustomVoice` a built-in `speaker`
-  (with an optional `instruct`, 1.7B only). Base takes no instruction.
 - `runtime`: `transformers` (qwen_tts's generate) or `cuda_graphs`
   (faster-qwen3-tts: the same model with CUDA-graph decoding; CUDA only; it
   is built again after ComfyUI has moved any of its weights, since its graphs
@@ -133,22 +117,75 @@ Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz.
   lower `chars_per_second` to raise the cap. The `cuda_graphs` runtime also
   stops where its static cache ends, 2048 tokens with the prompt (163.84 s of
   speech, less the prompt); a line that reaches that end raises too: split it.
+- `seed`
 
-### VoxCPM2 Voice
+VoxCPM2 (OpenBMB): 30 languages read from the text itself, 48 kHz. Its two
+nodes share `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len`
+4096, `normalize` off, `retry_badcase` on (a line whose audio is far too long
+for its text is spoken again, whole, up to `retry_badcase_max_times` 3 times
+in all, the first included), `optimize` on (torch.compile at load, CUDA only)
+and `seed`.
 
-VoxCPM2 (OpenBMB): 30 languages read from the text itself, 48 kHz.
+### Qwen3-TTS Voice Design
 
-- `mode`: `design` (the voice described in `control`, no reference),
-  `controlled_clone` (the reference's timbre, steered by an optional
-  `control` such as "slightly faster, cheerful tone") or `ultimate_clone` (the
-  model continues from the reference and its exact words in
-  `reference_text`; `ultimate_reference` also passes the clip as the voice
-  reference, as the README advises)
-- `control` is written in parentheses before each line, as the README writes it
-- `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len` 4096,
-  `normalize` off, `retry_badcase` on (a line whose audio is far too long for
-  its text is spoken again, whole, up to `retry_badcase_max_times` 3 times in
-  all, the first included), `optimize` on (torch.compile at load, CUDA only)
+- widgets: `instruct` (the voice, described in words), `sample_text`,
+  `language` `auto`, and the shared Qwen3-TTS settings
+- out: `reference_audio` (AUDIO, mono, 24 kHz, as generated: not normalised)
+
+The 1.7B-VoiceDesign model speaks `sample_text` once, as one passage (its
+lines and runs of white space joined by single spaces), with `seed`. Aim for
+about 8-12 s of speech, not much more or less: Qwen3-TTS Base clones from as
+little as 3 s, and a longer reference only slows every line it speaks.
+`language` is the sample's: a code (`en`, `zh`, `ja`, ...) or `auto`.
+
+### Qwen3-TTS Clone
+
+- in: `reference_audio` (AUDIO)
+- widgets: `model` `1.7B-Base` / `0.6B-Base`, `language`, `reference_text`
+  (optional), `x_vector_only` off, and the shared Qwen3-TTS settings
+- out: `voice`
+
+With `reference_text` the model clones in context, from the reference and its
+exact words: the closer clone. Without it, or with `x_vector_only` on, it
+clones from the speaker embedding alone (less close, but no reference words
+leak into other languages). Base takes no instruction.
+
+### Qwen3-TTS Custom Voice
+
+- widgets: `model` `1.7B-CustomVoice` / `0.6B-CustomVoice`, `speaker`,
+  `language`, `instruct` (1.7B only), and the shared Qwen3-TTS settings
+- out: `voice`
+
+`speaker` picks one of the models' nine built-in speakers, listed with their
+native language and character (from the model card): Vivian, Serena and
+Uncle_Fu (Chinese), Dylan (Chinese, Beijing dialect), Eric (Chinese, Sichuan
+dialect), Ryan and Aiden (English), Ono_Anna (Japanese), Sohee (Korean). Every
+speaker speaks all ten languages, most naturally its native one. `instruct`
+is an optional style instruction (the 0.6B model takes none).
+
+### VoxCPM2 Voice Design
+
+- widgets: `control` (the voice, described in words), `sample_text`, and the
+  shared VoxCPM2 settings
+- out: `reference_audio` (AUDIO, mono, 48 kHz, as generated: not normalised)
+
+VoxCPM2's design mode speaks `sample_text` once, as one passage, with `seed`,
+`control` written in parentheses before it as the README writes it. The same
+8-12 s aim as above.
+
+### VoxCPM2 Clone
+
+- in: `reference_audio` (AUDIO)
+- widgets: `mode`, `control`, `reference_text` (optional),
+  `ultimate_reference` on, and the shared VoxCPM2 settings
+- out: `voice`
+
+`mode`: `controlled_clone` (the reference's timbre, steered by an optional
+`control` such as "slightly faster, cheerful tone", written in parentheses
+before each line) or `ultimate_clone` (the model continues from the reference
+and its exact words in `reference_text`, which it then needs;
+`ultimate_reference` also passes the clip as the voice reference, as the
+README advises).
 
 ### BreezyVoice Voice
 
@@ -340,10 +377,10 @@ run Speech Segments".
 
 ## Installing the engines
 
-The engines are optional: the pack imports none of them until a voice node
-runs, and a missing one raises with its install command. Install them into
+The engines are optional: the pack imports none of them until a voice or
+design node runs, and a missing one raises with its install command. Install them into
 ComfyUI's Python with `--no-deps`: their pins would replace ComfyUI's torch
-(Chatterbox pins torch 2.6.0, BreezyVoice 2.3.1; an RTX 50 needs torch 2.7 or
+(BreezyVoice pins torch 2.3.1; an RTX 50 needs torch 2.7 or
 later) and its transformers and numpy. The commands below were run in the pods'
 image (`pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime`: torch 2.8.0+cu128,
 transformers 5.18, numpy 2.3.2): every engine and transformers' audio classes
@@ -353,7 +390,6 @@ needs, then the engine's own.
 | Engine | Install |
 |--------|---------|
 | Every engine, first | `pip install --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader==0.6 numba==0.68.0 llvmlite==0.50.0 audioread==3.1.0 pooch==1.9.0 platformdirs msgpack decorator scikit-learn==1.9.1 threadpoolctl==3.7.0 narwhals==2.26.0 joblib==1.6.0 cloudpickle==3.1.2 soundfile==0.14.0 cffi pycparser` |
-| Chatterbox | `pip install --no-deps git+https://github.com/resemble-ai/chatterbox@5de7a54aa4e5e2baadb0182dde554908b48b85c2 resemble-perth==1.0.1 s3tokenizer==0.3.0 onnx==1.23.1 protobuf==7.36.2 ml_dtypes==0.6.0 conformer==0.3.2 spacy-pkuseg==1.0.1 srsly==2.5.4 catalogue==2.0.10 diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 omegaconf==2.3.1 antlr4-python3-runtime==4.9.3 silero-vad==6.2.3`. The package's commit, not the PyPI wheel: both say 0.1.7, but the wheel's T3 ends a line as soon as two speech tokens repeat and keeps the last token's noise; the engine refuses it. Over an installed wheel, add `--force-reinstall` for the git package. |
 | Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0`; the `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3`. qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
 | VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0 addict==2.4.0 wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1 simplejson==4.2.0 sortedcontainers==2.4.0 pydantic argbind==0.3.9 docstring-parser==0.18.0 safetensors` |
 | BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml==1.2.3 onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 openai-whisper==20250625 tiktoken==0.14.0 more-itertools==11.1.0 inflect==7.5.0 typeguard==4.6.0 WeTextProcessing==1.2.0 pynini==2.1.7 importlib-resources==7.1.0 g2pw==0.1.1 opencc-python-reimplemented==0.1.7 conformer==0.3.2 lightning==2.6.6 lightning-utilities==0.15.3 torchmetrics==1.9.0 hydra-core==1.3.7 rich omegaconf==2.3.1 antlr4-python3-runtime==4.9.3 diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 pyarrow==25.0.1 matplotlib==3.11.2 contourpy==1.3.3 cycler==0.12.1 fonttools==4.66.1 kiwisolver==1.5.1 pyparsing==3.3.3 python-dateutil==2.9.0.post0 six gdown==6.4.1 wget==3.2` |
@@ -365,13 +401,9 @@ What fails without the packages the engines' own metadata leaves out:
   pipeline, Qwen3-ASR: Speech QA).
 - joblib 1.6 imports `cloudpickle`; with scikit-learn there, transformers'
   generation code imports sklearn and so joblib, and without cloudpickle
-  HubertModel (RVC's ContentVec), LlamaModel (Chatterbox) and CLIPTextModel fail.
-- s3tokenizer (Chatterbox) imports `onnx`.
-- Chatterbox's S3Gen and BreezyVoice's Matcha import `diffusers`, which is not
-  in ComfyUI's environment: 0.29.0, Chatterbox's own pin.
-- Chatterbox's `s3gen/flow.py` imports `omegaconf`.
-- spacy-pkuseg needs `srsly`; without it Chatterbox skips the Chinese word
-  segmentation without an error.
+  HubertModel (RVC's ContentVec) and CLIPTextModel fail.
+- BreezyVoice's Matcha imports `diffusers`, which is not in ComfyUI's
+  environment: 0.29.0.
 
 `onnxruntime` and `onnxruntime-gpu` install the same `onnxruntime` module, and
 the one installed last replaces the other's files. Qwen3-TTS only imports it
@@ -394,17 +426,13 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 
 | Engine | Repository | Files | Folder | Licence |
 |--------|------------|-------|--------|---------|
-| Chatterbox | `ResembleAI/chatterbox` | `ve.pt`, `grapheme_mtl_merged_expanded_v1.json`, `conds.pt`, `t3_mtl23ls_v3.safetensors`, `s3gen.pt` | `models/tts/chatterbox/ResembleAI--chatterbox/` | MIT |
-| Chatterbox pt-BR | `ResembleAI/Chatterbox-Multilingual-pt-br` | `t3_pt_br.safetensors`, `s3gen_v3.pt` (and the base files above) | `models/tts/chatterbox/ResembleAI--Chatterbox-Multilingual-pt-br/` | MIT |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-<model>` | the model, its tokenizer and `speech_tokenizer/` | `models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | `model.safetensors`, `audiovae.pth`, config and tokenizer | `models/tts/voxcpm2/openbmb--VoxCPM2/` | Apache-2.0 |
 | BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | Apache-2.0 |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`) | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | Apache-2.0 |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
 
-Chatterbox's Chinese tokenizer fetches `Cangjie5_TC.json` itself on first use
-(into the Chatterbox folder). Silero VAD (Chatterbox's `reference_vad`) ships
-its model in its package. G2PW (BreezyVoice's `bopomofo` rare; the g2pw
+G2PW (BreezyVoice's `bopomofo` rare; the g2pw
 package is Apache-2.0) downloads its model on first use, a 589 MB zip from its
 authors' storage, into `models/tts/breezyvoice/G2PWModel/` (or uses that folder
 of any `tts` extra model path that holds it; the package's own default is a
