@@ -19,7 +19,7 @@ from names import Names, Ref, Seam, refs, seams
 
 tts = Names("tts", {
     **refs("libs.script", "VOICE_TYPE", "TtsVoice", "Route", "ANY", "parse_script", "parse_routes", "route",
-           "join_style", "primary_language"),
+           "join_style", "primary_language", "NAMES", "language_labels"),
     **refs("libs.av_types", "Script", "ScriptLine", "Speech", "SpeechLine", "SCRIPT_TYPE", "SPEECH_TYPE"),
     **refs("libs.audio", "audio_dict", "resample", "silence"),
     **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "weights_dir", "fetch", "files_bytes", "loaded", "drop",
@@ -34,7 +34,8 @@ tts = Names("tts", {
     "frontend": Ref("models.breezyvoice.frontend"),
     **refs("pipelines.tts", "VOICES", "DESIGNS", "node_configs", "Qwen3Settings", "Qwen3VoiceDesignConfig",
            "Qwen3CloneConfig", "Qwen3CustomVoiceConfig", "VoxCPM2Settings", "VoxCPM2VoiceDesignConfig",
-           "VoxCPM2CloneConfig", "BreezyVoiceVoiceConfig", "make_voice", "design_sample", "one_passage", "tts_engine"),
+           "VoxCPM2CloneConfig", "BreezyVoiceVoiceConfig", "make_voice", "design_sample", "one_passage", "tts_engine",
+           "SCRIPT_LANGUAGES", "SCRIPT_DEFAULT_LANGUAGE"),
     **refs("pipelines.speech_router", "SLOTS", "plan", "speak", "speak_line", "spoken_language"),
     **refs("nodes.tts", "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
            "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVBreezyVoiceVoice", "BCVSpeechRouter"),

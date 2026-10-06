@@ -34,7 +34,7 @@ import torch
 
 from ...libs import log
 from ...libs.optional import missing_package
-from ...libs.script import join_style, primary_language
+from ...libs.script import join_style, language_labels, language_names, primary_language
 from ..common import engine
 
 ENGINE = "qwen3_tts"
@@ -69,12 +69,12 @@ SPEAKERS = {
 # the speaker widget's choices: "Serena — Chinese, warm, gentle young female" -> "Serena"
 SPEAKER_LABELS = {f"{name} — {native}, {character}": name for name, (native, character) in SPEAKERS.items()}
 # the languages of the models' codec_language_id, by primary language code; "auto" lets the model decide
-LANGUAGES = {"zh": "Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "de": "German", "fr": "French",
-             "ru": "Russian", "pt": "Portuguese", "es": "Spanish", "it": "Italian", "auto": "Auto"}
+CODES = ("zh", "en", "ja", "ko", "de", "fr", "ru", "pt", "es", "it")
+LANGUAGES = {**language_names(CODES), "auto": "Auto"}
 # the language widgets' choices -> the code: the voice nodes' first choice is each line's own language (""), the
 # design node's the model's own pick ("auto"); then the ten languages
 PER_LINE, AUTO = "per line — each line's own language", "auto — the model picks"
-LANGUAGE_LABELS = {f"{code} — {name}": code for code, name in LANGUAGES.items() if code != "auto"}
+LANGUAGE_LABELS = language_labels(CODES)
 
 
 def language_code(choice):

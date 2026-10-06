@@ -35,8 +35,12 @@ the speech stem is locked (below).
 
 ## Script Parse
 
-- widgets: `text` (multiline), `default_speaker` `A`, `default_lang` `en`,
-  `default_style` (empty), `pause_s` 0.4
+- widgets: `text` (multiline), `default_speaker` `A`, `default_lang`
+  `en — English`, `default_style` (empty), `pause_s` 0.4
+- `default_lang` is a select: every language a TTS engine of the pack speaks
+  (Qwen3-TTS's 10, VoxCPM2's 30, BreezyVoice's zh and en) and the region codes
+  the pack routes on, `zh-TW` and `pt-BR`, as `code — Name` by code; the line
+  gets the code. A tag inside the script takes any code.
 - out: `script` (BCV_SCRIPT)
 
 One spoken line per line of `text`:

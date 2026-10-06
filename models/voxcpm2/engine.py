@@ -49,6 +49,9 @@ MODES = (DESIGN, CONTROLLED_CLONE, ULTIMATE_CLONE)
 # the modes VoxCPM2 Clone picks from (design is VoxCPM2 Voice Design's)
 CLONE_MODES = (CONTROLLED_CLONE, ULTIMATE_CLONE)
 MODEL = "VoxCPM2"
+# the languages VoxCPM2 speaks (its model card's 30), read from the text: it takes no language argument
+LANGUAGES = ("ar", "my", "zh", "da", "nl", "en", "fi", "fr", "de", "el", "he", "hi", "id", "it", "ja", "km", "ko",
+             "lo", "ms", "no", "pl", "pt", "ru", "es", "sw", "sv", "tl", "th", "tr", "vi")
 
 
 def _key(load):

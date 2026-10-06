@@ -13,13 +13,20 @@ import dataclasses
 from dataclasses import dataclass
 
 from ..libs.config_widgets import choice, number, widget
-from ..models.breezyvoice.engine import BOPOMOFO, RARE
-from ..models.qwen3_tts.engine import (AUTO as QWEN3_AUTO, LANGUAGE_LABELS as QWEN3_LANGUAGES,
+from ..libs.script import language_labels
+from ..models.breezyvoice.engine import BOPOMOFO, LANGUAGES as BREEZYVOICE_LANGUAGES, RARE
+from ..models.qwen3_tts.engine import (AUTO as QWEN3_AUTO, CODES as QWEN3_CODES, LANGUAGE_LABELS as QWEN3_LANGUAGES,
                                        MODELS as QWEN3_MODELS, PER_LINE as QWEN3_PER_LINE, RUNTIMES, SPEAKER_LABELS,
                                        TRANSFORMERS)
-from ..models.voxcpm2.engine import CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROLLED_CLONE, DESIGN as VOXCPM2_DESIGN
+from ..models.voxcpm2.engine import (CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROLLED_CLONE, DESIGN as VOXCPM2_DESIGN,
+                                     LANGUAGES as VOXCPM2_LANGUAGES)
 
 SEED_MAX = 0xFFFFFFFF
+# Script Parse's default_lang choices -> the code: every language a TTS engine of the pack speaks, and the region
+# codes the pack routes on (zh-TW: BreezyVoice and Breeze-ASR-25; pt-BR), by code
+SCRIPT_LANGUAGES = language_labels(sorted({*QWEN3_CODES, *VOXCPM2_LANGUAGES, *BREEZYVOICE_LANGUAGES, "zh-TW",
+                                           "pt-BR"}))
+SCRIPT_DEFAULT_LANGUAGE = "en — English"
 # the Qwen3-TTS model of the design node
 QWEN3_DESIGN_MODEL = "1.7B-VoiceDesign"
 

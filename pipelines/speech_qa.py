@@ -18,6 +18,7 @@ from ..libs.audio import check_clip, mono, resample
 from ..libs.config_widgets import choice, number, widget
 from ..libs.av_timing import resampled_length
 from ..libs.av_types import Speech, SpeechLine
+from ..libs.script import language_labels
 from ..models.asr import loader as asr
 from ..models.asr.engine import SAMPLE_RATE
 from ..models.asr.qwen3_asr import LANGUAGES as QWEN3_ASR_LANGUAGES
@@ -34,8 +35,7 @@ ENGINE_CHOICES = (AUTO, *asr.ENGINES)
 # Speech Segments' lang choices -> the code its lines carry: none (the engine detects it), Taiwan Mandarin (auto's
 # Breeze-ASR-25), then Qwen3-ASR's languages (Turkish among them: auto's Whisper)
 DETECT = "detect — the engine detects it"
-SEGMENT_LANGUAGES = {DETECT: "", "zh-TW — Chinese (Taiwan)": "zh-TW",
-                     **{f"{code} — {name}": code for code, name in QWEN3_ASR_LANGUAGES.items()}}
+SEGMENT_LANGUAGES = {DETECT: "", **language_labels(("zh-TW", *QWEN3_ASR_LANGUAGES))}
 
 
 @dataclass

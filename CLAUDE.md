@@ -212,7 +212,7 @@ libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskCo
                      speech's line spans; resampled_length is also Save Video's audio cut), audio (the AUDIO helpers: check,
                      one clip, its seconds (a speech's whole length, everywhere), mono, resample to the exact length, the S2V 16 kHz copy, pad and cut,
                      silence, a 1-D clip resampled), error_rate (Speech QA's CER and WER: the normalisation, Levenshtein),
-                     script (the script format, the routing table, the voice handle TtsVoice),
+                     script (the script format, the routing table, the voice handle TtsVoice, NAMES: the one language-code table),
                      voice_types (BCV_RVC_MODEL, BCV_RVC_DATASET), mel (librosa's mel banks written out),
                      optional (missing_package: the one error of a missing optional library),
                      server (prompt_server: ComfyUI's PromptServer, read from sys.modules; temp_file: a

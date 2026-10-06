@@ -9,6 +9,7 @@ one, detected when not) -> generate -> decode(return_format="parsed"); the align
 prepare_forced_aligner_inputs -> forward -> decode_forced_alignment. Written from source reading,
 not run against the weights.
 """
+from ...libs.script import language_names
 from ..common.engine import managed
 from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
@@ -16,11 +17,8 @@ from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights
 PATTERNS = ("*.json", "*.jinja", "*.safetensors")
 REQUIRED = ("config.json", "model.safetensors", "tokenizer.json", "processor_config.json")
 # the ASR's languages (transformers' processing_qwen3_asr.LANGUAGE_CODE_TO_NAME, as the model card lists them)
-LANGUAGES = {"ar": "Arabic", "yue": "Cantonese", "zh": "Chinese", "cs": "Czech", "da": "Danish", "nl": "Dutch",
-             "en": "English", "fil": "Filipino", "fi": "Finnish", "fr": "French", "de": "German", "el": "Greek",
-             "hi": "Hindi", "hu": "Hungarian", "id": "Indonesian", "it": "Italian", "ja": "Japanese", "ko": "Korean",
-             "mk": "Macedonian", "ms": "Malay", "fa": "Persian", "pl": "Polish", "pt": "Portuguese", "ro": "Romanian",
-             "ru": "Russian", "es": "Spanish", "sv": "Swedish", "th": "Thai", "tr": "Turkish", "vi": "Vietnamese"}
+LANGUAGES = language_names(("ar", "yue", "zh", "cs", "da", "nl", "en", "fil", "fi", "fr", "de", "el", "hi", "hu", "id",
+                            "it", "ja", "ko", "mk", "ms", "fa", "pl", "pt", "ro", "ru", "es", "sv", "th", "tr", "vi"))
 # the aligner's languages (its model card: 11), by code and by the name the ASR detects them as
 ALIGNED = {"zh": "Chinese", "en": "English", "yue": "Cantonese", "fr": "French", "de": "German", "it": "Italian",
            "ja": "Japanese", "ko": "Korean", "pt": "Portuguese", "ru": "Russian", "es": "Spanish"}

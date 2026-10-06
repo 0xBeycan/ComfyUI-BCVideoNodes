@@ -168,3 +168,26 @@ def primary_language(code):
     """The primary subtag of the language code `code`, lowercased: zh-TW -> zh, pt-BR -> pt, tr -> tr."""
     return code.replace("_", "-").split("-")[0].strip().lower()
 
+
+
+# language codes -> English names: the pack's one table. The engines' own language tables (Qwen3-TTS, Qwen3-ASR)
+# are taken from it, since their models name a language by these English names; the widgets show "code — Name".
+NAMES = {
+    "ar": "Arabic", "cs": "Czech", "da": "Danish", "de": "German", "el": "Greek", "en": "English", "es": "Spanish",
+    "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fr": "French", "he": "Hebrew", "hi": "Hindi",
+    "hu": "Hungarian", "id": "Indonesian", "it": "Italian", "ja": "Japanese", "km": "Khmer", "ko": "Korean",
+    "lo": "Lao", "mk": "Macedonian", "ms": "Malay", "my": "Burmese", "nl": "Dutch", "no": "Norwegian",
+    "pl": "Polish", "pt": "Portuguese", "pt-BR": "Portuguese (Brazil)", "ro": "Romanian", "ru": "Russian",
+    "sv": "Swedish", "sw": "Swahili", "th": "Thai", "tl": "Tagalog", "tr": "Turkish", "vi": "Vietnamese",
+    "yue": "Cantonese", "zh": "Chinese", "zh-TW": "Chinese (Taiwan)",
+}
+
+
+def language_names(codes):
+    """{code: its English name} of `codes`, in their order."""
+    return {code: NAMES[code] for code in codes}
+
+
+def language_labels(codes):
+    """A language widget's choices for `codes`, in their order: {"code — Name": code}."""
+    return {f"{code} — {NAMES[code]}": code for code in codes}

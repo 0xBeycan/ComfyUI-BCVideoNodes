@@ -44,14 +44,35 @@ def check_widgets(inputs):
             assert options[1].get("multiline", False) == (name in MULTILINE), name
 
 
+def test_the_script_default_lang_select():
+    # every language a pack TTS engine speaks (Qwen3-TTS 10, VoxCPM2 30, BreezyVoice zh / en), and zh-TW and pt-BR
+    choices = spec("BCVScriptParse")["required"]["default_lang"][0]
+    assert choices == list(tts.SCRIPT_LANGUAGES)
+    codes = list(tts.SCRIPT_LANGUAGES.values())
+    assert codes == sorted(codes) and len(codes) == 32
+    assert set(codes) == {*tts.qwen3.CODES, *tts.voxcpm2.LANGUAGES, "zh", "en", "zh-TW", "pt-BR"}
+    assert len(tts.voxcpm2.LANGUAGES) == 30
+    assert {"zh-TW — Chinese (Taiwan)", "pt-BR — Portuguese (Brazil)", "en — English", "my — Burmese"} <= set(choices)
+    # a tag inside the script still takes any code
+    (script,) = tts.BCVScriptParse().parse("[A|xx-YY] one\ntwo", "A", "pt-BR — Portuguese (Brazil)", "", 0.2)
+    assert [l["lang"] for l in script["lines"]] == ["xx-YY", "pt-BR"]
+    with pytest.raises(ValueError, match="unknown default_lang 'en'"):
+        tts.BCVScriptParse().parse("one", "A", "en", "", 0.2)
+
+
+def test_the_language_labels_come_from_one_table():
+    assert tts.language_labels(("tr", "zh-TW")) == {"tr — Turkish": "tr", "zh-TW — Chinese (Taiwan)": "zh-TW"}
+    assert all(tts.NAMES[code] == name.split(" — ")[1] for name, code in tts.SCRIPT_LANGUAGES.items())
+
+
 def test_script_parse():
     required = spec("BCVScriptParse")["required"]
     assert list(required) == ["text", "default_speaker", "default_lang", "default_style", "pause_s"]
-    assert defaults("BCVScriptParse") == {"text": "", "default_speaker": "A", "default_lang": "en", "default_style": "",
-                                          "pause_s": 0.4}
+    assert defaults("BCVScriptParse") == {"text": "", "default_speaker": "A", "default_lang": "en — English",
+                                          "default_style": "", "pause_s": 0.4}
     assert required["text"][1]["multiline"] is True
     assert all(options[1].get("tooltip") for options in required.values())
-    (script,) = tts.BCVScriptParse().parse("[A|zh-TW] 你好\nhello", " B ", " tr ", "", 0.2)
+    (script,) = tts.BCVScriptParse().parse("[A|zh-TW] 你好\nhello", " B ", "tr — Turkish", "", 0.2)
     assert script == tts.parse_script("[A|zh-TW] 你好\nhello", "B", "tr", "", 0.2)
     cls = tts.BCVScriptParse
     assert cls.RETURN_TYPES == (tts.SCRIPT_TYPE,) == ("BCV_SCRIPT",) and cls.CATEGORY == tts.AUDIO_CATEGORY

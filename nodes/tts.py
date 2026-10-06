@@ -16,11 +16,13 @@ _REFERENCE = ("AUDIO", {"tooltip": "The voice to clone: one clip of the speaker,
 class BCVScriptParse:
     @classmethod
     def INPUT_TYPES(cls):
+        from ..pipelines.tts import SCRIPT_DEFAULT_LANGUAGE, SCRIPT_LANGUAGES
+
         return {
             "required": {
                 "text": ("STRING", {"default": "", "multiline": True, "tooltip": "One spoken line per line: [speaker|lang|style] text. The tag's fields are optional from the right and may be empty ([A] text, [A|pt-BR] text, [|zh-TW|calm] text); an untagged line and an empty field take the defaults below. [pause:0.8] on a line of its own or at the end of a line sets the silence after that line."}),
                 "default_speaker": ("STRING", {"default": "A", "tooltip": "The speaker of a line whose tag names none."}),
-                "default_lang": ("STRING", {"default": "en", "tooltip": "The language of a line whose tag names none: a language code (zh-TW, pt-BR, tr, en, ...)."}),
+                "default_lang": (list(SCRIPT_LANGUAGES), {"default": SCRIPT_DEFAULT_LANGUAGE, "tooltip": "The language of a line whose tag names none: every language a TTS engine of the pack speaks, and zh-TW and pt-BR. A tag inside the script takes any code."}),
                 "default_style": ("STRING", {"default": "", "tooltip": "The style or emotion of a line whose tag names none; empty for none. Engines that take no style log that they do not use it."}),
                 "pause_s": ("FLOAT", {"default": 0.4, "min": 0.0, "max": 30.0, "step": 0.05, "tooltip": "The silence between two lines, in seconds, where no [pause:...] says otherwise. Nothing follows the last line unless a pause marker does."}),
             }
@@ -34,8 +36,12 @@ class BCVScriptParse:
 
     def parse(self, text, default_speaker, default_lang, default_style, pause_s):
         from ..libs.script import parse_script
+        from ..pipelines.tts import SCRIPT_LANGUAGES
 
-        return (parse_script(text, default_speaker.strip(), default_lang.strip(), default_style.strip(), pause_s),)
+        if default_lang not in SCRIPT_LANGUAGES:
+            raise ValueError(f"unknown default_lang {default_lang!r}; pick one of: {'; '.join(SCRIPT_LANGUAGES)}.")
+        return (parse_script(text, default_speaker.strip(), SCRIPT_LANGUAGES[default_lang], default_style.strip(),
+                             pause_s),)
 
 
 class _SpeechNode:
