@@ -70,6 +70,18 @@ SPEAKER_LABELS = {f"{name} — {native}, {character}": name for name, (native, c
 # the languages of the models' codec_language_id, by primary language code; "auto" lets the model decide
 LANGUAGES = {"zh": "Chinese", "en": "English", "ja": "Japanese", "ko": "Korean", "de": "German", "fr": "French",
              "ru": "Russian", "pt": "Portuguese", "es": "Spanish", "it": "Italian", "auto": "Auto"}
+# the language widgets' choices -> the code: the voice nodes' first choice is each line's own language (""), the
+# design node's the model's own pick ("auto"); then the ten languages
+PER_LINE, AUTO = "per line — each line's own language", "auto — the model picks"
+LANGUAGE_LABELS = {f"{code} — {name}": code for code, name in LANGUAGES.items() if code != "auto"}
+
+
+def language_code(choice):
+    """The language code of a language widget's choice (PER_LINE: "", AUTO: "auto")."""
+    codes = {PER_LINE: "", AUTO: "auto", **LANGUAGE_LABELS}
+    if choice not in codes:
+        raise ValueError(f"unknown Qwen3-TTS language {choice!r}; pick one of: {'; '.join(codes)}.")
+    return codes[choice]
 # speech_tokenizer config: output_sample_rate 24000 / decode_upsample_rate 1920 = 12.5 codec frames
 # (talker steps, new tokens) per second of speech, 1920 samples each
 SAMPLES_PER_TOKEN = 1920
@@ -218,9 +230,7 @@ class Qwen3TTSEngine:
         settings, plus each mode's own), its model loaded; a Base model's voice clone prompt is computed from
         `reference` (AUDIO) here."""
         model, mode, load = _check(settings)
-        lang = settings["language"].strip()
-        if lang:
-            language(lang)
+        lang = language_code(settings["language"])
         if mode != "clone" and reference is not None:
             raise ValueError(f"Qwen3-TTS {model} takes no reference_audio (only the Base models clone); disconnect it.")
         instruct, speaker = "", ""

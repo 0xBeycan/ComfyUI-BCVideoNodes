@@ -81,8 +81,9 @@ prompt cache), so every line reuses it.
   exact words.
 - `seed`: line k of the script is generated with `seed + k`, so a line comes
   out the same on every run.
-- `language` (Qwen3-TTS): empty speaks each line in its own language; a code
-  speaks every line routed to the voice in that language.
+- `language` (Qwen3-TTS Clone and Custom Voice): a select. `per line` (the
+  default) speaks each line in its own language; one of the ten (`zh — Chinese`,
+  `en — English`, ...) speaks every line routed to the voice in it.
 - A line's `style` reaches the engines that take one (Qwen3-TTS 1.7B
   CustomVoice, after `instruct`; VoxCPM2 controlled_clone, inside the
   parentheses); the others log that they do not use it.
@@ -119,7 +120,8 @@ share these settings:
   speech, less the prompt); a line that reaches that end raises too: split it.
 - `seed`
 
-VoxCPM2 (OpenBMB): 30 languages read from the text itself, 48 kHz. Its two
+VoxCPM2 (OpenBMB): 30 languages read from the text itself (so its nodes have
+no language setting), 48 kHz. Its two
 nodes share `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len`
 4096, `normalize` off, `retry_badcase` on (a line whose audio is far too long
 for its text is spoken again, whole, up to `retry_badcase_max_times` 3 times
@@ -136,7 +138,8 @@ The 1.7B-VoiceDesign model speaks `sample_text` once, as one passage (its
 lines and runs of white space joined by single spaces), with `seed`. Aim for
 about 8-12 s of speech, not much more or less: Qwen3-TTS Base clones from as
 little as 3 s, and a longer reference only slows every line it speaks.
-`language` is the sample's: a code (`en`, `zh`, `ja`, ...) or `auto`.
+`language` is the sample's: a select of `auto` (the model picks) and the ten
+languages.
 
 ### Qwen3-TTS Clone
 

@@ -75,7 +75,9 @@ Convert and Speech QA then take a real recording as they take generated speech.
 - widgets: `threshold` 0.5, `min_silence_ms` 100, `min_speech_ms` 250,
   `speech_pad_ms` 30 (Silero's `get_speech_timestamps` defaults), `speaker`
   and `lang` (written into every line; `lang` lets Speech QA's `auto` pick the
-  engine)
+  engine). `lang` is a select: `detect` (no language: the engine detects it),
+  `zh-TW` (Breeze-ASR-25 under `auto`), then Qwen3-ASR's 30 languages by their
+  codes (`tr` goes to Whisper under `auto`)
 - out: `speech` (BCV_SPEECH: the audio itself, one line per segment)
 
 Silero reads a 16 kHz mono copy. Each line's start and end are put back on

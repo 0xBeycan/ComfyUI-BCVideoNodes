@@ -136,14 +136,16 @@ class BCVQwen3TTSCustomVoice(_VoiceNode):
 class BCVVoxCPM2VoiceDesign(_DesignNode):
     KIND = "voxcpm2_design"
     DESCRIPTION = ("VoxCPM2 design: a voice described in control speaks sample_text once, as one passage with seed, "
-                   "and comes out as one AUDIO clip at 48 kHz, as generated. " + _DESIGN_FLOW)
+                   "and comes out as one AUDIO clip at 48 kHz, as generated; VoxCPM2 reads the language from the text "
+                   "(no language setting). " + _DESIGN_FLOW)
 
 
 class BCVVoxCPM2Clone(_VoiceNode):
     KIND = "voxcpm2_clone"
     DESCRIPTION = ("A VoxCPM2 voice (30 languages, 48 kHz) cloned from reference_audio: a controlled clone of its "
                    "timbre, steered by control, or an ultimate clone continuing from it and its exact words "
-                   "(reference_text). The reference is encoded once here. Feed it to the Speech Router.")
+                   "(reference_text). It reads each line's language from its text (no language setting). The reference "
+                   "is encoded once here. Feed it to the Speech Router.")
 
 
 class BCVBreezyVoiceVoice(_VoiceNode):

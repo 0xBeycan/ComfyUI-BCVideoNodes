@@ -15,11 +15,12 @@ from dataclasses import dataclass
 
 from ..libs import error_rate, log
 from ..libs.audio import check_clip, mono, resample
-from ..libs.config_widgets import number, widget
+from ..libs.config_widgets import choice, number, widget
 from ..libs.av_timing import resampled_length
 from ..libs.av_types import Speech, SpeechLine
 from ..models.asr import loader as asr
 from ..models.asr.engine import SAMPLE_RATE
+from ..models.asr.qwen3_asr import LANGUAGES as QWEN3_ASR_LANGUAGES
 from ..models.common import vad
 
 AUTO = "auto"
@@ -30,6 +31,11 @@ AUTO = "auto"
 AUTO_ENGINES = {"zh-tw": "breeze-asr-25", "zh-hant": "breeze-asr-25", "tr": "whisper-large-v3"}
 DEFAULT_ENGINE = "qwen3-asr"
 ENGINE_CHOICES = (AUTO, *asr.ENGINES)
+# Speech Segments' lang choices -> the code its lines carry: none (the engine detects it), Taiwan Mandarin (auto's
+# Breeze-ASR-25), then Qwen3-ASR's languages (Turkish among them: auto's Whisper)
+DETECT = "detect — the engine detects it"
+SEGMENT_LANGUAGES = {DETECT: "", "zh-TW — Chinese (Taiwan)": "zh-TW",
+                     **{f"{code} — {name}": code for code, name in QWEN3_ASR_LANGUAGES.items()}}
 
 
 @dataclass
@@ -40,7 +46,7 @@ class SegmentsConfig:
     min_speech_ms: int = number(250, 0, 10000, 10, "Speech shorter than this, in ms, is dropped.")
     speech_pad_ms: int = number(30, 0, 1000, 5, "Each line is widened by this many ms on both sides (half the silence between two lines that would overlap).")
     speaker: str = widget("", "The speaker every line is labelled with (one recording, one speaker).")
-    lang: str = widget("", "The language every line is labelled with, a BCP-47 code (zh-TW, pt-BR, tr, en). Speech QA's auto engine picks by it; empty: the engine detects the language.")
+    lang: str = choice(DETECT, SEGMENT_LANGUAGES, "The language every line is labelled with: Speech QA's auto engine picks by it (zh-TW Breeze-ASR-25, tr Whisper large-v3, the others Qwen3-ASR) and the ASR is told it; detect: the engine detects the language.")
 
 
 def _mono_16k(audio):
@@ -58,11 +64,14 @@ def speech_segments(audio, config):
     found = vad.speech_timestamps(_mono_16k(audio), threshold=config.threshold,
                                   min_speech_duration_ms=config.min_speech_ms,
                                   min_silence_duration_ms=config.min_silence_ms, speech_pad_ms=config.speech_pad_ms)
+    if config.lang not in SEGMENT_LANGUAGES:
+        raise ValueError(f"unknown lang {config.lang!r}; pick one of: {'; '.join(SEGMENT_LANGUAGES)}.")
+    lang = SEGMENT_LANGUAGES[config.lang]
     lines = []
     for line_id, segment in enumerate(found):
         first = min(total, resampled_length(int(segment["start"]), vad.SAMPLE_RATE, rate))
         last = min(total, resampled_length(int(segment["end"]), vad.SAMPLE_RATE, rate))
-        lines.append(SpeechLine(line_id=line_id, speaker=config.speaker, lang=config.lang, text="",
+        lines.append(SpeechLine(line_id=line_id, speaker=config.speaker, lang=lang, text="",
                                 start_s=first / rate, end_s=last / rate))
     speech_s = sum(line["end_s"] - line["start_s"] for line in lines)
     log.info(f"Speech Segments: {len(lines)} line(s), {speech_s:.2f} s of speech in {total / rate:.2f} s")

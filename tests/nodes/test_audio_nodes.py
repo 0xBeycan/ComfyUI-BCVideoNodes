@@ -72,8 +72,11 @@ def test_the_segments_inputs():
     assert list(required) == ["audio", "threshold", "min_silence_ms", "min_speech_ms", "speech_pad_ms", "speaker", "lang"]
     assert required["audio"][0] == "AUDIO"
     assert defaults(required) == {"audio": None, "threshold": 0.5, "min_silence_ms": 100, "min_speech_ms": 250,
-                                  "speech_pad_ms": 30, "speaker": "", "lang": ""}
+                                  "speech_pad_ms": 30, "speaker": "", "lang": "detect — the engine detects it"}
     assert [required[name][0] for name in ("threshold", "min_silence_ms", "speaker")] == ["FLOAT", "INT", "STRING"]
+    # lang: a select of the languages the ASR engines take; each choice is the code the lines carry
+    assert required["lang"][0][:3] == ["detect — the engine detects it", "zh-TW — Chinese (Taiwan)", "ar — Arabic"]
+    assert len(required["lang"][0]) == 32 and "tr — Turkish" in required["lang"][0]
 
 
 def test_the_segments_node(monkeypatch):
@@ -81,11 +84,11 @@ def test_the_segments_node(monkeypatch):
     monkeypatch.setattr(audio.vad, "speech_timestamps",
                         lambda waveform, **settings: calls.append(settings) or [{"start": 0, "end": 8000}])
     sound = {"waveform": torch.zeros(1, 1, 16000), "sample_rate": 16000}
-    widgets = {**defaults(spec("BCVSpeechSegments")["required"]), "threshold": 0.7, "lang": "pt-BR"}
+    widgets = {**defaults(spec("BCVSpeechSegments")["required"]), "threshold": 0.7, "lang": "pt — Portuguese"}
     del widgets["audio"]
     speech, = audio.BCVSpeechSegments().segments(sound, **widgets)
     assert calls[0] == {"threshold": 0.7, "min_silence_duration_ms": 100, "min_speech_duration_ms": 250, "speech_pad_ms": 30}
-    assert speech["lines"] == [{"line_id": 0, "speaker": "", "lang": "pt-BR", "text": "", "start_s": 0.0, "end_s": 0.5}]
+    assert speech["lines"] == [{"line_id": 0, "speaker": "", "lang": "pt", "text": "", "start_s": 0.0, "end_s": 0.5}]
     cls = audio.BCVSpeechSegments
     assert cls.RETURN_TYPES == (audio.SPEECH_TYPE,) and cls.RETURN_NAMES == ("speech",) and cls.CATEGORY == audio.AUDIO
 

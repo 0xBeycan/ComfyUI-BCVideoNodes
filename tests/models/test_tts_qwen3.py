@@ -110,7 +110,7 @@ def test_x_vector_only_leaves_the_reference_text_out(fake):
 def test_custom_voice_speaks_the_voices_language_or_each_lines(fake):
     # the Speech Router passes the voice's language when it has one, else the line's
     script = tts.parse_script("[A|en] One.\n[A|ja] Two.")
-    fixed = custom(language="ko")
+    fixed = custom(language="ko — Korean")
     tts.speak(script, {1: fixed}, "*|* = 1", 24000)
     own = custom()
     tts.speak(script, {1: own}, "*|* = 1", 24000)
@@ -130,7 +130,7 @@ def test_the_speaker_labels_name_the_nine_speakers():
     ("qwen3_tts_clone", {}, False, "connect reference_audio"),
     ("qwen3_tts_design", {"instruct": ""}, False, "describe one"),
     ("qwen3_tts_design", {"instruct": "x"}, True, "takes no reference_audio"),
-    ("qwen3_tts_design", {"instruct": "x", "language": "tr"}, False, "does not speak 'tr'"),
+    ("qwen3_tts_design", {"instruct": "x", "language": "tr"}, False, "unknown Qwen3-TTS language 'tr'"),
     ("qwen3_tts_design", {"instruct": "x", "runtime": "vllm"}, False, "unknown Qwen3-TTS runtime"),
     ("qwen3_tts_custom_voice", {"speaker": "Ryan"}, False, "no speaker 'Ryan'; pick one of: Vivian — "),
     ("qwen3_tts_custom_voice", {"model": "0.6B-CustomVoice", "instruct": "calm"}, False, "0.6B CustomVoice"),
@@ -146,6 +146,16 @@ def test_a_speaker_the_model_does_not_list_raises(fake):
     fake.speakers = ["vivian"]
     with pytest.raises(ValueError, match="no speaker 'Ryan'; its speakers: vivian"):
         custom()
+
+
+def test_the_language_choices_map_to_the_codes():
+    assert list(tts.qwen3.LANGUAGE_LABELS) == ["zh — Chinese", "en — English", "ja — Japanese", "ko — Korean",
+                                               "de — German", "fr — French", "ru — Russian", "pt — Portuguese",
+                                               "es — Spanish", "it — Italian"]
+    assert [tts.qwen3.language_code(c) for c in (tts.qwen3.PER_LINE, tts.qwen3.AUTO, "zh — Chinese")] == [
+        "", "auto", "zh"]
+    for label, code in tts.qwen3.LANGUAGE_LABELS.items():
+        assert tts.qwen3.language(code) == label.split(" — ")[1]
 
 
 @pytest.mark.parametrize("lang, name", [("zh-TW", "Chinese"), ("pt-BR", "Portuguese"), ("en", "English"),

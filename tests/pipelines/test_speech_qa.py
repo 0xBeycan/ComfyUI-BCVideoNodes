@@ -65,13 +65,30 @@ def segments_config(**values):
 
 def test_the_lines_are_the_vad_segments_on_the_audios_sample_grid(silero):
     sound = tone(1.0, 44100, channels=2)
-    speech = audio.speech_segments(sound, segments_config(speaker="A", lang="zh-TW"))
+    speech = audio.speech_segments(sound, segments_config(speaker="A", lang="zh-TW — Chinese (Taiwan)"))
     assert speech["audio"] is sound
     # 1600 -> 4410, 8000 -> 22050, 12345 -> round(34025.906) = 34026, 16000 -> 44100 at 44.1 kHz
     assert speech["lines"] == [
         {"line_id": 0, "speaker": "A", "lang": "zh-TW", "text": "", "start_s": 4410 / 44100, "end_s": 22050 / 44100},
         {"line_id": 1, "speaker": "A", "lang": "zh-TW", "text": "", "start_s": 34026 / 44100, "end_s": 1.0},
     ]
+
+
+def test_the_lang_choices_are_the_codes_the_engines_take():
+    # Qwen3-ASR's languages as transformers' processor names them, plus auto's Taiwan Mandarin; detect carries none
+    from transformers.models.qwen3_asr.processing_qwen3_asr import LANGUAGE_CODE_TO_NAME
+
+    assert audio.QWEN3_ASR_LANGUAGES == LANGUAGE_CODE_TO_NAME
+    codes = list(audio.SEGMENT_LANGUAGES.values())
+    assert codes == ["", "zh-TW", *LANGUAGE_CODE_TO_NAME]
+    assert audio.SEGMENT_LANGUAGES[audio.DETECT] == ""
+    assert [audio.engine_for(code, audio.AUTO) for code in ("zh-TW", "tr", "pt", "")] == [
+        "breeze-asr-25", "whisper-large-v3", "qwen3-asr", "qwen3-asr"]
+
+
+def test_an_unknown_lang_raises(silero):
+    with pytest.raises(ValueError, match="unknown lang 'pt-BR'"):
+        audio.speech_segments(tone(0.5, 16000), segments_config(lang="pt-BR"))
 
 
 def test_silero_gets_the_16k_mono_copy_and_the_widgets(silero):

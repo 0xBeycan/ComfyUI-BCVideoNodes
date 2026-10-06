@@ -16,7 +16,8 @@ audio = Names("audio", {
            "sample_peak", "true_peak", "integrated_loudness", "master_gain", "mix"),
     **seams("pipelines.mix", "TRUE_PEAK_BLOCK"),
     **refs("pipelines.speech_qa", "AUTO", "AUTO_ENGINES", "DEFAULT_ENGINE", "ENGINE_CHOICES", "SegmentsConfig",
-           "speech_segments", "engine_for", "speech_qa"),
+           "speech_segments", "engine_for", "speech_qa", "DETECT", "SEGMENT_LANGUAGES",
+           "QWEN3_ASR_LANGUAGES"),
     "vad": Ref("models.common.vad"),
     "VAD_MODEL_NAME": Ref("models.common.vad", "MODEL_NAME"),
     # the engines' cache: Silero VAD and the ASR engines are kept there

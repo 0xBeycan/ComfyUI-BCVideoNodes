@@ -14,7 +14,8 @@ from dataclasses import dataclass
 
 from ..libs.config_widgets import choice, number, widget
 from ..models.breezyvoice.engine import BOPOMOFO, RARE
-from ..models.qwen3_tts.engine import (ATTENTIONS, DTYPES, MODELS as QWEN3_MODELS, RUNTIMES, SPEAKER_LABELS,
+from ..models.qwen3_tts.engine import (ATTENTIONS, AUTO as QWEN3_AUTO, DTYPES, LANGUAGE_LABELS as QWEN3_LANGUAGES,
+                                       MODELS as QWEN3_MODELS, PER_LINE as QWEN3_PER_LINE, RUNTIMES, SPEAKER_LABELS,
                                        TRANSFORMERS)
 from ..models.voxcpm2.engine import CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROLLED_CLONE, DESIGN as VOXCPM2_DESIGN
 
@@ -38,8 +39,11 @@ def _reference_text(what):
     return widget("", f"The reference's exact words. {what}")
 
 
-_LANGUAGE = ("Empty: each line is spoken in its own language (the script's). A code (zh-TW, pt-BR, tr, en, ...) "
-             "speaks every line routed to this voice in that language.")
+def _qwen3_language():
+    """A Qwen3-TTS voice node's language: each line's own (the first choice) or one of the ten for every line."""
+    return choice(QWEN3_PER_LINE, (QWEN3_PER_LINE, *QWEN3_LANGUAGES),
+                  "per line: each line is spoken in its own language (the script's). A language: every line routed to "
+                  "this voice is spoken in it.")
 
 
 @dataclass
@@ -65,8 +69,8 @@ class Qwen3VoiceDesignConfig:
     """Qwen3-TTS Voice Design: the 1.7B-VoiceDesign model speaks one sample of a voice described in words."""
     instruct: str = widget("", "The voice, described in words (age, gender, timbre, accent, manner).")
     sample_text: str = _sample_text()
-    language: str = widget("auto", "The sample's language: a code (en, zh, ja, ko, de, fr, ru, pt, es, it) or auto "
-                                   "(the model picks).")
+    language: str = choice(QWEN3_AUTO, (QWEN3_AUTO, *QWEN3_LANGUAGES), "The sample's language, or auto: the model "
+                                                                      "picks.")
 
 
 @dataclass
@@ -74,7 +78,7 @@ class Qwen3CloneConfig:
     """Qwen3-TTS Clone: a Base model clones reference_audio."""
     model: str = choice("1.7B-Base", [m for m, mode in QWEN3_MODELS.items() if mode == "clone"],
                         "The Base model that clones reference_audio.")
-    language: str = widget("", _LANGUAGE + " auto lets the model pick.")
+    language: str = _qwen3_language()
     reference_text: str = _reference_text("Given: in-context cloning, closer to the reference. Empty: the voice is "
                                           "cloned from the speaker embedding alone (as x_vector_only).")
     x_vector_only: bool = widget(False, "Clone from the speaker embedding alone, even with reference_text (less "
@@ -89,7 +93,7 @@ class Qwen3CustomVoiceConfig:
     speaker: str = choice(next(iter(SPEAKER_LABELS)), SPEAKER_LABELS,
                           "The built-in speaker: its native language and character. Every speaker speaks all 10 "
                           "Qwen3-TTS languages, most naturally its native one.")
-    language: str = widget("", _LANGUAGE + " auto lets the model pick.")
+    language: str = _qwen3_language()
     instruct: str = widget("", "1.7B-CustomVoice only: an optional style instruction (the 0.6B model takes none). A "
                                "line's style is added after it.")
 
@@ -113,7 +117,8 @@ class VoxCPM2Settings:
 
 @dataclass
 class VoxCPM2VoiceDesignConfig:
-    """VoxCPM2 Voice Design: one sample of a voice described in words. VoxCPM2 reads the language from the text."""
+    """VoxCPM2 Voice Design: one sample of a voice described in words. VoxCPM2 reads the language from the text, so
+    no node of it has a language widget."""
     control: str = widget("", "The voice, described in words (\"a young woman, gentle and sweet voice\"), written in "
                               "parentheses before the sample.")
     sample_text: str = _sample_text()

@@ -106,6 +106,22 @@ def test_each_node_shows_only_the_widgets_its_job_uses():
     assert spec("BCVVoxCPM2Clone")["required"]["mode"][0] == ["controlled_clone", "ultimate_clone"]
 
 
+@pytest.mark.parametrize("node_id, first", [("BCVQwen3TTSClone", "per line — each line's own language"),
+                                            ("BCVQwen3TTSCustomVoice", "per line — each line's own language"),
+                                            ("BCVQwen3TTSVoiceDesign", "auto — the model picks")])
+def test_the_qwen3_language_select(node_id, first):
+    language = spec(node_id)["required"]["language"]
+    assert language[0] == [first, *tts.qwen3.LANGUAGE_LABELS] and language[1]["default"] == first
+    assert len(language[0]) == 11 and language[0][1] == "zh — Chinese" and language[0][-1] == "it — Italian"
+
+
+def test_voxcpm2_has_no_language_widget():
+    for node_id in ("BCVVoxCPM2Clone", "BCVVoxCPM2VoiceDesign"):
+        inputs = spec(node_id)
+        assert not {"language", "lang"} & {*inputs["required"], *inputs.get("optional", {})}
+        assert "reads" in getattr(tts, node_id).DESCRIPTION and "no language setting" in getattr(tts, node_id).DESCRIPTION
+
+
 def test_the_custom_voice_speaker_select():
     speaker = spec("BCVQwen3TTSCustomVoice")["required"]["speaker"]
     assert speaker[0] == list(tts.qwen3.SPEAKER_LABELS)
@@ -122,7 +138,7 @@ def test_the_official_defaults():
         assert (qwen["temperature"], qwen["top_k"], qwen["top_p"], qwen["repetition_penalty"]) == (0.9, 50, 1.0, 1.05)
     assert defaults("BCVQwen3TTSClone")["model"] == "1.7B-Base"
     assert defaults("BCVQwen3TTSCustomVoice")["model"] == "1.7B-CustomVoice"
-    assert defaults("BCVQwen3TTSVoiceDesign")["language"] == "auto"
+    assert defaults("BCVQwen3TTSVoiceDesign")["language"] == "auto — the model picks"
     for node_id in ("BCVVoxCPM2Clone", "BCVVoxCPM2VoiceDesign"):
         vox = defaults(node_id)
         assert (vox["cfg_value"], vox["inference_timesteps"], vox["max_len"]) == (2.0, 10, 4096)
@@ -151,7 +167,8 @@ def test_the_clone_nodes_make_their_voices(monkeypatch, tmp_path):
 
 def test_the_custom_voice_node_maps_its_speaker_and_keeps_its_language(monkeypatch, tmp_path):
     fake = tts_fakes.install(monkeypatch, tmp_path)
-    values = {**defaults("BCVQwen3TTSCustomVoice"), "speaker": tts_fakes.speaker("Ono_Anna"), "language": "ja"}
+    values = {**defaults("BCVQwen3TTSCustomVoice"), "speaker": tts_fakes.speaker("Ono_Anna"),
+              "language": "ja — Japanese"}
     (voice,) = tts.BCVQwen3TTSCustomVoice().voice(**values)
     assert voice["params"]["speaker"] == "Ono_Anna" and voice["lang"] == "ja"
     tts.speak(tts.parse_script("[A|en] Hello."), {1: voice}, "*|* = 1", 24000)
