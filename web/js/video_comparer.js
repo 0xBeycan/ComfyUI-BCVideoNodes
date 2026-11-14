@@ -1,8 +1,9 @@
 import { app } from "../../../scripts/app.js";
 import { PlayerWidget, drawMessage, drawTag, fitRect, installPlayer, storedOutput, viewUrl } from "./player.js";
 
-// Video Comparer. A fills the node; while the pointer is over the picture, B is painted from the
-// left edge up to the pointer, with a divider line and A/B tags. Leave it and A is shown alone.
+// Video Comparer. B (the first input) fills the node; while the pointer is over the picture, A (the
+// second input) is painted from the left edge up to the pointer, with a divider line and A/B tags.
+// Leave it and B is shown alone.
 //
 // Both clips come in ONE file that holds A and B side by side (nodes/video_output.py writes them
 // into a single video), each half painted into its own place: one decoder, one clock, nothing to
@@ -72,19 +73,19 @@ class ComparerWidget extends PlayerWidget {
 			draw(a ?? b, rectA ?? rectB);
 			drawTag(ctx, rectA ? "A" : "B", bx + bw - 8, by + 8, "right", bw - 16);
 		} else {
-			draw(a, rectA);
+			draw(b, rectB);
 			if (this.hoverX != null) {
 				const x = Math.min(Math.max(this.hoverX, bx), bx + bw);
 				ctx.save();
 				ctx.beginPath();
 				ctx.rect(bx, by, x - bx, bh);
 				ctx.clip();
-				draw(b, rectB);
+				draw(a, rectA);
 				ctx.restore();
 				ctx.fillStyle = "rgba(255,255,255,.9)";
 				ctx.fillRect(x - 1, by, 2, bh);
-				drawTag(ctx, "B", bx + 8, by + 8, "left", bw / 2 - 12);
-				drawTag(ctx, "A", bx + bw - 8, by + 8, "right", bw / 2 - 12);
+				drawTag(ctx, "A", bx + 8, by + 8, "left", bw / 2 - 12);
+				drawTag(ctx, "B", bx + bw - 8, by + 8, "right", bw / 2 - 12);
 			}
 		}
 	}

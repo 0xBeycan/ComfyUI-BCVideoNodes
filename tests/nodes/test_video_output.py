@@ -117,10 +117,11 @@ def test_comparer_inputs():
 
 
 def test_comparer_writes_a_then_b_into_one_file(folders):
+    # The first input (key video_a) is the B side, the second (video_b) the A side.
     _, temp = folders
     black = torch.zeros(6, 33, 65, 3)  # odd sizes are cut to even
     white = torch.ones(4, 32, 64, 3)
-    (info,) = compare(video_a=black, video_b=white)
+    (info,) = compare(video_a=white, video_b=black)
     assert info["sides"] == ["A", "B"] and info["frames"] == {"A": 6, "B": 4} and info["fps"] == 12.0 and info["audio"] is False
     assert info["type"] == "temp" and info["subfolder"] == ""
     got = decode(str(temp / info["filename"]))
@@ -129,7 +130,8 @@ def test_comparer_writes_a_then_b_into_one_file(folders):
     assert (got["colorspace"], got["primaries"], got["trc"], got["color_range"]) == (1, 1, 1, 1)  # Save Video's h264
     assert got["frames"][:, :, :60].max() < 0.02 and got["frames"][:, :, 68:].min() > 0.98
 
-    assert compare(video_b=white)[0]["sides"] == ["B"]
+    assert compare(video_a=white)[0]["sides"] == ["B"]
+    assert compare(video_b=white)[0]["sides"] == ["A"]
     assert compare() == []
 
 

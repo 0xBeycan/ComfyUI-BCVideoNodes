@@ -275,13 +275,17 @@ and correct.
 
 ## Video Comparer
 
-Two videos in one node with a divider: A fills the node; while the pointer is
-over the picture, B is drawn from the left edge up to the pointer. Both are
+Two videos in one node with a divider: B (the first input, labelled
+`video_b`) fills the node; while the pointer is over the picture, A (the
+second input, labelled `video_a`) is drawn from the left edge up to the
+pointer, with the A tag on the left and B on the right. Both are
 written side by side into one temporary H.264 file (crf 18, a keyframe every
 second), so they play in step from one decoder.
 
-- in: `fps` 24; optional `video_a`, `video_b` (IMAGE), `audio` (played with
-  them, cut to their length; from Get Video Info, see there)
+- in: `fps` 24; optional `video_b`, `video_a` (IMAGE; their keys stay
+  `video_a` first and `video_b` second, so saved workflows keep their links),
+  `audio` (played with them, cut to their length; from Get Video Info, see
+  there)
 - out: none
 
 Clips of different length are cut to the shorter one, and the node says so;
