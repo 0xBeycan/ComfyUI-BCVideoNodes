@@ -129,8 +129,9 @@ making the corresponding source available to that service's users. With
 `bboxes` connected, Pose Detection neither downloads, loads nor runs the
 detector.
 
-SAM 3.1 is fetched by ComfyUI from `Comfy-Org/sam3.1` under Meta's SAM
-License; this package does not redistribute it.
+SAM 3.1 (`Comfy-Org/sam3.1`'s file, unchanged) is fetched from
+`beycanai/utility-models` under Meta's SAM License, which that repository
+carries in `licenses/sam3.1_LICENSE`.
 
 The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose
