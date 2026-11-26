@@ -463,8 +463,9 @@ in the Load Video, Save Video and Video Comparer previews).
 
 ## Git and process
 
-- The owner's global rules (his user-level Claude configuration) apply: no commits on `main`,
-  work on `local-*` worker branches, no push.
+- The owner's global rules (user-level Claude configuration) apply: work and commit on the
+  checked-out branch, no new branches or worktrees unless the owner asks, push only when the
+  owner says so.
 - The A/B test scripts are outside the repo and not under git: back them up before editing them.
 
 ## Licences
