@@ -81,7 +81,10 @@ tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the
 docs/                the user documentation, linked from README.md (one line per page): a page per topic
                      (pose and Face Crop, SAM 3.1 Multiplex, the guards, the WanAnimate and the SCAIL-2
                      preprocess, the samplers, the video nodes), each node under a heading of its own
-                     (`BCVKey` — Display Name), and the reference pages (models, unused outputs, development)
+                     (`BCVKey` — Display Name), and the reference pages (models, unused outputs, development).
+                     A new node gets its section on its topic page under that heading: what it does, its
+                     inputs and widgets with their defaults, its outputs. A new page gets one line in
+                     README's Documentation list. README lists no nodes.
 ```
 
 ## The layer rule
