@@ -108,7 +108,7 @@ class BCVVideoComparer:
     FUNCTION = "compare"
     OUTPUT_NODE = True
     CATEGORY = VIDEO
-    DESCRIPTION = "Compares two videos in the node with a draggable divider: B (the first input) fills the node, A (the second input) is drawn from the left edge up to the pointer. Both are written side by side into one temporary H.264 file, so they play in step; clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger."
+    DESCRIPTION = "Compares two videos in the node: B (the first input) fills the node; while the pointer is over the picture, A (the second input) is drawn from the left edge up to a divider at the pointer. Both are written side by side into one temporary H.264 file, so they play in step; clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger. With one input connected, that clip plays alone."
 
     def compare(self, fps, video_a=None, video_b=None, audio=None):
         import os

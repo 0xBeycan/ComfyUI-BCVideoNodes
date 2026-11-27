@@ -67,7 +67,8 @@ register_full_clear_hook()
 # what Load Video will load, for its preview (nodes/video_input.py)
 register_plan_route()
 
-# the frontend: the video player of Save Video, Video Comparer and Load Video
+# the frontend: the video player of Save Video, Video Comparer and Load Video, and the output
+# groups of Get Video Info
 WEB_DIRECTORY = "./web"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

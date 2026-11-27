@@ -213,7 +213,7 @@ class BCVLoadReferenceImage:
     RETURN_NAMES = ("resized_image", "resized_mask", "source_image", "source_mask")
     FUNCTION = "load"
     CATEGORY = VIDEO
-    DESCRIPTION = "Loads an image as core's Load Image does (EXIF orientation, alpha as the mask, 1 - alpha; core's 64x64 zeros without alpha). resized_image and resized_mask: fitted to the video's loaded size by a centre crop and lanczos, the resize Load Video applies to the frames (the reference_image of the sampler and the preprocess). source_image and source_mask: the same image at its own resolution, not resized (SCAIL-2 Preprocess's reference_source, which its face_crop cuts the face close-up from)."
+    DESCRIPTION = "Loads an image as core's Load Image does (EXIF orientation, alpha as the mask, 1 - alpha; core's 64x64 zeros without alpha). resized_image and resized_mask (the reference_image of the sampler and the preprocess): fitted to the video's loaded size by a centre crop and lanczos, the fit Load Video gives its frames at a sized resolution; at resolution source, where Load Video cuts its frames without a resize, the image is still cropped and resized to that size. source_image and source_mask: the same image at its own resolution, not resized (SCAIL-2 Preprocess's reference_source, which its face_crop cuts the face close-up from)."
 
     def load(self, image, video_info):
         import folder_paths

@@ -1,14 +1,17 @@
 # SAM 3.1 Multiplex
 
-## SAM 3.1 Multiplex Video Track
+## `BCVSAM3VideoTrack` — SAM 3.1 Multiplex Video Track
 
 The person's mask on every frame, from ComfyUI's own SAM 3.1 Multiplex and its tracker
 memory. The mask covers every frame, including those before the person was
-first found.
+first found. The checkpoint, `sam3.1_multiplex_fp16.safetensors`, is
+downloaded into `ComfyUI/models/checkpoints/` on first use (see
+[Models](models.md)).
 
 - in: `images`; optional `pose_data`, `bboxes`, `positive_coords`,
   `negative_coords` (points JSON), `sam3_config` (SAM3_CONFIG)
-- widgets: `mode`, `prompt`, `max_objects` 1, `object_index` -1
+- widgets: `mode`, `prompt`, `max_objects` 1 (1 to 16), `object_index` -1
+  (-1 to 15)
 - out: `mask` (MASK)
 
 `mode` stays a widget even though it could be inferred from what is
@@ -87,6 +90,33 @@ them and the share lost, and each refined frame with its points. The repairs
 keep every propagated frame's raw decoder logits on the CPU until they are
 done, 162 KiB a frame (35 MiB for 233 frames, 97 MiB for 612).
 
+How `box_keypoint` works: there is no text prompt. A frame is prompted with
+its person box from `pose_data` (a detection) and points: positive points on
+the body keypoints found at `pose_data`'s `min_keypoint_conf` (nose, neck,
+shoulders, hips, ankles, feet), down the torso and halfway along each thigh,
+shin, upper arm and foot whose two ends are found; negative points, up to
+`negative_points` on the previous frame's background inside the box, at
+least `negative_margin` box diagonals from its mask, and up to
+`annexed_points` on background the mask is known to have taken in (a region
+of `min_annexed_fraction` of the mask or more that it gained from one frame to
+the next with no found keypoint in it, until a keypoint lands there); on
+frame 0 also the hand-placed `positive_coords` / `negative_coords`. A frame
+without a box or a positive point is not prompted. The decoder's mask (fed
+back to the decoder once with `refine` on) is cut at `mask_threshold`. With
+`temporal` on the tracker propagates it from there: a propagated frame whose
+mask covers less than `min_tracked_recall` of the found keypoints is prompted
+again at once; once `reseed_interval` frames have passed since the last
+prompt, the next anchor frame is prompted again (detected, at least
+`min_anchor_keypoints` found body keypoints and at least
+`min_anchor_completeness` of the count the running segment was seeded with,
+their mean confidence `min_anchor_conf` or more), and after `max_propagate`
+frames the next frame is, whatever it offers. A frame that cannot be
+prompted, or whose prompt gives an empty mask, is carried on by the tracker
+when there is a track, else left without a mask. With `temporal` off every
+frame is prompted on its own. Every mask, prompted or propagated, loses its
+islands under `min_island_fraction` of the largest region and has its holes up
+to `max_hole_fraction` of its area filled.
+
 How `prompt_pose` works, in Meta's order (SAM 3's video predictor, as
 easy-sam3 vendors it: the text prompt with its full pass, points on the
 existing object, then the re-propagation its action history asks for):
@@ -154,10 +184,61 @@ and kept conditioning frames and the seconds of each pass. `pose_data`'s
 `draw_head` and stick widths are node widgets, not in `pose_data`, so a part a
 stick width of 0 leaves out still counts as drawn.
 
-## SAM 3.1 Multiplex Config
+## `BCVSAM3Config` — SAM 3.1 Multiplex Config
 
 Optional; generated from `SAM3_1MultiplexConfig` in `pipelines/sam3_1_multiplex/config.py`. Each tooltip
-starts with the mode it affects.
+starts with the mode it affects, and a field is read in that mode only. The
+fields, in the node's order:
+
+| field | mode | default | range | what it does |
+|---|---|---|---|---|
+| `birth_threshold` | prompt | 0.70 | 0 to 1, step 0.01 | a detection this confident starts a track |
+| `detection_threshold` | prompt | 0.50 | 0 to 1, step 0.01 | SAM 3.1 Multiplex detections below this presence-corrected score are dropped (Pose Config's `detection_threshold` is the person detector's) |
+| `nms_iou` | prompt | 0.10 | 0 to 1, step 0.01 | two detections overlapping this much (plain IoU) are the same body |
+| `match_iou` | prompt | 0.50 | 0 to 1, step 0.01 | a detection and a track are the same person above this IoU |
+| `hotstart_frames` | prompt | 15 | 1 to 120 | how many frames a new track stays on probation |
+| `hotstart_unmatched` | prompt | 8 | 1 to 120 | a new track unmatched on this many probation frames is dropped |
+| `recondition_every` | prompt | 16 | 1 to 512 | every this many frames an agreeing detection re-anchors a track |
+| `recondition_score` | prompt | 0.80 | 0 to 1, step 0.01 | the score a detection needs to re-anchor a track |
+| `recondition_iou` | prompt | 0.80 | 0 to 1, step 0.01 | and its overlap with the track |
+| `fill_hole_area` | prompt | 16 | 0 to 4096 | islands and holes smaller than this many pixels of the 288 x 288 decoder output are removed |
+| `memory_gap` | prompt | 0 | 0 to 64 | frames after a fresh anchor whose memory is not encoded |
+| `anchor_matching` | prompt | `ours` | `ours`, `meta` | A6: which detection re-anchors which track (below) |
+| `unmatched_counting` | prompt | `ours` | `ours`, `meta` | A7: what counts as unmatched on probation (below) |
+| `new_object_threshold` | prompt, `max_objects` > 1 | 0.50 | 0 to 1, step 0.01 | a detection this confident that touches no track starts a further track |
+| `assoc_iou` | prompt, `max_objects` > 1 | 0.10 | 0 to 1, step 0.01 | a detection overlapping any track this much is not a new object |
+| `duplicate_frames` | prompt, `max_objects` > 1 | 8 | 1 to 120 | a track on probation sharing a detection with an older track on this many frames is a duplicate and dropped |
+| `occlusion_iou` | prompt, `max_objects` > 1 | 0.70 | 0 to 1, step 0.01 | of two tracks overlapping this much, the more recently occluded one is suppressed |
+| `shrink_keep` | prompt, `max_objects` > 1 | 0.30 | 0 to 1, step 0.01 | a track keeping less than this share of its area against the others is kept out of the memory |
+| `reseed_interval` | box_keypoint | 24 | 1 to 512 | frames propagated before the tracker is re-seeded from an anchor frame |
+| `max_propagate` | box_keypoint | 72 | 1 to 2048 | frames propagated at most before re-seeding from whatever the frame offers |
+| `min_anchor_keypoints` | box_keypoint | 8 | 1 to 20 | an anchor frame has at least this many found body keypoints |
+| `min_anchor_conf` | box_keypoint | 0.5 | 0 to 1, step 0.01 | and this mean confidence over them |
+| `min_anchor_completeness` | box_keypoint | 0.9 | 0 to 1, step 0.01 | and at least this share of the keypoints the running segment was seeded with |
+| `min_tracked_recall` | box_keypoint | 0.9 | 0 to 1, step 0.01 | a propagated mask covering less of the found keypoints than this is re-seeded |
+| `negative_points` | box_keypoint | 8 | 0 to 64 | negative points on the previous frame's background inside the box |
+| `negative_margin` | box_keypoint | 0.04 | 0 to 0.5, step 0.01 | how far, in box diagonals, those points stay from the previous mask |
+| `min_annexed_fraction` | box_keypoint | 0.03 | 0 to 1, step 0.005 | a keypoint-free region the mask gains, this large against the mask, is remembered as background |
+| `annexed_points` | box_keypoint | 8 | 0 to 64 | negative points spread over the remembered background |
+| `mask_threshold` | box_keypoint | -1.0 | -10 to 10, step 0.1 | where the prompted mask's logits are cut |
+| `min_island_fraction` | box_keypoint | 0.01 | 0 to 1, step 0.005 | regions smaller than this share of the largest one are removed |
+| `max_hole_fraction` | box_keypoint | 0.01 | 0 to 1, step 0.005 | enclosed holes up to this share of the mask's area are filled |
+| `refine` | box_keypoint | on | | the prompted mask is fed back to the decoder once |
+| `temporal` | box_keypoint | on | | propagate with the tracker between prompts; off, every frame is prompted on its own |
+| `anchor_output` | prompt, `max_objects` 1 | `propagated` | `detection`, `propagated` | what a re-anchor frame shows (below) |
+| `input_range` | prompt | `-1..1` | `0..1`, `-1..1` | the range of the frames the image encoder sees (below) |
+| `obj_ptr_token` | prompt | `best_iou` | `token_0`, `best_iou` | the decoder token a propagated frame's object pointer is built from (below) |
+| `memory_mask` | prompt | `cleaned` | `cleaned`, `raw` | the logits a propagated frame's spatial memory is encoded from (below) |
+| `clear_on_anchor` | prompt, `max_objects` 1 | off | | at a re-anchor, drop the memory of the propagated frames before it |
+| `anchor_mask` | prompt, `max_objects` 1 | `propagated` | `detection`, `propagated` | the mask a re-anchor frame's memory is encoded from |
+| `max_conditioning_frames` | prompt, `max_objects` 1 | 4 | 2 to 16 | how many conditioning frames (the birth and the re-anchors) the tracker attends; the oldest drop out first |
+| `keep_birth_frame` | prompt, `max_objects` 1 | off | | keep the birth frame among the conditioning frames whatever `max_conditioning_frames` drops |
+| `anchor_track_score` | prompt, `max_objects` 1 | 0.8 | 0 to 20, step 0.05 | re-anchor only where the tracker's own object-score logit on the frame is above this; 0 is off |
+| `memory_selection` | prompt, `max_objects` 1 | on | | easy-sam3's memory selection: frames where the tracker lost the person do not become memory |
+| `pose_point_distance` | prompt_pose | 0.07 | 0 to 0.5, step 0.005 | how far outside the mask a drawn limb keypoint must lie to become a point, as a share of the frame's shorter side (below) |
+
+The `box_keypoint` tracker fields (`reseed_interval` to `min_tracked_recall`)
+are not read with `temporal` off.
 
 The `[prompt]` defaults are easy-sam3's set on SAM 3.1, validated on the test
 clips against the earlier defaults; every earlier value can be set back here.
@@ -216,6 +297,9 @@ mask logits at 0; box_keypoint cuts its prompted frames at `mask_threshold`
 and its propagated ones at 0.
 
 ## Input precedence
+
+For the preprocess nodes: SAM 3.1 Multiplex Video Track, and
+[Pose Detection](pose.md#bcvposedetection--pose-detection) and [Face Crop](pose.md#bcvfacecrop--face-crop).
 
 - A connected input beats the config node, and the config node beats the
   defaults: connected `bboxes` skip the detector, so

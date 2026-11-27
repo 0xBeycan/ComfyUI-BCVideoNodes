@@ -1,5 +1,11 @@
-"""The Wan Animate wrappers: WanAnimate Preprocess and WanAnimate Preprocess Guard. Each one
-calls the individual nodes, so it computes exactly what the chained nodes compute."""
+"""The Wan Animate wrappers: WanAnimate Preprocess and WanAnimate Preprocess Guard.
+
+WanAnimate Preprocess calls the individual nodes, so it computes exactly what the chained nodes
+compute. WanAnimate Preprocess Guard runs the Pose Guard's checks and the Mask Guard's checks on
+the final mask (pipelines.guard: check_pose, check_mask with final=True) and combines them into
+one report (combine_guards). The Mask Guard takes the raw mask and grows and blockifies it itself;
+this guard judges the final as it is, allowing for its blocks, so no chain of the two guard nodes
+gives its result."""
 
 from ..libs.config_widgets import config_inputs
 from .common import _config
@@ -112,7 +118,7 @@ class BCVWanAnimatePreprocessGuard:
     RETURN_NAMES = ("mask", "pose_data", "report", "metrics", "timeline")
     FUNCTION = "check"
     CATEGORY = "BCVideoNodes/Wan/Animate"
-    DESCRIPTION = "Pose Guard and Mask Guard in one node, with one report: checks the pose and the mask of WanAnimate Preprocess frame by frame. Wire it between the preprocess and the sampler, on the final mask the sampler gets (WanAnimate Preprocess's final_mask: the preprocess mask grown by grow and blockified by block_size, which must be the preprocess's): background attached to the body, detached pieces and dropped regions are measured allowing for its blocks; the box-based checks and the keypoints inside the mask read the final as it is. The mask fails when it is empty on a frame with a person, torn (a detached piece of 5% of her or more), leaves the head out (the drawn nose, or head_out_eyes_ears of the drawn eyes and ears, default 2) or a whole forearm-and-hand or lower leg, or drops a hand-sized region of her (a whole block, holding a drawn keypoint on every frame it is gone); a failed check stops the workflow with the report when mask_guard is on. The pose checks are warnings, and warnings never stop; so is, with reference_image connected, a reference not placed like the first frame (the character SAM 3.1 Multiplex finds on it, placed as the Wan Animate node places the reference and grown and blockified as the final mask, overlapping the mask on frame 0 by an IoU below min_reference_iou). 'metrics' has every measurement per frame and 'timeline' plots them."
+    DESCRIPTION = "The Pose Guard's and the Mask Guard's checks in one node, with one report: checks the pose and the mask of WanAnimate Preprocess frame by frame. Wire it between the preprocess and the sampler, on the final mask the sampler gets (WanAnimate Preprocess's final_mask: the preprocess mask grown by grow and blockified by block_size, which must be the preprocess's): background attached to the body, detached pieces and dropped regions are measured allowing for its blocks; the box-based checks and the keypoints inside the mask read the final as it is. The mask fails when it is empty on a frame with a person, torn (a detached piece of 5% of her or more), leaves the head out (the drawn nose, or head_out_eyes_ears of the drawn eyes and ears, default 2) or a whole forearm-and-hand or lower leg, or drops a hand-sized region of her (a whole block, holding a drawn keypoint on every frame it is gone); a failed check stops the workflow with the report when mask_guard is on. The pose checks are warnings, and warnings never stop; so is, with reference_image connected, a reference not placed like the first frame (the character SAM 3.1 Multiplex finds on it, placed as the Wan Animate node places the reference and grown and blockified as the final mask, overlapping the mask on frame 0 by an IoU below min_reference_iou). 'metrics' has every measurement per frame and 'timeline' plots them."
 
     def check(self, mask, pose_data, mask_guard, reference_image=None, **thresholds):
         from ..pipelines import guard

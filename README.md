@@ -1,90 +1,61 @@
 # ComfyUI-BCVideoNodes
 
-Video nodes for ComfyUI: a Wan Animate preprocess built from small nodes that
-are usable in any video pipeline (wholebody pose with ViTPose-H or Sapiens2, SAM 3.1 person tracking,
-face crops, pose and mask checks), a SCAIL-2 preprocess, three samplers
-that turn a reference image plus a driving video of any length into a Wan
-Animate or SCAIL-2 video of exactly that length, and the video nodes around
-them: load a video at the model's generation size, fit a reference image to
-it, save the result, compare two videos in the node.
-
-| Node | Id | Category |
-|------|----|----------|
-| [**Pose Detection**](docs/pose.md#pose-detection) | `BCVPoseDetection` | `BCVideoNodes` |
-| [**Pose Config**](docs/pose.md#pose-config) | `BCVPoseConfig` | `BCVideoNodes` |
-| [**SAM 3.1 Multiplex Video Track**](docs/sam3-1-multiplex.md#sam-31-multiplex-video-track) | `BCVSAM3VideoTrack` | `BCVideoNodes` |
-| [**SAM 3.1 Multiplex Config**](docs/sam3-1-multiplex.md#sam-31-multiplex-config) | `BCVSAM3Config` | `BCVideoNodes` |
-| [**Face Crop**](docs/pose.md#face-crop) | `BCVFaceCrop` | `BCVideoNodes` |
-| [**Pose Guard**](docs/guards.md#pose-guard-and-mask-guard) | `BCVPoseGuard` | `BCVideoNodes` |
-| [**Mask Guard**](docs/guards.md#pose-guard-and-mask-guard) | `BCVMaskGuard` | `BCVideoNodes` |
-| [**WanAnimate Preprocess**](docs/wan-animate-preprocess.md#wananimate-preprocess-and-wananimate-preprocess-guard) | `BCVWanAnimatePreprocess` | `BCVideoNodes/Wan/Animate` |
-| [**WanAnimate Preprocess Guard**](docs/wan-animate-preprocess.md#wananimate-preprocess-and-wananimate-preprocess-guard) | `BCVWanAnimatePreprocessGuard` | `BCVideoNodes/Wan/Animate` |
-| [**Wan Animate Long Video Sampler**](docs/long-video-samplers.md#wan-animate-long-video-sampler-wananimatetovideo) | `BCVWanAnimateLongVideoSampler` | `BCVideoNodes/Wan/Animate` |
-| [**Wan Animate 2 Long Video Sampler**](docs/long-video-samplers.md#wan-animate-2-long-video-sampler-wananimate2tovideo) | `BCVWanAnimate2LongVideoSampler` | `BCVideoNodes/Wan/Animate` |
-| [**SCAIL-2 Colored Mask**](docs/scail2-preprocess.md#scail-2-colored-mask-and-scail-2-preprocess) | `BCVSCAIL2ColoredMask` | `BCVideoNodes/SCAIL` |
-| [**SCAIL-2 Preprocess**](docs/scail2-preprocess.md#scail-2-colored-mask-and-scail-2-preprocess) | `BCVSCAIL2Preprocess` | `BCVideoNodes/SCAIL` |
-| [**SCAIL-2 Preprocess Guard**](docs/scail2-preprocess.md#scail-2-preprocess-guard) | `BCVSCAIL2PreprocessGuard` | `BCVideoNodes/SCAIL` |
-| [**SCAIL-2 Long Video Sampler**](docs/long-video-samplers.md#scail-2-long-video-sampler-wanscailtovideo) | `BCVSCAIL2LongVideoSampler` | `BCVideoNodes/SCAIL` |
-| [**Load Video**](docs/video-nodes.md#load-video) | `BCVLoadVideo` | `BCVideoNodes/Video` |
-| [**Get Video Info**](docs/video-nodes.md#get-video-info) | `BCVGetVideoInfo` | `BCVideoNodes/Video` |
-| [**Load Reference Image**](docs/video-nodes.md#load-reference-image) | `BCVLoadReferenceImage` | `BCVideoNodes/Video` |
-| [**Conform Video**](docs/video-nodes.md#conform-video) | `BCVConformVideo` | `BCVideoNodes/Video` |
-| [**Save Video**](docs/video-nodes.md#save-video) | `BCVSaveVideo` | `BCVideoNodes/Video` |
-| [**Video Comparer**](docs/video-nodes.md#video-comparer) | `BCVVideoComparer` | `BCVideoNodes/Video` |
+Video nodes for ComfyUI: load, prepare, generate, check and save videos of any length. The
+preprocess is built from small nodes that work in any video pipeline, and the samplers chain
+fixed-size chunks into a video of the frame count you set. Every node is built to be fast and
+light on RAM and VRAM. What each node does is in the docs listed below.
 
 ## Install
 
-Clone into `ComfyUI/custom_nodes/`, install the requirements into ComfyUI's
-Python and restart:
+```
+cd ComfyUI/custom_nodes
+git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes
+pip install -r ComfyUI-BCVideoNodes/requirements.txt
+```
+
+Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.44.0 or later: the
+samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM
+nodes core's SAM 3.1 Multiplex tracker.
+
+The preprocess nodes download their models on first use. The samplers' models (the diffusion
+model, the VAE, the text encoder, the CLIP vision model and the LoRAs) you load yourself with
+core's loader nodes, from [beycanai/video-models](https://huggingface.co/beycanai/video-models).
+[Models](docs/models.md) lists every file, where it comes from, where it goes and which node
+needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
+
+The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
+nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
+decoder and encoder) come with ComfyUI. The previews are plain JavaScript in `web/js/`, which
+ComfyUI serves; nothing to build.
+
+The tests and the offline conversion and upload scripts also need these
+([Development](docs/development.md)):
 
 ```
-pip install -r requirements.txt
+pip install pytest onnx huggingface_hub "transformers>=5.16"
 ```
-
-The only runtime dependency beyond ComfyUI is `opencv-python`; torch, numpy,
-scipy, safetensors, tqdm and PyAV (`av`, the video nodes' decoder and encoder)
-come with ComfyUI, so the video nodes add no requirement. The previews are
-plain JavaScript in `web/js/`, which ComfyUI serves; nothing to build. `onnx` and `huggingface_hub`
-are needed only for the offline conversion and upload scripts
-(`pip install .[dev]`).
 
 ## Documentation
 
-### Video nodes
-
-- [Video nodes](docs/video-nodes.md): Load Video, Get Video Info, Load Reference Image, Conform
-  Video, Save Video, Video Comparer, and the player in the node.
-
-### Preprocess nodes
-
-Feed them frames already at the generation size (Load Video loads them so);
-the pose images, masks and boxes come out at the size of the frames that went
-in, the pose images at Pose Detection's `width` x `height` when both are
-connected.
-
-- [Pose and Face Crop](docs/pose.md): Pose Detection, Pose Config, Face Crop.
-- [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): SAM 3.1 Multiplex Video Track and its modes,
-  SAM 3.1 Multiplex Config, and the input precedence of the preprocess nodes.
-- [Guards](docs/guards.md): Pose Guard and Mask Guard, their fails, warnings and metrics, and the
-  reference check.
-- [WanAnimate Preprocess](docs/wan-animate-preprocess.md): WanAnimate Preprocess and WanAnimate
-  Preprocess Guard.
-- [SCAIL-2 Preprocess](docs/scail2-preprocess.md): SCAIL-2 Colored Mask, SCAIL-2 Preprocess,
-  SCAIL-2 Preprocess Guard.
-
-### Long video samplers
-
+- [Video nodes](docs/video-nodes.md): loading a video at the model's size, the video info, the
+  reference image, conforming, saving and comparing, and the player in the node.
+- [Pose and Face Crop](docs/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
+  and the face crops.
+- [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): the person mask on every frame, its modes and
+  its settings.
+- [Guards](docs/guards.md): the pose and mask checks before sampling, their fails, warnings and
+  metrics, and the reference check.
+- [WanAnimate Preprocess](docs/wan-animate-preprocess.md): the Wan Animate preprocess and its
+  guard, one node each.
+- [SCAIL-2 Preprocess](docs/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
+  one node, and its guard.
 - [Long video samplers](docs/long-video-samplers.md): the three samplers, their wiring and
   defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
-
-### Reference
-
+- [Models](docs/models.md): what is downloaded, from where, into which folder and by which node,
+  and the models you load yourself.
 - [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Measured against the earlier workflow](docs/measurements.md): time, RAM and VRAM of one Wan
-  2.2 Animate replacement workflow, this pack against the earlier packs.
-- [Models](docs/models.md): what is downloaded, from where, into which folder.
-- [Development](docs/development.md): the tests.
+- [Development](docs/development.md): the tests, the import-time gate and the offline scripts.
 
 ## Roadmap
 
@@ -125,9 +96,12 @@ The model weights keep their own licences:
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted
 workflow, a SaaS) brings AGPL-3.0's network clause into play, which requires
-making the corresponding source available to that service's users. With
-`bboxes` connected, Pose Detection neither downloads, loads nor runs the
-detector.
+making the corresponding source available to that service's users. The
+detector runs in Pose Detection without `bboxes` (with every `pose_model`), in
+WanAnimate Preprocess (always: it has no `bboxes` input), and in SCAIL-2
+Preprocess in `box_keypoint` and `prompt_pose` mode and, in every mode, with
+`face_crop` on. Pose Detection with `bboxes` connected, and SCAIL-2 Preprocess
+in `prompt` mode with `face_crop` off, neither download, load nor run it.
 
 SAM 3.1 (`Comfy-Org/sam3.1`'s file, unchanged) is fetched from
 `beycanai/utility-models` under Meta's SAM License, which that repository
