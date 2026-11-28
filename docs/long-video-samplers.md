@@ -8,7 +8,8 @@ The three samplers, one for each core conditioning node:
 | **Wan Animate 2 Long Video Sampler** (`BCVWanAnimate2LongVideoSampler`) | `WanAnimate2ToVideo` | Wan Animate 2     |
 | **SCAIL-2 Long Video Sampler** (`BCVSCAIL2LongVideoSampler`) | `WanSCAILToVideo` | SCAIL-2 |
 
-All three depend on ComfyUI core and torch only.
+All three need ComfyUI and nothing beyond what it installs (torch, numpy,
+scipy, tqdm).
 
 Internally each node samples fixed-size chunks and chains them: every chunk
 after the first is seeded with the last frames of the previous one
@@ -41,13 +42,13 @@ node keeps. SCAIL-2 feeds the model those frames as its official code does:
 clean at every step, and flagged as history (see the SCAIL-2 section). After each core conditioning call the loop runs
 `gc.collect()`: core's `WanAnimateToVideo` leaves the Wan VAE encoder's
 features in a reference cycle, GiBs of VRAM at 720p that otherwise stay
-until Python's own collector runs (see [Measured against the earlier workflow](measurements.md)).
+until Python's own collector runs.
 
 What they do not do, on purpose: no colour matching between chunks by
 default (it degraded output on earlier Wan Animate models; the SCAIL-2
 reference code has none either; `color_anchor_strength` turns on an optional
-anchor, see Color anchor), no `continue_video` input, no external `SAMPLER` /
-`total_frames` links.
+anchor, see Color anchor), no `continue_video` input, no external `SAMPLER`
+link.
 
 ## Wiring
 
@@ -55,13 +56,13 @@ Shared by all three nodes:
 
 | Input             | Type                | From                                                        |
 |-------------------|---------------------|-------------------------------------------------------------|
-| `model`           | MODEL               | The Animate model. LoRA and model patches (`WanAnimate2Cache`, context windows) pass through; do **not** add `ModelSamplingSD3`, the node applies `shift` itself. |
+| `model`           | MODEL               | The node's model: Wan 2.2 Animate, Wan Animate 2 or SCAIL-2. LoRA and model patches pass through (Wan Animate 2: `WanAnimate2Cache`, context windows). SCAIL-2 takes no context window: from the second chunk on, a model call that gets less than the whole chunk is an error. Do **not** add `ModelSamplingSD3`; the node applies `shift` itself. |
 | `positive`        | CONDITIONING        | Character prompt (CLIP text encode).                        |
 | `negative`        | CONDITIONING        | Negative prompt.                                            |
 | `vae`             | VAE                 | Wan 2.1 VAE.                                                |
-| `clip_vision`     | CLIP_VISION         | `Load CLIP Vision` with `clip_vision_h` (another CLIP vision model is an error). The node encodes the reference itself as the official code does (each node's section says how); no `CLIP Vision Encode` node. |
-| `reference_image` | IMAGE               | The character.                                              |
-| `pose_video`      | IMAGE               | Driving video, already preprocessed to the pose format the model expects. |
+| `clip_vision`     | CLIP_VISION         | `Load CLIP Vision` with `clip_vision_h`. The node checks only that it is a CLIP vision model: a SigLIP or DINO model is an error, another CLIP ViT (G, L) is not caught. The node encodes the reference itself as the official code does (each node's section says how); no `CLIP Vision Encode` node. |
+| `reference_image` | IMAGE               | The character. (SCAIL-2: more than one image for multi-reference, see its section.) |
+| `pose_video`      | IMAGE               | Driving video, already preprocessed to the pose format the model expects. (SCAIL-2: the driving video itself, SCAIL-2 Preprocess's `pose_video`.) |
 | `sigmas_override` | SIGMAS (optional)   | Replaces the internal schedule. `scheduler`, `steps`, `denoise` are then ignored (one console line says so). `shift` still applies to the model. |
 
 Outputs: `images` (IMAGE, exactly `total_frames` frames), `frame_count`
@@ -74,11 +75,11 @@ Shared widgets:
 |----------------------------|----------------|-------------------------------------------------------------------------|
 | `width`, `height`          | 720 x 1280     | Output size. Multiples of 16 are ideal; the VAE crops to a multiple of 8. (SCAIL-2: 704 x 1280, multiples of 32.) |
 | `frames_per_chunk`         | 81             | Frames sampled per chunk. Rounded down to the 4k+1 grid, minimum 5.    |
-| `total_frames`             | 81             | Exact output length. 0 = the pose video's frame count; normally linked. |
+| `total_frames`             | 81             | Exact output length. 0 = the pose video's frame count. At the default the output is 81 frames, whatever the pose video's length. |
 | `shift`                    | see per node   | `ModelSamplingSD3` shift, applied before the schedule is built.          |
 | `sampler_name`             | euler          | Any sampler ComfyUI has (list from `comfy.samplers`), plus `wan_dpmpp` (see below). |
 | `scheduler`                | wan_beta       | Any scheduler ComfyUI has, plus `wan_beta` (see below). (SCAIL-2: simple.) |
-| `steps`, `denoise`         | 6, 1.0         | Schedule length (`BasicScheduler`).                                      |
+| `steps`, `denoise`         | 6 (Wan Animate 2: 10), 1.0 | Schedule length (`BasicScheduler`).                          |
 | `cfg`                      | 1.0            | Classifier-free guidance. At 1.0 the negative prompt is not evaluated (one model pass per step, the distilled setting). |
 | `seed`, `seed_mode`        | -, increment   | `increment`: chunk i uses `seed + i`. `fixed`: every chunk uses `seed`.  |
 | `last_chunk`               | fit (SCAIL-2: full) | How long the last chunk runs. `fit`: it shrinks to the frames still needed, snapped up to 4k+1. `full`: it runs the full `frames_per_chunk`, with the driving inputs extended past their end (`tail_padding`). `min29`: like `fit`, but never fewer than 29 frames (capped at `frames_per_chunk`), as the official Wan-Animate-2 pads its last clip. Either way the output is exactly `total_frames`; the extra frames are cut. See Length math. |
@@ -118,7 +119,7 @@ is the listed `dpmpp_2m_sde` (eta 1, stochastic). Its official pairing is
 scheduler `simple` at the same shift: the native Wan pipelines' sigmas (evenly
 spaced, then shifted).
 
-### Wan Animate Long Video Sampler (`WanAnimateToVideo`)
+### `BCVWanAnimateLongVideoSampler` — Wan Animate Long Video Sampler (`WanAnimateToVideo`)
 
 Defaults: `frames_per_chunk` 81, `shift` 8, `euler` / `wan_beta`, 6
 steps, cfg 1 (with the lightx2v distill LoRA on the model). Shift follows the
@@ -150,8 +151,10 @@ The optional videos are handed to `WanAnimateToVideo` as they are (a chunk
 that reads past the end of a driving input gets its window of them, see Tail
 padding); the core
 node seeks all of them by `video_frame_offset`, so they only need to be
-aligned with the pose video at frame 0. A face video shorter than the pose
-video is zero-padded by the model for the remaining frames.
+aligned with the pose video at frame 0. A face or background video is held
+like the pose video: a chunk that reads past its end gets its window extended
+as `tail_padding` says (see Tail padding), so the model never sees it run
+out.
 
 Replacement mode (`background_video` and `character_mask` connected): core
 takes every pixel of the background but where the mask places the character,
@@ -179,7 +182,7 @@ core's `nearest-exact` as the filter) and writes them over core's;
 construction. Without a character mask, or for a window the mask does not
 reach, core's rows are already right and nothing is touched.
 
-### Wan Animate 2 Long Video Sampler (`WanAnimate2ToVideo`)
+### `BCVWanAnimate2LongVideoSampler` — Wan Animate 2 Long Video Sampler (`WanAnimate2ToVideo`)
 
 Defaults: `frames_per_chunk` 81, `shift` 5, `euler` / `wan_beta`, 10 steps,
 cfg 1, `attn_log_scale` -1.3. Shift, steps, cfg and `attn_log_scale` follow
@@ -229,7 +232,7 @@ The base Animate 2 checkpoint with a Wan 2.1 I2V distill LoRA (lightx2v) is
 not a combination the official repository runs; its fast path is the
 distilled checkpoint.
 
-### SCAIL-2 Long Video Sampler (`WanSCAILToVideo`)
+### `BCVSCAIL2LongVideoSampler` — SCAIL-2 Long Video Sampler (`WanSCAILToVideo`)
 
 SCAIL-2 in either of its two modes, from the same node:
 
@@ -288,7 +291,7 @@ scheduler. The other references are in the table below.
 
 | Input / widget              | Type                | Notes                                                                 |
 |-----------------------------|---------------------|-----------------------------------------------------------------------|
-| `pose_video_mask`           | IMAGE               | Colored driving mask, as long as `pose_video` (a mismatch is an error). Extended past its end like the pose (`tail_padding`). |
+| `pose_video_mask`           | IMAGE               | Colored driving mask, as long as `pose_video` and of its width x height (a mismatch in either is an error). Extended past its end like the pose (`tail_padding`). |
 | `reference_image_mask`      | IMAGE               | Colored reference mask, one frame per `reference_image` frame (multi-reference: as many frames, a mismatch is an error). |
 | `replacement_mode`          | BOOLEAN, default off | Must match the mode the masks were rendered for: link SCAIL-2 Preprocess's `replacement_mode` output. |
 | `pose_strength`             | FLOAT, default 1.0  | Passed to `WanSCAILToVideo`.                                          |
@@ -385,17 +388,23 @@ Bigger chunks mean fewer seams and better motion continuity, so use the
 largest that fits. If a chunk OOMs, drop by 16 (81 -> 65 -> 49 -> 33). Every
 value snaps down to the 4k+1 grid. For the Animate node remember that
 `continue_motion_max_frames` of every chunk after the first are re-generated,
-not new.
+not new. For SCAIL-2 the `previous_frame_count` frames of every chunk after
+the first are not new either, nor re-generated: the model gets them clean as
+history and core's noise mask holds them (see History frames in the SCAIL-2
+section), so they are decoded again and trimmed.
 
 ## Length math
 
 - Chunk lengths are always 4k+1 and at least 5.
 - The first chunk yields its full length; every later chunk yields
-  `length - overlap`, where `overlap` is the span the core node trims back off
-  after seeding from the previous chunk: `continue_motion_max_frames` for
+  `length - overlap`, where `overlap` is the span trimmed back off after
+  seeding from the previous chunk: `continue_motion_max_frames` for
   `WanAnimateToVideo` (5 by default), `CONTINUE_MOTION_FRAMES` for
-  `WanAnimate2ToVideo` (1). If the node's returned `trim_image` ever differs
-  from that, the loop adopts the returned value.
+  `WanAnimate2ToVideo` (1), `previous_frame_count` for `WanSCAILToVideo` (5
+  by default). The two Animate nodes return the span as `trim_image`;
+  `WanSCAILToVideo` returns no trim value, so the node trims the frames it
+  seeded the chunk with. If a chunk's `trim_image` ever differs from the
+  overlap, the loop adopts it.
 - The `last_chunk` widget sets the last chunk's length:
   - `fit` (default of both Animate nodes): the last chunk shrinks, the
     remaining need (plus overlap) rounded up to the grid and capped at

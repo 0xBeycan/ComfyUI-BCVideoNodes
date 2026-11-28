@@ -150,7 +150,7 @@ def test_a_missing_file_is_fetched_from_its_repo(tmp_path, monkeypatch):
     assert dl.detection_model_path("a.safetensors") == str(tmp_path / "a.safetensors")
     dl.detection_model_path("b.safetensors", "beycanai/sapiens2-convrot")
     assert fetched == [
-        ("https://huggingface.co/beycanai/BCVideoNodes-models/resolve/main/a.safetensors", str(tmp_path / "a.safetensors")),
+        ("https://huggingface.co/beycanai/utility-models/resolve/main/detection/a.safetensors", str(tmp_path / "a.safetensors")),
         ("https://huggingface.co/beycanai/sapiens2-convrot/resolve/main/b.safetensors", str(tmp_path / "b.safetensors")),
     ]
 

@@ -8,7 +8,8 @@ from ..common.download import download
 from .adapter import DEFAULT_SAM3_1_MULTIPLEX
 
 
-DEFAULT_SAM3_1_MULTIPLEX_URL = "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors"
+# an unchanged copy of Comfy-Org/sam3.1's file
+DEFAULT_SAM3_1_MULTIPLEX_URL = "https://huggingface.co/beycanai/utility-models/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors"
 
 
 _loaded = {"name": None, "model": None, "clip": None}

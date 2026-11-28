@@ -1,177 +1,88 @@
 # ComfyUI-BCVideoNodes
 
-Video nodes for ComfyUI: a Wan Animate preprocess built from small nodes that
-are usable in any video pipeline (wholebody pose with ViTPose-H or Sapiens2, SAM 3.1 person tracking,
-face crops, pose and mask checks), a SCAIL-2 preprocess, three samplers
-that turn a reference image plus a driving video of any length into a Wan
-Animate or SCAIL-2 video of exactly that length, and the video nodes around
-them: load a video at the model's generation size, fit a reference image to
-it, save the result, compare two videos in the node.
-
-| Node | Id | Category |
-|------|----|----------|
-| [**Pose Detection**](docs/pose.md#pose-detection) | `BCVPoseDetection` | `BCVideoNodes` |
-| [**Pose Config**](docs/pose.md#pose-config) | `BCVPoseConfig` | `BCVideoNodes` |
-| [**SAM 3.1 Multiplex Video Track**](docs/sam3-1-multiplex.md#sam-31-multiplex-video-track) | `BCVSAM3VideoTrack` | `BCVideoNodes` |
-| [**SAM 3.1 Multiplex Config**](docs/sam3-1-multiplex.md#sam-31-multiplex-config) | `BCVSAM3Config` | `BCVideoNodes` |
-| [**Face Crop**](docs/pose.md#face-crop) | `BCVFaceCrop` | `BCVideoNodes` |
-| [**Pose Guard**](docs/guards.md#pose-guard-and-mask-guard) | `BCVPoseGuard` | `BCVideoNodes` |
-| [**Mask Guard**](docs/guards.md#pose-guard-and-mask-guard) | `BCVMaskGuard` | `BCVideoNodes` |
-| [**WanAnimate Preprocess**](docs/wan-animate-preprocess.md#wananimate-preprocess-and-wananimate-preprocess-guard) | `BCVWanAnimatePreprocess` | `BCVideoNodes/Wan/Animate` |
-| [**WanAnimate Preprocess Guard**](docs/wan-animate-preprocess.md#wananimate-preprocess-and-wananimate-preprocess-guard) | `BCVWanAnimatePreprocessGuard` | `BCVideoNodes/Wan/Animate` |
-| [**Wan Animate Long Video Sampler**](docs/long-video-samplers.md#wan-animate-long-video-sampler-wananimatetovideo) | `BCVWanAnimateLongVideoSampler` | `BCVideoNodes/Wan/Animate` |
-| [**Wan Animate 2 Long Video Sampler**](docs/long-video-samplers.md#wan-animate-2-long-video-sampler-wananimate2tovideo) | `BCVWanAnimate2LongVideoSampler` | `BCVideoNodes/Wan/Animate` |
-| [**SCAIL-2 Colored Mask**](docs/scail2-preprocess.md#scail-2-colored-mask-and-scail-2-preprocess) | `BCVSCAIL2ColoredMask` | `BCVideoNodes/SCAIL` |
-| [**SCAIL-2 Preprocess**](docs/scail2-preprocess.md#scail-2-colored-mask-and-scail-2-preprocess) | `BCVSCAIL2Preprocess` | `BCVideoNodes/SCAIL` |
-| [**SCAIL-2 Preprocess Guard**](docs/scail2-preprocess.md#scail-2-preprocess-guard) | `BCVSCAIL2PreprocessGuard` | `BCVideoNodes/SCAIL` |
-| [**SCAIL-2 Long Video Sampler**](docs/long-video-samplers.md#scail-2-long-video-sampler-wanscailtovideo) | `BCVSCAIL2LongVideoSampler` | `BCVideoNodes/SCAIL` |
-| [**Load Video**](docs/video-nodes.md#load-video) | `BCVLoadVideo` | `BCVideoNodes/Video` |
-| [**Get Video Info**](docs/video-nodes.md#get-video-info) | `BCVGetVideoInfo` | `BCVideoNodes/Video` |
-| [**Load Reference Image**](docs/video-nodes.md#load-reference-image) | `BCVLoadReferenceImage` | `BCVideoNodes/Video` |
-| [**Conform Video**](docs/video-nodes.md#conform-video) | `BCVConformVideo` | `BCVideoNodes/Video` |
-| [**Save Video**](docs/video-nodes.md#save-video) | `BCVSaveVideo` | `BCVideoNodes/Video` |
-| [**Video Comparer**](docs/video-nodes.md#video-comparer) | `BCVVideoComparer` | `BCVideoNodes/Video` |
-| [**AV Clock**](docs/video-nodes.md#av-clock) | `BCVAVClock` | `BCVideoNodes/Video` |
-| [**Audio Mix**](docs/audio-mix-and-qa.md#audio-mix) | `BCVAudioMix` | `BCVideoNodes/Audio` |
-| [**Speech Segments**](docs/audio-mix-and-qa.md#speech-segments) | `BCVSpeechSegments` | `BCVideoNodes/Audio` |
-| [**Speech QA**](docs/audio-mix-and-qa.md#speech-qa) | `BCVSpeechQA` | `BCVideoNodes/Audio` |
-| [**Frame Interpolate**](docs/video-nodes.md#frame-interpolate) | `BCVFrameInterpolate` | `BCVideoNodes/Video` |
-| [**Frame Resample**](docs/video-nodes.md#frame-resample) | `BCVFrameResample` | `BCVideoNodes/Video` |
-| [**Segment Color Match**](docs/video-nodes.md#segment-color-match) | `BCVSegmentColorMatch` | `BCVideoNodes/Video` |
-| [**Wan T2V Sampler**](docs/wan.md#wan-t2v-sampler) | `BCVWanT2VSampler` | `BCVideoNodes/Wan` |
-| [**Wan I2V Long Video Sampler**](docs/wan.md#wan-i2v-long-video-sampler) | `BCVWanI2VLongVideoSampler` | `BCVideoNodes/Wan` |
-| [**Script Parse**](docs/speech-nodes.md#script-parse) | `BCVScriptParse` | `BCVideoNodes/Audio` |
-| [**Qwen3-TTS Voice Design**](docs/speech-nodes.md#qwen3-tts-voice-design) | `BCVQwen3TTSVoiceDesign` | `BCVideoNodes/Audio` |
-| [**Qwen3-TTS Clone**](docs/speech-nodes.md#qwen3-tts-clone) | `BCVQwen3TTSClone` | `BCVideoNodes/Audio` |
-| [**Qwen3-TTS Custom Voice**](docs/speech-nodes.md#qwen3-tts-custom-voice) | `BCVQwen3TTSCustomVoice` | `BCVideoNodes/Audio` |
-| [**VoxCPM2 Voice Design**](docs/speech-nodes.md#voxcpm2-voice-design) | `BCVVoxCPM2VoiceDesign` | `BCVideoNodes/Audio` |
-| [**VoxCPM2 Clone**](docs/speech-nodes.md#voxcpm2-clone) | `BCVVoxCPM2Clone` | `BCVideoNodes/Audio` |
-| [**BreezyVoice Voice**](docs/speech-nodes.md#breezyvoice-voice) | `BCVBreezyVoiceVoice` | `BCVideoNodes/Audio` |
-| [**Speech Router**](docs/speech-nodes.md#speech-router) | `BCVSpeechRouter` | `BCVideoNodes/Audio` |
-| [**Wan S2V Model Loader**](docs/wan-audio.md#wan-s2v-model-loader) | `BCVWanS2VModelLoader` | `BCVideoNodes/Wan/Audio` |
-| [**Wan S2V Long Video Sampler**](docs/wan-audio.md#wan-s2v-long-video-sampler) | `BCVWanS2VLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
-| [**Bernini Config**](docs/wan-audio.md#bernini-config) | `BCVBerniniConfig` | `BCVideoNodes/Wan/Audio` |
-| [**Stand-In Preprocess**](docs/stand-in.md#stand-in-preprocess) | `BCVStandInPreprocess` | `BCVideoNodes/Wan/Stand-In` |
-| [**Prompt Timeline**](docs/prompt-timeline.md#prompt-timeline) | `BCVPromptTimeline` | `BCVideoNodes/Wan` |
-| [**RVC Loader**](docs/voice.md#rvc-loader) | `BCVRVCLoader` | `BCVideoNodes/Audio` |
-| [**RVC Convert**](docs/voice.md#rvc-convert) | `BCVRVCConvert` | `BCVideoNodes/Audio` |
-| [**RVC Golden Pack**](docs/voice.md#rvc-golden-pack) | `BCVRVCGoldenPack` | `BCVideoNodes/Audio` |
-| [**RVC Dataset Prep**](docs/voice.md#rvc-dataset-prep) | `BCVRVCDatasetPrep` | `BCVideoNodes/Audio` |
-| [**RVC Train**](docs/voice.md#rvc-train) | `BCVRVCTrain` | `BCVideoNodes/Audio` |
-| [**Separate Audio**](docs/voice.md#separate-audio) | `BCVSeparateAudio` | `BCVideoNodes/Audio` |
-| [**HunyuanVideo-Foley Loader**](docs/v2a.md#hunyuanvideo-foley-loader) | `BCVHunyuanFoleyLoader` | `BCVideoNodes/Audio` |
-| [**HunyuanVideo-Foley**](docs/v2a.md#hunyuanvideo-foley) | `BCVHunyuanFoley` | `BCVideoNodes/Audio` |
-| [**LTX Foley**](docs/v2a.md#ltx-foley) | `BCVLTXFoley` | `BCVideoNodes/Audio` |
-| [**Step-Audio-EditX Edit**](docs/speech-nodes.md#step-audio-editx-edit) | `BCVStepAudioEdit` | `BCVideoNodes/Audio` |
-| [**CoInteract Long Video Sampler**](docs/cointeract.md#cointeract-long-video-sampler) | `BCVCoInteractLongVideoSampler` | `BCVideoNodes/Wan/Audio` |
-| [**CoInteract Config**](docs/cointeract.md#cointeract-config) | `BCVCoInteractConfig` | `BCVideoNodes/Wan/Audio` |
-| [**Speech Preview**](docs/speech-nodes.md#speech-preview-save-speech-and-load-speech) | `BCVSpeechPreview` | `BCVideoNodes/Audio` |
-| [**Save Speech**](docs/speech-nodes.md#speech-preview-save-speech-and-load-speech) | `BCVSaveSpeech` | `BCVideoNodes/Audio` |
-| [**Load Speech**](docs/speech-nodes.md#speech-preview-save-speech-and-load-speech) | `BCVLoadSpeech` | `BCVideoNodes/Audio` |
+Video and audio nodes for ComfyUI: load, prepare, generate, check and save videos of any length,
+with their speech, voice and sound. The preprocess is built from small nodes that work in any
+video pipeline, and the samplers chain fixed-size chunks into a video of the frame count you set.
+Every node is built to be fast and light on RAM and VRAM. What each node does is in the docs
+listed below.
 
 ## Install
 
-Clone into `ComfyUI/custom_nodes/`, install the requirements into ComfyUI's
-Python and restart:
-
 ```
-pip install -r requirements.txt
+cd ComfyUI/custom_nodes
+git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes
+pip install -r ComfyUI-BCVideoNodes/requirements.txt
 ```
 
-The only runtime dependency beyond ComfyUI is `opencv-python`; torch, numpy,
-scipy, safetensors, tqdm and PyAV (`av`, the video nodes' decoder and encoder)
-come with ComfyUI, so the video nodes add no requirement. The previews are
-plain JavaScript in `web/js/`, which ComfyUI serves; nothing to build. `onnx` and `huggingface_hub`
-are needed only for the offline conversion and upload scripts
-(`pip install .[dev]`). The TTS engines of the speech nodes are optional and
+Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.44.0 or later: the
+samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM
+nodes core's SAM 3.1 Multiplex tracker.
+
+The preprocess nodes download their models on first use, and so do the speech, ASR, Stand-In,
+S2V module and CoInteract nodes, each from its model's repository. The samplers' models (the
+diffusion model, the VAE, the text encoder, the CLIP vision model and the LoRAs) you load yourself
+with core's loader nodes; the Wan Animate and SCAIL-2 ones are in
+[beycanai/video-models](https://huggingface.co/beycanai/video-models).
+[Models](docs/models.md) lists every file, where it comes from, where it goes and which node
+needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
+
+The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
+nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
+decoder and encoder) come with ComfyUI. The previews are plain JavaScript in `web/js/`, which
+ComfyUI serves; nothing to build. The TTS engines of the speech nodes are optional and
 installed one by one ([Installing the engines](docs/speech-nodes.md#installing-the-engines));
 the pack imports none of them until a voice node runs. The voice conversion and separation
 nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
 `pyworld`, `praat-parselmouth`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
 [Voice conversion and separation](docs/voice.md)).
 
+The tests and the offline conversion and upload scripts also need these
+([Development](docs/development.md)):
+
+```
+pip install pytest onnx huggingface_hub "transformers>=5.16"
+```
+
 ## Documentation
 
-### Video nodes
-
-- [Video nodes](docs/video-nodes.md): Load Video, Get Video Info, Load Reference Image, Conform
-  Video, Save Video, Video Comparer, and the player in the node; AV Clock, the timing of an
-  audio-video generation; Frame Interpolate and Frame Resample, which retime the generated frames
-  on it; Segment Color Match.
-- [Wan video](docs/wan.md): Wan T2V Sampler (one T2V clip, Stand-In when a reference is connected)
-  and Wan I2V Long Video Sampler (SVI 2.0 Pro chunks chained in latent space, or the official I2V
-  conditioning chained on the last frames; from the Prompt Timeline's start image or after a given
-  clip, a chunk ending on each of its keyframes).
-- [Stand-In](docs/stand-in.md): Stand-In Preprocess, one person's identity from a reference face on
-  the Wan T2V Sampler.
-- [Prompt Timeline](docs/prompt-timeline.md): prompts placed on the video's timeline in seconds, applied
-  by the Wan T2V, I2V, S2V and CoInteract samplers (Prompt Relay), chunk by chunk.
-
-### Audio nodes
-
-- [Audio Mix, Speech Segments and Speech QA](docs/audio-mix-and-qa.md): the final mix (gain, fades,
-  ducking, loudness, peak ceiling; the speech never changed on its own), the speech segments of a
-  recording (Silero VAD), and the ASR check of each line (CER, WER, word times). Their engines are
-  optional installs.
-
-### Speech nodes
-
-- [Speech nodes](docs/speech-nodes.md): Script Parse, the Qwen3-TTS and VoxCPM2 voice design
-  and clone nodes, Qwen3-TTS Custom Voice and BreezyVoice Voice, the Speech Router; installing the TTS engines (optional, each with
-  `--no-deps`); Step-Audio-EditX Edit, the edit pass before the speech is locked, run by a worker
-  in Step-Audio-EditX's own venv; Speech Preview, Save Speech and Load Speech (a speech as one
-  FLAC file with its lines).
-
-### Voice conversion and separation
-
-- [Voice conversion and separation](docs/voice.md): RVC Loader, RVC Convert (a speech converted on its own timeline),
-  RVC Golden Pack (a designed voice's multi-language corpus), RVC Dataset Prep and RVC Train, Separate Audio (vocals and background stems that add up to
-  the input).
-
-### Video to audio
-
-- [Video to audio](docs/v2a.md): Foley for the final clip, exactly as long as it:
-  HunyuanVideo-Foley (its loader, the mouth mask against the speech it hears in lip
-  movement) and LTX Foley (LTX-2.x AV with the Foley LoRA, the video frozen). The models'
-  licences are in `NOTICE`.
-
-### Preprocess nodes
-
-Feed them frames already at the generation size (Load Video loads them so);
-the pose images, masks and boxes come out at the size of the frames that went
-in, the pose images at Pose Detection's `width` x `height` when both are
-connected.
-
-- [Pose and Face Crop](docs/pose.md): Pose Detection, Pose Config, Face Crop.
-- [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): SAM 3.1 Multiplex Video Track and its modes,
-  SAM 3.1 Multiplex Config, and the input precedence of the preprocess nodes.
-- [Guards](docs/guards.md): Pose Guard and Mask Guard, their fails, warnings and metrics, and the
-  reference check.
-- [WanAnimate Preprocess](docs/wan-animate-preprocess.md): WanAnimate Preprocess and WanAnimate
-  Preprocess Guard.
-- [SCAIL-2 Preprocess](docs/scail2-preprocess.md): SCAIL-2 Colored Mask, SCAIL-2 Preprocess,
-  SCAIL-2 Preprocess Guard.
-
-### Long video samplers
-
+- [Video nodes](docs/video-nodes.md): loading a video at the model's size, the video info, the
+  reference image, conforming, saving and comparing, and the player in the node; the AV clock,
+  retiming the generated frames on it, and the segment colour match.
+- [Pose and Face Crop](docs/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
+  and the face crops.
+- [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): the person mask on every frame, its modes and
+  its settings.
+- [Guards](docs/guards.md): the pose and mask checks before sampling, their fails, warnings and
+  metrics, and the reference check.
+- [WanAnimate Preprocess](docs/wan-animate-preprocess.md): the Wan Animate preprocess and its
+  guard, one node each.
+- [SCAIL-2 Preprocess](docs/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
+  one node, and its guard.
 - [Long video samplers](docs/long-video-samplers.md): the three samplers, their wiring and
   defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
-
-### Audio-driven Wan
-
-- [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan S2V Model Loader, Wan S2V Long Video Sampler,
-  Bernini Config; the timing, the plan, the model patches, the presets and the Bernini redub.
-- [CoInteract](docs/cointeract.md): CoInteract Long Video Sampler, CoInteract Config: a person
-  handling a product while speaking, on Wan 2.2 S2V at 25 fps.
-
-### Reference
-
+- [Wan video](docs/wan.md): one Wan 2.2 T2V clip, and long I2V videos chained chunk by chunk
+  (SVI 2.0 Pro in latent space, or the official I2V conditioning) from a start image or after a
+  given clip.
+- [Stand-In](docs/stand-in.md): one person's identity from a reference face on the Wan T2V
+  sampler.
+- [Prompt Timeline](docs/prompt-timeline.md): prompts and keyframes placed on the video's timeline
+  in seconds, applied by the Wan samplers chunk by chunk.
+- [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan 2.2 S2V from a speech, its timing, the plan,
+  the model patches, the presets and the Bernini redub.
+- [CoInteract](docs/cointeract.md): a person handling a product while speaking, on Wan 2.2 S2V.
+- [Audio Mix, Speech Segments and Speech QA](docs/audio-mix-and-qa.md): the final mix, the speech
+  segments of a recording, and the ASR check of each line.
+- [Speech nodes](docs/speech-nodes.md): speech from a script with designed, cloned and custom
+  voices, installing the TTS engines, the edit pass before the speech is locked, and a speech kept
+  as one FLAC file with its lines.
+- [Voice conversion and separation](docs/voice.md): RVC voice conversion and training, and the
+  vocals and background stems of a recording.
+- [Video to audio](docs/v2a.md): Foley for the final clip, exactly as long as it.
+- [Models](docs/models.md): what is downloaded, from where, into which folder and by which node,
+  and the models you load yourself.
 - [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Measured against the earlier workflow](docs/measurements.md): time, RAM and VRAM of one Wan
-  2.2 Animate replacement workflow, this pack against the earlier packs.
-- [Models](docs/models.md): what is downloaded, from where, into which folder.
-- [Development](docs/development.md): the tests.
+- [Development](docs/development.md): the tests, the import-time gate and the offline scripts.
 
 ## Roadmap
 
@@ -262,12 +173,16 @@ silero-vad and pyloudnorm are MIT.
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted
 workflow, a SaaS) brings AGPL-3.0's network clause into play, which requires
-making the corresponding source available to that service's users. With
-`bboxes` connected, Pose Detection neither downloads, loads nor runs the
-detector.
+making the corresponding source available to that service's users. The
+detector runs in Pose Detection without `bboxes` (with every `pose_model`), in
+WanAnimate Preprocess (always: it has no `bboxes` input), and in SCAIL-2
+Preprocess in `box_keypoint` and `prompt_pose` mode and, in every mode, with
+`face_crop` on. Pose Detection with `bboxes` connected, and SCAIL-2 Preprocess
+in `prompt` mode with `face_crop` off, neither download, load nor run it.
 
-SAM 3.1 is fetched by ComfyUI from `Comfy-Org/sam3.1` under Meta's SAM
-License; this package does not redistribute it.
+SAM 3.1 (`Comfy-Org/sam3.1`'s file, unchanged) is fetched from
+`beycanai/utility-models` under Meta's SAM License, which that repository
+carries in `licenses/sam3.1_LICENSE`.
 
 The Stand-In weights are downloaded from `BowenXue/Stand-In` into
 `models/stand_in/` on first use; their model card states Apache-2.0, and the

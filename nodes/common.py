@@ -2,9 +2,11 @@
 a node's widget values and the config node base.
 
 The preprocess nodes (pose, SAM 3.1 mask, face crop, guards) each call one function of
-pipelines/ (the pose node also models/common/loader), imported inside the method on first use;
-the two WanAnimate wrappers call the individual nodes, so a wrapper computes exactly what the
-chained nodes compute.
+pipelines/ (the pose node also models/common/loader), imported inside the method on first use.
+WanAnimate Preprocess calls the individual nodes, so it computes exactly what the chained nodes
+compute; the WanAnimate Preprocess Guard runs the two guard groups (pipelines.guard: check_pose,
+and check_mask on the final mask) and combines them, which no chain of the Pose Guard and the
+Mask Guard reproduces (nodes/preprocess.py).
 """
 
 from ..libs.config_widgets import config_inputs

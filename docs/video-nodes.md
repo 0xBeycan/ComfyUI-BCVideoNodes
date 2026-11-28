@@ -15,7 +15,7 @@ from there on release when it was playing; the seek bar stops
 short of the node's bottom corners, which resize it. Labels are cut to the
 node's width.
 
-## Load Video
+## `BCVLoadVideo` — Load Video
 
 Loads a video one frame at a time, cropped and resized to the model's
 generation size (or, at `resolution` `source`, cut at the video's own size)
@@ -43,8 +43,12 @@ is no model, with Conform Video's sizes:
 | `SCAIL` | `512p`, `704p`, `source` | 512 x 896, 704 x 1280, the video's own cut to /32 | 4n+1 |
 | `None`  | `480p`, `720p`, `1080p`, `source` | 480 x 854, 720 x 1280, 1080 x 1920, the video's own | every frame |
 
-`resolution` offers the chosen model's labels; a label of another model is
-an error. `orientation` `auto` is portrait when the video is taller than wide,
+`resolution` offers the chosen model's labels. When `model` changes, the
+label stays if the new model has it (`720p`, `source`), else it moves to the
+label at the same place among the new model's sizes (`480p` <-> `512p`,
+`720p` <-> `704p`, `1080p` -> the largest); a loaded workflow keeps its
+value. A label of another model that reaches the loader is an error.
+`orientation` `auto` is portrait when the video is taller than wide,
 otherwise landscape (a square video is landscape); `landscape` and `portrait`
 force one. Landscape swaps width and height. The frame is cut centred to the
 size's aspect ratio, then resized with lanczos.
@@ -71,8 +75,8 @@ Which frames are loaded:
   30: one frame in a thousand shows twice); a frame is never blended or
   interpolated. A rate a hair below the video's drops a frame early: 29.97 on
   a 30000/1001 clip skips the second frame, then keeps every frame for about
-  ten thousand. Leave `force_fps` empty to keep every frame at the video's
-  own rate.
+  a million (some nine hours at that rate). Leave `force_fps` empty to keep
+  every frame at the video's own rate.
 - `start_frame` (counted from 1) and `frame_count` (empty: every frame from
   `start_frame` on) count the frames `force_fps` kept. A `start_frame` past
   the last frame, or a `frame_count` that runs past it, is an error that says
@@ -156,7 +160,7 @@ source's frame rate greyed in the widget, an empty `frame_count` the frames
 from `start_frame` on at the kept rate (before the 4n+1 cut); the widget's
 value stays empty.
 
-## Get Video Info
+## `BCVGetVideoInfo` — Get Video Info
 
 - in: `video_info`
 - out: its 14 fields in the order above: `audio` (AUDIO), `model`,
@@ -175,16 +179,20 @@ Video, and Load Video's frames go as soon as their last reader is done (when
 ComfyUI's cache lets them go: under RAM pressure, or with `--cache-none`).
 
 The `source_` and `loaded_` outputs are drawn in a colour per group (source
-amber, loaded sky blue), with a thin line and the group's name above each
-group.
+amber, loaded sky blue). A thin line across the node, halfway between the
+group's first slot and the slot above it, opens each group, and the group's
+name sits at the left of its first slot, below the line.
 
-## Load Reference Image
+## `BCVLoadReferenceImage` — Load Reference Image
 
 Loads an image as core's Load Image does (EXIF orientation applied, the alpha
 channel as the mask, 1 - alpha; without alpha core's empty 64 x 64 mask) and
-fits it to `video_info`'s `loaded_width` x `loaded_height` with the crop and
-lanczos resize Load Video applies to the frames, so the reference matches the
-video's model, resolution and orientation. The mask is fitted the same way.
+fits it to `video_info`'s `loaded_width` x `loaded_height` by a centre crop
+to that aspect and a lanczos resize, the fit Load Video gives its frames at a
+sized `resolution`, so the reference matches the video's model, resolution
+and orientation. At `resolution` `source` Load Video cuts its frames without
+a resize; the reference is still cropped and resized to their size. The mask
+is fitted the same way.
 The node shows the fitted image. With the sampler at the same size, core's
 placement of the reference (a centre crop to the generation's aspect ratio,
 then a resize) changes nothing. The same image is also output at its own
@@ -197,7 +205,7 @@ same way), for a crop that keeps the full detail: SCAIL-2 Preprocess's
   `source_image` (IMAGE), `source_mask` (MASK), at the image's own
   resolution (link `source_image` to SCAIL-2 Preprocess's `reference_source`)
 
-## Conform Video
+## `BCVConformVideo` — Conform Video
 
 Fits a video to the nearest standard size: 480p (480 x 854), 720p (720 x
 1280) or 1080p (1080 x 1920), portrait, landscape swapped. A pixel resize, not
@@ -218,7 +226,7 @@ above 1080 to 1080p. The boundaries (about 588 and 882) are not whole numbers,
 so no short edge ties. The frames are resized one at a time into one output;
 a video already at its target size is returned untouched, with no work done.
 
-## Save Video
+## `BCVSaveVideo` — Save Video
 
 Writes the frames as a video file, one frame at a time.
 
@@ -276,15 +284,22 @@ Browsers do not play `yuv444p` or 10-bit H.264 (`h264-mp4` with
 `yuv420p10le`): the preview then says it cannot play the file, which is saved
 and correct.
 
-## Video Comparer
+## `BCVVideoComparer` — Video Comparer
 
-Two videos in one node with a divider: A fills the node; while the pointer is
-over the picture, B is drawn from the left edge up to the pointer. Both are
+Two videos in one node with a divider: B (the first input, labelled
+`video_b`) fills the node; while the pointer is over the picture, A (the
+second input, labelled `video_a`) is drawn from the left edge up to the
+pointer, with the A tag on the left and B on the right. Both are
 written side by side into one temporary H.264 file (crf 18, a keyframe every
-second), so they play in step from one decoder.
+second), so they play in step from one decoder. Both inputs are optional:
+with one connected, that clip plays alone, its tag (A or B) at the top right;
+with neither there is nothing to play, and the node shows "run the workflow
+to compare".
 
-- in: `fps` 24; optional `video_a`, `video_b` (IMAGE), `audio` (played with
-  them, cut to their length; from Get Video Info, see there)
+- in: `fps` 24; optional `video_b`, `video_a` (IMAGE; their keys stay
+  `video_a` first and `video_b` second, so saved workflows keep their links),
+  `audio` (played with them, cut to their length; from Get Video Info, see
+  there)
 - out: none
 
 Clips of different length are cut to the shorter one, and the node says so;

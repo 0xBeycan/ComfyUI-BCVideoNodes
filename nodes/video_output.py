@@ -93,8 +93,10 @@ class BCVVideoComparer:
                 "fps": FPS,
             },
             "optional": {
-                "video_a": ("IMAGE", {"tooltip": "Fills the node."}),
-                "video_b": ("IMAGE", {"tooltip": "Drawn over A from the left edge up to the pointer."}),
+                # The first input is shown as B, the second as A. The keys keep their old names
+                # (video_a first) so saved workflows keep their links; only the labels follow the sides.
+                "video_a": ("IMAGE", {"display_name": "video_b", "tooltip": "Fills the node."}),
+                "video_b": ("IMAGE", {"display_name": "video_a", "tooltip": "Drawn over B from the left edge up to the pointer."}),
                 "audio": ("AUDIO", {"tooltip": "Played with the clips, cut to their length. Take it from Get Video Info's audio output, not Load Video's: a link to Load Video keeps its whole decoded clip in memory until this node has run, at the end of the run."}),
             },
         }
@@ -103,14 +105,14 @@ class BCVVideoComparer:
     FUNCTION = "compare"
     OUTPUT_NODE = True
     CATEGORY = VIDEO
-    DESCRIPTION = "Compares two videos in the node with a draggable divider: A fills the node, B is drawn from the left edge up to the pointer. Both are written side by side into one temporary H.264 file, so they play in step; clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger."
+    DESCRIPTION = "Compares two videos in the node: B (the first input) fills the node; while the pointer is over the picture, A (the second input) is drawn from the left edge up to a divider at the pointer. Both are written side by side into one temporary H.264 file, so they play in step; clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger. With one input connected, that clip plays alone."
 
     def compare(self, fps, video_a=None, video_b=None, audio=None):
         from ..libs.server import temp_file
         from ..libs.video_compare import side_by_side_frames, side_by_side_geometry
         from ..libs.video_encode import has_audio, write_video
 
-        sides = [(tag, images) for tag, images in (("A", video_a), ("B", video_b)) if images is not None and images.shape[0] > 0]
+        sides = [(tag, images) for tag, images in (("A", video_b), ("B", video_a)) if images is not None and images.shape[0] > 0]
         if not sides:
             return {"ui": {UI_KEY: []}}
         frames, h, w = side_by_side_geometry(sides)

@@ -231,9 +231,19 @@ web/js/              player.js (the player the previews share, and the helpers t
                      a keyframe stored there lands on the end frame), boxes that never overlap, the drag
                      that swaps; a preview dragged from the queue copied into input/keyframes; the linked AV Clock's
                      rate before a run)
-scripts/             offline model conversion and upload (ComfyUI-free)
+scripts/             offline model conversion and upload: convert_models, onnx_extract and upload_models run
+                     without ComfyUI; convert_sapiens2 needs ComfyUI on PYTHONPATH (it loads the file back
+                     through models/sapiens2/wrapper, which builds on comfy.ops), except for --print-quant
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test
-docs/                the user documentation, one page per category, linked from README.md
+docs/                the user documentation, linked from README.md (one line per page): a page per topic
+                     (pose and Face Crop, SAM 3.1 Multiplex, the guards, the WanAnimate and the SCAIL-2
+                     preprocess, the samplers, the video nodes, the Wan video path, Stand-In, the Prompt
+                     Timeline, the audio-driven Wan, CoInteract, the audio mix and speech QA, the speech
+                     nodes, voice conversion and separation, video to audio), each node under a heading of its own
+                     (`BCVKey` — Display Name), and the reference pages (models, unused outputs, development).
+                     A new node gets its section on its topic page under that heading: what it does, its
+                     inputs and widgets with their defaults, its outputs. A new page gets one line in
+                     README's Documentation list. README lists no nodes.
 ```
 
 ## The layer rule
@@ -247,12 +257,14 @@ docs/                the user documentation, one page per category, linked from 
   each other, and `models/common/` never imports a model package. Inside `models/`, only
   `models/__init__.py` imports the model packages: that is the registration list.
 - The layers above `models/`, and `scripts/`, may import a model package directly: the SAM 3.1
-  Multiplex pipeline imports `models/sam3_1_multiplex/` (SAM is not registered), the S2V nodes and
-  pipelines import `models/wan_s2v/` (not registered either), the CoInteract pipeline
-  `models/cointeract/`, and
-  `scripts/convert_models.py` imports the ViTPose decoder. No pipeline imports an
-  animate adapter package but the SCAIL-2 guard (`pipelines/guard/scail2.py`), which reads the
-  colored-mask conventions (`ON`, `mask_convention`) of `models/scail2/adapter.py`; the sampler
+  Multiplex pipeline and the full-clear hook (`nodes/full_clear.py`) import
+  `models/sam3_1_multiplex/` (SAM is not registered), the Sapiens2 pose pipeline
+  (`pipelines/sapiens2_pose.py`) imports `crop_input` and `FACE` of `models/sapiens2/`, the S2V
+  nodes and pipelines import `models/wan_s2v/` (not registered either), the CoInteract pipeline
+  `models/cointeract/`, `scripts/convert_models.py` imports the ViTPose decoder and
+  `scripts/convert_sapiens2.py` the Sapiens2 wrapper. No pipeline imports an animate adapter
+  package but the SCAIL-2 guard (`pipelines/guard/scail2.py`), which reads the colored-mask
+  conventions (`ON`, `REPLACEMENT`, `mask_convention`) of `models/scail2/adapter.py`; the sampler
   pipeline reaches the adapters through the registry.
 - From the pack, `scripts/` import only `models/` and `libs/`.
 - All imports between pack modules are relative. There are exactly two absolute `import nodes`,
@@ -338,6 +350,12 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
 - Register it in its `__init__.py`, after all of its imports: its architecture
   (`registry.register("architecture", ...)`) and its entry in the `pose_estimator` or
   `person_detector` family with its model file (see `models/vitpose/__init__.py`).
+- Where its file is downloaded from: an entry without `repo` (`Entry.repo` None) from `MODEL_URL`
+  (`models/common/download.py`: the `detection/` folder of `beycanai/utility-models`), where
+  `scripts/convert_models.py` (its `MODELS`) writes the file and `scripts/upload_models.py`
+  (`REPO_ID`, `FOLDER`) uploads it; an entry registered with `repo=` from the top level of that
+  repository (Sapiens2: `REPO`, `beycanai/sapiens2-convrot`, in `models/sapiens2/__init__.py`).
+  Either way it lands in ComfyUI's `models/detection/`. Add its row to `docs/models.md`.
 - Add the package to the import list in `models/__init__.py`. The loader loads the pose
   estimator and the person detector by their registry names (`models/common/loader.py`:
   `POSE_ESTIMATOR`, `DETECTOR`), and another pose estimator by the name Pose Detection's
@@ -356,7 +374,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   `NODE_KEYS`.
 - The chunk loop (`pipelines/long_video.py`) knows the core node only through the adapter. The
   base class is the Wan Animate contract; a node with another contract overrides what differs
-  (`models/scail2/adapter.py` overrides all of them):
+  (`models/scail2/adapter.py` overrides all of them but `SEEKED_VIDEOS`, `PAINTED`, `chunk_inputs`
+  and `after_animate`, whose defaults it keeps):
   - `OUTPUTS` / `UPDATE_HINT`: the fewest outputs the core node must return, and the error hint;
   - `HELD_VIDEOS`: the videos the core node seeks by offset, extended past their end up to the
     plan's reach as the samplers' `tail_padding` widget says (below), but never as a whole: a
@@ -768,8 +787,9 @@ in the Load Video, Save Video and Video Comparer previews).
 
 ## Git and process
 
-- The owner's global rules (his user-level Claude configuration) apply: no commits on `main`,
-  work on `local-*` worker branches, no push.
+- The owner's global rules (user-level Claude configuration) apply: work and commit on the
+  checked-out branch, no new branches or worktrees unless the owner asks, push only when the
+  owner says so.
 - The A/B test scripts are outside the repo and not under git: back them up before editing them.
 
 ## Licences

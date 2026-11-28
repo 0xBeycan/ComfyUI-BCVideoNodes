@@ -159,8 +159,8 @@ register_plan_route()
 # the Prompt Timeline editor's token meter, keyframe gallery and thumbnails (nodes/prompt_timeline.py)
 register_timeline_routes()
 
-# the frontend: the video player of Save Video, Video Comparer and Load Video; the speech view of
-# Speech Preview, Save Speech and Load Speech
+# the frontend: the video player of Save Video, Video Comparer and Load Video, the output groups of
+# Get Video Info; the speech view of Speech Preview, Save Speech and Load Speech
 WEB_DIRECTORY = "./web"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

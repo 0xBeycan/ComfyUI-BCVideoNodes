@@ -15,7 +15,7 @@ class Entry(NamedTuple):
     implementation: type
     file: Optional[str] = None
     # the Hugging Face repository the file is downloaded from; None is the pack's own
-    # (models/common/download.py MODEL_REPO)
+    # (models/common/download.py MODEL_URL)
     repo: Optional[str] = None
 
 

@@ -81,7 +81,7 @@ class _LongVideoSampler:
                 "pose_video": ("IMAGE", {"tooltip": "Driving video. With total_frames = 0 its frame count is the output length."}),
                 "width": ("INT", {"default": cls.DEFAULT_WIDTH, "min": cls.SIZE_MIN, "max": max_res, "step": cls.SIZE_STEP, "tooltip": cls.SIZE_TOOLTIP}),
                 "height": ("INT", {"default": cls.DEFAULT_HEIGHT, "min": cls.SIZE_MIN, "max": max_res, "step": cls.SIZE_STEP, "tooltip": cls.SIZE_TOOLTIP}),
-                "frames_per_chunk": ("INT", {"default": cls.DEFAULT_CHUNK, "min": 5, "max": max_res, "step": 4, "tooltip": "Frames sampled per chunk, rounded down to 4k+1. 81 for 24 GB, 49 for 16 GB, 33 for 12 GB are sane starts."}),
+                "frames_per_chunk": ("INT", {"default": cls.DEFAULT_CHUNK, "min": 5, "max": max_res, "step": 4, "tooltip": "Frames sampled per chunk, rounded down to 4k+1. Sane starts by VRAM: at about 480x832, 81 for 24 GB, 49-65 for 16 GB, 33 for 12 GB; at about 720x1280, 49-81 for 24 GB, 33 for 16 GB, 17-21 for 12 GB."}),
                 "total_frames": ("INT", {"default": 81, "min": 0, "max": 100000, "tooltip": "Exact output length. 0 = the pose video's frame count."}),
                 "shift": ("FLOAT", {"default": cls.DEFAULT_SHIFT, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the model before the schedule is built."}),
                 "sampler_name": (samplers, {"default": _combo_default(samplers, cls.DEFAULT_SAMPLER), "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus wan_dpmpp: the DPM-Solver++ 2M the official Wan pipelines sample with (Wan's FlowDPMSolverMultistepScheduler), run as core's dpmpp_2m_sde with eta 0 (no noise) and the midpoint solver. Its official pairing is scheduler simple at the same shift: the native Wan pipelines' sigmas (evenly spaced, then shifted)."}),
@@ -148,7 +148,7 @@ class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
                            "Animate encodes it: the reference the VAE gets (center-cropped and resized to width x height as the "
                            "core node does it), stretched to 224x224 with bicubic interpolation, without antialias or 8-bit rounding.")
     DEFAULT_SHIFT = 8.0
-    DESCRIPTION = "Generates an arbitrarily long Wan 2.2 Animate video by chaining fixed-size chunks internally. Output length equals total_frames (or the pose video length) exactly."
+    DESCRIPTION = "Generates an arbitrarily long Wan 2.2 Animate video by chaining fixed-size chunks internally. Output length equals total_frames exactly (0: the pose video's length)."
 
     @classmethod
     def _animate_inputs(cls, max_res):
@@ -172,7 +172,7 @@ class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
                            "antialias or 8-bit rounding; the pose per chunk, the first frame of the chunk's pose window, resized as "
                            "the core node resizes the pose video and stretched the same way.")
     DEFAULT_STEPS = 10
-    DESCRIPTION = "Generates an arbitrarily long Wan Animate 2 video by chaining fixed-size chunks internally. Output length equals total_frames (or the pose video length) exactly."
+    DESCRIPTION = "Generates an arbitrarily long Wan Animate 2 video by chaining fixed-size chunks internally. Output length equals total_frames exactly (0: the pose video's length)."
 
     @classmethod
     def _animate_inputs(cls, max_res):
@@ -209,7 +209,7 @@ class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
                    "chunks internally, each seeded with the previous chunk's last previous_frame_count frames. last_chunk defaults "
                    "to full here: every chunk, the last one included, runs the full frames_per_chunk (SCAIL-2 was trained on "
                    "65-81 frame segments); fit shortens the last chunk to the frames still needed. Either way the output is "
-                   "cut to total_frames (or the pose video length) exactly. The defaults (shift 8, euler / simple, 6 steps, cfg 1, "
+                   "cut to total_frames exactly (0: the pose video's length). The defaults (shift 8, euler / simple, 6 steps, cfg 1, "
                    "for a distill LoRA) are a starting point, not the SCAIL-2 authors' recipe. They give the sigmas the ComfyUI "
                    "SCAIL-2 templates sample with: the templates set ModelSamplingSD3 to 5, but their BasicScheduler takes the model "
                    "before that node, so their schedule runs at the model's default shift 8 (1, .9757, .9413, .8889, .8005, .616, 0). "
