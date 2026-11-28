@@ -307,7 +307,7 @@ a smaller frame is scaled to fit the larger and letterboxed on black. Nothing
 is saved into the workflow: like Preview Image, the comparison lives with the
 run.
 
-## AV Clock
+## `BCVAVClock` — AV Clock
 
 The one timing of an audio-video generation, read by the nodes that map audio
 to frames, plan chunks, interpolate, resample, add sound and save.
@@ -330,7 +330,7 @@ The audio is never retimed; the frames follow it. Interpolated, N generated
 frames become (N - 1) x `multiplier` + 1: interpolate the whole clip once, as
 per chunk every seam loses a frame. Resampled 25 -> 30, 81 frames become 97.
 
-## Frame Interpolate
+## `BCVFrameInterpolate` — Frame Interpolate
 
 Core's Run Frame Interpolation Model on the clock's `multiplier` (`retime` `interpolate`).
 
@@ -352,7 +352,7 @@ multipliers 2, 4, 8 and 16; any other is refused, naming RIFE (rife_v4.25), whic
 timestep. Core gives FILM the fraction directly, unpadded: the pod experiment `film_direct_t`
 (see [Pod A/B experiment switches](development.md#pod-ab-experiment-switches)), not a widget.
 
-## Frame Resample
+## `BCVFrameResample` — Frame Resample
 
 Any-ratio retiming from the clock's `gen_fps` to its `out_fps` at the frames' own times (`retime`
 `resample`, 25 -> 30), with core's frame interpolation model.
@@ -369,7 +369,7 @@ official recursive midpoints, as in Frame Interpolate, so it reaches only the fr
 (15 -> 30, 15 -> 60); 25 -> 30 is refused, naming RIFE. A clock with `retime` `interpolate` is
 refused (Frame Interpolate retimes it).
 
-## Segment Color Match
+## `BCVSegmentColorMatch` — Segment Color Match
 
 Matches a clip's colours to a reference, one transfer per segment, so the drift of each chunk of a
 generation is corrected and the frames of a chunk move alike.

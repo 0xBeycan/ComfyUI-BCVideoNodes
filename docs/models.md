@@ -73,7 +73,7 @@ How the files are made:
   and 1b; the script's `--print-quant` prints the command a size's file was made with.
 - SAM 3.1 Multiplex: `Comfy-Org/sam3.1`'s file, unchanged.
 - The S2V module's int8 convrot conversion (`wan22_s2v_module_int8_convrot.safetensors`, 2.8 GB) is
-  made from the bf16 file with convert_to_quant ([the recipe](wan-audio.md#wan-s2v-model-loader))
+  made from the bf16 file with convert_to_quant ([the recipe](wan-audio.md#bcvwans2vmodelloader--wan-s2v-model-loader))
   and put into `ComfyUI/models/diffusion_models/` by hand.
 
 ## When a download fails
@@ -102,7 +102,7 @@ missing after it stops the node with the folder to put the repository's files in
   from phazei's bf16 with convert_to_quant: [the recipe](v2a.md#int8-convrot)), `vae_128d_48k.pth`,
   `synchformer_state_dict.pth` (or their conversions), and the folders `siglip2-base-patch16-512/` and
   `larger_clap_general/` with the files of `google/siglip2-base-patch16-512` and `laion/larger_clap_general`
-  ([Video to audio](v2a.md#hunyuanvideo-foley-loader)).
+  ([Video to audio](v2a.md#bcvhunyuanfoleyloader--hunyuanvideo-foley-loader)).
 - CoInteract's audio encoder, `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted once
   to fp16 safetensors into `ComfyUI/models/audio_encoders/` ([the steps](cointeract.md#models)),
   loaded by core's Load Audio Encoder.
@@ -157,4 +157,4 @@ The other nodes' models are loaded with core's loaders too:
   `ComfyUI/models/frame_interpolation/` (e.g. Comfy-Org's `rife_v4.25.safetensors`), loaded by
   core's Load Frame Interpolation Model.
 - LTX Foley: the LTX-2.x model (with the Foley LoRA applied by a LoRA loader), the text encoder, the
-  video VAE and the audio VAE ([Video to audio](v2a.md#ltx-foley)).
+  video VAE and the audio VAE ([Video to audio](v2a.md#bcvltxfoley--ltx-foley)).

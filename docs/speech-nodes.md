@@ -33,7 +33,7 @@ resampled to the master rate and laid end to end with digital silence
 between them. Step-Audio-EditX Edit is the one deliberate edit pass, before
 the speech stem is locked (below).
 
-## Script Parse
+## `BCVScriptParse` — Script Parse
 
 - widgets: `text` (multiline), `default_speaker` `A`, `default_lang`
   `en — English`, `default_style` (empty), `pause_s` 0.4
@@ -137,7 +137,7 @@ for its text is spoken again, whole, up to `retry_badcase_max_times` 3 times
 in all, the first included), `optimize` on (torch.compile at load, CUDA only)
 and `seed`.
 
-### Qwen3-TTS Voice Design
+### `BCVQwen3TTSVoiceDesign` — Qwen3-TTS Voice Design
 
 - widgets: `instruct` (the voice, described in words), `sample_text`,
   `language` `auto`, and the shared Qwen3-TTS settings
@@ -150,7 +150,7 @@ little as 3 s, and a longer reference only slows every line it speaks.
 `language` is the sample's: a select of `auto` (the model picks) and the ten
 languages.
 
-### Qwen3-TTS Clone
+### `BCVQwen3TTSClone` — Qwen3-TTS Clone
 
 - in: `reference_audio` (AUDIO)
 - widgets: `model` `1.7B-Base` / `0.6B-Base`, `language`, `reference_text`
@@ -162,7 +162,7 @@ exact words: the closer clone. Without it, or with `x_vector_only` on, it
 clones from the speaker embedding alone (less close, but no reference words
 leak into other languages). Base takes no instruction.
 
-### Qwen3-TTS Custom Voice
+### `BCVQwen3TTSCustomVoice` — Qwen3-TTS Custom Voice
 
 - widgets: `model` `1.7B-CustomVoice` / `0.6B-CustomVoice`, `speaker`,
   `language`, `instruct` (1.7B only), and the shared Qwen3-TTS settings
@@ -175,7 +175,7 @@ dialect), Ryan and Aiden (English), Ono_Anna (Japanese), Sohee (Korean). Every
 speaker speaks all ten languages, most naturally its native one. `instruct`
 is an optional style instruction (the 0.6B model takes none).
 
-### VoxCPM2 Voice Design
+### `BCVVoxCPM2VoiceDesign` — VoxCPM2 Voice Design
 
 - widgets: `control` (the voice, described in words), `sample_text`, and the
   shared VoxCPM2 settings
@@ -185,7 +185,7 @@ VoxCPM2's design mode speaks `sample_text` once, as one passage, with `seed`,
 `control` written in parentheses before it as the README writes it. The same
 8-12 s aim as above.
 
-### VoxCPM2 Clone
+### `BCVVoxCPM2Clone` — VoxCPM2 Clone
 
 - in: `reference_audio` (AUDIO)
 - widgets: `mode`, `control`, `reference_text` (optional),
@@ -199,7 +199,7 @@ and its exact words in `reference_text`, which it then needs;
 `ultimate_reference` also passes the clip as the voice reference, as the
 README advises).
 
-### BreezyVoice Voice
+### `BCVBreezyVoiceVoice` — BreezyVoice Voice
 
 BreezyVoice (MediaTek Research): Taiwanese Mandarin with English, a CosyVoice
 1 adaptation, 22.05 kHz. It clones `reference_audio` (16 kHz or more) from its
@@ -212,7 +212,7 @@ exact words in `reference_text`.
 - BreezyVoice's script splits a text at sentence ends and speaks each piece
   apart; here a line is one call.
 
-## Speech Router
+## `BCVSpeechRouter` — Speech Router
 
 - in: `script` (BCV_SCRIPT), `voice_1` (BCV_TTS_VOICE), optional `voice_2` to
   `voice_4`
@@ -240,7 +240,7 @@ with the script's pauses; `start_s` and `end_s` are sample-exact at
 `sample_rate`. The speech's `lang` is the language the line was spoken in (the
 voice's `language` when it has one).
 
-## Step-Audio-EditX Edit
+## `BCVStepAudioEdit` — Step-Audio-EditX Edit
 
 - in: `speech` (BCV_SPEECH)
 - widgets, the edit: `lines` `all`, `edit` `emotion: happy`, `target_text`
@@ -354,16 +354,25 @@ Apache-2.0.
 A speech (BCV_SPEECH) seen and heard in the node, kept as a file, and loaded
 back without generating it again.
 
-- Speech Preview: in `speech`; no output. Shows the speech in the node.
-- Save Speech: in `speech`; widget `filename_prefix` `ComfyUI`; no output.
-  Writes `output/speech/<filename_prefix>_<counter>.flac` (subfolders in the
-  prefix work, and so do ComfyUI's time tokens `%year%`, `%month%`, `%day%`,
-  `%hour%`, `%minute%` and `%second%`; `%date:...%` and `%Node.widget%` do not:
-  ComfyUI's frontend fills those for its own save nodes only) and shows it in
-  the node.
-- Load Speech: widget `speech_file`, the audio files of ComfyUI's input folder
-  (an upload goes there) and the files Save Speech wrote
-  (`speech/<file> [output]`); out `speech` (BCV_SPEECH), `audio` (its AUDIO).
+### `BCVSpeechPreview` — Speech Preview
+
+In `speech`; no output. Shows the speech in the node.
+
+### `BCVSaveSpeech` — Save Speech
+
+In `speech`; widget `filename_prefix` `ComfyUI`; no output. Writes
+`output/speech/<filename_prefix>_<counter>.flac` (subfolders in the prefix
+work, and so do ComfyUI's time tokens `%year%`, `%month%`, `%day%`, `%hour%`,
+`%minute%` and `%second%`; `%date:...%` and `%Node.widget%` do not: ComfyUI's
+frontend fills those for its own save nodes only) and shows it in the node.
+
+### `BCVLoadSpeech` — Load Speech
+
+Widget `speech_file`, the audio files of ComfyUI's input folder (an upload goes
+there) and the files Save Speech wrote (`speech/<file> [output]`); out `speech`
+(BCV_SPEECH), `audio` (its AUDIO).
+
+### The view and the file
 
 The node shows the speech's waveform with a band per line in its speaker's
 colour (speaker, language, text). Play / pause at the top plays the whole

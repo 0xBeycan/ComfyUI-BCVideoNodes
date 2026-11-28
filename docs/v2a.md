@@ -23,7 +23,7 @@ The node names, keys and widgets are provisional until the owner confirms them.
   display time, and the generated audio is cut back to the window (a decode
   shorter than the window is an error, never padded with silence).
 
-## HunyuanVideo-Foley Loader
+## `BCVHunyuanFoleyLoader` — HunyuanVideo-Foley Loader
 
 `BCVHunyuanFoleyLoader`, category `BCVideoNodes/Audio`.
 
@@ -90,7 +90,7 @@ blocks' convolutions are never quantized. XXL: 2.80 B of 5.13 B parameters
 quantized, 9.6 GiB -> 6.9 GiB; XL: 1.57 B of 2.91 B, 5.4 GiB -> 4.0 GiB. Not
 measured on the real model yet: compare against the bf16 file on the pod.
 
-## HunyuanVideo-Foley
+## `BCVHunyuanFoley` — HunyuanVideo-Foley
 
 `BCVHunyuanFoley`, category `BCVideoNodes/Audio`.
 
@@ -126,7 +126,7 @@ blurs it (a Gaussian of `mouth_blur_sigma` pixels). A soft mask blends. The
 clip itself is not changed. This is the test arm against the speech; the pod
 test decides whether it is needed.
 
-## LTX Foley
+## `BCVLTXFoley` — LTX Foley
 
 `BCVLTXFoley`, category `BCVideoNodes/Audio`.
 

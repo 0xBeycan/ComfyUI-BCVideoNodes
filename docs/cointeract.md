@@ -21,7 +21,7 @@ run on the real model yet.
 
 ## Models
 
-- Wan 2.2 S2V 14B, loaded by [Wan S2V Model Loader](wan-audio.md#wan-s2v-model-loader): a full
+- Wan 2.2 S2V 14B, loaded by [Wan S2V Model Loader](wan-audio.md#bcvwans2vmodelloader--wan-s2v-model-loader): a full
   S2V file, or a trunk with the S2V module.
 - The CoInteract checkpoint, `georgexin/cointeract`: `checkpoint.safetensors` (standard), or
   `checkpoint_pose.safetensors` (pose-driven video; the same layout, other values; 2.8 GB each).
@@ -80,7 +80,7 @@ with a console warning.
   above), before it the speech cut there (logged). There is no chunk cap (the official
   `--num_clips`).
 
-## CoInteract Long Video Sampler
+## `BCVCoInteractLongVideoSampler` — CoInteract Long Video Sampler
 
 - in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `audio_encoder`, `clock`, `speech`
   (BCV_SPEECH: from the Speech Router, or an outside recording through Load Audio -> (Separate
@@ -184,7 +184,7 @@ Not ported: the optional audio face mask (off in the official inference) and the
 primary source states the speech languages CoInteract was trained or shown on; its audio encoder
 is a Mandarin fine-tune.
 
-## CoInteract Config
+## `BCVCoInteractConfig` — CoInteract Config
 
 - in: `lora_strength` 1.0, `routing_sigma` 0.9, `product_scale` 0.8, `chunk_latents` 20,
   `audio_offset_frames` 0

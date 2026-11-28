@@ -35,7 +35,7 @@ the line every speech engine needs complete ([Installing the engines](speech-nod
 librosa with soxr, scikit-learn's joblib with cloudpickle): a librosa without soxr, or a scikit-learn
 without cloudpickle, makes transformers fail to import it.
 
-## RVC Loader
+## `BCVRVCLoader` — RVC Loader
 
 - widgets: `model` (a `.pth` voice in `models/rvc`, subfolders included), `index` (`none` or an
   `.index` in `models/rvc`: the voice's `added_` index)
@@ -46,7 +46,7 @@ The weights stay in the loader's cache under ComfyUI's model management (Wan evi
 needs the room; ComfyUI-BCNodes' full clear drops them). An index is read once and shared by every
 checkpoint loaded with it, so trying a voice's checkpoints one after another holds its index once.
 
-## RVC Convert
+## `BCVRVCConvert` — RVC Convert
 
 - in: `speech` (BCV_SPEECH), `rvc_model`
 - widgets: `pitch_shift` 0 (semitones), `f0_method` `rmvpe` (`harvest`, `pm`), `index_rate` 0.75,
@@ -81,7 +81,7 @@ What the widgets do, as upstream RVC WebUI (its single-inference defaults):
 ContentVec features: layer 12 (`last_hidden_state`) for v2 voices, layer 9 through the final
 projection for v1, as upstream. The whole output is scaled down only if its peak would pass 0.99.
 
-## RVC Golden Pack
+## `BCVRVCGoldenPack` — RVC Golden Pack
 
 - in: `script` (BCV_SCRIPT, the corpus), `voice_1` .. `voice_4` (BCV_TTS_VOICE), `routes`
 - widgets: `name`, `held_out` 0.05
@@ -102,7 +102,7 @@ float32 WAV at the engine's own rate: nothing resampled, trimmed or normalised. 
 `summary` lists each language's minutes and lines, training and held out: aim for similar shares
 (30-50 min in all) so the index holds every language's sounds.
 
-## RVC Dataset Prep
+## `BCVRVCDatasetPrep` — RVC Dataset Prep
 
 - in (optional): `speech` (BCV_SPEECH, each line a clip)
 - widgets: `name`, `folder` (a folder of audio or video files: RVC Golden Pack's `dataset_path`,
@@ -118,7 +118,7 @@ piece, the file list (with two 3 s silence entries) and `config.json`. Lossless 
 the model rate: a 24 kHz TTS gives a 48k model nothing above 12 kHz. For a voice across languages,
 give every language a similar share (30-50 min in all, RVC's FAQ: 10-50 min).
 
-## RVC Train
+## `BCVRVCTrain` — RVC Train
 
 - in: `dataset`
 - widgets: `epochs` 300, `batch_size` 8, `save_every` 25, `cache_in_gpu` on, `fp16` on, `resume` on
@@ -136,7 +136,7 @@ The training loop is upstream's (AdamW 1e-4, betas 0.8 / 0.99, lr decay 0.999875
 x 45, KL x 1, the v2 multi-period discriminator, length buckets of 0.75-6.75 s: a shorter or longer
 piece is left out), in one process on one GPU.
 
-## Separate Audio
+## `BCVSeparateAudio` — Separate Audio
 
 - in: `audio`
 - widgets: `separator` `mel_band_roformer_kim` (`htdemucs_ft`), `overlap` 2

@@ -53,7 +53,7 @@ The official full-step settings (the model authors' configs; production runs the
 | Wan 2.2 I2V A14B (standard) | 40 | 5 | wan_unipc / wan_flow | 3.5 / 3.5 | 900: split 15 |
 | lightx2v 4-step (the defaults) | 4 | 5 | euler / simple | 1 / 1 | split 2 |
 
-## Wan T2V Sampler
+## `BCVWanT2VSampler` — Wan T2V Sampler
 
 One Wan 2.2 T2V A14B clip from an empty latent. T2V has no image channels: it cannot continue a
 clip; the I2V sampler continues its `latent`.
@@ -75,7 +75,7 @@ weights only: an I2V expert is refused.
 When `images` is not connected the clip is sampled and the decode is skipped (see
 [Unused outputs](unused-outputs.md)).
 
-## Wan I2V Long Video Sampler
+## `BCVWanI2VLongVideoSampler` — Wan I2V Long Video Sampler
 
 An arbitrarily long Wan 2.2 I2V A14B video in chunks, on one of two conditionings.
 

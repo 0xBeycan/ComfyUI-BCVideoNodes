@@ -12,7 +12,7 @@ built for the sampled latent's frames, which a wrapper on the model reads from i
 trunk's reference and motion tokens after the video get none). Whether I2V, S2V and CoInteract follow
 it as T2V does is a pod test.
 
-## Prompt Timeline
+## `BCVPromptTimeline` — Prompt Timeline
 
 - in: `clip` (Wan's text encoder), `clock` (AV Clock, the sampler's), `global_prompt`, `duration`
   5.0 s (min 0.25), `use_speech_length` off, `timeline` (the editor's value), `epsilon` 0.001;

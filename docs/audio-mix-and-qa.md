@@ -16,7 +16,7 @@ other dependencies come with ComfyUI, so they are installed with `--no-deps`:
 | Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: transformers' native Qwen3-ASR (transformers 5.x, in ComfyUI's Python); once librosa is installed (a speech engine's), the line every engine needs complete ([Installing the engines](speech-nodes.md#installing-the-engines)) |
 | Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: transformers' Whisper; with librosa, as for Qwen3-ASR |
 
-## Audio Mix
+## `BCVAudioMix` — Audio Mix
 
 The speech and up to four other stems (music, ambience, V2A foley) into one
 AUDIO at the master rate. Not core's Audio Merge, which cuts the second input
@@ -65,7 +65,7 @@ mix and never limits a peak; it never raises.
 The console line gives the master gain, the loudness before it and the peak
 after it.
 
-## Speech Segments
+## `BCVSpeechSegments` — Speech Segments
 
 The speech and the pauses of a recording, found by Silero VAD, as a
 `BCV_SPEECH` whose lines carry no text. The segment planner, Audio Mix, RVC
@@ -87,7 +87,7 @@ the CPU, as Silero runs it, and is kept until the full clear. Importing
 `silero_vad` sets torch to one CPU thread for the whole process; the node puts
 ComfyUI's thread count back.
 
-## Speech QA
+## `BCVSpeechQA` — Speech QA
 
 Each line of a speech heard back by an ASR engine, and the character and word
 error rates against its text.

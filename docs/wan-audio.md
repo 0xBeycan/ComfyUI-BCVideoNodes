@@ -53,7 +53,7 @@ clip needs this conditioning.
   A copy shorter than wav2vec2's first frame (400 samples, 25 ms: a short line cut by
   `audio_offset_frames`) has no feature inside it: every bucket comes from the padded encode.
 
-## Wan S2V Model Loader
+## `BCVWanS2VModelLoader` — Wan S2V Model Loader
 
 - in: `model_name` (diffusion_models), `s2v_module` (`none`,
   `wan22_s2v_module_bf16.safetensors`, or a conversion of it: below), `weight_dtype` (as core's Load
@@ -115,7 +115,7 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
   tokens joined at its blocks as core joins them for a Bernini-R trunk without the S2V module (see
   [Bernini redub](#bernini-redub)); without them it runs core's own forward unchanged.
 
-## Wan S2V Long Video Sampler
+## `BCVWanS2VLongVideoSampler` — Wan S2V Long Video Sampler
 
 - in: `model` (dense S2V, or the high expert), `positive`, `negative`, `vae`, `clock`,
   `audio_encoder` (core's Load Audio Encoder, wav2vec2), `speech` (BCV_SPEECH), `keyframes`
@@ -250,7 +250,7 @@ for pod runs to decide against the S2V values above (shift 3, cfg 4.5); set them
 | I2V A14B | 5 | 3.5 / 3.5 | 900: 15 high steps (10 at shift 3) |
 | Bernini-R | 5 | 4.0 / 3.2 (low = 0.8 x high) | 875: 17 high steps |
 
-## Bernini Config
+## `BCVBerniniConfig` — Bernini Config
 
 - in: `source_video`, `ref_max_size` 848; optional `reference_video`, `reference_image_0` to
   `reference_image_7`

@@ -7,7 +7,7 @@ video attends to it. Its weights exist for the T2V A14B experts only; there are
 no I2V weights, so an I2V model is refused.
 
 Wiring: Load Image -> BCNodes' BiRefNet background removal (`mask`) ->
-**Stand-In Preprocess** -> `stand_in` of the [Wan T2V Sampler](wan.md#wan-t2v-sampler),
+**Stand-In Preprocess** -> `stand_in` of the [Wan T2V Sampler](wan.md#bcvwant2vsampler--wan-t2v-sampler),
 which then runs Stand-In on both experts, each with its own weights.
 
 Status: written and tested against the official code on a toy model; not yet
@@ -23,7 +23,7 @@ cannot change when `stand_in` is connected: set the official values by hand.
 Stand-In with the lightx2v preset is untested by its authors on Wan 2.2 (their
 only distill example is Wan 2.1).
 
-## Stand-In Preprocess
+## `BCVStandInPreprocess` — Stand-In Preprocess
 
 The reference image, made as the official preprocessor makes it, and the
 strength Stand-In runs with.
