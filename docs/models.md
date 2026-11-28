@@ -33,10 +33,11 @@ Which node fetches which:
 
 - YOLOv10x: Pose Detection without `bboxes` (with every `pose_model`); WanAnimate Preprocess,
   always (it has no `bboxes` input); SCAIL-2 Preprocess in `box_keypoint` and `prompt_pose` mode,
-  and in every mode with `face_crop` on (it finds the face on `reference_source`).
+  and in every mode with `face_crop` on (it finds the face on `reference_source`); Stand-In
+  Preprocess, always.
 - ViTPose-H: Pose Detection, with `bboxes` connected too and with every `pose_model` (a Sapiens2
   `pose_model` takes the 68 face keypoints from ViTPose-H); WanAnimate Preprocess; SCAIL-2
-  Preprocess wherever it runs the pose (the modes and `face_crop` above).
+  Preprocess wherever it runs the pose (the modes and `face_crop` above); Stand-In Preprocess.
 - Sapiens2 pose: the file of the chosen Sapiens2 `pose_model` only, in the same runs.
 - SAM 3.1 Multiplex: SAM 3.1 Multiplex Video Track; SCAIL-2 Preprocess, always; WanAnimate
   Preprocess unless none of `mask`, `final_mask` and `bg_images` is connected; Mask Guard and
@@ -143,7 +144,8 @@ holds the files:
 Which LoRAs each sampler takes, at which strength and with which settings:
 [Long video samplers](long-video-samplers.md).
 
-The other nodes' models are loaded with core's loaders too:
+The other nodes' models are loaded with core's loaders too, except the Wan S2V trunk, which the
+pack's Wan S2V Model Loader loads with the S2V module:
 
 - The Wan T2V Sampler and the Wan I2V Long Video Sampler: the Wan 2.2 A14B experts (`high_model`,
   `low_model`; T2V or I2V), their LoRAs (the SVI 2.0 Pro LoRAs for `svi_pro`:

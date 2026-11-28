@@ -348,9 +348,10 @@ the model is trained for the frame halfway between two others, and its own infer
 midpoints and pads to a multiple of 64): every frame zero-padded to a multiple of 64, centred, and
 cropped back; x2 is the midpoint, x4 the midpoint and then the midpoint of each half (each made
 frame an input of the next level), and so on, each frame's features computed once. So FILM takes
-multipliers 2, 4, 8 and 16; any other is refused, naming RIFE (rife_v4.25), which takes any
-timestep. Core gives FILM the fraction directly, unpadded: the pod experiment `film_direct_t`
-(see [Pod A/B experiment switches](development.md#pod-ab-experiment-switches)), not a widget.
+multipliers 2, 4, 8 and 16 (1 passes the frames as they are); any other is refused, naming RIFE
+(rife_v4.25), which takes any timestep. Core gives FILM the fraction directly, unpadded: the pod
+experiment `film_direct_t` (see [Pod A/B experiment switches](development.md#pod-ab-experiment-switches)),
+not a widget.
 
 ## `BCVFrameResample` — Frame Resample
 

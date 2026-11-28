@@ -21,7 +21,8 @@ nodes core's SAM 3.1 Multiplex tracker.
 The preprocess nodes download their models on first use, and so do the speech, ASR, Stand-In,
 S2V module and CoInteract nodes, each from its model's repository. The samplers' models (the
 diffusion model, the VAE, the text encoder, the CLIP vision model and the LoRAs) you load yourself
-with core's loader nodes; the Wan Animate and SCAIL-2 ones are in
+with core's loader nodes (the Wan S2V and CoInteract samplers' model with this pack's Wan S2V Model
+Loader); the Wan Animate and SCAIL-2 ones are in
 [beycanai/video-models](https://huggingface.co/beycanai/video-models).
 [Models](docs/models.md) lists every file, where it comes from, where it goes and which node
 needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
@@ -175,10 +176,11 @@ is unaffected; offering a service over a network that runs them (a hosted
 workflow, a SaaS) brings AGPL-3.0's network clause into play, which requires
 making the corresponding source available to that service's users. The
 detector runs in Pose Detection without `bboxes` (with every `pose_model`), in
-WanAnimate Preprocess (always: it has no `bboxes` input), and in SCAIL-2
-Preprocess in `box_keypoint` and `prompt_pose` mode and, in every mode, with
-`face_crop` on. Pose Detection with `bboxes` connected, and SCAIL-2 Preprocess
-in `prompt` mode with `face_crop` off, neither download, load nor run it.
+WanAnimate Preprocess (always: it has no `bboxes` input), in Stand-In Preprocess
+(always), and in SCAIL-2 Preprocess in `box_keypoint` and `prompt_pose` mode
+and, in every mode, with `face_crop` on. Pose Detection with `bboxes`
+connected, and SCAIL-2 Preprocess in `prompt` mode with `face_crop` off,
+neither download, load nor run it.
 
 SAM 3.1 (`Comfy-Org/sam3.1`'s file, unchanged) is fetched from
 `beycanai/utility-models` under Meta's SAM License, which that repository

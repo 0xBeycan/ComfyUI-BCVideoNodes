@@ -133,8 +133,10 @@ Guard's four and a `min_reference_iou` of its own
 | `head_out_eyes_ears` | `mask_head_out` (fail): this many drawn eyes and ears outside the mask (the nose alone always fails) | 2 | 1 to 4, step 1 |
 | `min_reference_iou` | `reference_misaligned` (warning): the placed reference's IoU with mask frame 0 under this | 0.4 (Mask Guard), 0.5 (WanAnimate Preprocess Guard) | 0 to 1, step 0.05 |
 
-Fixed in the code (`pipelines/guard/common.py`, `pipelines/guard/pose.py`),
-not widgets:
+Fixed in the code (`pipelines/guard/common.py`, `pipelines/guard/pose.py`;
+`mask_limb_out`'s are prompt_pose's rule, `LIMB_POINTS` and `OUTSIDE_TENTHS` in
+`pipelines/sam3_1_multiplex/prompt_pose.py`, `POSE_POINT_DISTANCE` in
+`pipelines/sam3_1_multiplex/config.py`), not widgets:
 
 | value | check |
 |---|---|
@@ -158,8 +160,10 @@ not widgets:
 - `thresholds`: `draw_threshold` (from `pose_data`, null without it) and the
   node's threshold widgets (not `grow` or `block_size`); `min_reference_iou`
   only with a reference image.
-- `enabled`: the checks that can fail on this run (the mask checks with
-  `mask_guard` on; empty on the Pose Guard and with the switch off).
+- `enabled`: the checks switched on for this run (the mask checks with
+  `mask_guard` on, the warnings `mask_leak` and `mask_attached_leak` among
+  them; empty on the Pose Guard and with the switch off); those of them that
+  are not warnings can fail.
 - `flags`: check name -> the frames it fired on, in the order the checks first
   fired.
 - `reference`: with `reference_image` connected only
@@ -182,7 +186,7 @@ detached regions of 1% of the largest or more, as shares of it, largest
 first), `head_out` (the head keypoints outside the mask), `limbs_out` (the
 limbs wholly outside it), `box_iou_prev`, `mask_loss` (the largest share of
 her mask the model loses on the frame). Without `pose_data` the pose-based
-values are null and the lists empty.
+values are null (`box_reliable` false) and the lists empty.
 
 The WanAnimate Preprocess Guard's rows hold both, in `PREPROCESS_ROW`'s order.
 
