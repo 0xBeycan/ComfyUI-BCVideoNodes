@@ -102,8 +102,8 @@ def test_a_refused_call_runs_cores_loop():
     core, fused_out, counts = run_both(22, -1.3, 1.0, kernel=LSEKernel(refuse=4))
     assert torch.equal(fused_out, core)
     assert counts.fused == {adapters.CORE: 1}
-    # flash refuses the fused call and each of core's 22 per-frame biased calls
-    assert counts.refused == {adapters.SAGE: {"refused": 1}, adapters.FLASH: {"not on CUDA": 23}}
+    # flash refuses the fused call; core's biased calls never try flash
+    assert counts.refused == {adapters.SAGE: {"refused": 1}, adapters.FLASH: {"not on CUDA": 1}}
     assert counts.biased == {adapters.SDPA: 22}
 
 

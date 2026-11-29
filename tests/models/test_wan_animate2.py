@@ -163,7 +163,7 @@ def test_after_chunk_logs_the_biased_calls_and_resets_the_count(node_module, mas
     installed(core, *qkv(HW, TOKENS), heads=HEADS, transformer_options=OPTIONS)
     adapter.after_chunk(1)
     lines = [r.getMessage() for r in caplog.records if "attention calls in chunk" in r.getMessage()]
-    # on the CPU flash attention refuses (not on CUDA) and no override before has attend_with_lse: core's masked SDPA
+    # no override before has attend_with_lse: core's masked SDPA
     assert lines == ["[{}] attn_log_scale -1.30 applied to 3 attention calls in chunk 1 (3 via masked SDPA).".format(ANIMATE2),
                      "[{}] attn_log_scale -1.30 applied to 1 attention calls in chunk 2 (1 via masked SDPA).".format(ANIMATE2)]
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
@@ -233,13 +233,13 @@ def test_the_lse_combination_equals_the_masked_attention(node_module, masks, fra
 
 
 def test_a_refused_group_runs_the_whole_call_on_the_next_path(node_module, masks):
-    """The seed frame's group is refused, flash refuses on the CPU: the whole call is core's masked
-    SDPA, never groups of different kernels."""
+    """The seed frame's group is refused: the whole call is core's masked SDPA (flash is not tried
+    for a biased call), never groups of different kernels."""
     torch.manual_seed(0)
     out, reference, counts = biased_call(node_module, 22, 60, 22 * 60 + 60, -1.3, LSEKernel(refuse=2))
     torch.testing.assert_close(out, reference, atol=1e-6, rtol=1e-6)
     assert len(masks) == 1 and counts.biased == {node_module._SDPA: 1}
-    assert counts.refused == {node_module._SAGE: {"refused": 1}, node_module._FLASH: {"not on CUDA": 1}}
+    assert counts.refused == {node_module._SAGE: {"refused": 1}}
 
 
 def test_after_chunk_warns_once_when_sageattention_refused_calls(node_module, masks, caplog):
@@ -255,6 +255,6 @@ def test_after_chunk_warns_once_when_sageattention_refused_calls(node_module, ma
     assert lines == [
         "[{}] attn_log_scale -1.30 applied to 2 attention calls in chunk 1 (1 via SageAttention LSE, 1 via masked SDPA).".format(ANIMATE2),
         "[{}] SageAttention did not take 1 attention calls in chunk 1 (SageAttention LSE: refused 1); they ran the next "
-        "path (flash LSE, else core's attention).".format(ANIMATE2)]
+        "path (a biased call core's masked SDPA, a fused block flash, else core's loop).".format(ANIMATE2)]
     adapter.after_chunk(1)  # the counts start over every chunk
     assert "applied to 0 attention calls in chunk 2." in caplog.text

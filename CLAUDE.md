@@ -240,8 +240,9 @@ pack adds after that still turns the saving off for that prompt, with a console 
     second clone's parent dies with it, so every later model load warns of a memory leak and runs
     a full collection (`tests/models/test_animate_model_record.py`) (Wan Animate 2: the
     seed-frame attention bias, and with `fused_self_attention` an object patch of every block's
-    `self_attn.forward_gen`, both on key groups combined by their LSE on Patch Sage Attention's
-    `attend_with_lse`, else flash, else core's path (`models/wan_animate2/attention.py`);
+    `self_attn.forward_gen`, both on key groups combined by their LSE: the bias on Patch Sage
+    Attention's `attend_with_lse` else core's masked SDPA, a fused block on it else flash else
+    core's loop (`models/wan_animate2/attention.py`);
     SCAIL-2: an APPLY_MODEL wrapper that feeds the model a chained chunk's history as official
     SCAIL-2 does, the encoded previous frames clean at every step and the 4 mask channels
     (core's `c_concat`) 1 on their latent frames, 0 elsewhere, where core's noise mask alone
@@ -370,6 +371,11 @@ pack adds after that still turns the saving off for that prompt, with a console 
 
 ## Tests and gates
 
+- A change runs the tests it can affect, not the whole suite: the test files of the modules it
+  touches and of the modules that import them (grep for the import), plus the gate when an
+  import changes. The whole suite runs only for a change to shared code (`libs/`,
+  `models/common/`, `nodes/common.py`, `pipelines/long_video.py`) or one that spans many
+  modules. A docs-only change runs nothing.
 - The suite, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python -m pytest tests`.
   Expect every test to pass with 0 skipped; a skip means ComfyUI or a dependency is not on the
   path. A bare `pytest` from the repo root fails by design: `tests/pytest.ini` anchors pytest's

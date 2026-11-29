@@ -16,7 +16,8 @@ SageOverride as the node builds it, nan_guard off so no row pays a GPU sync per 
    mode the node accepts; the plain unbiased kernel call against its own float32 reference is the
    error SageAttention has anyway. Checks: SageAttention LSE cosine >= 0.999 and mean error at
    most 1.5x the unbiased call's; flash LSE mean error at most 1.5x masked SDPA's. Timed per
-   call, with the verdict whether flash LSE is faster than masked SDPA.
+   call, with whether flash LSE is faster than masked SDPA (the override does not try flash: it
+   was not, on an RTX 5090; the row stays to show it on other GPUs).
 2. One block's generation self-attention (q / k / v of the whole clip, the pose frames' K / V;
    22 and 14 frames at 720p, 22 at 480p; fp16; attn_log_scale 0 and -1.3): core's per-frame loop
    (as comfy/ldm/wan/model_animate2.py forward_gen runs it: the shared keys plus the frame's pose
@@ -157,9 +158,10 @@ def biased_call_section(att, sa, actives, device, failures):
                 sdpa_m = metrics(masked(), ref)
                 sdpa_ms = time_ms(masked)
                 rows.append(["masked SDPA (core)", *fmt(sdpa_m), "{:.2f}".format(sdpa_ms), "1.00x", ""])
-                counts = att.AttentionCounts()
-                flash = att.seed_frame_attention_bias(LOG_SCALE, None, counts)
-                call = lambda: flash(None, q, k, v, heads=HEADS, transformer_options=options)  # noqa: E731
+                counts = att.AttentionCounts()  # flash measured directly: the bias override does not try it
+                kernels = ((att.FLASH, att.flash_with_lse),)
+                call = lambda: att.biased_attention(q, k, v, hw, LOG_SCALE, kernels, counts,  # noqa: E731
+                                                    {"heads": HEADS, "transformer_options": options})
                 out = call()
                 if counts.biased.get(att.FLASH):
                     m, ms = metrics(out, ref), time_ms(call)
@@ -192,8 +194,8 @@ def biased_call_section(att, sa, actives, device, failures):
                 torch.cuda.empty_cache()
     if flash_faster:
         print("\nflash LSE faster than masked SDPA in {} of {} cases: {}".format(
-            sum(flash_faster), len(flash_faster), "keep flash as the path without SageAttention" if all(flash_faster)
-            else "NOT always faster: report this; the path without SageAttention may go back to masked SDPA"))
+            sum(flash_faster), len(flash_faster), "always: flash could be the path without SageAttention" if all(flash_faster)
+            else "not always: the biased call without SageAttention stays on masked SDPA"))
 
 
 def core_loop(override, q, k, v, k_pose, v_pose, f_gen, hw, options, func):

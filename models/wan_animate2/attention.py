@@ -10,8 +10,12 @@ and is rounded once.
 
 The kernels that return the LSE, in the order they are tried: the SageAttention override
 installed before this one (ComfyUI-BCNodes' Patch Sage Attention, found by its
-`attend_with_lse`), then PyTorch's flash attention. A call none of them takes runs as before:
-the biased call on core's SDPA with an additive mask, the fused block on core's own loop.
+`attend_with_lse`), then, for a fused block only, PyTorch's flash attention. A call none of them
+takes runs as before: the biased call on core's SDPA with an additive mask, the fused block on
+core's own loop. Flash is not tried for a biased call: on an RTX 5090 its three calls took as
+long as core's one masked SDPA call (29.9 against 29.5 ms at 720p, faster in 1 of 8 shapes and
+dtypes; tests/compare_wan_animate2_attention.py), where a fused block on flash was 1.03-1.04x
+faster than core's loop.
 """
 
 import torch
@@ -81,11 +85,12 @@ def flash_with_lse(q, k, v, heads, skip_reshape=False, **kwargs):
     return out.transpose(1, 2), lse
 
 
-def lse_kernels(inner):
-    """(path, attend) in the order they are tried: `inner`'s attend_with_lse when it has one, then flash."""
+def lse_kernels(inner, flash=True):
+    """(path, attend) in the order they are tried: `inner`'s attend_with_lse when it has one, then
+    flash when `flash`."""
     sage = getattr(inner, "attend_with_lse", None)
     kernels = ((SAGE, sage),) if sage is not None else ()
-    return kernels + ((FLASH, flash_with_lse),)
+    return kernels + ((FLASH, flash_with_lse),) if flash else kernels
 
 
 def seed_frame_groups(hw, keys, log_scale):
@@ -168,10 +173,11 @@ def seed_frame_attention_bias(log_scale, inner=None, counts=None):
     write the same slot), or to core's attention when there is none.
 
     A biased call runs as three key groups (before, at and after the seed frame) combined by
-    their LSE, the seed frame's shifted by log_scale, on the first kernel of lse_kernels(inner)
-    that takes all three; else on core's SDPA with the bias as an additive mask. ``counts``
+    their LSE, the seed frame's shifted by log_scale, on ``inner``'s attend_with_lse when it
+    takes all three (flash is not faster than the masked call: the module docstring); else on
+    core's SDPA with the bias as an additive mask. ``counts``
     (AttentionCounts) gets each call's path and each refusal's reason."""
-    kernels = lse_kernels(inner)
+    kernels = lse_kernels(inner, flash=False)
     counts = counts if counts is not None else AttentionCounts()
 
     def override(func, q, k, v, **kwargs):

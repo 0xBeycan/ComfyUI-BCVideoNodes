@@ -66,7 +66,8 @@ class WanAnimate2Adapter(AnimateAdapter):
                             "took them (%s).", self.node_name, counts.fused[CORE], chunk, refusals(counts.refused))
         if counts.refused.get(SAGE):
             logging.warning("[%s] SageAttention did not take %d attention calls in chunk %d (%s); they ran the next path "
-                            "(flash LSE, else core's attention).", self.node_name, sum(counts.refused[SAGE].values()), chunk,
+                            "(a biased call core's masked SDPA, a fused block flash, else core's loop).", self.node_name,
+                            sum(counts.refused[SAGE].values()), chunk,
                             refusals({SAGE: counts.refused[SAGE]}))
         if self._log_scale != 0.0 and biased == 0:
             logging.warning("[%s] attn_log_scale %.2f matched no attention call in chunk %d: the seed-frame bias was not applied. "

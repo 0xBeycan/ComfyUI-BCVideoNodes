@@ -221,10 +221,13 @@ keys after it), each a kernel call that also returns the log-sum-exp (LSE)
 of its logits; the seed frame's LSE is shifted by `attn_log_scale` and the
 three are combined in float32. That is exactly the softmax with the bias
 added to the seed frame's logits, with no mask, so the call keeps a fast
-kernel. The kernel is the first that takes all three groups: Patch Sage
-Attention (ComfyUI-BCNodes) when it is on the model, then PyTorch's flash
-attention (CUDA, fp16 / bf16); a call neither takes runs on PyTorch SDPA
-with the bias as an additive mask, as before. An attention patch that
+kernel: Patch Sage Attention (ComfyUI-BCNodes) when it is on the model and
+takes all three groups; otherwise the call runs on PyTorch SDPA with the
+bias as an additive mask, as before. PyTorch's flash attention is not used
+here: on an RTX 5090 its three calls took as long as the one masked call
+(29.9 against 29.5 ms at 720p), where Patch Sage Attention's fp8 kernel
+took 17.1 ms (1.73x; its fp16 kernel 21.1 ms, 1.40x), as accurate as its
+plain unbiased call. An attention patch that
 installs itself on top during sampling (core's block-sparse attention does)
 takes the calls it handles before this override sees them, and those get
 no bias. Each chunk logs how many attention calls got the bias and on which
@@ -249,6 +252,11 @@ cross-attention, the FFN and `pose_strength` stay core's. It runs on the
 same kernels as the bias (Patch Sage Attention, then flash); a block neither
 takes, or a step without pose (the pose window), runs core's own loop. Each
 chunk logs the block calls per kernel and warns when blocks ran core's loop.
+Measured on an RTX 5090 at 720p, 22 latent frames, one block's attention:
+1.38x faster than core's loop on Patch Sage Attention's fp8 kernel
+(attn_log_scale 0; 1.44x at -1.3), 1.12-1.16x on its fp16 kernel,
+1.03-1.04x on flash, as accurate as core's loop; its peak memory was lower
+than the loop's at attn_log_scale 0 and about 1 GB higher at -1.3.
 The work saved is the per-call overhead (SageAttention quantizes the shared
 keys and values again in every per-frame call); the attention itself is the
 same amount of work, so whether it is faster is measured, not assumed:
