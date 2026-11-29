@@ -30,6 +30,8 @@ sampler = Names("sampler", {
     "_fix_replacement_mask": Ref("models.wan_animate.mask_repair", "fix_replacement_mask"),
     "_replacement_mask_rows": Ref("models.wan_animate.mask_repair", "replacement_mask_rows"),
     "_seed_frame_attention_bias": Ref("models.wan_animate2.attention", "seed_frame_attention_bias"),
+    "_AttentionCounts": Ref("models.wan_animate2.attention", "AttentionCounts"),
+    **{"_" + name: Ref("models.wan_animate2.attention", name) for name in ("SAGE", "FLASH", "SDPA")},
     **refs("models.wan_animate2.adapter", "WanAnimate2Adapter"),
     "_call_node": Ref("models.common.core_nodes", "call_node"),
     **refs("libs.sigmas", "wan_beta_sigmas"),
@@ -41,6 +43,37 @@ sampler = Names("sampler", {
     **seams("pipelines.long_video", "lab_transfer", "requantized"),
     **seams("libs.mask", "painted_black"),
 }, alias="walong")
+
+# The adapters under the conftest's binding, beside core ComfyUI's real classes (no fixture stubs).
+adapters = Names("adapters", {
+    **refs("models.wan_animate2.adapter", "WanAnimate2Adapter"),
+    **refs("models.wan_animate2.attention", "AttentionCounts", "SAGE", "FLASH", "SDPA", "CORE", "flash_with_lse",
+           "fused_forward_gen", "fused_gen_attention", "lse_kernels", "seed_frame_attention_bias"),
+    **refs("models.scail2.adapter", "SCAIL2Adapter", "ROPE_ENCODE"),
+})
+fused = Names("fused", seams("models.wan_animate2.attention", "COMBINE_TOKENS"))
+
+
+class LSEKernel:
+    """attend_with_lse (Patch Sage Attention's, as Wan Animate 2's attention calls it) written
+    out: (B, N, H*D) in, softmax(q k^T / sqrt(d)) v as (B, N, H, D) and the logsumexp of the
+    logits as (B, H, N) float32, computed in float64. `refuse` names the call (1-based) that is
+    refused with the reason "refused"; None refuses none."""
+
+    def __init__(self, refuse=None):
+        self.calls = 0
+        self.refuse = refuse
+
+    def __call__(self, q, k, v, heads, **kwargs):
+        self.calls += 1
+        if self.calls == self.refuse:
+            return "refused"
+        b, _, channels = q.shape
+        d = channels // heads
+        split = [t.reshape(b, -1, heads, d).transpose(1, 2).double() for t in (q, k, v)]
+        logits = split[0] @ split[1].transpose(-1, -2) * d ** -0.5
+        out = torch.softmax(logits, -1) @ split[2]
+        return out.transpose(1, 2).to(q.dtype), torch.logsumexp(logits, -1).float()
 
 
 class FakeVAE:

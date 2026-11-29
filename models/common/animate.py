@@ -99,7 +99,13 @@ class AnimateAdapter:
         return None
 
     def patch_model(self, patched, animate_inputs):
-        """Model-level patches applied once per run, after ModelSamplingSD3."""
+        """Model-level patches applied once per run, after ModelSamplingSD3, on `patched`: the
+        run's own clone (ModelSamplingSD3's), patched in place and returned, never cloned again.
+        ComfyUI's record of a loaded model (model_management.LoadedModel) follows a sampling
+        patcher that dies to its parent. An interrupt leaves the patcher to the garbage collector
+        (its traceback holds the sampler's frames), and a second clone would make that parent a
+        temporary that dies in the same collection: the record is lost, and every later model
+        load warns "memory leak with model ..." and runs a full garbage collection."""
         return patched
 
     def continuation(self, anchor, offset):

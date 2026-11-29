@@ -28,8 +28,10 @@ def test_input_types_shared_widgets(node_module, node):
     required = list(spec["required"])
     assert required[:len(ANIMATE2_REQUIRED_ORDER) - 4] == ANIMATE2_REQUIRED_ORDER[:-4]
     assert spec["required"]["seed"][1]["control_after_generate"] is True
-    assert list(spec["optional"])[-2:] == ["sigmas_override", "color_anchor_strength"]
-    # the last widget, off by default: saved workflows store widget values by position
+    shared = list(spec["optional"])[:list(spec["optional"]).index("color_anchor_strength") + 1]
+    assert shared[-2:] == ["sigmas_override", "color_anchor_strength"]
+    # the last shared widget, off by default: saved workflows store widget values by position, so a
+    # node's own widgets come after it
     assert spec["optional"]["color_anchor_strength"] == ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                                                    "tooltip": spec["optional"]["color_anchor_strength"][1]["tooltip"]})
     # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by wan_beta
@@ -51,7 +53,9 @@ def test_input_types_shared_widgets(node_module, node):
 def test_animate2_input_types(node_module):
     spec = node_module.BCVWanAnimate2LongVideoSampler.INPUT_TYPES()
     assert list(spec["required"]) == ANIMATE2_REQUIRED_ORDER + ["attn_log_scale", "last_chunk", "tail_padding"]
-    assert list(spec["optional"]) == ["positive_pose", "sigmas_override", "color_anchor_strength"]
+    assert list(spec["optional"]) == ["positive_pose", "sigmas_override", "color_anchor_strength", "fused_self_attention"]
+    assert spec["optional"]["fused_self_attention"][:1] == ("BOOLEAN",)
+    assert spec["optional"]["fused_self_attention"][1]["default"] is False  # core's per-frame loop unless asked
     assert spec["required"]["frames_per_chunk"][1]["default"] == 81
     assert spec["required"]["shift"][1]["default"] == 5.0
     assert spec["required"]["sampler_name"][1]["default"] == "euler"

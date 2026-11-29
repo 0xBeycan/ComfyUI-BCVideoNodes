@@ -11,7 +11,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import ANIMATE2, FakeCLIPVision, FakeModel, node_module  # noqa: E402,F401
+from sampler_fakes import ANIMATE2, FakeCLIPVision, FakeModel, LSEKernel, node_module  # noqa: E402,F401
 
 FRAMES, GH, GW = 4, 3, 2
 HW, TOKENS = GH * GW, FRAMES * GH * GW
@@ -143,9 +143,9 @@ def test_patch_model_chains_the_override_installed_before(node_module, masks):
     previous = recording("previous")
     model = FakeModel()
     model.model_options["transformer_options"][SLOT] = previous
-    installed = prepared(node_module, -1.3).patch_model(model, {}).model_options["transformer_options"][SLOT]
+    assert prepared(node_module, -1.3).patch_model(model, {}) is model  # the run's own clone, patched in place
+    installed = model.model_options["transformer_options"][SLOT]
     assert installed is not previous and inspect.getclosurevars(installed).nonlocals["inner"] is previous
-    assert model.model_options["transformer_options"][SLOT] is previous  # the input model keeps its own
     q, k, v = qkv(TOKENS, TEXT)
     assert installed(core, q, k, v, heads=HEADS, transformer_options=OPTIONS) == "previous"
     assert all(a is b for a, b in zip(previous.calls[-1], (core, q, k, v)))
@@ -163,8 +163,9 @@ def test_after_chunk_logs_the_biased_calls_and_resets_the_count(node_module, mas
     installed(core, *qkv(HW, TOKENS), heads=HEADS, transformer_options=OPTIONS)
     adapter.after_chunk(1)
     lines = [r.getMessage() for r in caplog.records if "attention calls in chunk" in r.getMessage()]
-    assert lines == ["[{}] attn_log_scale -1.30 applied to 3 attention calls in chunk 1.".format(ANIMATE2),
-                     "[{}] attn_log_scale -1.30 applied to 1 attention calls in chunk 2.".format(ANIMATE2)]
+    # on the CPU flash attention refuses (not on CUDA) and no override before has attend_with_lse: core's masked SDPA
+    assert lines == ["[{}] attn_log_scale -1.30 applied to 3 attention calls in chunk 1 (3 via masked SDPA).".format(ANIMATE2),
+                     "[{}] attn_log_scale -1.30 applied to 1 attention calls in chunk 2 (1 via masked SDPA).".format(ANIMATE2)]
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
 
 
@@ -189,3 +190,71 @@ def test_attn_log_scale_0_installs_nothing_and_never_warns(node_module, masks, c
     adapter.after_chunk(0)
     assert "attn_log_scale 0.00 applied to 0 attention calls in chunk 1." in caplog.text
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
+# --- the biased calls on a kernel that returns the LSE: three key groups combined ---
+
+LSE_GH, LSE_GW = 6, 10  # hw = 60
+
+
+def lse_inner(kernel):
+    """An override installed before with attend_with_lse, as Patch Sage Attention has: the calls
+    the bias does not take pass to core's attention."""
+    def override(func, q, k, v, **kwargs):
+        return func(q, k, v, **kwargs)
+    override.attend_with_lse = kernel
+    return override
+
+
+def biased_call(node_module, frames, lq, lk, log_scale, kernel):
+    hw = LSE_GH * LSE_GW
+    counts = node_module._AttentionCounts()
+    override = node_module._seed_frame_attention_bias(log_scale, lse_inner(kernel), counts)
+    q, k, v = torch.randn(1, lq, 64), torch.randn(1, lk, 64), torch.randn(1, lk, 64)
+    options = {"block_type": "double", "grid_sizes": (frames, LSE_GH, LSE_GW)}
+    out = override(core, q, k, v, heads=4, transformer_options=options)
+    bias = torch.zeros(1, 1, 1, lk)
+    bias[..., hw:2 * hw] = log_scale
+    return out, sdpa(q, k, v, 4, bias), counts
+
+
+@pytest.mark.parametrize("log_scale", [-1.3, 0.0, 2.0])
+@pytest.mark.parametrize("frames, lq, lk", [
+    (22, 60, 22 * 60 + 60),  # a frame with its pose tail
+    (22, 60, 22 * 60),  # frame 0, no pose tail
+    (22, 22 * 60, 22 * 60),  # the whole clip, the pose branch windowed out
+    (2, 60, 2 * 60),  # two frames: no keys after the seed frame's
+])
+def test_the_lse_combination_equals_the_masked_attention(node_module, masks, frames, lq, lk, log_scale):
+    torch.manual_seed(0)
+    out, reference, counts = biased_call(node_module, frames, lq, lk, log_scale, LSEKernel())
+    torch.testing.assert_close(out, reference, atol=1e-5, rtol=1e-5)
+    assert masks == [] and counts.biased == {node_module._SAGE: 1} and counts.refused == {}
+
+
+def test_a_refused_group_runs_the_whole_call_on_the_next_path(node_module, masks):
+    """The seed frame's group is refused, flash refuses on the CPU: the whole call is core's masked
+    SDPA, never groups of different kernels."""
+    torch.manual_seed(0)
+    out, reference, counts = biased_call(node_module, 22, 60, 22 * 60 + 60, -1.3, LSEKernel(refuse=2))
+    torch.testing.assert_close(out, reference, atol=1e-6, rtol=1e-6)
+    assert len(masks) == 1 and counts.biased == {node_module._SDPA: 1}
+    assert counts.refused == {node_module._SAGE: {"refused": 1}, node_module._FLASH: {"not on CUDA": 1}}
+
+
+def test_after_chunk_warns_once_when_sageattention_refused_calls(node_module, masks, caplog):
+    caplog.set_level("INFO")
+    adapter = prepared(node_module, -1.3)
+    model = FakeModel()
+    model.model_options["transformer_options"][SLOT] = lse_inner(LSEKernel(refuse=1))
+    installed = adapter.patch_model(model, {}).model_options["transformer_options"][SLOT]
+    installed(core, *qkv(HW, TOKENS + HW), heads=HEADS, transformer_options=OPTIONS)  # refused: masked SDPA
+    installed(core, *qkv(HW, TOKENS), heads=HEADS, transformer_options=OPTIONS)  # SageAttention LSE
+    adapter.after_chunk(0)
+    lines = [r.getMessage() for r in caplog.records if "chunk 1" in r.getMessage()]
+    assert lines == [
+        "[{}] attn_log_scale -1.30 applied to 2 attention calls in chunk 1 (1 via SageAttention LSE, 1 via masked SDPA).".format(ANIMATE2),
+        "[{}] SageAttention did not take 1 attention calls in chunk 1 (SageAttention LSE: refused 1); they ran the next "
+        "path (flash LSE, else core's attention).".format(ANIMATE2)]
+    adapter.after_chunk(1)  # the counts start over every chunk
+    assert "applied to 0 attention calls in chunk 2." in caplog.text

@@ -173,7 +173,6 @@ class SCAIL2Adapter(AnimateAdapter):
     def patch_model(self, patched, animate_inputs):
         import comfy.patcher_extension
 
-        patched = patched.clone()
         patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.APPLY_MODEL, HISTORY_WRAPPER, self._with_history)
         # an object patch: set on the model only while this clone is loaded, so other workflows on
         # the same model keep core's pose RoPE

@@ -234,7 +234,14 @@ pack adds after that still turns the saving off for that prompt, with a console 
     the first chained chunk's window reaches back by no more than them, and the overlap is what
     they decode to (`libs/chunking.overlap_for_motion_frames`);
   - `check_videos(pose_video, animate_inputs)`: checks between the videos, before any is held;
-  - `patch_model`: model patches, once per run (Wan Animate 2: the seed-frame attention bias;
+  - `patch_model`: model patches, once per run, on the run's own clone (ModelSamplingSD3's), in
+    place, never cloned again: ComfyUI's record of the loaded model follows a dead sampling
+    patcher to its parent, and after an interrupt (the patcher freed by the garbage collector) a
+    second clone's parent dies with it, so every later model load warns of a memory leak and runs
+    a full collection (`tests/models/test_animate_model_record.py`) (Wan Animate 2: the
+    seed-frame attention bias, and with `fused_self_attention` an object patch of every block's
+    `self_attn.forward_gen`, both on key groups combined by their LSE on Patch Sage Attention's
+    `attend_with_lse`, else flash, else core's path (`models/wan_animate2/attention.py`);
     SCAIL-2: an APPLY_MODEL wrapper that feeds the model a chained chunk's history as official
     SCAIL-2 does, the encoded previous frames clean at every step and the 4 mask channels
     (core's `c_concat`) 1 on their latent frames, 0 elsewhere, where core's noise mask alone
@@ -286,6 +293,14 @@ pack adds after that still turns the saving off for that prompt, with a console 
 
 ## Coding style
 
+- A MODEL the pack samples with is one clone below a model ComfyUI keeps alive (the node's
+  input, a cached output): clone once and patch that clone in place, never a clone of a clone
+  the pack made itself. ComfyUI's record of a loaded model (`model_management.LoadedModel`)
+  follows a dead patcher to its parent only while the parent lives; an interrupt frees the
+  patcher through the garbage collector, a temporary parent dies in the same collection, and
+  every later model load then warns "memory leak with model ..." and runs a full collection
+  (~0.35 s each on a 5090). Test it with core's own ModelPatcher and LoadedModel, as
+  `tests/models/test_animate_model_record.py` does.
 - Before writing new code, search the pack for code that already does the same work (grep for
   the operation, not only the name). If it exists, call it. If the same code would end up in
   two places, move it into one function and call that from both. Never write a second copy.
@@ -381,6 +396,9 @@ pack adds after that still turns the saving off for that prompt, with a console 
   the executor imports. The pack is bound there from its `__init__` after the server exists, as
   ComfyUI loads it, so its root registers the link stamp.
 
+- `tests/compare_wan_animate2_attention.py` measures Wan Animate 2's attention on a CUDA GPU (the
+  biased call and one fused block against core's path and a float32 reference, in time and
+  peak VRAM; SKIP without CUDA); it is not part of the suite.
 - `tests/nodes/test_video_input_route.py` states Load Video's plan route: its answer equals what
   `load_video` loads and raises, and the file stays inside the input folder, or the output or temp
   folder its annotation names (`name [output]`, `name [temp]`: a video dragged from the queue or
