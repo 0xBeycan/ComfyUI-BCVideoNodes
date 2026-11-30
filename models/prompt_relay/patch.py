@@ -110,15 +110,14 @@ class PromptRelay:
 
 
 def apply(patcher, prompt_relay):
-    """A clone of `patcher` (any Wan trunk) with `prompt_relay` (a PromptRelay) on every block's text
-    cross-attention and the wrapper that hands it the latent grid."""
+    """`patcher` (any Wan trunk) patched in place and returned, with `prompt_relay` (a PromptRelay) on
+    every block's text cross-attention and the wrapper that hands it the latent grid."""
     import comfy.patcher_extension
 
     model = patcher.get_model_object("diffusion_model")
     if not hasattr(model, "blocks") or not all(hasattr(block, "cross_attn") for block in model.blocks):
         raise ValueError(f"Prompt Relay needs a Wan model; this one is {type(model).__name__}")
     image_keys = [hasattr(block.cross_attn, "k_img") for block in model.blocks]
-    patched = patcher.clone()
-    patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY, _grid_wrapper)
-    patch_blocks(patched, "cross_attn", lambda index: prompt_relay.attention(image_keys[index]))
-    return patched
+    patcher.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY, _grid_wrapper)
+    patch_blocks(patcher, "cross_attn", lambda index: prompt_relay.attention(image_keys[index]))
+    return patcher

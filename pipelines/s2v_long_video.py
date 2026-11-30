@@ -80,10 +80,11 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, frames,
     log_prefix = f"[{node_name}]"
     plan = clip["plan"]
     timeline = TimelineRun(positive, plan["clock"])
-    models = timeline.patched(*(s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout,
-                                            audio_prefix=clip["audio_prefix"]) for model in (high, low) if model is not None))
-    shifted = [guided(call_node("ModelSamplingSD3", model=model, shift=shift)[0], bernini_guidance, apg_eta, apg_norm_threshold)
-               for model in models]
+    # each expert's one clone (ModelSamplingSD3's), patched in place: the S2V patches, the timeline's, the guidance
+    shifted = [s2v_patched(call_node("ModelSamplingSD3", model=model, shift=shift)[0], framepack_rope=framepack_rope,
+                           timestep_layout=timestep_layout, audio_prefix=clip["audio_prefix"])
+               for model in (high, low) if model is not None]
+    shifted = [guided(model, bernini_guidance, apg_eta, apg_norm_threshold) for model in timeline.patched(*shifted)]
     high, low = shifted[0], (shifted[1] if len(shifted) > 1 else None)
     sigmas, sampler = sampling_stack(high, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
     if low is not None:

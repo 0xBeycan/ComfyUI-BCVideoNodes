@@ -258,9 +258,11 @@ def test_each_chunk_is_decoded_behind_its_prefix_and_its_last_frames_kept(stubs,
     assert [call["noise_seed"] for call in sampled] == [7, 8, 9] and all(call["cfg"] == 7.0 for call in sampled)
     assert [call["latent_image"]["samples"].shape[2] for call in sampled] == list(chunks)
     assert [float(call["positive"][0][0][0, 0, 0]) for call in sampled] == [1.0, 1.0, 1.0]  # one prompt
-    shifted = stubs.of("ModelSamplingSD3")[0]
-    assert shifted["shift"] == 7.0 and s2v.is_patched(shifted["model"])
-    assert shifted["model"].object_patches[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
+    (shifted,) = stubs.of("ModelSamplingSD3")
+    model = sampled[0]["model"]  # ModelSamplingSD3's clone, the run's one clone of the model, patched in place
+    assert shifted["shift"] == 7.0 and shifted["model"] is s2v_model and model.parent is s2v_model
+    assert all(call["model"] is model for call in sampled) and s2v.is_patched(model) and not s2v.is_patched(s2v_model)
+    assert model.object_patches[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
     decoded = stubs.of("VAEDecode")
     assert [call["samples"]["samples"].shape[2] for call in decoded] == [3, 21, 20]
     assert torch.equal(decoded[0]["samples"]["samples"][:, :, :1], clip["person"])
@@ -271,8 +273,26 @@ def test_each_chunk_is_decoded_behind_its_prefix_and_its_last_frames_kept(stubs,
     motion = sampled[2]["positive"][0][1]["reference_motion"][0, 0, :, 0, 0]
     assert motion[-1].item() == pytest.approx(8.01) and motion[0].item() == pytest.approx(s2v.MOTION_GREY)
     # the S2V patches official: the FramePack fix and the per-token timestep layout (CoInteract splits per token too)
-    assert shifted["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
-    assert shifted["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    assert model.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+    assert model.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+
+
+def test_the_checkpoint_goes_on_the_run_s_one_clone(stubs, s2v_model, monkeypatch):
+    """With a config, generate puts CoInteract's checkpoint on ModelSamplingSD3's clone of the model it was
+    handed, in place (the pose variant when the clip has a pose video); without one, none."""
+    seen = []
+    monkeypatch.setattr(ci, "patched_model", lambda model, config, pose=False: seen.append((model, config, pose)) or model)
+    settings = config()
+    pose = torch.rand(20, SIZE, SIZE, 3)
+    for clip_pose in (None, pose):
+        vae = FrameVAE()
+        ci.generate("Test", s2v_model, cond(), cond(), vae, prepare(vae=vae, pose=clip_pose), 20, 7.0, "euler", "simple", 4,
+                    1.0, 7.0, 7, "increment", None, settings)
+    ci.generate("Test", s2v_model, cond(), cond(), FrameVAE(), prepare(), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7,
+                "increment")
+    shifted = [call["model"] for call in stubs.of("SamplerCustom")]
+    assert [(config, pose) for _, config, pose in seen] == [(settings, False), (settings, True)]
+    assert seen[0][0] is shifted[0] and seen[1][0] is shifted[3] and all(model.parent is s2v_model for model in shifted)
 
 
 def test_the_pod_switches_reach_the_s2v_patches(stubs, s2v_model):
@@ -281,7 +301,7 @@ def test_the_pod_switches_reach_the_s2v_patches(stubs, s2v_model):
     vae = FrameVAE()
     ci.generate("Test", s2v_model, cond(), cond(), vae, prepare(vae=vae), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7, "increment",
                 framepack_rope="temporal", timestep_layout="core")
-    patched = stubs.of("ModelSamplingSD3")[0]["model"]
+    patched = stubs.of("SamplerCustom")[0]["model"]
     assert patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
     assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
 
@@ -290,7 +310,7 @@ def test_the_audio_history_off_leaves_core_s_encoder(stubs, s2v_model):
     vae = FrameVAE()
     clip = ci.prepare(clock(), config(), TimeEncoder(feature_rate=25), ramp(2.0), vae, SIZE, SIZE, flat(0.25), [2], audio_prefix=False)
     ci.generate("Test", s2v_model, cond(), cond(), vae, clip, 8, 7.0, "euler", "simple", 4, 1.0, 7.0, 7, "increment")
-    assert s2v.AUDIO_ENCODER_FORWARD not in stubs.of("ModelSamplingSD3")[0]["model"].object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD not in stubs.of("SamplerCustom")[0]["model"].object_patches
 
 
 # --- the Prompt Timeline --------------------------------------------------------------------------------------
@@ -299,14 +319,15 @@ def test_a_timeline_s_blocks_reach_the_model_chunk_by_chunk(stubs, s2v_model, ti
     """Chunks of 2 latents (8 frames) at frames 0, 8, 16 at 25 fps, decoded behind a prefix: latent g shows the
     chunk's frames 4g..4g+3, so the clip's latent of frame f is f // 4 and chunk r starts at latent 2r. Blocks
     0-0.32 s and 0.32-0.8 s: frames 0, 8, 20, latents 0, 2, 5; each chunk gets them minus its first latent.
-    The model carries one Prompt Relay (under the stub's shift); the seams sent are frames 8 and 16."""
+    The model carries one Prompt Relay (on ModelSamplingSD3's clone); the seams sent are frames 8 and 16."""
     vae = FrameVAE()
     positive = [[torch.full((1, 4, 8), 1.0), {timeline.NOTE: note((0.0, 0.32, [(1, 2)]), (0.32, 0.8, [(2, 3)]))}]]
     ci.generate("Test", s2v_model, positive, cond(), vae, prepare(vae=vae), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7,
                 "increment")
     assert len(timeline_calls) == 1 and s2v.is_patched(timeline_calls[0][0])
     assert chunk_bounds(stubs) == [([(0, 2), (2, 5)], 1), ([(-2, 0), (0, 3)], 1), ([(-4, -2), (-2, 1)], 1)]
-    assert all(call["model"][1].get_wrappers("diffusion_model", timeline.KEY) for call in stubs.of("SamplerCustom"))
+    assert all(call["model"].get_wrappers("diffusion_model", timeline.KEY) and call["model"].parent is s2v_model
+               for call in stubs.of("SamplerCustom"))
     assert server.sent == [(timeline.CHUNKS_EVENT, {"node": "7", "seconds": [8 / 25, 16 / 25]})]
 
 
@@ -315,4 +336,4 @@ def test_without_a_timeline_the_model_is_not_patched(stubs, s2v_model, timeline_
     ci.generate("Test", s2v_model, cond(1.0), cond(), vae, prepare(vae=vae), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7,
                 "increment")
     assert timeline_calls == [] and server.sent == []
-    assert not any(call["model"][1].get_wrappers("diffusion_model", timeline.KEY) for call in stubs.of("SamplerCustom"))
+    assert not any(call["model"].get_wrappers("diffusion_model", timeline.KEY) for call in stubs.of("SamplerCustom"))

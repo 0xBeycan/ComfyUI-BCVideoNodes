@@ -69,10 +69,14 @@ def conditioning(clip, prompt, negative_prompt, frame_rate):
 
 
 def guided_model(model, stg_scale, stg_blocks, modality_scale):
-    """`model` patched with the STG term (stg_scale 0 or no block: off) and the modality term
-    (modality_scale 1: off), each a post-CFG function on a clone (core nodes)."""
-    model = call_node("LTXVSpatioTemporalGuidance", model=model, scale=stg_scale, blocks=stg_blocks)[0]
-    return call_node("LTXVModalityGuidance", model=model, modality_scale=modality_scale)[0]
+    """One clone of `model` (core LTXVSpatioTemporalGuidance's) with the STG term (stg_scale 0 or no
+    block: off), then the modality term (modality_scale 1: off), each core's post-CFG function. The
+    modality term is taken from core LTXVModalityGuidance's clone of `model`, which is never sampled:
+    the sampled model is one clone below `model`, never a clone of a clone (CLAUDE.md, Coding style)."""
+    guided = call_node("LTXVSpatioTemporalGuidance", model=model, scale=stg_scale, blocks=stg_blocks)[0]
+    modality = call_node("LTXVModalityGuidance", model=model, modality_scale=modality_scale)[0]
+    guided.set_model_sampler_post_cfg_function(modality.model_options["sampler_post_cfg_function"][-1])
+    return guided
 
 
 def guider(model, positive, negative, audio_cfg):

@@ -415,8 +415,8 @@ class TimelineRun:
         self.relay = patch.PromptRelay(spans, relay.sigma(self.note["epsilon"]))
 
     def patched(self, *models):
-        """`models` (None kept as None) each a clone with Prompt Relay on its text cross-attention, all
-        sharing this run's segments (models/prompt_relay/patch.apply); as they are without a timeline."""
+        """`models` (None kept as None) each patched in place with Prompt Relay on its text cross-attention,
+        all sharing this run's segments (models/prompt_relay/patch.apply); as they are without a timeline."""
         if self.relay is None:
             return models
         return tuple(None if model is None else patch.apply(model, self.relay) for model in models)

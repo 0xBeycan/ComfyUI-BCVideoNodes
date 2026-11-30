@@ -55,6 +55,7 @@ def test_core_guidance_is_the_multimodal_guider(monkeypatch, audio_cfg, stg, mod
     monkeypatch.setattr(comfy.samplers, "calc_cond_batch", calc_cond_batch)
     core_nodes(monkeypatch, "LTXVSpatioTemporalGuidance", "LTXVModalityGuidance", "LTXVDualCFGGuider")
     guided = v2a.guided_model(model, stg, v2a.STG_BLOCKS, modality_scale)
+    assert guided.parent is model  # one clone of the handed model, never a clone of a clone (CLAUDE.md, Coding style)
     conds = [[torch.zeros(1, 2, 4), {}]]
     guider = v2a.guider(guided, conds, conds, audio_cfg)
     guider.inner_model = object()

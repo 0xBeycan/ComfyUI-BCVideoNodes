@@ -34,7 +34,9 @@ def test_each_expert_runs_stand_in_with_its_own_file(stand_in_files):
 
     vae, high, low = FakeVAE(), tiny_wan(seed=0), tiny_wan(seed=3)
     reference = torch.rand(1, 32, 48, 4)  # an RGBA image: only RGB is encoded
-    patched = stand_in.patched_experts(high, low, vae, {"reference": reference, "strength": 0.7})
+    runs = high.clone(), low.clone()  # the sampler's one clones (ModelSamplingSD3's): patched in place
+    patched = stand_in.patched_experts(*runs, vae, {"reference": reference, "strength": 0.7})
+    assert patched[0] is runs[0] and patched[1] is runs[1]
     assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, stand_in.REPO),
                                        (stand_in.FOLDER, stand_in.LOW, stand_in.REPO)]
     assert len(vae.seen) == 1 and vae.seen[0].shape == (1, 32, 48, 3)  # encoded once, for both experts
@@ -44,7 +46,7 @@ def test_each_expert_runs_stand_in_with_its_own_file(stand_in_files):
         assert torch.equal(state.latent, latent) and state.strength == 0.7
         assert same_blocks(state.blocks, stand_in_files[filename])
         assert all(f"diffusion_model.blocks.{i}.self_attn.forward" in expert.object_patches for i in range(2))
-        assert expert is not original and not original.get_wrappers("diffusion_model", stand_in.KEY)
+        assert expert.parent is original and not original.get_wrappers("diffusion_model", stand_in.KEY)
 
 
 def test_one_reference_only(stand_in_files):

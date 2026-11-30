@@ -92,10 +92,10 @@ def reference_face(images, mask, detector, pose_model, crop_scale=CROP_SCALE, si
 
 
 def patched_experts(high_model, low_model, vae, stand_in):
-    """(high, low): clones of the two Wan 2.2 T2V A14B experts running Stand-In (models/stand_in/) with
-    the reference image of `stand_in` (BCV_STAND_IN: one image, encoded by `vae` as one frame) and its
-    strength, each expert with its own official weights (weights.HIGH, weights.LOW), downloaded into
-    models/stand_in on first use."""
+    """(high, low): the two Wan 2.2 T2V A14B experts patched in place to run Stand-In (models/stand_in/)
+    with the reference image of `stand_in` (BCV_STAND_IN: one image, encoded by `vae` as one frame) and
+    its strength, each expert with its own official weights (weights.HIGH, weights.LOW), downloaded
+    into models/stand_in on first use."""
     from ..models.common.download import model_path
     from ..models.stand_in import patch, weights
 

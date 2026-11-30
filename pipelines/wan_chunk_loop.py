@@ -111,7 +111,8 @@ LATENT_FOLDER = "latents"
 
 def experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix):
     """(high, low, sigmas, sampler) a Wan sampler samples with: both experts after ModelSamplingSD3 at
-    `shift`, the schedule read off the shifted high expert (pipelines/sampling.sampling_stack)."""
+    `shift`, the schedule read off the shifted high expert (pipelines/sampling.sampling_stack). Each is
+    the expert's one clone: the sampler's patches go on it in place, never on a clone of it."""
     high, low = (call_node("ModelSamplingSD3", model=model, shift=shift)[0] for model in (high_model, low_model))
     sigmas, sampler = sampling_stack(high, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
     return high, low, sigmas, sampler
@@ -243,8 +244,9 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
                  ", ".join(str(chunk.start) for chunk in chunks), duration)
 
     timeline = TimelineRun(positive, clock)
-    high, low, sigmas, sampler = experts(*timeline.patched(high_model, low_model), shift, sampler_name, scheduler, steps,
-                                         denoise, sigmas_override, log_prefix)
+    high, low, sigmas, sampler = experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise,
+                                         sigmas_override, log_prefix)
+    high, low = timeline.patched(high, low)  # in place, on the experts' one clones
     split = expert_split(split_step, sigmas, SVI_PRO_BOUNDARY if conditioning == SVI_PRO else I2V_BOUNDARY, log_prefix)
     sample = functools.partial(_sample, high, low, split, sigmas, sampler, cfg, cfg_low, solver_carry, seed, seed_mode,
                                log_prefix, timeline)

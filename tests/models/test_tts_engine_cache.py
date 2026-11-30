@@ -142,3 +142,28 @@ def test_a_model_dropped_on_eviction_survives_comfyuis_free_loop(monkeypatch):
     tts.loaded(("e", "other"), "other", lambda: model("other", 5))
     gc.collect()
     assert weights() is None and tts._released == []
+
+
+def test_the_full_clear_counts_a_model_dropped_on_eviction(monkeypatch):
+    """ComfyUI's free evicts a model kept with drop_when_evicted before BCNodes' full clear runs the hooks:
+    its weights wait in _released, and unload() frees them and reports their bytes under its label (two
+    Linear(10, n) without bias, float32: (10 + 20) x 4 = 120). Real model management, a real patcher."""
+    import gc
+    import weakref
+
+    from comfy import model_management as mm
+
+    monkeypatch.setattr(mm, "current_loaded_models", [])
+    monkeypatch.setattr(tts, "_loaded", {})
+    monkeypatch.setattr(tts, "_released", [])
+    key = ("e", "cg")
+    kept = tts.loaded(key, "cg", lambda: model("cg", 10))
+    tts.drop_when_evicted(key, kept)
+    kept.load()
+    weights = weakref.ref(kept.weights)
+    del kept
+    mm.unload_all_models()  # the full clear's ComfyUI free, before the pack hooks
+    assert key not in tts._loaded and weights() is not None
+    assert tts.unload() == {"cg": 120} and tts._released == []
+    gc.collect()
+    assert weights() is None and tts.unload() == {}

@@ -166,8 +166,13 @@ def _film_frames(model, ends, wanted, rows, columns, write):
             entry[1] = model.extract_features(entry[0])
         return entry
 
-    for index, position in wanted:
-        write([index], frame(position, False)[0])
+    try:
+        for index, position in wanted:
+            write([index], frame(position, False)[0])
+    finally:
+        # frame calls itself, so its cell holds it: a reference cycle that would keep the model, the
+        # pair's frames and their feature pyramids on the device until Python's collector runs
+        del frame
 
 
 def _interpolate_pairs(interp_model, images, pairs, result, recursive=False):

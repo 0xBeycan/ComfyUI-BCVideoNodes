@@ -256,36 +256,37 @@ def is_patched(patcher):
 
 
 def s2v_patched(patcher, framepack_rope=None, timestep_layout=None, audio_prefix=None):
-    """A clone of `patcher` (a core WAN22_S2V model) with the pack's S2V patches: image_to_video on a
-    trunk wider than 16 channels, the audio gate and Bernini's context tokens, once; the FramePack
-    RoPE positions (_FRAMEPACK_PATCHES), the timestep layout (_FORWARD_PATCHES) and the official audio
-    history (True; False: core's audio encoder as it is, a pod harness arm) as given, or None: the
-    model's own choice when it is patched already, official when it is patched here first."""
+    """`patcher` (a core WAN22_S2V model) patched in place and returned, with the pack's S2V patches:
+    image_to_video on a trunk wider than 16 channels, the audio gate and Bernini's context tokens,
+    once; the FramePack RoPE positions (_FRAMEPACK_PATCHES), the timestep layout (_FORWARD_PATCHES) and
+    the official audio history (True; False: core's audio encoder as it is, a pod harness arm) as
+    given, or None: the model's own choice when it is patched already, official when it is patched here
+    first. In place, never on a clone of its own: a sampler hands it its one clone of the model it was
+    handed (CLAUDE.md, Coding style)."""
     import comfy.model_base
     import comfy.patcher_extension
 
     if not isinstance(patcher.model, comfy.model_base.WAN22_S2V):
         raise ValueError(f"The model is {type(patcher.model).__name__}, not a Wan S2V model: load it with Wan S2V Model Loader "
                          "(a trunk and the S2V module, or a full S2V file).")
-    patched = patcher.clone()
-    if not is_patched(patched):
-        if patched.model.model_config.unet_config.get("in_dim", 16) > 16:
-            patched.add_object_patch(IMAGE_TO_VIDEO, True)
-        patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, WRAPPER_KEY, _gated_model_call)
-        patched.add_object_patch(INJECTOR_FORWARD, _gated_injector)
-        patched.add_object_patch(HEAD_FORWARD, _context_head)
+    if not is_patched(patcher):
+        if patcher.model.model_config.unet_config.get("in_dim", 16) > 16:
+            patcher.add_object_patch(IMAGE_TO_VIDEO, True)
+        patcher.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, WRAPPER_KEY, _gated_model_call)
+        patcher.add_object_patch(INJECTOR_FORWARD, _gated_injector)
+        patcher.add_object_patch(HEAD_FORWARD, _context_head)
         framepack_rope, timestep_layout = framepack_rope or OFFICIAL, timestep_layout or OFFICIAL
         audio_prefix = True if audio_prefix is None else audio_prefix
     if framepack_rope is not None:
         patch = _patch_of("framepack_rope", framepack_rope, _FRAMEPACK_PATCHES)
         if patch is None:
-            patched.object_patches.pop(FRAMEPACK_FORWARD, None)
+            patcher.object_patches.pop(FRAMEPACK_FORWARD, None)
         else:
-            patched.add_object_patch(FRAMEPACK_FORWARD, patch)
+            patcher.add_object_patch(FRAMEPACK_FORWARD, patch)
     if timestep_layout is not None:
-        patched.add_object_patch(CONTEXT_FORWARD, _patch_of("timestep_layout", timestep_layout, _FORWARD_PATCHES))
+        patcher.add_object_patch(CONTEXT_FORWARD, _patch_of("timestep_layout", timestep_layout, _FORWARD_PATCHES))
     if audio_prefix:
-        patched.add_object_patch(AUDIO_ENCODER_FORWARD, _prefixed_audio_encoder)
+        patcher.add_object_patch(AUDIO_ENCODER_FORWARD, _prefixed_audio_encoder)
     elif audio_prefix is not None:
-        patched.object_patches.pop(AUDIO_ENCODER_FORWARD, None)
-    return patched
+        patcher.object_patches.pop(AUDIO_ENCODER_FORWARD, None)
+    return patcher

@@ -49,9 +49,10 @@ first use ([Models](models.md)).
 
 ## Stand-In in the Wan T2V Sampler
 
-With `stand_in` connected, the sampler patches both experts (clones; the
-models connected stay as they are), the reference encoded once by the VAE as
-one latent frame. What runs, per block, as in the official code: the
+With `stand_in` connected, the sampler patches both experts (its own clone of
+each, the one ModelSamplingSD3 makes; the models connected stay as they are),
+the reference encoded once by the VAE as one latent frame. What runs, per
+block, as in the official code: the
 reference, patchified by the model's own patch embedding, gets the timestep-0
 modulation, Stand-In's rank-128 LoRA on its q, k and v (times `strength`),
 attention to the reference keys only, and the FFN, and never the text. The

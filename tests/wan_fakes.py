@@ -28,7 +28,7 @@ wan = Names("wan", {
     **refs("libs.chunking", "plan_chunks", "LAST_CHUNK", "FIT", "FULL", "MIN29", "snap_up", "end_locked", "placed",
            "Chunk"),
     **refs("libs.resize", "resized", "BILINEAR_AA", "BICUBIC_AA", "BICUBIC", "CORE_BILINEAR"),
-    **refs("pipelines.frame_resample", "interpolate", "resample"),
+    **refs("pipelines.frame_resample", "interpolate", "resample", "_film_frames"),
     **refs("libs.color", "moments", "mkl_transfer", "reinhard_transfer", "lab_transfer", "apply_transfer", "LinearTransfer",
            "LabTransfer", "match_segments", "fixed_segments", "srgb_to_lab", "RATIO_LIMITS", "REINHARD", "MKL", "METHODS",
            "BATCH"),
@@ -152,7 +152,7 @@ def core(monkeypatch):
     stub.NODE_CLASS_MAPPINGS = {
         "SamplerCustom": _node("SamplerCustom", recorder, FakeSamplerCustom.run),
         "KSamplerSelect": _node("KSamplerSelect", recorder, lambda sampler_name: (("sampler", sampler_name),)),
-        "ModelSamplingSD3": _node("ModelSamplingSD3", recorder, lambda model, shift: (("shifted", model, shift),)),
+        "ModelSamplingSD3": _node("ModelSamplingSD3", recorder, model_sampling_sd3),
         "BasicScheduler": _node("BasicScheduler", recorder, lambda model, scheduler, steps, denoise: (lightx2v_sigmas(),)),
         "VAEDecode": _node("VAEDecode", recorder, vae_decode),
     }
@@ -160,6 +160,17 @@ def core(monkeypatch):
     recorder.mappings = stub.NODE_CLASS_MAPPINGS
     recorder.node = lambda node_id, run: _node(node_id, recorder, run)
     return recorder
+
+
+def model_sampling_sd3(model, shift):
+    """Core ModelSamplingSD3 (comfy_extras/nodes_model_advanced.py): a clone of a real patcher, which the
+    pack then patches in place, its shift kept on it as `stub_shift` for the asserts; a stand-in model (a
+    string) tagged instead, ("shifted", model, shift)."""
+    if not hasattr(model, "clone"):
+        return (("shifted", model, shift),)
+    shifted = model.clone()
+    shifted.stub_shift = shift
+    return (shifted,)
 
 
 def lightx2v_sigmas():

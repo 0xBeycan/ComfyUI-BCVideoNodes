@@ -179,30 +179,29 @@ def check_model(patcher):
 
 
 def cointeract_patched(patcher, lora, moe, lora_strength=1.0, routing_sigma=ROUTING_SIGMA):
-    """A clone of `patcher` (a core WAN22_S2V model, check_model) with CoInteract: `lora` and `moe` as
-    checkpoint.split gives them, the LoRA at `lora_strength`, the MoE's experts on while the
-    timestep is below routing_sigma x TIMESTEPS (0: never, the MoE not loaded)."""
+    """`patcher` (a core WAN22_S2V model, check_model) patched in place and returned, with CoInteract:
+    `lora` and `moe` as checkpoint.split gives them, the LoRA at `lora_strength`, the MoE's experts on
+    while the timestep is below routing_sigma x TIMESTEPS (0: never, the MoE not loaded)."""
     import comfy.patcher_extension
 
     check_model(patcher)
-    patched = patcher.clone()
-    patched.add_patches(_lora_patches(patched, lora), lora_strength)
+    patcher.add_patches(_lora_patches(patcher, lora), lora_strength)
     if routing_sigma <= 0:
-        return patched
-    blocks = len(patched.get_model_object("diffusion_model.blocks"))
+        return patcher
+    blocks = len(patcher.get_model_object("diffusion_model.blocks"))
     if sorted(moe) != list(range(blocks)):
         raise ValueError(f"The CoInteract checkpoint holds the MoE of {len(moe)} blocks and the model has {blocks}: the "
                          "checkpoint fits Wan 2.2 S2V 14B.")
-    dim = patched.get_model_object("diffusion_model").dim
+    dim = patcher.get_model_object("diffusion_model").dim
     modules = []
     for index in range(blocks):
         module = HumanAwareMoE(moe[index])
         if module.dim != dim:
             raise ValueError(f"The CoInteract MoE is {module.dim} wide and the model {dim}: the checkpoint fits Wan 2.2 S2V 14B.")
-        patched.add_object_patch(MOE_MODULE.format(index), module)
-        patched.add_object_patch(FFN_FORWARD.format(index), _moe_ffn(index))
+        patcher.add_object_patch(MOE_MODULE.format(index), module)
+        patcher.add_object_patch(FFN_FORWARD.format(index), _moe_ffn(index))
         modules.append(module)
-    patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY, _routed_call(routing_sigma))
+    patcher.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY, _routed_call(routing_sigma))
     # the MoE joins the model while it is patched: core's memory estimates count it
-    patched.size = patcher.model_size() + module_bytes(*modules)
-    return patched
+    patcher.size = patcher.model_size() + module_bytes(*modules)
+    return patcher

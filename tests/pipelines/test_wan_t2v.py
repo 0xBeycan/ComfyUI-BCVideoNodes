@@ -58,8 +58,9 @@ def test_stand_in_runs_only_when_connected(core, monkeypatch):
     assert calls == [] and [call["model"][1] for call in core.of("SamplerCustom")] == ["high", "low"]
     vae, identity = PixelVAE(), {"reference": torch.rand(1, 16, 16, 3), "strength": 1.0}
     run(stand_in=identity, vae=vae)
-    assert calls == [("high", "low", vae, identity)]
-    assert [call["model"][1] for call in core.of("SamplerCustom")[2:]] == ["high+", "low+"]
+    # on the experts' one clones (the stub ModelSamplingSD3's), in place
+    assert calls == [(("shifted", "high", 5.0), ("shifted", "low", 5.0), vae, identity)]
+    assert [call["model"] for call in core.of("SamplerCustom")[2:]] == ["high+", "low+"]
 
 
 def test_stand_in_patches_each_expert_with_its_own_file(core, stand_in_files):
@@ -69,10 +70,10 @@ def test_stand_in_patches_each_expert_with_its_own_file(core, stand_in_files):
     assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, stand_in.REPO),
                                        (stand_in.FOLDER, stand_in.LOW, stand_in.REPO)]
     for call, original, filename in zip(core.of("SamplerCustom"), (high, low), (stand_in.HIGH, stand_in.LOW)):
-        patched = call["model"][1]  # the stub ModelSamplingSD3's ("shifted", model, shift)
+        patched = call["model"]  # ModelSamplingSD3's clone, the expert's one clone, Stand-In on it in place
         state = patched.get_wrappers("diffusion_model", stand_in.KEY)[0].__self__
         assert same_blocks(state.blocks, stand_in_files[filename]) and state.strength == 0.5
-        assert patched is not original and not original.get_wrappers("diffusion_model", stand_in.KEY)
+        assert patched.parent is original and not original.get_wrappers("diffusion_model", stand_in.KEY)
 
 
 def split_and_cfgs(core):
@@ -113,7 +114,7 @@ def test_a_timeline_s_blocks_on_both_experts(core, timeline_calls, server, monke
     run(2.5, positive=positive, stand_in={"reference": torch.rand(1, 16, 16, 3), "strength": 1.0})
     assert [model for model, _ in timeline_calls] == ["high+", "low+"] and timeline_calls[0][1] is timeline_calls[1][1]
     assert chunk_bounds(core) == [([(0, 5), (5, 11)], 2)]
-    assert [call["model"][1] for call in core.of("SamplerCustom")] == [("relay", "high+"), ("relay", "low+")]
+    assert [call["model"] for call in core.of("SamplerCustom")] == [("relay", "high+"), ("relay", "low+")]
     assert server.sent == [(timeline.CHUNKS_EVENT, {"node": "7", "seconds": []})]
     timeline_calls.clear()
     server.sent.clear()

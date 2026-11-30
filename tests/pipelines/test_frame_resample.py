@@ -270,3 +270,32 @@ def test_the_nodes_take_film_direct_t_from_the_pod_harness_only(core_interpolate
         assert torch.equal(resampled, wan.resample(model, images, resample, film_direct_t=True))
     for cls in (wan.BCVFrameInterpolate, wan.BCVFrameResample):
         assert cls.INPUT_TYPES()["hidden"] == {"prompt_graph": "PROMPT", "unique_id": "UNIQUE_ID"}
+
+
+def test_film_s_recursion_leaves_no_reference_cycle():
+    """The pair's frames, their feature pyramids, the made midpoints and the model are freed by refcount
+    as soon as FILM's recursion returns: its self-calling closure would keep them in a reference cycle
+    (on the device, at video sizes) until Python's collector runs."""
+    import gc
+    import weakref
+    from fractions import Fraction
+
+    class Model:
+        def __call__(self, img0, img1, timestep, cache):
+            return (img0 + img1) / 2
+
+        def extract_features(self, image):
+            return [image * 2], [image * 3]
+
+    model = Model()
+    ends = [[torch.zeros(1, 3, 4, 4), ([torch.zeros(1)], [torch.zeros(1)])],
+            [torch.ones(1, 3, 4, 4), ([torch.ones(1)], [torch.ones(1)])]]
+    held = [weakref.ref(model), weakref.ref(ends[0][0]), weakref.ref(ends[0][1][0][0])]
+    gc.disable()
+    try:
+        wan._film_frames(model, ends, [(0, Fraction(1, 4)), (1, Fraction(1, 2)), (2, Fraction(3, 4))], slice(0, 4),
+                         slice(0, 4), lambda index, frame: held.append(weakref.ref(frame)))
+        del model, ends
+        assert len(held) == 6 and all(ref() is None for ref in held)
+    finally:
+        gc.enable()

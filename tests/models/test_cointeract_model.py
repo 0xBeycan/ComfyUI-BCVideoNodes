@@ -144,7 +144,7 @@ def test_the_file_is_read_as_safetensors(ckpt, tmp_path):
 
 def test_the_lora_lands_on_core_s_weights(model, ckpt):
     lora, moe = ci.split(ckpt)
-    patched = ci.cointeract_patched(model, lora, moe, lora_strength=0.5)
+    patched = ci.cointeract_patched(model.clone(), lora, moe, lora_strength=0.5)
     before = {key: value.clone() for key, value in model.model.diffusion_model.state_dict().items()}
     modules = [key[:-len(".lora_A.default.weight")] for key in ckpt if key.endswith(".lora_A.default.weight")]
     patched.patch_model(device_to=CPU)
@@ -165,8 +165,8 @@ def test_the_lora_lands_on_core_s_weights(model, ckpt):
 
 def test_at_and_above_timestep_900_the_experts_are_off(model, ckpt):
     lora, moe = ci.split(ckpt)
-    lora_only = ci.cointeract_patched(model, lora, moe, routing_sigma=0)
-    full = ci.cointeract_patched(model, lora, moe)
+    lora_only = ci.cointeract_patched(model.clone(), lora, moe, routing_sigma=0)
+    full = ci.cointeract_patched(model.clone(), lora, moe)
     assert not has_moe(lora_only) and has_moe(full)
     assert torch.equal(forward(full, (900.0,)), forward(lora_only, (900.0,)))
     assert not torch.equal(forward(full, (899.0,)), forward(lora_only, (899.0,)))
@@ -174,8 +174,8 @@ def test_at_and_above_timestep_900_the_experts_are_off(model, ckpt):
 
 def test_below_it_the_ffn_adds_the_official_moe_on_the_target_tokens_only(model, ckpt):
     lora, moe = ci.split(ckpt)
-    full = ci.cointeract_patched(model, lora, moe)
-    reference = ci.cointeract_patched(model, lora, moe, routing_sigma=0)
+    full = ci.cointeract_patched(model.clone(), lora, moe)
+    reference = ci.cointeract_patched(model.clone(), lora, moe, routing_sigma=0)
     for index, block in enumerate(model.model.diffusion_model.blocks):
         def written_out(x, ffn=block.ffn, tensors=moe[index]):
             out = type(ffn).forward(ffn, x)
@@ -185,15 +185,15 @@ def test_below_it_the_ffn_adds_the_official_moe_on_the_target_tokens_only(model,
         reference.add_object_patch(f"diffusion_model.blocks.{index}.ffn.forward", written_out)
     ours, theirs = forward(full), forward(reference)
     assert torch.allclose(ours, theirs, atol=1e-6, rtol=0)
-    assert not torch.allclose(ours, forward(ci.cointeract_patched(model, lora, moe, routing_sigma=0)), atol=1e-4)
+    assert not torch.allclose(ours, forward(ci.cointeract_patched(model.clone(), lora, moe, routing_sigma=0)), atol=1e-4)
 
 
 def test_every_row_routes_alike_and_by_its_own_timestep(model, ckpt):
     """cond and uncond in one batch (another context each) route as each alone; a row at 950 takes no
     experts beside one at 500."""
     lora, moe = ci.split(ckpt)
-    full = ci.cointeract_patched(model, lora, moe)
-    lora_only = ci.cointeract_patched(model, lora, moe, routing_sigma=0)
+    full = ci.cointeract_patched(model.clone(), lora, moe)
+    lora_only = ci.cointeract_patched(model.clone(), lora, moe, routing_sigma=0)
     pair = inputs(2)
     batched = forward(full, (500.0, 500.0), pair)
     for row in range(2):
@@ -217,8 +217,17 @@ def test_the_routing_of_a_call():
 def test_the_moe_is_counted_in_the_model_size(model, ckpt):
     lora, moe = ci.split(ckpt)
     moe_bytes = sum(tensor.numel() * tensor.element_size() for block in moe.values() for tensor in block.values())
-    assert ci.cointeract_patched(model, lora, moe).model_size() == model.model_size() + moe_bytes
-    assert ci.cointeract_patched(model, lora, moe, routing_sigma=0).model_size() == model.model_size()
+    assert ci.cointeract_patched(model.clone(), lora, moe).model_size() == model.model_size() + moe_bytes
+    assert ci.cointeract_patched(model.clone(), lora, moe, routing_sigma=0).model_size() == model.model_size()
+
+
+def test_the_checkpoint_goes_on_the_given_clone_in_place(model, ckpt):
+    """The sampler hands its one clone of the model (ModelSamplingSD3's): CoInteract goes on it in place,
+    never on a clone of it (CLAUDE.md, Coding style); the handed model keeps no patch."""
+    lora, moe = ci.split(ckpt)
+    run = model.clone()
+    assert ci.cointeract_patched(run, lora, moe) is run and has_moe(run) and run.patches and run.parent is model
+    assert not has_moe(model) and not model.patches and not model.object_patches
 
 
 def test_the_ffn_patch_needs_the_model_call():
@@ -238,13 +247,13 @@ def test_wrong_models_and_checkpoints_are_refused(model, ckpt, state):
 
     narrow = {block: {name: narrowed(name, tensor) for name, tensor in tensors.items()} for block, tensors in moe.items()}
     with pytest.raises(ValueError, match="64 wide and the model 128"):
-        ci.cointeract_patched(model, lora, narrow)
+        ci.cointeract_patched(model.clone(), lora, narrow)
     with pytest.raises(ValueError, match="MoE of 1 blocks and the model has 2"):
-        ci.cointeract_patched(model, lora, {0: moe[0]})
+        ci.cointeract_patched(model.clone(), lora, {0: moe[0]})
     wrong = dict(lora, **{"diffusion_model.blocks.0.ffn.0.lora_B.default.weight": torch.zeros(7, 4)})
     with pytest.raises(ValueError, match="fits Wan 2.2 S2V 14B"):
-        ci.cointeract_patched(model, wrong, moe)
+        ci.cointeract_patched(model.clone(), wrong, moe)
     extra = dict(lora, **{"diffusion_model.blocks.9.self_attn.q.lora_A.default.weight": torch.zeros(4, 128),
                           "diffusion_model.blocks.9.self_attn.q.lora_B.default.weight": torch.zeros(128, 4)})
     with pytest.raises(ValueError, match="have no weight in this model"):
-        ci.cointeract_patched(model, extra, moe)
+        ci.cointeract_patched(model.clone(), extra, moe)

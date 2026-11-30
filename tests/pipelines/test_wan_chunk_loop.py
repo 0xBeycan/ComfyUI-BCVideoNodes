@@ -834,10 +834,12 @@ def test_a_timeline_s_blocks_reach_each_chunk_at_its_place(loop, timeline_calls,
     start (17 and 29: after the given clip, its end too)."""
     positive = positive_with(note((0.0, 1.0, [(1, 2)]), (1.0, 41 / 16, [(2, 4)])))
     outputs(conditioning=conditioning, positive=positive, start=start, continue_from=None if start else given_clip(5))
-    assert [model for model, _ in timeline_calls] == ["high", "low"] and timeline_calls[0][1] is timeline_calls[1][1]
+    # on the experts' one clones (the stub ModelSamplingSD3's), in place
+    shifted = [("shifted", "high", 5.0), ("shifted", "low", 5.0)]
+    assert [model for model, _ in timeline_calls] == shifted and timeline_calls[0][1] is timeline_calls[1][1]
     chunks = [([(0, 5), (5, 11)], 2), ([(-3, 2), (2, 8)], 2), ([(-6, -1), (-1, 5)], 2)]
     assert chunk_bounds(loop) == (chunks if start else chunks[1:])
-    assert [call["model"][1] for call in loop.of("SamplerCustom")] == [("relay", "high"), ("relay", "low")] * len(
+    assert [call["model"] for call in loop.of("SamplerCustom")] == [("relay", model) for model in shifted] * len(
         chunk_bounds(loop))
     assert server.sent == [(timeline.CHUNKS_EVENT, {"node": "7", "seconds": [17 / 16, 29 / 16]})]
 

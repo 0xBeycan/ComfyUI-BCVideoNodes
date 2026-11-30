@@ -168,9 +168,10 @@ def plan_text(latents, frames, last_chunk):
 
 
 def patched_model(model, config, pose=False):
-    """`model` (core's Wan 2.2 S2V 14B) with CoInteract's checkpoint: the pose variant when the clip has a
-    pose video (`pose`), else the standard one (models/cointeract's checkpoint.VARIANTS, downloaded on
-    first use; the model is checked first), at the config's lora_strength and routing_sigma."""
+    """`model` (core's Wan 2.2 S2V 14B) patched in place and returned, with CoInteract's checkpoint: the
+    pose variant when the clip has a pose video (`pose`), else the standard one (models/cointeract's
+    checkpoint.VARIANTS, downloaded on first use; the model is checked first), at the config's
+    lora_strength and routing_sigma."""
     check_model(model)
     variant = POSE if pose else STANDARD
     log.info(f"CoInteract: the {variant} checkpoint ({'a pose video is' if pose else 'no pose video is'} connected)")
@@ -260,11 +261,13 @@ def chunk_conditioning(clip, index, positive, negative, vae, generated=None):
 # --- the chunk loop --------------------------------------------------------------------------------------
 
 def generate(node_name, model, positive, negative, vae, clip, frames, shift, sampler_name, scheduler, steps, denoise, cfg,
-             seed, seed_mode, sigmas_override=None, *, framepack_rope=OFFICIAL, timestep_layout=OFFICIAL):
+             seed, seed_mode, sigmas_override=None, config=None, *, framepack_rope=OFFICIAL, timestep_layout=OFFICIAL):
     """The `frames` frames of the prepared clip `clip`, chunk by chunk: each conditioned on `positive`,
-    sampled by `model` (a Wan S2V model; the pack's S2V patches added when it lacks them, the official
-    audio history as the clip was prepared, the FramePack positions and timestep layout the A/B
-    switches say, a Prompt Timeline's blocks at the chunk's place, then ModelSamplingSD3 at `shift`),
+    sampled by `model` (a Wan S2V model) after ModelSamplingSD3 at `shift`, whose clone is the run's one
+    clone of `model`, patched in place: CoInteract's checkpoint of `config` (patched_model, the pose
+    variant when the clip has a pose video; None: none), the pack's S2V patches added when it lacks
+    them, the official audio history as the clip was prepared, the FramePack positions and timestep
+    layout the A/B switches say, a Prompt Timeline's blocks at the chunk's place;
     decoded behind its prefix (the last chunk only its latents that cover `frames`), its last 4 x
     latents frames written into the output, allocated once; the next chunk's motion read from it."""
     import comfy.model_management
@@ -273,9 +276,11 @@ def generate(node_name, model, positive, negative, vae, clip, frames, shift, sam
 
     log_prefix = f"[{node_name}]"
     timeline = TimelineRun(positive, clip["clock"], causal=False)
-    (patched,) = timeline.patched(s2v_patched(model, framepack_rope=framepack_rope, timestep_layout=timestep_layout,
+    shifted = call_node("ModelSamplingSD3", model=model, shift=shift)[0]
+    if config is not None:
+        patched_model(shifted, config, pose=clip["pose_video"] is not None)
+    (shifted,) = timeline.patched(s2v_patched(shifted, framepack_rope=framepack_rope, timestep_layout=timestep_layout,
                                               audio_prefix=clip["audio_prefix"]))
-    shifted = call_node("ModelSamplingSD3", model=patched, shift=shift)[0]
     sigmas, sampler = sampling_stack(shifted, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix)
     chunks = clip["chunks"]
     out = None

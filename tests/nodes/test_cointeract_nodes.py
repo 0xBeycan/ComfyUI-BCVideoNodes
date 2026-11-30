@@ -161,7 +161,7 @@ def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monke
     def removed_chain(vae, encoder):
         # the checkpoint: the variant's file from its folder, at lora_strength and routing_sigma
         lora, moe = ci.load(files[variant])
-        applied = ci.cointeract_patched(s2v_model, lora, moe, settings.lora_strength, settings.routing_sigma)
+        applied = ci.cointeract_patched(s2v_model.clone(), lora, moe, settings.lora_strength, settings.routing_sigma)
         # the product padded to the video size at scale, then stretched to the video size (as it is), after the person
         padded = ci.product_pad(product, SIZE, SIZE, settings.product_scale)
         latents, frames = ci.chunk_plan(1.0, clock(), settings.chunk_latents)
@@ -176,8 +176,10 @@ def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monke
     assert [name for name, _ in new[1]] == [name for name, _ in old[1]]
     for (name, called), (_, expected) in zip(new[1], old[1]):
         model, model_old = called.pop("model", None), expected.pop("model", None)
-        if name == "ModelSamplingSD3":  # the later calls get the stub's shifted model
-            assert same(weight_patches(model), weight_patches(model_old))
+        if name == "ModelSamplingSD3":  # the node shifts the model it was handed; the checkpoint goes on that clone
+            assert model is s2v_model and model_old is not s2v_model
+        if name == "SamplerCustom":  # the run's one clone of the handed model, with the checkpoint on it
+            assert model.parent is s2v_model and same(weight_patches(model), weight_patches(model_old))
             assert model.object_patches.keys() == model_old.object_patches.keys() and has_moe(model)
             assert {patch[0] for patches in model.patches.values() for patch in patches} == {settings.lora_strength}
             assert routes_at(model, 0.6) == (0.6 < settings.routing_sigma) and routes_at(model, 0.1)
@@ -198,14 +200,21 @@ def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monke
 
 
 def stopped_at_the_checkpoint(monkeypatch, **inputs):
-    """What the sampler hands patched_model (model, config, pose), run up to it."""
+    """What the sampler hands the pipeline's generate, which puts the checkpoint on its model clone
+    (patched_model): (config, pose: the prepared clip has a pose video), run up to it."""
     seen = []
 
-    def patched(model, config, pose=False):
-        seen.append((config, pose))
+    def prepare(clock, config, audio_encoder, audio, vae, width, height, person_image, latents, product_image=None,
+                pose_video=None, **switches):
+        return {"pose_video": pose_video}
+
+    def generate(node_name, model, positive, negative, vae, clip, frames, *sampling, **switches):
+        seen.append((sampling[-1], clip["pose_video"] is not None))  # the last positional: config
         raise StopIteration
 
-    monkeypatch.setattr(ci, "patched_model", patched)
+    monkeypatch.setattr(ci, "check_model", lambda model: None)
+    monkeypatch.setattr(ci, "prepare", prepare)
+    monkeypatch.setattr(ci, "generate", generate)
     with pytest.raises(StopIteration):
         ci.BCVCoInteractLongVideoSampler().generate(None, cond(), cond(), None, None, clock(), talk(), None, SIZE, SIZE, -1.0, 7.0,
                                                     "euler", "simple", 40, 1.0, 7.0, 0, "increment", "full", **inputs)
@@ -243,7 +252,7 @@ def test_the_node_s_experiments_are_its_bcv_ab_switches(stubs, s2v_model, tmp_pa
     windows = [call["positive"][0][1]["audio_embed"][0, 0, 0].round().long().tolist() for call in stubs.of("SamplerCustom")]
     assert [window[0] for window in windows] == [8 * index for index in range(len(windows))] and len(windows) > 1
     assert len(encoder.waveforms) == 1
-    assert all(s2v.AUDIO_ENCODER_FORWARD not in call["model"].object_patches for call in stubs.of("ModelSamplingSD3"))
+    assert all(s2v.AUDIO_ENCODER_FORWARD not in call["model"].object_patches for call in stubs.of("SamplerCustom"))
     with pytest.raises(ValueError, match="Unknown A/B switch 'stride'.*audio_window_stride"):
         generate({"stride": 8})
 

@@ -92,12 +92,12 @@ class BCVCoInteractLongVideoSampler:
         if config is None:
             config = cointeract.CoInteractConfig()
         latents, frames = cointeract.chunk_plan(seconds, clock, config.chunk_latents, last_chunk)
-        model = cointeract.patched_model(model, config, pose=pose_video is not None)
+        cointeract.check_model(model)  # before the clip is prepared; the checkpoint goes on the sampler's clone (generate)
         clip = cointeract.prepare(clock, config, audio_encoder, speech_audio, vae, width, height, person_image, latents,
                                   product_image, pose_video, audio_prefix=switches.pop("audio_prefix"),
                                   padded_encode=switches.pop("padded_encode"),
                                   audio_window_stride=switches.pop("audio_window_stride"), pose_tail=switches.pop("pose_tail"))
         images = cointeract.generate(type(self).__name__, model, positive, negative, vae, clip, frames, shift, sampler_name,
-                                     scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override, **switches)
+                                     scheduler, steps, denoise, cfg, seed, seed_mode, sigmas_override, config, **switches)
         return drop_unlinked_heavy(type(self), (images, frames, cointeract.plan_text(latents, frames, last_chunk)),
                                    prompt_graph, unique_id)

@@ -674,7 +674,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   the model cond `bcv_audio_gate` in a conditioning's `model_conds`, which
   core hands to the model as it is; `models/wan_s2v/patches.py` (`GATE`) takes it off the model
   call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
-  model (object patches and a DIFFUSION_MODEL wrapper on a clone) and resolve the module they run
+  model (object patches and a DIFFUSION_MODEL wrapper, in place on the sampler's one clone, or on
+  the model the S2V loader just loaded) and resolve the module they run
   on at call time, since core may apply them to a reloaded copy of the model. BerniniConditioning's
   `context_latents` (the S2V sampler calls core's node with a BCV_BERNINI, the videos holding their
   last frame up to the plan's frames) ride in the conditioning as core puts them; the S2V chunk

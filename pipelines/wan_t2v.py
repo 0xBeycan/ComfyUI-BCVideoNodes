@@ -37,12 +37,13 @@ def generate(node_name, high_model, low_model, positive, negative, vae, clock, w
     length = snap_up(frames)
     logging.info("%s %d frames (%.3f s on the clock), sampled as %d%s", log_prefix, frames, duration, length,
                  "" if stand_in is None else ", Stand-In (strength {:g})".format(stand_in["strength"]))
-    if stand_in is not None:
-        high_model, low_model = patched_experts(high_model, low_model, vae, stand_in)
-    timeline = TimelineRun(positive, clock)
-    high_model, low_model = timeline.patched(high_model, low_model)
     high, low, sigmas, sampler = experts(high_model, low_model, shift, sampler_name, scheduler, steps, denoise,
                                          sigmas_override, log_prefix)
+    # the experts' one clones (ModelSamplingSD3's), patched in place: Stand-In, then the timeline's blocks
+    if stand_in is not None:
+        high, low = patched_experts(high, low, vae, stand_in)
+    timeline = TimelineRun(positive, clock)
+    high, low = timeline.patched(high, low)
     scale = vae.spacial_compression_encode()
     latent = torch.zeros((1, vae.latent_channels, latent_count(length), height // scale, width // scale),
                          device=comfy.model_management.intermediate_device())

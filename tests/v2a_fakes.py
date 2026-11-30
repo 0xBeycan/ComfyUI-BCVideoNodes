@@ -83,6 +83,18 @@ class FakeHunyuanFoley:
         return [call for call in self.calls if call[0] == kind]
 
 
+class FakeGuided:
+    """A core guidance node's clone of `parent`: its post-CFG functions (each named by the node that added
+    it) in core's order, appended as core's set_model_sampler_post_cfg_function does."""
+
+    def __init__(self, parent, functions):
+        self.parent = parent
+        self.model_options = {"sampler_post_cfg_function": functions}
+
+    def set_model_sampler_post_cfg_function(self, function):
+        self.model_options["sampler_post_cfg_function"] = self.model_options["sampler_post_cfg_function"] + [function]
+
+
 class FakeCore:
     """call_node for models/ltx_foley/adapter.py: each core node the adapter runs, recorded with its
     inputs, returning stand-ins; LTXVEmptyLatentAudio and LTXVAudioVAEDecode size the audio by core's own
@@ -106,7 +118,9 @@ class FakeCore:
             return ([[inputs["positive"][0][0], {"frame_rate": inputs["frame_rate"]}]],
                     [[inputs["negative"][0][0], {"frame_rate": inputs["frame_rate"]}]])
         if node_id in ("LTXVSpatioTemporalGuidance", "LTXVModalityGuidance"):
-            return (types.SimpleNamespace(patched_by=getattr(inputs["model"], "patched_by", ()) + (node_id,)),)
+            model = inputs["model"]
+            functions = list(getattr(model, "model_options", {}).get("sampler_post_cfg_function", [])) + [node_id]
+            return (FakeGuided(model, functions),)
         if node_id == "LTXVDualCFGGuider":
             return (types.SimpleNamespace(**inputs),)
         if node_id == "KSamplerSelect":

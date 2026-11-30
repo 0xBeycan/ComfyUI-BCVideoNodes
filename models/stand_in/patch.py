@@ -167,15 +167,14 @@ def check(model, latent, blocks):
 
 
 def apply(patcher, latent, blocks, strength):
-    """A clone of `patcher` (a Wan T2V expert) running Stand-In with the reference `latent`, the
-    expert's LoRA `blocks` (weights.parse) and the LoRA `strength`."""
+    """`patcher` (a Wan T2V expert) patched in place and returned, running Stand-In with the reference
+    `latent`, the expert's LoRA `blocks` (weights.parse) and the LoRA `strength`."""
     import comfy.patcher_extension
 
     check(patcher.get_model_object("diffusion_model"), latent, blocks)
-    patched = patcher.clone()
     stand_in = StandIn(latent, blocks, strength)
     wrappers = comfy.patcher_extension.WrappersMP
-    patched.add_wrapper_with_key(wrappers.OUTER_SAMPLE, KEY, stand_in.run)
-    patched.add_wrapper_with_key(wrappers.DIFFUSION_MODEL, KEY, stand_in.forward)
-    patch_blocks(patched, "self_attn", stand_in.attention)
-    return patched
+    patcher.add_wrapper_with_key(wrappers.OUTER_SAMPLE, KEY, stand_in.run)
+    patcher.add_wrapper_with_key(wrappers.DIFFUSION_MODEL, KEY, stand_in.forward)
+    patch_blocks(patcher, "self_attn", stand_in.attention)
+    return patcher

@@ -43,8 +43,9 @@ def apg(cond, uncond, scale, eta=APG_ETA, norm_threshold=APG_NORM_THRESHOLD):
 
 
 def guided(patcher, guidance=V2V, eta=APG_ETA, norm_threshold=APG_NORM_THRESHOLD):
-    """`patcher` as it is (v2v: core's CFG), or a clone that guides with Bernini's APG (v2v_apg) at
-    `eta` and `norm_threshold`. At cfg 1 the uncond still runs: APG at scale 1 is not the cond."""
+    """`patcher` as it is (v2v: core's CFG), or patched in place to guide with Bernini's APG (v2v_apg)
+    at `eta` and `norm_threshold`; returned. At cfg 1 the uncond still runs: APG at scale 1 is not the
+    cond."""
     if guidance not in GUIDANCES:
         raise ValueError(f"bernini_guidance must be one of {', '.join(GUIDANCES)}, got {guidance!r}.")
     if guidance == V2V:
@@ -54,6 +55,5 @@ def guided(patcher, guidance=V2V, eta=APG_ETA, norm_threshold=APG_NORM_THRESHOLD
         # core's CFG hands the x0 predictions and takes back input - x0 (comfy/samplers.py cfg_function)
         return args["input"] - apg(args["cond_denoised"], args["uncond_denoised"], args["cond_scale"], eta, norm_threshold)
 
-    patched = patcher.clone()
-    patched.set_model_sampler_cfg_function(bernini_apg, disable_cfg1_optimization=True)
-    return patched
+    patcher.set_model_sampler_cfg_function(bernini_apg, disable_cfg1_optimization=True)
+    return patcher

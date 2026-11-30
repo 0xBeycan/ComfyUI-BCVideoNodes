@@ -150,7 +150,7 @@ def test_the_patched_model_is_the_official_forward(strength):
     patcher = tiny_wan()
     x, timestep, context, latent = inputs()
     blocks = lora_blocks()
-    patched = stand_in.apply(patcher, latent, blocks, strength)
+    patched = stand_in.apply(patcher.clone(), latent, blocks, strength)
     with torch.inference_mode():
         ours = run(patched, lambda: forward(patched, x, timestep, context, [0, 1]))
         official = official_forward(patcher.get_model_object("diffusion_model"), x, timestep, context, latent,
@@ -158,7 +158,7 @@ def test_the_patched_model_is_the_official_forward(strength):
         plain = patcher.get_model_object("diffusion_model")(x, timestep, context)
     assert torch.allclose(ours, official, atol=2e-5, rtol=1e-4)
     assert not torch.allclose(ours, plain, atol=1e-3)  # the reference changed the output
-    # the patches live on the clone only: the original model runs unpatched afterwards
+    # the patches live on the sampler's clone only (put on it in place): the original model runs unpatched afterwards
     with torch.inference_mode():
         assert torch.equal(patcher.get_model_object("diffusion_model")(x, timestep, context), plain)
 
@@ -180,7 +180,7 @@ def test_the_reference_keys_are_computed_once_per_run_and_reused(monkeypatch):
     calls = counting(monkeypatch)
     patcher = tiny_wan()
     x, timestep, context, latent = inputs()
-    patched = stand_in.apply(patcher, latent, lora_blocks(), 1.0)
+    patched = stand_in.apply(patcher.clone(), latent, lora_blocks(), 1.0)
     state = patched.get_wrappers("diffusion_model", stand_in.KEY)[0].__self__
 
     def steps():
@@ -210,7 +210,7 @@ def test_a_new_latent_grid_computes_the_keys_again(monkeypatch):
     calls = counting(monkeypatch)
     patcher = tiny_wan()
     x, timestep, context, latent = inputs()
-    patched = stand_in.apply(patcher, latent, lora_blocks(), 1.0)
+    patched = stand_in.apply(patcher.clone(), latent, lora_blocks(), 1.0)
     wide, _, _, _ = inputs(width=14)
 
     def body():
@@ -226,7 +226,7 @@ def test_a_new_latent_grid_computes_the_keys_again(monkeypatch):
 def test_an_override_installed_before_gets_the_appended_keys():
     patcher = tiny_wan()
     x, timestep, context, latent = inputs()
-    patched = stand_in.apply(patcher, latent, lora_blocks(), 1.0)
+    patched = stand_in.apply(patcher.clone(), latent, lora_blocks(), 1.0)
     seen = []
 
     def before(func, q, k, v, **kwargs):

@@ -30,11 +30,13 @@ relay = Names("relay", {
 })
 
 def relayed(patcher, spans, bounds, sigma=0.1448):
-    """A clone of `patcher` with Prompt Relay on its text cross-attention: the local prompts at the token
-    `spans`, their segments `bounds` in the window's latent frames."""
+    """A clone of `patcher` (a sampler's one clone) with Prompt Relay put on its text cross-attention in
+    place: the local prompts at the token `spans`, their segments `bounds` in the window's latent frames."""
     prompt_relay = relay.PromptRelay(spans, sigma)
     prompt_relay.bounds = bounds
-    return relay.apply(patcher, prompt_relay)
+    run = patcher.clone()
+    assert relay.apply(run, prompt_relay) is run and not patcher.get_wrappers("diffusion_model", relay.KEY)
+    return run
 
 # the toy trunk: 2 blocks of width 24, 2 heads of 12 (RoPE axes 4 + 4 + 4), patch (1, 2, 2),
 # Wan's 16 latent channels, an 8-token text context of width 8

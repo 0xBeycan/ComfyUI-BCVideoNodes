@@ -44,7 +44,8 @@ SHARED_INSTALL = ("pip install --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader
                   "pycparser")
 
 _loaded = {}
-# the patchers of models dropped on eviction (drop_when_evicted), kept until the next engine call
+# the (label, patcher) of models dropped on eviction (drop_when_evicted), kept until the next engine call
+# or the full clear
 _released = []
 
 
@@ -203,7 +204,8 @@ def drop_when_evicted(key, kept):
 
     def evicted():
         if key in _loaded and _loaded[key] is ref():  # not a newer model kept under the same key
-            _released.append(_loaded.pop(key).patcher)
+            dropped = _loaded.pop(key)
+            _released.append((dropped.label, dropped.patcher))
 
     kept.on_evict(evicted)
 
@@ -214,6 +216,8 @@ def unload():
     held = {}
     for kept in _loaded.values():
         held.update(kept.held())
+    for label, patcher in _released:  # evicted since the last engine call: their weights go now
+        held[label] = module_bytes(patcher.model)
     _loaded.clear()
     _released.clear()
     return held

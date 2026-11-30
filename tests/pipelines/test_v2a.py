@@ -260,7 +260,10 @@ def test_ltx_recipe_and_text(monkeypatch):
     assert (stg["scale"], stg["blocks"], modality["modality_scale"]) == (1.0, "29", 3.0)
     (guider,) = core.of("LTXVDualCFGGuider")
     assert (guider["video_cfg"], guider["audio_cfg"]) == (1.0, 6.0)
-    assert guider["model"].patched_by == ("LTXVSpatioTemporalGuidance", "LTXVModalityGuidance")
+    # one clone of the handed model (STG's) carrying both terms in core's order; the modality term is taken from
+    # LTXVModalityGuidance's own clone of the handed model, never sampled
+    assert stg["model"] == modality["model"] == "model" and guider["model"].parent == "model"
+    assert guider["model"].model_options["sampler_post_cfg_function"] == ["LTXVSpatioTemporalGuidance", "LTXVModalityGuidance"]
     assert core.of("KSamplerSelect")[0]["sampler_name"] == "euler"
     (scheduler,) = core.of("LTXVScheduler")
     assert (scheduler["steps"], scheduler["max_shift"], scheduler["base_shift"], scheduler["terminal"]) == (30, 2.05, 0.95, 0.1)

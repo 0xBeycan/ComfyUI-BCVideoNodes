@@ -346,17 +346,17 @@ def test_the_framepack_fix_is_on_unless_a_pod_arm_turns_it_off(files):
     core = core_load(files["full"])
     first = s2v.s2v_patched(core_load(files["full"]), audio_prefix=False)
     assert first.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
-    temporal = s2v.s2v_patched(first, framepack_rope="temporal")
-    off = s2v.s2v_patched(first, framepack_rope="core")
+    temporal = s2v.s2v_patched(first.clone(), framepack_rope="temporal")
+    off = s2v.s2v_patched(first.clone(), framepack_rope="core")
     assert temporal.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
     assert s2v.FRAMEPACK_FORWARD not in off.object_patches
-    assert s2v.s2v_patched(off).object_patches.get(s2v.FRAMEPACK_FORWARD) is None  # kept
-    assert s2v.s2v_patched(temporal).object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+    assert s2v.s2v_patched(off.clone()).object_patches.get(s2v.FRAMEPACK_FORWARD) is None  # kept
+    assert s2v.s2v_patched(temporal.clone()).object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
     assert torch.equal(forward(off, motion=True), forward(core, motion=True))
     assert not torch.equal(forward(first, motion=True), forward(core, motion=True))
     assert torch.equal(forward(first), forward(core))  # no motion tokens (chunk 0): nothing to place
     with pytest.raises(ValueError, match="framepack_rope must be one of official, temporal, core"):
-        s2v.s2v_patched(first, framepack_rope="on")
+        s2v.s2v_patched(first.clone(), framepack_rope="on")
 
 
 def test_the_framepack_fix_refuses_a_changed_core():
@@ -452,12 +452,12 @@ def test_the_audio_history_is_on_unless_a_pod_arm_turns_it_off(files):
     None keeps an already-patched model's choice."""
     core = core_load(files["full"])
     on = s2v.s2v_patched(ours(files), framepack_rope="core")
-    off = s2v.s2v_patched(on, audio_prefix=False)
+    off = s2v.s2v_patched(on.clone(), audio_prefix=False)
     assert on.object_patches[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
     assert s2v.AUDIO_ENCODER_FORWARD not in off.object_patches
-    assert s2v.AUDIO_ENCODER_FORWARD not in s2v.s2v_patched(off).object_patches  # kept
-    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(off, audio_prefix=True).object_patches
-    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(on).object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD not in s2v.s2v_patched(off.clone()).object_patches  # kept
+    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(off.clone(), audio_prefix=True).object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(on.clone()).object_patches
     assert torch.equal(forward(off), forward(core))
     assert torch.equal(forward(on, audio=False), forward(core, audio=False))  # no audio: nothing to prefix
 
@@ -775,7 +775,7 @@ def test_core_s_misplaced_timesteps_are_fixed(files, latents, references, motion
     reference = {"reference_latent": torch.randn(1, 16, references, 20, 20)}
     core = core_load(files["full"])
     patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
-    arm = s2v.s2v_patched(patched, timestep_layout="core")
+    arm = s2v.s2v_patched(patched.clone(), timestep_layout="core")
     got = forward(patched, motion=motion, given=given, **reference)
     expected = in_context_reference(core.model.diffusion_model, [], motion=motion, given=given, **reference)
     torch.testing.assert_close(got, expected, rtol=1e-4, atol=1e-5)
@@ -872,17 +872,27 @@ def test_the_framepack_rope_is_the_official_one(files, size):
     assert not torch.allclose(official, temporal, atol=1e-3)
 
 
+def test_the_patches_go_on_the_given_clone_in_place(files):
+    """A sampler hands its one clone of the model (ModelSamplingSD3's): the S2V patches and Bernini's APG go
+    on it in place, never on a clone of it (CLAUDE.md, Coding style); the handed model stays as it is."""
+    handed = core_load(files["full"])
+    run = handed.clone()
+    assert s2v.s2v_patched(run) is run and s2v.is_patched(run) and not s2v.is_patched(handed)
+    assert s2v.guided(run, s2v.V2V_APG) is run and "sampler_cfg_function" in run.model_options
+    assert "sampler_cfg_function" not in handed.model_options and run.parent is handed
+
+
 def test_a_core_loaded_model_gets_the_official_patches(files):
     """A model core's Load Diffusion Model loaded (the S2V sampler, the CoInteract sampler) is patched
     by the sampler: the FramePack fix and the timestep layout, official."""
     patched = s2v.s2v_patched(core_load(files["full"]))
     assert patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
     assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
-    arm = s2v.s2v_patched(patched, timestep_layout="core")
+    arm = s2v.s2v_patched(patched.clone(), timestep_layout="core")
     assert arm.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
-    assert s2v.s2v_patched(arm).object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig  # kept
+    assert s2v.s2v_patched(arm.clone()).object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig  # kept
     with pytest.raises(ValueError, match="timestep_layout must be one of official, core"):
-        s2v.s2v_patched(patched, timestep_layout="per_token")
+        s2v.s2v_patched(patched.clone(), timestep_layout="per_token")
 
 
 # --- Bernini's source ids --------------------------------------------------------------------------
