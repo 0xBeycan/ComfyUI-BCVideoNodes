@@ -3,12 +3,14 @@ of core's optimized attention installed for the attention calls that forward mak
 other call. Stand-In appends the reference keys to each block's self-attention this way, Prompt
 Relay adds its penalty to each block's text cross-attention.
 
-Installed per model as an object patch on `diffusion_model.blocks.<i>.<module>.forward`
-(ModelPatcher.add_object_patch), over what ModelPatcher.get_model_object gives for that name: the
-module's own forward, or the object patch another node put there, which then runs inside. The
-override another node installed in transformer_options (KJNodes' sage / flash patches write the
-same slot) stays in place under it: `call_next` hands each call on to it, or to core's attention
-when there is none."""
+Set per model as `diffusion_model.blocks.<i>.<module>.forward` while the patcher samples
+(while_sampling.set_while_sampling, never core's object patch), over what the model holds there
+(while_sampling.model_object): the module's own forward, or the object patch another node put
+there, which then runs inside. The override another node installed in transformer_options (KJNodes'
+sage / flash patches write the same slot) stays in place under it: `call_next` hands each call on
+to it, or to core's attention when there is none."""
+
+from .while_sampling import model_object, set_while_sampling
 
 OVERRIDE = "optimized_attention_override"
 
@@ -40,10 +42,10 @@ def call_next(func, inner, *args, **kwargs):
 
 
 def patch_blocks(patcher, module, override_for):
-    """Object patches on `module` (self_attn, cross_attn) of every block of `patcher`'s Wan trunk: its
-    forward `scoped` under `override_for(index)`. Returns the number of blocks."""
+    """`module` (self_attn, cross_attn) of every block of `patcher`'s Wan trunk, its forward `scoped`
+    under `override_for(index)` while `patcher` samples. Returns the number of blocks."""
     blocks = len(patcher.get_model_object("diffusion_model.blocks"))
-    for index in range(blocks):
-        name = f"diffusion_model.blocks.{index}.{module}.forward"
-        patcher.add_object_patch(name, scoped(patcher.get_model_object(name), override_for(index)))
+    names = [f"diffusion_model.blocks.{index}.{module}.forward" for index in range(blocks)]
+    set_while_sampling(patcher, {name: scoped(model_object(patcher, name), override_for(index))
+                                 for index, name in enumerate(names)})
     return blocks

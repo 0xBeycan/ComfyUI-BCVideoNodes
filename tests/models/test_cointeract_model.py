@@ -14,6 +14,7 @@ torch = pytest.importorskip("torch")
 
 from cointeract_fakes import checkpoint, ci, has_moe  # noqa: E402
 from s2v_fakes import comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
+from while_sampling_fakes import sampling, while_sampling  # noqa: E402
 
 T, H, W = 3, 8, 8  # the latent the forward tests sample: latents, height, width (FramePack's 4x needs 8)
 SEQ = T * (H // 2) * (W // 2)  # its target tokens
@@ -46,16 +47,17 @@ def inputs(batch=1, seed=1):
 
 def forward(patcher, timesteps=(500.0,), given=None):
     """The diffusion model's forward with the patcher's weights patched (the LoRA), its object patches
-    applied and its wrappers in transformer_options, as core's sampling runs it: the target, a 2-frame
-    reference and the motion in the sequence."""
+    applied, inside its SAMPLER_SAMPLE wrappers (the methods it replaces set) and its wrappers in
+    transformer_options, as core's sampling runs it: the target, a 2-frame reference and the motion in
+    the sequence."""
     given = given or inputs(len(timesteps))
     patcher.patch_model(device_to=CPU)
     try:
         with torch.no_grad():
-            return patcher.model.diffusion_model(given["x"], torch.tensor(timesteps), context=given["context"],
-                                                 transformer_options={"wrappers": patcher.wrappers},
-                                                 audio_embed=given["audio_embed"], reference_latent=given["reference_latent"],
-                                                 reference_motion=given["reference_motion"])
+            return sampling(patcher, lambda: patcher.model.diffusion_model(
+                given["x"], torch.tensor(timesteps), context=given["context"],
+                transformer_options={"wrappers": patcher.wrappers}, audio_embed=given["audio_embed"],
+                reference_latent=given["reference_latent"], reference_motion=given["reference_motion"]))
     finally:
         patcher.unpatch_model(device_to=CPU)
 
@@ -227,7 +229,7 @@ def test_the_checkpoint_goes_on_the_given_clone_in_place(model, ckpt):
     lora, moe = ci.split(ckpt)
     run = model.clone()
     assert ci.cointeract_patched(run, lora, moe) is run and has_moe(run) and run.patches and run.parent is model
-    assert not has_moe(model) and not model.patches and not model.object_patches
+    assert not has_moe(model) and not model.patches and not model.object_patches and not while_sampling.replacements(model)
 
 
 def test_the_ffn_patch_needs_the_model_call():

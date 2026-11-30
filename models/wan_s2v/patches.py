@@ -1,16 +1,18 @@
-"""The pack's per-model patches of a core WAN22_S2V model: ModelPatcher object patches and a
-DIFFUSION_MODEL wrapper, in place on the patcher it is handed (a sampler's one clone, or the model the
-S2V loader just loaded), never a change to core's classes.
+"""The pack's per-model patches of a core WAN22_S2V model, in place on the patcher it is handed (a
+sampler's one clone, or the model the S2V loader just loaded), never a change to core's classes: the
+model's methods it replaces, set while the patcher samples (models/common/while_sampling.py, never
+core's object patch of a method), an object patch (image_to_video) and a DIFFUSION_MODEL wrapper.
 
 - I2V trunk: core's WAN22_S2V.__init__ skips WAN21.__init__ (comfy/model_base.py:1880), so the
   model has no `image_to_video`, which WAN21.concat_cond reads for a 36-channel trunk run without
-  a start image. An object patch sets it, as WAN21 sets it for an I2V model.
+  a start image. An object patch sets it, as WAN21 sets it for an I2V model (a bool, which core's
+  restore deletes again: no reference cycle).
 - The audio gate: core's AudioInjector_WAN.forward adds every injector's residual to every token at
   its `scale`, which core never passes (comfy/ldm/wan/model.py:1203, called at :1443). The gate a
   conditioning sets as the model cond GATE ([batch, latents, token rows, token columns]: the
   inject scale) is handed to core's own forward as that `scale`, one value per token, so the residual is added gated: x + residual * gate. The DIFFUSION_MODEL
   wrapper takes the gate off the model call and hands it, with the model, to the injector's
-  object patch for the duration of the call (a per-thread slot: one model call per thread).
+  replacement for the duration of the call (a per-thread slot: one model call per thread).
 - The FramePack RoPE fix: core's FramePackMotioner puts the 4 compressed 4x motion tokens at
   temporal positions -19, -18, -17, -16 (rope_encode(4, ..., t_start=-19),
   comfy/ldm/wan/model.py:1283); the official Wan2.2 code spreads them over the 16 oldest motion
@@ -18,21 +20,21 @@ S2V loader just loaded), never a change to core's classes.
   rope_encode(16, ..., t_start=-19, steps_t=4) (libs/av_timing.FRAMEPACK_4X_ROPE). The 2x and 4x
   tokens' spatial positions: core spreads them as floats over the latent's token grid
   (linspace(0, n - 1, steps)), the official code truncates those to whole positions
-  (rope_precompute: np.linspace(...).astype(int); CoInteract's alike). The object patch runs core's
-  own forward with those calls rewritten: the 4x call's temporal arguments, and the 2x and 4x
+  (rope_precompute: np.linspace(...).astype(int); CoInteract's alike). The replaced forward runs
+  core's own forward with those calls rewritten: the 4x call's temporal arguments, and the 2x and 4x
   calls' rope read off the whole grid at the official positions. On by default; the pod harness's
   A/B switch framepack_rope gives `temporal` (core's spatial positions) or `core` (no fix).
 - Bernini's context tokens and the timestep layout: core's S2V forward_orig ignores
   BerniniConditioning's context latents, whose rope core's _forward still adds (core fails on
   them), and lays its timesteps out in spans that give some video tokens timestep 0 at some sizes
-  (in_context.core_misplaces). The object patch on forward_orig runs core's own forward_orig; on a
+  (in_context.core_misplaces). The replaced forward_orig runs core's own forward_orig; on a
   call with context latents, or one core's spans misplace, with the video's rope and a dit replace
   patch on every block that joins their tokens as core's WanModel joins them and gives every token
   its own timestep (in_context.ContextTokens), the call's tokens on this thread's slot while it
-  runs. The head's object patch runs core's head at those timesteps on such a call, core's own
+  runs. The replaced head runs core's head at those timesteps on such a call, core's own
   otherwise. The pod harness's A/B switch timestep_layout `core` keeps core's spans without
   context latents.
-- The latents the patch embedding embeds beside the video: the same object patch first checks the
+- The latents the patch embedding embeds beside the video: the same replacement first checks the
   reference latent and the context latents against the trunk's channels (in_context.check_embedded):
   an I2V trunk takes neither, and core's conv would fail on the reference with a channel mismatch.
 - The official audio history: core's causal audio encoder reads a chunk's audio window as it is, so
@@ -40,8 +42,8 @@ S2V loader just loaded), never a change to core's classes.
   official model (Wan2.2 model_s2v.py:683-694, CoInteract wan_video_dit_s2v.py:1135-1141) puts 73
   copies of the window's first bucket before it, the audio of the 73 motion frames, and drops the
   first 19 encoded latents, so latent i ends at bucket 4i + 3 and reads buckets 4i - 5 .. 4i + 3 of
-  the window, the first bucket standing in for those before it. The object patch on the encoder's
-  forward does the same around core's own forward. On by default; the pod harness's A/B switch
+  the window, the first bucket standing in for those before it. The replaced encoder forward does
+  the same around core's own forward. On by default; the pod harness's A/B switch
   audio_prefix false keeps core's encoder.
 
 Every patched function resolves the module it runs on at call time (from the model the wrapper or
@@ -52,6 +54,7 @@ import threading
 import numpy as np
 
 from ...libs.av_timing import FRAMEPACK_4X_ROPE
+from ..common.while_sampling import set_while_sampling
 from .in_context import ContextTokens, check_embedded, core_misplaces
 
 # the model cond the audio gate travels in: [batch, latents, token rows, token columns]
@@ -105,7 +108,7 @@ def _gated_model_call(executor, x, timestep, context, clip_fea=None, time_dim_co
 
 
 def _current(part):
-    """The model call in progress on this thread, for the object patch of `part`."""
+    """The model call in progress on this thread, for the replacement of `part`."""
     current = getattr(_call, "current", None)
     if current is None:
         raise RuntimeError(f"The S2V {part} ran outside the model's forward (something called forward_orig directly), where the "
@@ -114,14 +117,14 @@ def _current(part):
 
 
 def _gated_injector(x, block_id, audio_emb, audio_emb_global, seq_len, scale=1.0):
-    """The audio injector's object patch: core's forward, the gate of the call in progress as its scale."""
+    """The audio injector's replacement: core's forward, the gate of the call in progress as its scale."""
     model, gate = _current("audio injector")
     injector = model.audio_injector
     return type(injector).forward(injector, x, block_id, audio_emb, audio_emb_global, seq_len, scale=scale if gate is None else gate)
 
 
 def _prefixed_audio_encoder(features):
-    """The audio encoder's object patch, the official audio history (model_s2v.py cal_audio_emb): the
+    """The audio encoder's replacement, the official audio history (model_s2v.py cal_audio_emb): the
     window `features` [batch, layers, dim, buckets] with its first bucket MOTION_FRAMES times before
     it, core's encoder on the joined window, the first MOTION_LATENTS latents (the prefix's) dropped
     from both outputs (core's forward_orig takes two: the global and the local embedding)."""
@@ -134,7 +137,7 @@ def _prefixed_audio_encoder(features):
 
 
 def _context_forward_orig(x, t, context, context_latents=None, **kwargs):
-    """forward_orig's object patch (timestep_layout official): the reference and context latents
+    """forward_orig's replacement (timestep_layout official): the reference and context latents
     checked against the trunk (in_context.check_embedded), then core's own forward_orig; with
     Bernini context latents, or where core's timestep spans misplace a video token, on the video's
     rope with the context tokens joined and every token at its own timestep (in_context.ContextTokens)."""
@@ -142,7 +145,7 @@ def _context_forward_orig(x, t, context, context_latents=None, **kwargs):
 
 
 def _core_layout_forward_orig(x, t, context, context_latents=None, **kwargs):
-    """forward_orig's object patch for the pod arm timestep_layout core: as _context_forward_orig, but
+    """forward_orig's replacement for the pod arm timestep_layout core: as _context_forward_orig, but
     without context latents core's forward_orig at core's own timestep spans."""
     return _forward_orig(x, t, context, context_latents, kwargs, official_layout=False)
 
@@ -165,7 +168,7 @@ def _forward_orig(x, t, context, context_latents, kwargs, official_layout):
 
 
 def _context_head(x, e):
-    """The head's object patch: core's head, at the joined sequence's timesteps on a call with context tokens."""
+    """The head's replacement: core's head, at the joined sequence's timesteps on a call with context tokens."""
     model, _ = _current("head")
     tokens = getattr(_call, "context", None)
     head = model.head
@@ -224,17 +227,17 @@ def _framepack(motion_latents, rope_embedder, add_last_motion, spatial):
 
 
 def _framepack_forward(motion_latents, rope_embedder, add_last_motion=2):
-    """The frame packer's object patch (framepack_rope official): the official temporal and spatial positions."""
+    """The frame packer's replacement (framepack_rope official): the official temporal and spatial positions."""
     return _framepack(motion_latents, rope_embedder, add_last_motion, spatial=True)
 
 
 def _framepack_temporal_forward(motion_latents, rope_embedder, add_last_motion=2):
-    """The frame packer's object patch for the pod arm framepack_rope temporal: the official temporal
+    """The frame packer's replacement for the pod arm framepack_rope temporal: the official temporal
     positions, core's fractional spatial ones."""
     return _framepack(motion_latents, rope_embedder, add_last_motion, spatial=False)
 
 
-# the object patch of each switch value (the values are these keys); None: none (core's own).
+# the replacement of each switch value (the values are these keys); None: none (core's own).
 # framepack_rope: the FramePack RoPE positions: official (temporal and spatial), the official temporal ones with
 # core's spatial ones, core's (the last two: pod harness arms, nodes/ab.py)
 _FRAMEPACK_PATCHES = {OFFICIAL: _framepack_forward, TEMPORAL: _framepack_temporal_forward, CORE: None}
@@ -270,24 +273,19 @@ def s2v_patched(patcher, framepack_rope=None, timestep_layout=None, audio_prefix
     if not isinstance(patcher.model, comfy.model_base.WAN22_S2V):
         raise ValueError(f"The model is {type(patcher.model).__name__}, not a Wan S2V model: load it with Wan S2V Model Loader "
                          "(a trunk and the S2V module, or a full S2V file).")
+    replaced = {}  # set while the patcher samples, over what it carries; None takes one off (core's own)
     if not is_patched(patcher):
         if patcher.model.model_config.unet_config.get("in_dim", 16) > 16:
             patcher.add_object_patch(IMAGE_TO_VIDEO, True)
         patcher.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, WRAPPER_KEY, _gated_model_call)
-        patcher.add_object_patch(INJECTOR_FORWARD, _gated_injector)
-        patcher.add_object_patch(HEAD_FORWARD, _context_head)
+        replaced = {INJECTOR_FORWARD: _gated_injector, HEAD_FORWARD: _context_head}
         framepack_rope, timestep_layout = framepack_rope or OFFICIAL, timestep_layout or OFFICIAL
         audio_prefix = True if audio_prefix is None else audio_prefix
     if framepack_rope is not None:
-        patch = _patch_of("framepack_rope", framepack_rope, _FRAMEPACK_PATCHES)
-        if patch is None:
-            patcher.object_patches.pop(FRAMEPACK_FORWARD, None)
-        else:
-            patcher.add_object_patch(FRAMEPACK_FORWARD, patch)
+        replaced[FRAMEPACK_FORWARD] = _patch_of("framepack_rope", framepack_rope, _FRAMEPACK_PATCHES)
     if timestep_layout is not None:
-        patcher.add_object_patch(CONTEXT_FORWARD, _patch_of("timestep_layout", timestep_layout, _FORWARD_PATCHES))
-    if audio_prefix:
-        patcher.add_object_patch(AUDIO_ENCODER_FORWARD, _prefixed_audio_encoder)
-    elif audio_prefix is not None:
-        patcher.object_patches.pop(AUDIO_ENCODER_FORWARD, None)
+        replaced[CONTEXT_FORWARD] = _patch_of("timestep_layout", timestep_layout, _FORWARD_PATCHES)
+    if audio_prefix is not None:
+        replaced[AUDIO_ENCODER_FORWARD] = _prefixed_audio_encoder if audio_prefix else None
+    set_while_sampling(patcher, replaced)
     return patcher

@@ -11,8 +11,9 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, patched_in, relay, relayed, tiny_wan  # noqa: E402
+from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, relay, relayed, run, tiny_wan  # noqa: E402
 from wan_fakes import core  # noqa: E402,F401
+from while_sampling_fakes import while_sampling  # noqa: E402
 
 FORK_SIGMA = float(torch.tensor(0.1448, dtype=torch.float16))  # the fork stores its sigma as float16
 
@@ -182,10 +183,8 @@ def test_the_cond_rows_are_masked_and_the_uncond_rows_untouched():
     cost = fork_cost(fork_segments(GRID[0], 2, [5, 4]), SPANS, FORK_SIGMA, GRID[1] * GRID[2], VIDEO, TEXT)
     with torch.inference_mode():
         plain = cross(model, x, context, [0, 1])
-        with patched_in(patched) as patched_model:
-            both = cross(patched_model, x, context, [0, 1])
-            cond = cross(patched_model, x[:1], context[:1], [0])
-            uncond = cross(patched_model, x[1:], context[1:], [1])
+        both, cond, uncond = run(patched, lambda: (cross(model, x, context, [0, 1]), cross(model, x[:1], context[:1], [0]),
+                                                   cross(model, x[1:], context[1:], [1])))
         expected = masked_cross_attention(model.blocks[0].cross_attn, x[:1], context[:1], cost)
     assert torch.allclose(cond, expected, atol=1e-5)
     assert torch.allclose(uncond, plain[1:], atol=1e-6)
@@ -202,9 +201,10 @@ def test_an_override_installed_before_keeps_the_calls_relay_does_not_take():
         seen.append(q.shape[0])
         return func(q, k, v, **kwargs)
 
-    with torch.inference_mode(), patched_in(patched) as model:
-        cross(model, x, context, [0, 1], optimized_attention_override=before)
-        cross(model, x, context, [1, 1], optimized_attention_override=before)
+    model = patched.get_model_object("diffusion_model")
+    with torch.inference_mode():
+        run(patched, lambda: (cross(model, x, context, [0, 1], optimized_attention_override=before),
+                              cross(model, x, context, [1, 1], optimized_attention_override=before)))
     assert seen == [1, 2]  # the uncond row of the mixed batch, then the whole uncond batch
 
 
@@ -274,8 +274,7 @@ def test_every_wan_trunk_s_cond_pass_gets_the_penalty_of_its_video_frames(trunk,
     timestep, context = torch.full((2,), 500.0), torch.randn(2, TEXT, TEXT_DIM, generator=generator)
     with torch.inference_mode():
         plain = forward(patcher, x, timestep, context, [0, 1])
-        with patched_in(patched):
-            out = forward(patched, x, timestep, context, [0, 1])
+        out = run(patched, lambda: forward(patched, x, timestep, context, [0, 1]))
     assert seen == [(TEXT, (3, 2, 3))] * LAYERS
     assert torch.allclose(out[1], plain[1], atol=1e-6)
     assert not torch.allclose(out[0], plain[0], atol=1e-4)
@@ -284,9 +283,10 @@ def test_every_wan_trunk_s_cond_pass_gets_the_penalty_of_its_video_frames(trunk,
 def test_the_cross_attention_needs_the_model_s_forward():
     patched = relayed(tiny_wan(), SPANS, fork_segments(GRID[0], 2), FORK_SIGMA)
     x, context = cross_inputs(1)
-    with torch.inference_mode(), patched_in(patched) as model:
-        with pytest.raises(RuntimeError, match="did not go through core's WanModel.forward"):
-            model.blocks[0].cross_attn(x, context, context_img_len=None, transformer_options={"cond_or_uncond": [0]})
+    model = patched.get_model_object("diffusion_model")
+    with torch.inference_mode(), pytest.raises(RuntimeError, match="did not go through core's WanModel.forward"):
+        run(patched, lambda: model.blocks[0].cross_attn(x, context, context_img_len=None,
+                                                         transformer_options={"cond_or_uncond": [0]}))
 
 
 def test_the_patched_model_runs_both_passes():
@@ -297,11 +297,11 @@ def test_the_patched_model_runs_both_passes():
     timestep, context = torch.full((2,), 500.0), torch.randn(2, TEXT, TEXT_DIM, generator=generator)
     with torch.inference_mode():
         plain = patcher.get_model_object("diffusion_model")(x, timestep, context)
-        with patched_in(patched):
-            out = forward(patched, x, timestep, context, [0, 1])
+        out = run(patched, lambda: forward(patched, x, timestep, context, [0, 1]))
     assert torch.allclose(out[1], plain[1], atol=1e-6)
     assert not torch.allclose(out[0], plain[0], atol=1e-4)
-    assert all(f"diffusion_model.blocks.{i}.cross_attn.forward" in patched.object_patches for i in range(2))
+    assert sorted(while_sampling.replacements(patched)) == [f"diffusion_model.blocks.{i}.cross_attn.forward" for i in range(2)]
+    assert not patched.object_patches
     assert patched.get_wrappers("diffusion_model", relay.KEY)
 
 

@@ -1,6 +1,7 @@
 """CoInteract on core's Wan 2.2 S2V model (comfy/ldm/wan/model.py WanModel_S2V), per model: the ModelPatcher
 it is handed (a sampler's one clone), patched in place with the checkpoint's LoRA as core's weight patches
-and the Human-Aware MoE added to every block's FFN by object patches and a DIFFUSION_MODEL wrapper. Core's
+and the Human-Aware MoE added to every block's FFN: its weights by object patches, the FFN's forward
+replaced while the model samples (models/common/while_sampling.py), and a DIFFUSION_MODEL wrapper. Core's
 classes are untouched.
 
 The official MoE (luoxyhappy/CoInteract diffsynth/models/moe_ffn.py, wan_video_dit_s2v.py,
@@ -18,9 +19,11 @@ so cond and uncond route alike (and batch).
   LoRA module that does not land on the model raises (core would only log it).
 - The MoE weights: one HumanAwareMoE per block, set as a new attribute of the block
   (`diffusion_model.blocks.<i>.cointeract_moe`, an object patch), so core's model management loads
-  and offloads them with the model while it is patched; the patcher's size counts them.
-- The FFN: an object patch on `diffusion_model.blocks.<i>.ffn.forward` runs the FFN's own forward
-  and adds the MoE's contribution on the target tokens.
+  and offloads them with the model while it is patched; the patcher's size counts them. A module
+  that holds nothing of the block, which core's restore deletes again: no reference cycle.
+- The FFN: `diffusion_model.blocks.<i>.ffn.forward`, set while the model samples
+  (while_sampling.set_while_sampling, never core's object patch of a method), runs the FFN's own
+  forward and adds the MoE's contribution on the target tokens.
 - The DIFFUSION_MODEL wrapper puts the call's model, its target token count and its routing on a
   per-thread slot for the FFN patches (one model call per thread), so every patched function
   resolves the model it runs on at call time, never at patch time: core may apply the patches to
@@ -37,6 +40,7 @@ import threading
 import torch
 
 from ...libs.tensor_bytes import module_bytes
+from ..common.while_sampling import set_while_sampling
 
 # the DIFFUSION_MODEL wrapper's key; a model that has it carries the CoInteract MoE
 KEY = "bcvideonodes_cointeract"
@@ -200,8 +204,8 @@ def cointeract_patched(patcher, lora, moe, lora_strength=1.0, routing_sigma=ROUT
         if module.dim != dim:
             raise ValueError(f"The CoInteract MoE is {module.dim} wide and the model {dim}: the checkpoint fits Wan 2.2 S2V 14B.")
         patcher.add_object_patch(MOE_MODULE.format(index), module)
-        patcher.add_object_patch(FFN_FORWARD.format(index), _moe_ffn(index))
         modules.append(module)
+    set_while_sampling(patcher, {FFN_FORWARD.format(index): _moe_ffn(index) for index in range(blocks)})
     patcher.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY, _routed_call(routing_sigma))
     # the MoE joins the model while it is patched: core's memory estimates count it
     patcher.size = patcher.model_size() + module_bytes(*modules)

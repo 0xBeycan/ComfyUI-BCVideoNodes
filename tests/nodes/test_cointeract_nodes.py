@@ -19,6 +19,7 @@ from cointeract_fakes import checkpoint, ci, has_moe, s2v_model, stubs  # noqa: 
 from names import nodes, spec  # noqa: E402
 from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, s2v, tiny_s2v  # noqa: E402,F401
 from wan_fakes import core, wan  # noqa: E402,F401
+from while_sampling_fakes import while_sampling  # noqa: E402
 
 SIZE = 64
 CONFIG = ["lora_strength", "routing_sigma", "product_scale", "chunk_latents", "audio_offset_frames"]
@@ -182,6 +183,7 @@ def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monke
             assert model.parent is s2v_model and model.stub_shift == sampling[0]  # the node's shift
             assert same(weight_patches(model), weight_patches(model_old))
             assert model.object_patches.keys() == model_old.object_patches.keys() and has_moe(model)
+            assert while_sampling.replacements(model).keys() == while_sampling.replacements(model_old).keys()
             assert {patch[0] for patches in model.patches.values() for patch in patches} == {settings.lora_strength}
             assert routes_at(model, 0.6) == (0.6 < settings.routing_sigma) and routes_at(model, 0.1)
         if "vae" in called:  # each run's own stand-in
@@ -253,7 +255,7 @@ def test_the_node_s_experiments_are_its_bcv_ab_switches(stubs, s2v_model, tmp_pa
     windows = [call["positive"][0][1]["audio_embed"][0, 0, 0].round().long().tolist() for call in stubs.of("SamplerCustom")]
     assert [window[0] for window in windows] == [8 * index for index in range(len(windows))] and len(windows) > 1
     assert len(encoder.waveforms) == 1
-    assert all(s2v.AUDIO_ENCODER_FORWARD not in call["model"].object_patches for call in stubs.of("SamplerCustom"))
+    assert all(s2v.AUDIO_ENCODER_FORWARD not in while_sampling.replacements(call["model"]) for call in stubs.of("SamplerCustom"))
     with pytest.raises(ValueError, match="Unknown A/B switch 'stride'.*audio_window_stride"):
         generate({"stride": 8})
 

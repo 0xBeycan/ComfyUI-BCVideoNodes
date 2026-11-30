@@ -9,6 +9,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
 from stand_in_fakes import lora_blocks, same_blocks, stand_in, stand_in_files, state_dict, tiny_wan  # noqa: E402,F401  (a fixture)
+from while_sampling_fakes import while_sampling  # noqa: E402
 
 
 class FakeVAE:
@@ -45,7 +46,7 @@ def test_each_expert_runs_stand_in_with_its_own_file(stand_in_files):
         state = expert.get_wrappers("diffusion_model", stand_in.KEY)[0].__self__
         assert torch.equal(state.latent, latent) and state.strength == 0.7
         assert same_blocks(state.blocks, stand_in_files[filename])
-        assert all(f"diffusion_model.blocks.{i}.self_attn.forward" in expert.object_patches for i in range(2))
+        assert all(f"diffusion_model.blocks.{i}.self_attn.forward" in while_sampling.replacements(expert) for i in range(2))
         assert expert.parent is original and not original.get_wrappers("diffusion_model", stand_in.KEY)
 
 

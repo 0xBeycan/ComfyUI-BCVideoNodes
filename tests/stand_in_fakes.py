@@ -2,12 +2,12 @@
 (tests/names.py), and the tiny Wan trunk both run on: core's own WanModel (comfy/ldm/wan/model.py)
 at toy size with seeded random weights, held as ComfyUI holds a model (`diffusion_model` and
 `latent_format` on a BaseModel stand-in) under a real ModelPatcher, so the patches go through
-ModelPatcher's object patches and wrappers. Standard library only at module level, but pytest."""
-import contextlib
-
+ModelPatcher's wrappers and a sampling run's (`run`). Standard library only at module level, but
+pytest."""
 import pytest
 
 from names import Names, refs, seams
+from while_sampling_fakes import sampling
 
 stand_in = Names("stand_in", {
     **refs("models.stand_in.patch", "KEY", "video_extent", "reference_positions", "StandIn", "check", "apply"),
@@ -61,14 +61,14 @@ def tiny_wan(seed=0, in_dim=16, layers=LAYERS, model_class=None, **options):
         for parameter in model.parameters():
             parameter.copy_(torch.randn(parameter.shape, generator=generator) * 0.2)
 
-    class BaseModel(torch.nn.Module):
-        def __init__(self):
+    class BaseModel(torch.nn.Module):  # handed the trunk, not closing over it: a dropped model is freed by reference counting
+        def __init__(self, diffusion_model):
             super().__init__()
-            self.diffusion_model = model
+            self.diffusion_model = diffusion_model
             self.latent_format = comfy.latent_formats.Wan21()
 
     cpu = torch.device("cpu")
-    return comfy.model_patcher.ModelPatcher(BaseModel(), load_device=cpu, offload_device=cpu)
+    return comfy.model_patcher.ModelPatcher(BaseModel(model), load_device=cpu, offload_device=cpu)
 
 
 def lora_blocks(seed=1, layers=LAYERS, dim=DIM, rank=4, scale=0.3):
@@ -86,26 +86,19 @@ def state_dict(blocks, prefix=""):
             for i, block in enumerate(blocks) for p, pair in block.items() for j, part in enumerate(("down", "up"))}
 
 
-@contextlib.contextmanager
-def patched_in(patcher):
-    """`patcher`'s object patches set on its model for the duration, as ModelPatcher sets them when it
-    loads the model for sampling, and removed after."""
-    patcher.patch_model(load_weights=False)
-    try:
-        yield patcher.get_model_object("diffusion_model")
-    finally:
-        patcher.unpatch_model(unpatch_weights=False)
-
-
 def run(patcher, body):
-    """`body()` as one sampling run of `patcher`: inside its OUTER_SAMPLE wrappers, with its object
-    patches set."""
+    """`body()` as one sampling run of `patcher`: its object patches set, as ModelPatcher sets them
+    when it loads the model for sampling, inside its OUTER_SAMPLE wrappers and, within them as core's
+    sampler runs, its SAMPLER_SAMPLE wrappers (the methods it replaces set); all taken off after."""
     import comfy.patcher_extension
 
     wrappers = comfy.patcher_extension.get_all_wrappers(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE,
                                                         {"wrappers": patcher.wrappers})
-    with patched_in(patcher):
-        return comfy.patcher_extension.WrapperExecutor.new_executor(body, wrappers).execute()
+    patcher.patch_model(load_weights=False)
+    try:
+        return comfy.patcher_extension.WrapperExecutor.new_executor(lambda: sampling(patcher, body), wrappers).execute()
+    finally:
+        patcher.unpatch_model(unpatch_weights=False)
 
 
 def forward(patcher, x, timestep, context, cond_or_uncond, **options):

@@ -37,7 +37,8 @@ sampler = Names("sampler", {
     **refs("models.wan_animate2.adapter", "WanAnimate2Adapter"),
     "_call_node": Ref("models.common.core_nodes", "call_node"),
     **refs("libs.sigmas", "wan_beta_sigmas"),
-    **refs("models.common.animate", "AnimateAdapter", "WHILE_SAMPLING"),
+    **refs("models.common.animate", "AnimateAdapter"),
+    **refs("models.common.while_sampling", "WHILE_SAMPLING"),
     "registry": Ref("models.common.registry"),
     **refs("models.wan_animate.adapter", "WanAnimateAdapter"),
     **refs("models.scail2.adapter", "SCAIL2Adapter", "mask_convention", "HISTORY_WRAPPER"),
@@ -54,28 +55,6 @@ adapters = Names("adapters", {
     **refs("models.scail2.adapter", "SCAIL2Adapter", "ROPE_ENCODE"),
 })
 fused = Names("fused", seams("models.wan_animate2.attention", "COMBINE_TOKENS"))
-
-
-def sampling(patched, inside, devices=None):
-    """``inside()`` run as core's CFGGuider runs its sampler on ``patched`` (comfy/samplers.py
-    sample and inner_sample): within the SAMPLER_SAMPLE wrappers the sampling options take from the
-    patcher (comfy/sampler_helpers.py prepare_model_patcher), on a guider sampling ``patched``.
-    ``devices``, {device: patcher}, are core's multigpu clones, put in the options as
-    prepare_model_patcher_multigpu_clones puts them. Core ComfyUI's own functions, where ComfyUI is
-    importable; returns what ``inside`` returns."""
-    import comfy.model_patcher
-    import comfy.patcher_extension
-    import comfy.sampler_helpers
-
-    options = comfy.model_patcher.create_model_options_clone(patched.model_options)
-    comfy.sampler_helpers.prepare_model_patcher(patched, {}, options)
-    if devices:
-        options["multigpu_clones"] = devices
-    wrappers = comfy.patcher_extension.get_all_wrappers(comfy.patcher_extension.WrappersMP.SAMPLER_SAMPLE, options,
-                                                        is_model_options=True)
-    sampler = types.SimpleNamespace(sample=lambda guider: inside())
-    return comfy.patcher_extension.WrapperExecutor.new_class_executor(sampler.sample, sampler, wrappers).execute(
-        types.SimpleNamespace(model_patcher=patched, model_options=options))
 
 
 class LSEKernel:
@@ -137,6 +116,12 @@ class FakeModel:
 
     def add_wrapper_with_key(self, wrapper_type, key, wrapper):
         self.wrappers.setdefault(wrapper_type, {}).setdefault(key, []).append(wrapper)
+
+    def remove_wrappers_with_key(self, wrapper_type, key):
+        self.wrappers.get(wrapper_type, {}).pop(key, None)
+
+    def get_wrappers(self, wrapper_type, key):
+        return self.wrappers.get(wrapper_type, {}).get(key, [])
 
     def get_model_object(self, name):
         """comfy/model_patcher.py: the object patch, else the model's own object (here a stand-in)."""

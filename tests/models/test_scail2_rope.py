@@ -17,8 +17,9 @@ wan = pytest.importorskip("comfy.ldm.wan.model")
 import comfy.model_patcher  # noqa: E402
 import comfy.ops  # noqa: E402
 
-from sampler_fakes import SCAIL2, adapters, sampling  # noqa: E402
+from sampler_fakes import SCAIL2, adapters  # noqa: E402
 from scail2_fakes import scail2  # noqa: E402
+from while_sampling_fakes import sampling  # noqa: E402
 
 HEAD_DIM = 128  # the 14B model's dim / num_heads, which sets the three rotary axes' sizes
 FRAMES, H, W = 3, 8, 24  # latent video frames and size: 4 x 12 video tokens, the pose's 2 x 6; widths 120..131 cross 128

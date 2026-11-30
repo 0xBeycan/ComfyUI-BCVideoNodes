@@ -19,7 +19,8 @@ import comfy.ldm.modules.attention  # noqa: E402
 import comfy.model_patcher  # noqa: E402
 import comfy.ops  # noqa: E402
 
-from sampler_fakes import LSEKernel, adapters, fused, sampling  # noqa: E402
+from sampler_fakes import LSEKernel, adapters, fused  # noqa: E402
+from while_sampling_fakes import sampling  # noqa: E402
 
 DIM, HEADS = 64, 4
 GH, GW = 2, 3

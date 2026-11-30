@@ -21,6 +21,7 @@ torch = pytest.importorskip("torch")
 
 from cointeract_fakes import checkpoint, ci  # noqa: E402
 from s2v_fakes import comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
+from while_sampling_fakes import sampling, while_sampling  # noqa: E402
 
 T, H, W = 3, 8, 8  # the latent the forward tests sample: latents, height, width (FramePack's 4x needs 8)
 
@@ -208,8 +209,8 @@ def inputs(seed=1, latents=T, height=H, width=W):
 
 def forward(patcher, audio=True, motion=False, x=None, options=None, given=None, **conds):
     """The diffusion model's forward, as core's sampling calls it: the patcher's object patches
-    applied and its wrappers in transformer_options, with `options`; `x` the latent (default:
-    `given`'s, inputs() when None)."""
+    applied, inside its SAMPLER_SAMPLE wrappers (the methods it replaces set) and its wrappers in
+    transformer_options, with `options`; `x` the latent (default: `given`'s, inputs() when None)."""
     given = inputs() if given is None else given
     if x is not None:
         given["x"] = x
@@ -221,8 +222,9 @@ def forward(patcher, audio=True, motion=False, x=None, options=None, given=None,
     patcher.patch_model(load_weights=False)
     try:
         with torch.no_grad():
-            return patcher.model.diffusion_model(given["x"], given["t"], context=given["context"],
-                                                 transformer_options={"wrappers": patcher.wrappers, **(options or {})}, **kwargs)
+            return sampling(patcher, lambda: patcher.model.diffusion_model(
+                given["x"], given["t"], context=given["context"],
+                transformer_options={"wrappers": patcher.wrappers, **(options or {})}, **kwargs))
     finally:
         patcher.unpatch_model(unpatch_weights=False)
 
@@ -345,13 +347,14 @@ def test_the_framepack_fix_is_on_unless_a_pod_arm_turns_it_off(files):
     sampler); the pod arms set temporal or core; None keeps an already-patched model's choice."""
     core = core_load(files["full"])
     first = s2v.s2v_patched(core_load(files["full"]), audio_prefix=False)
-    assert first.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+    assert while_sampling.replacements(first)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
     temporal = s2v.s2v_patched(first.clone(), framepack_rope="temporal")
     off = s2v.s2v_patched(first.clone(), framepack_rope="core")
-    assert temporal.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
-    assert s2v.FRAMEPACK_FORWARD not in off.object_patches
-    assert s2v.s2v_patched(off.clone()).object_patches.get(s2v.FRAMEPACK_FORWARD) is None  # kept
-    assert s2v.s2v_patched(temporal.clone()).object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+    assert while_sampling.replacements(temporal)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+    assert s2v.FRAMEPACK_FORWARD not in while_sampling.replacements(off)
+    assert while_sampling.replacements(first)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward  # the model cloned from keeps its own
+    assert s2v.FRAMEPACK_FORWARD not in while_sampling.replacements(s2v.s2v_patched(off.clone()))  # kept
+    assert while_sampling.replacements(s2v.s2v_patched(temporal.clone()))[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
     assert torch.equal(forward(off, motion=True), forward(core, motion=True))
     assert not torch.equal(forward(first, motion=True), forward(core, motion=True))
     assert torch.equal(forward(first), forward(core))  # no motion tokens (chunk 0): nothing to place
@@ -453,11 +456,12 @@ def test_the_audio_history_is_on_unless_a_pod_arm_turns_it_off(files):
     core = core_load(files["full"])
     on = s2v.s2v_patched(ours(files), framepack_rope="core")
     off = s2v.s2v_patched(on.clone(), audio_prefix=False)
-    assert on.object_patches[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
-    assert s2v.AUDIO_ENCODER_FORWARD not in off.object_patches
-    assert s2v.AUDIO_ENCODER_FORWARD not in s2v.s2v_patched(off.clone()).object_patches  # kept
-    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(off.clone(), audio_prefix=True).object_patches
-    assert s2v.AUDIO_ENCODER_FORWARD in s2v.s2v_patched(on.clone()).object_patches
+    assert while_sampling.replacements(on)[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
+    assert s2v.AUDIO_ENCODER_FORWARD not in while_sampling.replacements(off)
+    assert s2v.AUDIO_ENCODER_FORWARD in while_sampling.replacements(on)  # the model cloned from keeps its own
+    assert s2v.AUDIO_ENCODER_FORWARD not in while_sampling.replacements(s2v.s2v_patched(off.clone()))  # kept
+    assert s2v.AUDIO_ENCODER_FORWARD in while_sampling.replacements(s2v.s2v_patched(off.clone(), audio_prefix=True))
+    assert s2v.AUDIO_ENCODER_FORWARD in while_sampling.replacements(s2v.s2v_patched(on.clone()))
     assert torch.equal(forward(off), forward(core))
     assert torch.equal(forward(on, audio=False), forward(core, audio=False))  # no audio: nothing to prefix
 
@@ -640,8 +644,8 @@ def test_the_audio_gate_works_with_the_context_tokens(files):
 def test_without_context_latents_the_patched_model_is_core(files):
     core = core_load(files["full"])
     patched = s2v.s2v_patched(ours(files), framepack_rope="core", audio_prefix=False)
-    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
-    assert patched.object_patches[s2v.HEAD_FORWARD] is s2v._context_head
+    assert while_sampling.replacements(patched)[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    assert while_sampling.replacements(patched)[s2v.HEAD_FORWARD] is s2v._context_head
     reference = {"reference_latent": torch.randn(1, 16, 1, H, W)}
     assert torch.equal(forward(patched, motion=True, **reference), forward(core, motion=True, **reference))
     assert torch.equal(forward(patched, context_latents=[]), forward(core))
@@ -791,15 +795,17 @@ def test_core_s_misplaced_timesteps_are_fixed(files, latents, references, motion
 
 
 def test_the_cointeract_moe_runs_on_the_fixed_layout(files, monkeypatch):
-    """CoInteract's checkpoint on the model (its MoE an object patch on every block's FFN), then the S2V
+    """CoInteract's checkpoint on the model (its MoE on every block's FFN while it samples), then the S2V
     patches: at a misplacing size the per-token route runs the MoE in every block."""
     state = tiny_s2v()
     lora, moe = ci.split(checkpoint(state))
     patched = s2v.s2v_patched(ci.cointeract_patched(ours(files), lora, moe), framepack_rope="core")
     calls = []
+    counted = {}
     for index in range(2):
-        inner = patched.object_patches[ci.FFN_FORWARD.format(index)]
-        patched.add_object_patch(ci.FFN_FORWARD.format(index), lambda x, inner=inner: calls.append(x.shape[1]) or inner(x))
+        inner = while_sampling.model_object(patched, ci.FFN_FORWARD.format(index))
+        counted[ci.FFN_FORWARD.format(index)] = lambda x, inner=inner: calls.append(x.shape[1]) or inner(x)
+    while_sampling.set_while_sampling(patched, counted)
     given = inputs(latents=1, height=20, width=20)
     reference = torch.randn(1, 16, 2, 20, 20)
     model = patched.model.diffusion_model
@@ -886,11 +892,12 @@ def test_a_core_loaded_model_gets_the_official_patches(files):
     """A model core's Load Diffusion Model loaded (the S2V sampler, the CoInteract sampler) is patched
     by the sampler: the FramePack fix and the timestep layout, official."""
     patched = s2v.s2v_patched(core_load(files["full"]))
-    assert patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
-    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    assert while_sampling.replacements(patched)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+    assert while_sampling.replacements(patched)[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
     arm = s2v.s2v_patched(patched.clone(), timestep_layout="core")
-    assert arm.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
-    assert s2v.s2v_patched(arm.clone()).object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig  # kept
+    assert while_sampling.replacements(arm)[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+    assert while_sampling.replacements(patched)[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig  # the model cloned from keeps its own
+    assert while_sampling.replacements(s2v.s2v_patched(arm.clone()))[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig  # kept
     with pytest.raises(ValueError, match="timestep_layout must be one of official, core"):
         s2v.s2v_patched(patched.clone(), timestep_layout="per_token")
 

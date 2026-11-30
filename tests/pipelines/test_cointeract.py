@@ -28,6 +28,7 @@ from cointeract_fakes import checkpoint, ci, has_moe, s2v_model, stubs  # noqa: 
 from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, s2v, tiny_s2v  # noqa: E402,F401
 from timeline_fakes import chunk_bounds, note, server, timeline, timeline_calls  # noqa: E402,F401  (fixtures)
 from wan_fakes import core  # noqa: E402,F401
+from while_sampling_fakes import while_sampling  # noqa: E402
 
 SIZE = 64
 RATE = 16000
@@ -262,7 +263,7 @@ def test_each_chunk_is_decoded_behind_its_prefix_and_its_last_frames_kept(stubs,
     model = sampled[0]["model"]  # ModelSamplingSD3's clone, the run's one clone of the model, patched in place
     assert shifted["shift"] == 7.0 and shifted["model"] is s2v_model and model.parent is s2v_model and model.stub_shift == 7.0
     assert all(call["model"] is model for call in sampled) and s2v.is_patched(model) and not s2v.is_patched(s2v_model)
-    assert model.object_patches[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
+    assert while_sampling.replacements(model)[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
     decoded = stubs.of("VAEDecode")
     assert [call["samples"]["samples"].shape[2] for call in decoded] == [3, 21, 20]
     assert torch.equal(decoded[0]["samples"]["samples"][:, :, :1], clip["person"])
@@ -273,8 +274,8 @@ def test_each_chunk_is_decoded_behind_its_prefix_and_its_last_frames_kept(stubs,
     motion = sampled[2]["positive"][0][1]["reference_motion"][0, 0, :, 0, 0]
     assert motion[-1].item() == pytest.approx(8.01) and motion[0].item() == pytest.approx(s2v.MOTION_GREY)
     # the S2V patches official: the FramePack fix and the per-token timestep layout (CoInteract splits per token too)
-    assert model.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
-    assert model.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+    assert while_sampling.replacements(model)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+    assert while_sampling.replacements(model)[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
 
 
 def test_the_checkpoint_goes_on_the_run_s_one_clone(stubs, s2v_model, monkeypatch):
@@ -302,15 +303,15 @@ def test_the_pod_switches_reach_the_s2v_patches(stubs, s2v_model):
     ci.generate("Test", s2v_model, cond(), cond(), vae, prepare(vae=vae), 20, 7.0, "euler", "simple", 4, 1.0, 7.0, 7, "increment",
                 framepack_rope="temporal", timestep_layout="core")
     patched = stubs.of("SamplerCustom")[0]["model"]
-    assert patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
-    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+    assert while_sampling.replacements(patched)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+    assert while_sampling.replacements(patched)[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
 
 
 def test_the_audio_history_off_leaves_core_s_encoder(stubs, s2v_model):
     vae = FrameVAE()
     clip = ci.prepare(clock(), config(), TimeEncoder(feature_rate=25), ramp(2.0), vae, SIZE, SIZE, flat(0.25), [2], audio_prefix=False)
     ci.generate("Test", s2v_model, cond(), cond(), vae, clip, 8, 7.0, "euler", "simple", 4, 1.0, 7.0, 7, "increment")
-    assert s2v.AUDIO_ENCODER_FORWARD not in stubs.of("SamplerCustom")[0]["model"].object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD not in while_sampling.replacements(stubs.of("SamplerCustom")[0]["model"])
 
 
 # --- the Prompt Timeline --------------------------------------------------------------------------------------

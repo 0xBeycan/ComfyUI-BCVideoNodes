@@ -32,6 +32,7 @@ from s2v_fakes import FrameVAE, TimeEncoder, TinyWanVAE, comfy_cpu, cpu_options,
 from sampler_fakes import EXTENDED  # noqa: E402
 from timeline_fakes import chunk_bounds, note, server, timeline, timeline_calls  # noqa: E402,F401  (fixtures)
 from wan_fakes import core, wan  # noqa: E402,F401
+from while_sampling_fakes import while_sampling  # noqa: E402
 
 SIZE = 64
 
@@ -254,7 +255,7 @@ def test_the_models_get_the_s2v_patches_with_the_clip_s_audio_history(stubs, mod
     assert stubs.of("ModelSamplingSD3")[0]["model"] is model
     sampled = stubs.of("SamplerCustom")[0]["model"]
     assert sampled.parent is model and not s2v.is_patched(model)
-    assert s2v.is_patched(sampled) and (s2v.AUDIO_ENCODER_FORWARD in sampled.object_patches) == audio_prefix
+    assert s2v.is_patched(sampled) and (s2v.AUDIO_ENCODER_FORWARD in while_sampling.replacements(sampled)) == audio_prefix
 
 
 def test_the_models_get_the_switches_patches(stubs, model):
@@ -266,8 +267,8 @@ def test_the_models_get_the_switches_patches(stubs, model):
     assert [call["model"].parent for call in sampled] == [model, low]
     assert not s2v.is_patched(model) and not s2v.is_patched(low)
     for called in sampled:
-        assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
-        assert called["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+        assert while_sampling.replacements(called["model"])[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+        assert while_sampling.replacements(called["model"])[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
     assert all("sampler_cfg_function" not in call["model"].model_options for call in sampled)
     before = len(sampled)
     # the same handed models, still unpatched
@@ -276,8 +277,8 @@ def test_the_models_get_the_switches_patches(stubs, model):
                  apg_eta=0.25, apg_norm_threshold=10.0)
     assert [call["model"] for call in stubs.of("ModelSamplingSD3")[-2:]] == [model, low]
     for called in stubs.of("SamplerCustom")[before:]:
-        assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
-        assert called["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+        assert while_sampling.replacements(called["model"])[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
+        assert while_sampling.replacements(called["model"])[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
     assert all("sampler_cfg_function" not in handed.model_options for handed in (model, low))
     guided = stubs.of("SamplerCustom")[-2:]  # the chunk's high and low pass
     assert guided[0]["model"] is not guided[1]["model"]
@@ -411,8 +412,8 @@ def test_the_sampler_node_takes_the_pod_switches(stubs, model):
     node.generate(prompt_graph=ab_prompt(mapping="compressed", framepack_rope="core", timestep_layout="core"), unique_id="9",
                   **node_args(model))
     patched = stubs.of("SamplerCustom")[0]["model"]
-    assert s2v.FRAMEPACK_FORWARD not in patched.object_patches
-    assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+    assert s2v.FRAMEPACK_FORWARD not in while_sampling.replacements(patched)
+    assert while_sampling.replacements(patched)[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
     plan = s2v.plan_segments(6.0, talk()["lines"], clock(), 5, 3, "fit")
     reference = keyframes()["keys"][0][1]
     compressed = s2v.prepare(plan, s2v.S2VConditioningConfig(), TimeEncoder(), talk()["audio"], FrameVAE(), SIZE, SIZE, 16,
@@ -494,7 +495,7 @@ def test_the_node_s_experiments_are_its_bcv_ab_switches(stubs, model):
     node.generate(prompt_graph=ab_prompt(continuation="latent", audio_prefix=False, padded_encode=True), unique_id="9",
                   **node_args(model, audio_encoder=encoder))
     assert len(stubs.of("VAEDecode")) == 1 and len(encoder.waveforms) == 1
-    assert s2v.AUDIO_ENCODER_FORWARD not in stubs.of("SamplerCustom")[0]["model"].object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD not in while_sampling.replacements(stubs.of("SamplerCustom")[0]["model"])
     first = stubs.of("SamplerCustom")[1]["positive"][0][1]["audio_embed"][0, 0, 0].round().long().tolist()
     assert first[0] == av.bucket_source_index(20, 15)  # chunk 1's window from 4 x 5, core's
     ref = torch.rand(1, 112, 96, 3, generator=torch.Generator().manual_seed(2))

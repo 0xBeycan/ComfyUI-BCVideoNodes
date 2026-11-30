@@ -135,6 +135,7 @@ CHECK3_MODULES = [
     "models.common.pose_input",
     "models.common.core_nodes",
     "models.common.animate",
+    "models.common.while_sampling",
     "models.vitpose",
     "models.vitpose.net",
     "models.vitpose.decode",

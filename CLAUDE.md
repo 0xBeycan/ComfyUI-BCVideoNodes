@@ -141,14 +141,16 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download (and model_path: a file of a model
                      folder, downloaded from its repository on first use), loader, wrapper, blocks, pose_input,
-                     core_nodes, animate, engine: the optional engines' weights (repo_folder, the one
+                     core_nodes, animate, while_sampling: set_while_sampling, the one way a model's method is
+                     replaced (set only while the patcher samples, never core's object patch; replacements,
+                     model_object), engine: the optional engines' weights (repo_folder, the one
                      download), their models under ComfyUI's model management (EngineModel; container_patcher: one
                      ModelPatcher over a container of modules, never on a module itself (a Hugging Face model's `device` is
                      read-only), the RVC loader's too; managed: one module as its own runtime; on_evict, drop_when_evicted: what a runtime keeps on the
                      device outside its weights, freed when ComfyUI evicts it), the multi-slot cache of
                      everything they build and its unload;
-                     vad: Silero VAD, an optional engine on the CPU, for Speech Segments; attention: an attention override scoped to one module's forward, installed by
-                     object patch; folders: model folders a loader registers on first use, model_folder also
+                     vad: Silero VAD, an optional engine on the CPU, for Speech Segments; attention: an attention override scoped to one module's forward, set by
+                     set_while_sampling (patch_blocks); folders: model folders a loader registers on first use, model_folder also
                      repo_folder's; quant: the operations core builds a quantized diffusion model with
                      (an int8 convrot file's .comfy_quant layers), for the pack's own model builders:
                      Sapiens2, the HunyuanVideo-Foley transformer), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
@@ -426,12 +428,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
     diffusion model's `rope_encode` replaced, `models/scail2/rope.py`: the pose tokens' RoPE as
     official builds it, the 2 x 2 average of the full grid's rotary values with positions in
     float32, where core takes one unit-magnitude midpoint rotation built in the inference dtype).
-    A method is replaced on the model only while the clone samples (`animate.set_while_sampling`,
-    a SAMPLER_SAMPLE wrapper that leaves the module as it found it), never as core's object
-    patch: that leaves the module in a reference cycle (the replacement holds it, and core's
-    restore sets its own bound method on it), so a model ComfyUI drops keeps that module's weights
-    in VRAM or RAM past ComfyUI's record of it until Python's collector runs
-    (`tests/models/test_animate_model_record.py`);
+    A method is replaced on the model only while the clone samples
+    (`while_sampling.set_while_sampling`; Coding style);
   - `continuation(anchor, offset)`: the core call's chaining inputs (default `continue_motion`,
     `video_frame_offset`; `offset` is the chunk's video_frame_offset), spliced before
     `chunk_inputs`;
@@ -483,6 +481,16 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   every later model load then warns "memory leak with model ..." and runs a full collection
   (~0.35 s each on a 5090). Test it with core's own ModelPatcher and LoadedModel, as
   `tests/models/test_animate_model_record.py` does.
+- A method of a model the pack samples with is replaced only while the patcher samples
+  (`models/common/while_sampling.set_while_sampling`, a SAMPLER_SAMPLE wrapper that leaves each
+  module as it found it; a later call replaces or takes off a replacement on its own patcher, and a
+  replacement that wraps the method wraps `model_object`), never as core's object patch: that
+  leaves the module in a reference cycle (a replacement that holds it while set; core's restore
+  sets its own bound method on it), so a model ComfyUI drops keeps that module's weights in VRAM or
+  RAM past ComfyUI's record of it until Python's collector runs. An object patch of a value that
+  holds nothing of its module (a flag, a module added as a new attribute) stays one. Every family
+  is tested by `tests/models/test_while_sampling.py` (the Animate adapters by
+  `test_animate_model_record.py`): a dropped model is freed with the collector off.
 - Before writing new code, search the pack for code that already does the same work (grep for
   the operation, not only the name). If it exists, call it. If the same code would end up in
   two places, move it into one function and call that from both. Never write a second copy.
@@ -679,9 +687,11 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   the model cond `bcv_audio_gate` in a conditioning's `model_conds`, which
   core hands to the model as it is; `models/wan_s2v/patches.py` (`GATE`) takes it off the model
   call and gives it to core's audio injector as its per-token `scale`. The S2V patches are per
-  model (object patches and a DIFFUSION_MODEL wrapper, in place on the sampler's one clone, or on
-  the model the S2V loader just loaded) and resolve the module they run
-  on at call time, since core may apply them to a reloaded copy of the model. BerniniConditioning's
+  model (the methods they replace set while the model samples, `set_while_sampling`, the
+  image_to_video flag an object patch, and a DIFFUSION_MODEL wrapper, in place on the sampler's
+  one clone, or on the model the S2V loader just loaded; a sampler's call on its clone of the
+  loader's model replaces or takes off the switches' replacements on that clone only) and resolve
+  the module they run on at call time, since core may apply them to a reloaded copy of the model. BerniniConditioning's
   `context_latents` (the S2V sampler calls core's node with a BCV_BERNINI, the videos holding their
   last frame up to the plan's frames) ride in the conditioning as core puts them; the S2V chunk
   conditioning cuts a
@@ -689,12 +699,12 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   context-window rule (`context_window`), and the S2V
   forward_orig patch runs core's own forward on them: a dit replace patch on every block, for that
   call only, joins their tokens at the first block and runs each block (and a block's own dit
-  replace patch) on the joined sequence, and the head's object patch gives the head the joined
+  replace patch) on the joined sequence, and the head's replacement gives the head the joined
   sequence's timesteps (`models/wan_s2v/in_context.py`).
 - CoInteract's MoE (`models/cointeract/patch.py`) is per model the same way: each block's router
   and experts are an object patch that adds the attribute `cointeract_moe` to the block (core's
   model management loads them with the model; the clone's size counts them), each block's
-  `ffn.forward` an object patch, and a DIFFUSION_MODEL wrapper (`bcvideonodes_cointeract`) hands
+  `ffn.forward` replaced while the model samples, and a DIFFUSION_MODEL wrapper (`bcvideonodes_cointeract`) hands
   the call's model, target token count and routing to the FFN patches. Its LoRA goes through
   core's own loader on core's generic keys.
 - BCV_VIDEO_INFO is a plain dict at runtime too: `libs/video_info.VideoInfo` is its annotation

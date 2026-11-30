@@ -16,6 +16,7 @@ folder_paths = pytest.importorskip("folder_paths")
 
 from names import nodes, spec  # noqa: E402
 from s2v_fakes import s2v, tiny_s2v, write_files  # noqa: E402
+from while_sampling_fakes import while_sampling  # noqa: E402
 
 REMOVED = ("BCVWanAudioConditioning", "BCVWanSegmentPlanner", "BCVHuMoConditioning")
 
@@ -101,8 +102,8 @@ def test_the_loader_returns_the_patched_s2v_model(model_folders, monkeypatch, tm
     (model,) = loader.load("trunk.safetensors", s2v.S2V_MODULE[1], "default")
     (full,) = loader.load("full.safetensors", "none", "default")
     for patched in (model, full):  # the official FramePack positions and timestep layout
-        assert s2v.is_patched(patched) and patched.object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
-        assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
+        assert s2v.is_patched(patched) and while_sampling.replacements(patched)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
+        assert while_sampling.replacements(patched)[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
     assert len(fetched) == 1
 
 

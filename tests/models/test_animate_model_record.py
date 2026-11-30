@@ -9,9 +9,10 @@ so the record survives.
 Once ComfyUI drops the model the node was handed (its cache lets it go), the model is freed by
 reference counting, the modules whose methods the adapters replace with it (a block's attention
 under fused_self_attention, the diffusion model's pose RoPE): the adapters set those methods while
-their clone samples (animate.set_while_sampling), never as core's object patch, which leaves the
-module in a reference cycle that outlives ComfyUI's record until Python's collector runs. Core
-ComfyUI's own classes, on CPU, where ComfyUI is importable (with the ComfyUI root on PYTHONPATH).
+their clone samples (while_sampling.set_while_sampling), never as core's object patch, which
+leaves the module in a reference cycle that outlives ComfyUI's record until Python's collector
+runs. Core ComfyUI's own classes, on CPU, where ComfyUI is importable (with the ComfyUI root on
+PYTHONPATH).
 """
 
 import gc
@@ -25,7 +26,8 @@ pytest.importorskip("comfy.cli_args")
 import comfy.model_management  # noqa: E402
 import comfy.model_patcher  # noqa: E402
 
-from sampler_fakes import ANIMATE2, SCAIL2, adapters, sampling  # noqa: E402
+from sampler_fakes import ANIMATE2, SCAIL2, adapters  # noqa: E402
+from while_sampling_fakes import sampling  # noqa: E402
 
 CPU = torch.device("cpu")
 
