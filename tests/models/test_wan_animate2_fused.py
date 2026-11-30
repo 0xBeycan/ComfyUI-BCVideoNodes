@@ -19,7 +19,7 @@ import comfy.ldm.modules.attention  # noqa: E402
 import comfy.model_patcher  # noqa: E402
 import comfy.ops  # noqa: E402
 
-from sampler_fakes import LSEKernel, adapters, fused  # noqa: E402
+from sampler_fakes import LSEKernel, adapters, fused, sampling  # noqa: E402
 
 DIM, HEADS = 64, 4
 GH, GW = 2, 3
@@ -123,7 +123,7 @@ class Holder(torch.nn.Module):
 
 
 @pytest.mark.parametrize("log_scale", [0.0, -1.3])
-def test_patch_model_installs_the_fused_forward_on_every_block_while_loaded(log_scale):
+def test_patch_model_installs_the_fused_forward_on_every_block_while_it_samples(log_scale):
     attns = [module(), module()]
     patcher = comfy.model_patcher.ModelPatcher(Holder(attns), load_device=CPU, offload_device=CPU)
     adapter = adapters.WanAnimate2Adapter("node", "fit")
@@ -132,7 +132,7 @@ def test_patch_model_installs_the_fused_forward_on_every_block_while_loaded(log_
     overrides = patcher.model_options["transformer_options"]
     assert ("optimized_attention_override" in overrides) == bool(log_scale)
     core_methods = [a.forward_gen for a in attns]
-    patcher.patch_model(load_weights=False)
-    assert all(a.forward_gen.__qualname__.endswith("fused_forward_gen.<locals>.forward_gen") for a in attns)
-    patcher.unpatch_model(unpatch_weights=False)
+    sampled = sampling(patcher, lambda: [a.forward_gen for a in attns])
+    assert all(f.__qualname__.endswith("fused_forward_gen.<locals>.forward_gen") for f in sampled)
     assert [a.forward_gen for a in attns] == core_methods
+    assert not any("forward_gen" in vars(a) for a in attns)  # nothing left on the modules: core's method is the class's

@@ -7,6 +7,7 @@ pose video, output frame i must then show driving frame i. Skipped when torch is
 
 import re
 import sys
+import types
 
 import pytest
 
@@ -272,15 +273,19 @@ def test_a_clip_vision_model_other_than_vit_h_is_an_error(node_module):
 
 # --- the pose RoPE -----------------------------------------------------------------------------
 
-def test_official_pose_rope_is_an_object_patch_on_the_clone(node_module):
+def test_official_pose_rope_is_set_on_the_model_while_the_clone_samples(node_module):
     model = FakeModel()
     run(node_module, pose_frames=81, node=SCAIL2, model=model)
     patched = Calls.sampler[0]["model"]
-    assert list(patched.object_patches) == ["diffusion_model.rope_encode"]
+    (while_sampling,) = patched.wrappers["sampler_sample"][node_module.WHILE_SAMPLING]
+    diffusion_model = types.SimpleNamespace()
+    guider = types.SimpleNamespace(model_patcher=types.SimpleNamespace(model=types.SimpleNamespace(diffusion_model=diffusion_model)),
+                                   model_options={})
     # it wraps the model's own rope_encode: a call without pose tokens is core's call
-    rope_encode = patched.object_patches["diffusion_model.rope_encode"]
-    assert rope_encode(3, 8, 4, device="cpu", dtype=torch.bfloat16) == ("core rope_encode", (3, 8, 4), {"device": "cpu", "dtype": torch.bfloat16})
-    assert model.object_patches == {}  # the model the node was handed keeps core's rope_encode
+    seen = while_sampling(lambda guider: diffusion_model.rope_encode(3, 8, 4, device="cpu", dtype=torch.bfloat16), guider)
+    assert seen == ("core rope_encode", (3, 8, 4), {"device": "cpu", "dtype": torch.bfloat16})
+    assert vars(diffusion_model) == {}  # taken off the model once the clone has sampled
+    assert patched.object_patches == {} and model.wrappers == {}  # the model the node was handed keeps core's rope_encode
 
 
 # --- multi-reference: the primary and an extra reference (SCAIL-2 Preprocess's face close-up) ----

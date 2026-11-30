@@ -141,7 +141,7 @@ def test_the_wrapper_is_installed_once_on_a_clone(history):
     model = FakeModel()
     run(history, pose_frames=81, node=SCAIL2, model=model)
     patched = Calls.sampler[0]["model"]
-    assert list(patched.wrappers) == ["apply_model"]
+    assert list(patched.wrappers) == ["apply_model", "sampler_sample"]  # the history, and the pose RoPE while it samples
     assert list(patched.wrappers["apply_model"]) == [history.HISTORY_WRAPPER]
     assert len(patched.wrappers["apply_model"][history.HISTORY_WRAPPER]) == 1
     assert model.wrappers == {}  # the model the node was handed is not patched

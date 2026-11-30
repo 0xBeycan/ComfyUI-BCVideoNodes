@@ -2,9 +2,9 @@
 rope_apply_pose and the shifts of WanModel.forward, wan-scail2 branch) against the replacement of
 core's SCAILWanModel.rope_encode the SCAIL-2 adapter installs: the pose tokens' rotary values are
 official's, written out in the test in float64; the other tokens' are core's, bit for bit; and
-the object patch leaves the model as core built it once its clone is unloaded. Runs on core's own
-model class (tiny, on the meta device: rope_encode reads no weight) where ComfyUI is importable
-(with the ComfyUI root on PYTHONPATH).
+the adapter sets it on the model only while its clone samples, leaving the model as core built it
+after. Runs on core's own model class (tiny, on the meta device: rope_encode reads no weight)
+where ComfyUI is importable (with the ComfyUI root on PYTHONPATH).
 """
 
 import pytest
@@ -17,6 +17,7 @@ wan = pytest.importorskip("comfy.ldm.wan.model")
 import comfy.model_patcher  # noqa: E402
 import comfy.ops  # noqa: E402
 
+from sampler_fakes import SCAIL2, adapters, sampling  # noqa: E402
 from scail2_fakes import scail2  # noqa: E402
 
 HEAD_DIM = 128  # the 14B model's dim / num_heads, which sets the three rotary axes' sizes
@@ -106,24 +107,45 @@ def test_pose_tokens_not_half_the_video_tokens_are_an_error(model):
 
 
 class Holder(torch.nn.Module):
-    """The BaseModel a ModelPatcher holds, as far as an object patch reaches: its diffusion_model."""
+    """The BaseModel a ModelPatcher holds, as far as the adapter's patch reaches: its diffusion_model."""
 
     def __init__(self, diffusion_model):
         super().__init__()
         self.diffusion_model = diffusion_model
 
 
-def test_the_object_patch_holds_only_while_its_clone_is_patched(model):
+def test_the_official_rope_holds_only_while_its_clone_samples(model):
     base = comfy.model_patcher.ModelPatcher(Holder(model), load_device=torch.device("cpu"), offload_device=torch.device("cpu"))
     clone = base.clone()
-    clone.add_object_patch("diffusion_model.rope_encode", scail2.official_pose_rope(clone.get_model_object("diffusion_model.rope_encode")))
     core = encode(model.rope_encode, True, torch.bfloat16)
-    assert base.object_patches == {}
+    adapters.SCAIL2Adapter(SCAIL2, "full").patch_model(clone, {})
+    assert base.object_patches == {} and base.wrappers == {}
 
-    clone.patch_model(load_weights=False)
-    patched = encode(model.rope_encode, True, torch.bfloat16)
+    patched = sampling(clone, lambda: encode(model.rope_encode, True, torch.bfloat16))
     assert torch.allclose(as_complex(patched[:, VIDEO_TOKENS:]), official_pose(True), atol=1e-6, rtol=0)
-    clone.unpatch_model(unpatch_weights=False)
 
     assert torch.equal(encode(model.rope_encode, True, torch.bfloat16), core)  # the model as core built it
+    assert "rope_encode" not in vars(model)  # nothing left on the module: core's method is its class's
     assert wan.SCAIL2WanModel.rope_encode is wan.SCAILWanModel.rope_encode  # the class never touched
+
+
+def test_an_object_patch_another_node_set_is_wrapped_and_put_back(model):
+    core_rope_encode, calls = model.rope_encode, []
+
+    def other(*args, **kwargs):  # another node's object patch of rope_encode on the handed model: core's, counted
+        calls.append(kwargs["dtype"])
+        return core_rope_encode(*args, **kwargs)
+
+    base = comfy.model_patcher.ModelPatcher(Holder(model), load_device=torch.device("cpu"), offload_device=torch.device("cpu"))
+    base.add_object_patch("diffusion_model.rope_encode", other)
+    clone = base.clone()
+    adapters.SCAIL2Adapter(SCAIL2, "full").patch_model(clone, {})
+    clone.patch_model(load_weights=False)  # core sets the object patches as it loads the clone
+    try:
+        patched = sampling(clone, lambda: encode(model.rope_encode, True, torch.bfloat16))
+        assert torch.allclose(as_complex(patched[:, VIDEO_TOKENS:]), official_pose(True), atol=1e-6, rtol=0)
+        assert calls == [torch.bfloat16, torch.float32]  # the official RoPE called the other node's: core's call, then the full grid
+        assert vars(model)["rope_encode"] is other  # put back once the clone has sampled
+    finally:
+        clone.unpatch_model(unpatch_weights=False)
+        vars(model).pop("rope_encode", None)  # core's restore leaves the bound method; the fixture is shared
