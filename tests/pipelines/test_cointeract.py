@@ -260,7 +260,7 @@ def test_each_chunk_is_decoded_behind_its_prefix_and_its_last_frames_kept(stubs,
     assert [float(call["positive"][0][0][0, 0, 0]) for call in sampled] == [1.0, 1.0, 1.0]  # one prompt
     (shifted,) = stubs.of("ModelSamplingSD3")
     model = sampled[0]["model"]  # ModelSamplingSD3's clone, the run's one clone of the model, patched in place
-    assert shifted["shift"] == 7.0 and shifted["model"] is s2v_model and model.parent is s2v_model
+    assert shifted["shift"] == 7.0 and shifted["model"] is s2v_model and model.parent is s2v_model and model.stub_shift == 7.0
     assert all(call["model"] is model for call in sampled) and s2v.is_patched(model) and not s2v.is_patched(s2v_model)
     assert model.object_patches[s2v.AUDIO_ENCODER_FORWARD] is s2v._prefixed_audio_encoder
     decoded = stubs.of("VAEDecode")

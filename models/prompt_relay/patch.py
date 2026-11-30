@@ -1,11 +1,11 @@
-"""Prompt Relay on core's Wan trunks, per model: a clone of the ModelPatcher whose blocks' text
-cross-attention gets the penalty of relay.py on the cond pass (the reference code penalizes the
-positive prompt only; the negative prompt's pass is untouched).
+"""Prompt Relay on core's Wan trunks, per model: the ModelPatcher it is handed (a sampler's one clone),
+patched in place so its blocks' text cross-attention gets the penalty of relay.py on the cond pass (the
+reference code penalizes the positive prompt only; the negative prompt's pass is untouched).
 
 One PromptRelay holds the local prompts' token spans and their segments in the latent frames of the
 window being sampled (`bounds`), which its owner sets before each sampling window (a chunk), so the
 models of one run (Wan 2.2's two experts) share it and are patched once per run. The latent grid is
-taken from the model's input by a DIFFUSION_MODEL wrapper on the same clone (latent_grid: the grid
+taken from the model's input by a DIFFUSION_MODEL wrapper on the same patcher (latent_grid: the grid
 core's WanModel._forward patchifies), since only some of core's Wan forwards publish theirs
 (transformer_options grid_sizes: not S2V, HuMo, Animate or Camera). The video queries are the first
 frames * height * width query tokens; any after them (the reference and motion tokens some trunks

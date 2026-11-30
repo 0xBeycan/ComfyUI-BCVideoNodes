@@ -959,13 +959,10 @@ def bernini_v2v_apg(x0_cond, x0_uncond, scale, eta, norm_threshold):
 
 
 class Patcher:
-    """The two ModelPatcher calls guidance makes: clone, set_model_sampler_cfg_function."""
+    """The ModelPatcher call guidance makes: set_model_sampler_cfg_function."""
 
     def __init__(self):
         self.model_options = {}
-
-    def clone(self):
-        return Patcher()
 
     def set_model_sampler_cfg_function(self, function, disable_cfg1_optimization=False):
         self.model_options["sampler_cfg_function"] = function

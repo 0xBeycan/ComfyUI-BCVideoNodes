@@ -179,7 +179,8 @@ def test_the_sampler_equals_its_pipeline_steps(stubs, s2v_model, tmp_path, monke
         if name == "ModelSamplingSD3":  # the node shifts the model it was handed; the checkpoint goes on that clone
             assert model is s2v_model and model_old is not s2v_model
         if name == "SamplerCustom":  # the run's one clone of the handed model, with the checkpoint on it
-            assert model.parent is s2v_model and same(weight_patches(model), weight_patches(model_old))
+            assert model.parent is s2v_model and model.stub_shift == sampling[0]  # the node's shift
+            assert same(weight_patches(model), weight_patches(model_old))
             assert model.object_patches.keys() == model_old.object_patches.keys() and has_moe(model)
             assert {patch[0] for patches in model.patches.values() for patch in patches} == {settings.lora_strength}
             assert routes_at(model, 0.6) == (0.6 < settings.routing_sigma) and routes_at(model, 0.1)

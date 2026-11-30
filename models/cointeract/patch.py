@@ -1,6 +1,7 @@
-"""CoInteract on core's Wan 2.2 S2V model (comfy/ldm/wan/model.py WanModel_S2V), per model: a clone of the
-ModelPatcher with the checkpoint's LoRA as core's weight patches and the Human-Aware MoE added to
-every block's FFN by object patches and a DIFFUSION_MODEL wrapper. Core's classes are untouched.
+"""CoInteract on core's Wan 2.2 S2V model (comfy/ldm/wan/model.py WanModel_S2V), per model: the ModelPatcher
+it is handed (a sampler's one clone), patched in place with the checkpoint's LoRA as core's weight patches
+and the Human-Aware MoE added to every block's FFN by object patches and a DIFFUSION_MODEL wrapper. Core's
+classes are untouched.
 
 The official MoE (luoxyhappy/CoInteract diffsynth/models/moe_ffn.py, wan_video_dit_s2v.py,
 pipelines/wan_video_new.py): out = ffn(x) + routing * (w_hand * hand_expert(x) + w_face *
@@ -17,7 +18,7 @@ so cond and uncond route alike (and batch).
   LoRA module that does not land on the model raises (core would only log it).
 - The MoE weights: one HumanAwareMoE per block, set as a new attribute of the block
   (`diffusion_model.blocks.<i>.cointeract_moe`, an object patch), so core's model management loads
-  and offloads them with the model while it is patched; the clone's size counts them.
+  and offloads them with the model while it is patched; the patcher's size counts them.
 - The FFN: an object patch on `diffusion_model.blocks.<i>.ffn.forward` runs the FFN's own forward
   and adds the MoE's contribution on the target tokens.
 - The DIFFUSION_MODEL wrapper puts the call's model, its target token count and its routing on a

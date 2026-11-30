@@ -73,7 +73,8 @@ def test_stand_in_patches_each_expert_with_its_own_file(core, stand_in_files):
         patched = call["model"]  # ModelSamplingSD3's clone, the expert's one clone, Stand-In on it in place
         state = patched.get_wrappers("diffusion_model", stand_in.KEY)[0].__self__
         assert same_blocks(state.blocks, stand_in_files[filename]) and state.strength == 0.5
-        assert patched.parent is original and not original.get_wrappers("diffusion_model", stand_in.KEY)
+        assert patched.parent is original and patched.stub_shift == 5.0
+        assert not original.get_wrappers("diffusion_model", stand_in.KEY)
 
 
 def split_and_cfgs(core):

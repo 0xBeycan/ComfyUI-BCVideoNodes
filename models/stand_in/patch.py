@@ -1,5 +1,6 @@
-"""Stand-In on core's Wan T2V trunk (comfy/ldm/wan/model.py WanModel), per model: a clone of the
-ModelPatcher with two wrappers and an object patch on every block's self-attention.
+"""Stand-In on core's Wan T2V trunk (comfy/ldm/wan/model.py WanModel), per model: the ModelPatcher it
+is handed (a sampler's one clone), patched in place with two wrappers and an object patch on every
+block's self-attention.
 
 The official method (WeChatCV/Stand-In models/wan_video_dit.py, pipelines/wan_video.py): the
 reference face, VAE-encoded as one frame and patchified by the model's own patch_embedding, runs

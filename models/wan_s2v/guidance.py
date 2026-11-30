@@ -1,7 +1,7 @@
-"""Bernini's guidance for a Bernini-R redub on the S2V sampler, as a sampler_cfg_function on a clone of
-the model. The pack's path is Bernini's official mode `v2v`: plain CFG with the context latents on
-both branches (core's BerniniConditioning sets them on the positive and the negative alike), two
-forwards. `v2v_apg` is the official default of Bernini's v2v, ads2v and mv2v tasks
+"""Bernini's guidance for a Bernini-R redub on the S2V sampler, as a sampler_cfg_function set in place
+on the sampler's one clone of the model. The pack's path is Bernini's official mode `v2v`: plain CFG
+with the context latents on both branches (core's BerniniConditioning sets them on the positive and the
+negative alike), two forwards. `v2v_apg` is the official default of Bernini's v2v, ads2v and mv2v tasks
 (bytedance/Bernini gradio_demo.py, scripts/bernini_r/run_v2v.sh): the same two forwards guided by
 APG on the x0 predictions (wan_diffusion.py: _normalize_diff, normalized_guidance and the v2v_apg
 branch): x0 = noisy - sigma x v for both, their difference (momentum 0) clipped to a norm of

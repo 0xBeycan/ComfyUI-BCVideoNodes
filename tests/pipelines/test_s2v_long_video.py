@@ -58,10 +58,9 @@ def decoded_frames(latent):
 
 @pytest.fixture
 def stubs(core):
-    """The core nodes the loop calls: ModelSamplingSD3 (the model as it is), BasicScheduler (steps + 1
-    sigmas), SamplerCustom (the latent plus its seed plus the latent's index / 100), VAEDecode
+    """The core nodes the loop calls: ModelSamplingSD3 (wan_fakes': a clone, as core's), BasicScheduler
+    (steps + 1 sigmas), SamplerCustom (the latent plus its seed plus the latent's index / 100), VAEDecode
     (decoded_frames)."""
-    core.mappings["ModelSamplingSD3"] = core.node("ModelSamplingSD3", lambda model, shift: (model,))
     core.mappings["BasicScheduler"] = core.node("BasicScheduler", lambda model, scheduler, steps, denoise: (torch.linspace(1, 0, steps + 1),))
 
     def sample(model, add_noise, noise_seed, cfg, positive, negative, sampler, sigmas, latent_image):
@@ -248,10 +247,14 @@ def test_split_minus_1_is_the_trunk_s_official_boundary(stubs, model, in_dim, sp
 
 @pytest.mark.parametrize("audio_prefix", [True, False])
 def test_the_models_get_the_s2v_patches_with_the_clip_s_audio_history(stubs, model, audio_prefix):
+    """The S2V patches go on ModelSamplingSD3's clone of the handed model, the run's one clone, which is
+    the model sampled; the handed model stays unpatched."""
     assert not s2v.is_patched(model)
     run(model, av.av_plan(clock(), [5]), audio_prefix=audio_prefix)
-    shifted = stubs.of("ModelSamplingSD3")[0]["model"]
-    assert s2v.is_patched(shifted) and (s2v.AUDIO_ENCODER_FORWARD in shifted.object_patches) == audio_prefix
+    assert stubs.of("ModelSamplingSD3")[0]["model"] is model
+    sampled = stubs.of("SamplerCustom")[0]["model"]
+    assert sampled.parent is model and not s2v.is_patched(model)
+    assert s2v.is_patched(sampled) and (s2v.AUDIO_ENCODER_FORWARD in sampled.object_patches) == audio_prefix
 
 
 def test_the_models_get_the_switches_patches(stubs, model):
@@ -259,17 +262,23 @@ def test_the_models_get_the_switches_patches(stubs, model):
     timestep layout), the pod arms as given, on both experts; Bernini's APG on the shifted experts."""
     low = model.clone()
     run(model, av.av_plan(clock(), [5]), low=low, split=2)
-    for called in stubs.of("ModelSamplingSD3"):
+    sampled = stubs.of("SamplerCustom")  # the chunk's high and low pass, each on its expert's one clone
+    assert [call["model"].parent for call in sampled] == [model, low]
+    assert not s2v.is_patched(model) and not s2v.is_patched(low)
+    for called in sampled:
         assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward
         assert called["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._context_forward_orig
-    assert all("sampler_cfg_function" not in call["model"].model_options for call in stubs.of("SamplerCustom"))
-    before = len(stubs.of("ModelSamplingSD3"))
+    assert all("sampler_cfg_function" not in call["model"].model_options for call in sampled)
+    before = len(sampled)
+    # the same handed models, still unpatched
     s2v.generate("Test", model, low, 2, cond(), cond(), FrameVAE(), clip(av.av_plan(clock(), [5])), 17, 8.0, "euler", "simple", 4,
                  1.0, 6.0, -1.0, 100, "increment", framepack_rope="temporal", timestep_layout="core", bernini_guidance="v2v_apg",
                  apg_eta=0.25, apg_norm_threshold=10.0)
-    for called in stubs.of("ModelSamplingSD3")[before:]:
+    assert [call["model"] for call in stubs.of("ModelSamplingSD3")[-2:]] == [model, low]
+    for called in stubs.of("SamplerCustom")[before:]:
         assert called["model"].object_patches[s2v.FRAMEPACK_FORWARD] is s2v._framepack_temporal_forward
         assert called["model"].object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
+    assert all("sampler_cfg_function" not in handed.model_options for handed in (model, low))
     guided = stubs.of("SamplerCustom")[-2:]  # the chunk's high and low pass
     assert guided[0]["model"] is not guided[1]["model"]
     for call in guided:
@@ -401,7 +410,7 @@ def test_the_sampler_node_takes_the_pod_switches(stubs, model):
     node = nodes.BCVWanS2VLongVideoSampler()
     node.generate(prompt_graph=ab_prompt(mapping="compressed", framepack_rope="core", timestep_layout="core"), unique_id="9",
                   **node_args(model))
-    patched = stubs.of("ModelSamplingSD3")[0]["model"]
+    patched = stubs.of("SamplerCustom")[0]["model"]
     assert s2v.FRAMEPACK_FORWARD not in patched.object_patches
     assert patched.object_patches[s2v.CONTEXT_FORWARD] is s2v._core_layout_forward_orig
     plan = s2v.plan_segments(6.0, talk()["lines"], clock(), 5, 3, "fit")
@@ -485,7 +494,7 @@ def test_the_node_s_experiments_are_its_bcv_ab_switches(stubs, model):
     node.generate(prompt_graph=ab_prompt(continuation="latent", audio_prefix=False, padded_encode=True), unique_id="9",
                   **node_args(model, audio_encoder=encoder))
     assert len(stubs.of("VAEDecode")) == 1 and len(encoder.waveforms) == 1
-    assert s2v.AUDIO_ENCODER_FORWARD not in stubs.of("ModelSamplingSD3")[0]["model"].object_patches
+    assert s2v.AUDIO_ENCODER_FORWARD not in stubs.of("SamplerCustom")[0]["model"].object_patches
     first = stubs.of("SamplerCustom")[1]["positive"][0][1]["audio_embed"][0, 0, 0].round().long().tolist()
     assert first[0] == av.bucket_source_index(20, 15)  # chunk 1's window from 4 x 5, core's
     ref = torch.rand(1, 112, 96, 3, generator=torch.Generator().manual_seed(2))
@@ -564,8 +573,8 @@ def test_the_output_is_cut_to_the_clip_s_frames(stubs, model, continuation):
 
 def test_a_timeline_s_blocks_reach_both_experts_chunk_by_chunk(stubs, model, timeline_calls, server):
     """Chunks of 5 latents at global latents 0 and 5, on the 16 -> x2 -> 30 clock (15 fps). Blocks 0-1 s and
-    1-2 s: frames 0, 15, 30, latents 0, 5, 8; chunk 1 sees them minus 5. Both experts (the S2V-patched clones)
-    carry one Prompt Relay; the seam sent is chunk 1's first frame, 17."""
+    1-2 s: frames 0, 15, 30, latents 0, 5, 8; chunk 1 sees them minus 5. Both experts (ModelSamplingSD3's
+    clones, S2V-patched in place) carry one Prompt Relay; the seam sent is chunk 1's first frame, 17."""
     plan = av.av_plan(clock(), [5, 5])
     positive = [[torch.zeros(1, 4, 8), {timeline.NOTE: note((0.0, 1.0, [(1, 2)]), (1.0, 2.0, [(2, 3)]))}]]
     run(model, plan, low=model.clone(), split=2, positive=positive)

@@ -1,5 +1,6 @@
 """The pack's per-model patches of a core WAN22_S2V model: ModelPatcher object patches and a
-DIFFUSION_MODEL wrapper on a clone, never a change to core's classes.
+DIFFUSION_MODEL wrapper, in place on the patcher it is handed (a sampler's one clone, or the model the
+S2V loader just loaded), never a change to core's classes.
 
 - I2V trunk: core's WAN22_S2V.__init__ skips WAN21.__init__ (comfy/model_base.py:1880), so the
   model has no `image_to_video`, which WAN21.concat_cond reads for a 36-channel trunk run without
@@ -262,7 +263,7 @@ def s2v_patched(patcher, framepack_rope=None, timestep_layout=None, audio_prefix
     the official audio history (True; False: core's audio encoder as it is, a pod harness arm) as
     given, or None: the model's own choice when it is patched already, official when it is patched here
     first. In place, never on a clone of its own: a sampler hands it its one clone of the model it was
-    handed (CLAUDE.md, Coding style)."""
+    handed (CLAUDE.md, Coding style), the S2V loader the model it has just loaded."""
     import comfy.model_base
     import comfy.patcher_extension
 

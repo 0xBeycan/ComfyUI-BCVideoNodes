@@ -189,8 +189,10 @@ def sampler_choices(av=False):
 
 def sampling_stack(model, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix):
     """(sigmas, sampler) a sampler node samples every chunk with. `model` is the model the schedule
-    is read from, already shifted (ModelSamplingSD3 at `shift`) and patched; wan_beta and wan_flow
-    build their sigmas from `shift` themselves. A connected sigmas_override replaces the schedule
+    is read from: ModelSamplingSD3's clone at `shift`, read before the pack's patches go on (T2V, the
+    chunk loop) or after them (the S2V and CoInteract samplers, the Animate adapters), the same values
+    either way: BasicScheduler reads only its model_sampling, which no pack patch changes. wan_beta and
+    wan_flow build their sigmas from `shift` themselves. A connected sigmas_override replaces the schedule
     (scheduler, steps and denoise are then ignored). The sampler is a _StepLogger: set its `label`
     before each sampling call."""
     if sigmas_override is not None:
