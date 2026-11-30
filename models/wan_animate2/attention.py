@@ -250,9 +250,9 @@ def fused_gen_attention(q, k, v, k_pose, v_pose, f_gen, hw, log_scale, kernels, 
 
 def fused_forward_gen(attn, original, log_scale, kernels, counts):
     """core's WanAnimate2SelfAttention.forward_gen (comfy/ldm/wan/model_animate2.py) for the
-    module `attn`, with its per-frame attention loop fused (fused_gen_attention): installed as an
-    object patch of the block's self_attn.forward_gen, so modulation, cross-attention, the FFN and
-    pose_strength stay core's. Every step of core's method but the loop is kept as core writes
+    module `attn`, with its per-frame attention loop fused (fused_gen_attention): set as the
+    block's self_attn.forward_gen while its clone samples, so modulation, cross-attention, the FFN
+    and pose_strength stay core's. Every step of core's method but the loop is kept as core writes
     it: the projections, the reference strength on frame 0's values, the attn1 patches, the output
     projection. Without pose (windowed out) and when no kernel takes the call it is `original`,
     core's method (the seed-frame bias override then takes its biased calls)."""

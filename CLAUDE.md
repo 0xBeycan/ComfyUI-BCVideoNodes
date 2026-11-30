@@ -239,19 +239,24 @@ pack adds after that still turns the saving off for that prompt, with a console 
     patcher to its parent, and after an interrupt (the patcher freed by the garbage collector) a
     second clone's parent dies with it, so every later model load warns of a memory leak and runs
     a full collection (`tests/models/test_animate_model_record.py`) (Wan Animate 2: the
-    seed-frame attention bias, and with `fused_self_attention` an object patch of every block's
-    `self_attn.forward_gen`, both on key groups combined by their LSE: the bias on Patch Sage
-    Attention's `attend_with_lse` else core's masked SDPA, a fused block on it else flash else
-    core's loop (`models/wan_animate2/attention.py`);
+    seed-frame attention bias, and with `fused_self_attention` every block's `self_attn.forward_gen`
+    replaced, both on key groups combined by their LSE: the bias on Patch Sage Attention's
+    `attend_with_lse` else core's masked SDPA, a fused block on it else flash else core's loop
+    (`models/wan_animate2/attention.py`);
     SCAIL-2: an APPLY_MODEL wrapper that feeds the model a chained chunk's history as official
     SCAIL-2 does, the encoded previous frames clean at every step and the 4 mask channels
     (core's `c_concat`) 1 on their latent frames, 0 elsewhere, where core's noise mask alone
     re-noises them and leaves the channels 0; the history is read in `unpack` from the latent
-    frames core's noise mask marks known, and a first chunk passes through untouched; and an object
-    patch of the diffusion model's `rope_encode` on the clone, `models/scail2/rope.py`: the pose
-    tokens' RoPE as official builds it, the 2 x 2 average of the full grid's rotary values with
-    positions in float32, where core takes one unit-magnitude midpoint rotation built in the
-    inference dtype; the object patch is on the model only while the clone is loaded);
+    frames core's noise mask marks known, and a first chunk passes through untouched; and the
+    diffusion model's `rope_encode` replaced, `models/scail2/rope.py`: the pose tokens' RoPE as
+    official builds it, the 2 x 2 average of the full grid's rotary values with positions in
+    float32, where core takes one unit-magnitude midpoint rotation built in the inference dtype).
+    A method is replaced on the model only while the clone samples (`animate.set_while_sampling`,
+    a SAMPLER_SAMPLE wrapper that leaves the module as it found it), never as core's object
+    patch: that leaves the module in a reference cycle (the replacement holds it, and core's
+    restore sets its own bound method on it), so a model ComfyUI drops keeps that module's weights
+    in VRAM or RAM past ComfyUI's record of it until Python's collector runs
+    (`tests/models/test_animate_model_record.py`);
   - `continuation(anchor, offset)`: the core call's chaining inputs (default `continue_motion`,
     `video_frame_offset`; `offset` is the chunk's video_frame_offset), spliced before
     `chunk_inputs`;

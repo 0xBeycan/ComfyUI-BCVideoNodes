@@ -1,5 +1,5 @@
 """Official SCAIL-2's RoPE for the half-resolution pose tokens, as a replacement of core's
-SCAILWanModel.rope_encode that the adapter installs as an object patch on its model clone."""
+SCAILWanModel.rope_encode that the adapter sets on the model while its model clone samples."""
 
 import torch
 

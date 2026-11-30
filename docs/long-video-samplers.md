@@ -242,8 +242,8 @@ computed, not what it computes. Core's block runs it frame by frame: frame
 j's queries over every generation key plus pose frame j-1's keys (frame 0
 over the generation keys only), one call per latent frame, each reading the
 shared generation keys again. On, each block's self-attention is replaced
-(an object patch of `self_attn.forward_gen` on the sampler's model clone,
-there only while it samples) by two calls: every generation query over the
+(its `self_attn.forward_gen`, set on the model only while the sampler
+samples) by two calls: every generation query over the
 generation keys (in the three seed-frame groups when `attn_log_scale` is
 not 0), and frames 1 onward over their pose frames as one batched call,
 combined per token by their LSE in float32 and rounded once. The
@@ -356,9 +356,8 @@ phase at their midpoint, the magnitude cos(omega / 2) per frequency, down to
 and builds the positions in the inference dtype, so in bf16 the pose width
 positions from 128 on round to whole numbers. The node replaces the model's
 `rope_encode` with official's pose values (positions in float32; the other
-tokens keep core's values) as an object patch on its own model clone: it is on
-the model only while the sampler samples, and other workflows on the same
-model keep core's.
+tokens keep core's values) only while the sampler samples: other workflows on
+the same model keep core's.
 
 History frames: every chunk after the first is seeded with the last
 `previous_frame_count` frames of the one before, which `WanSCAILToVideo`

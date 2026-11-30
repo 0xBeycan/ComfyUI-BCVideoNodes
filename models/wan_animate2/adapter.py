@@ -5,7 +5,7 @@ both as official does (clip_vision_encode_official on the frame the VAE gets).""
 
 import logging
 
-from ..common.animate import ANIMATE_RESIZE, AnimateAdapter, check_pose_percents, core_frame
+from ..common.animate import ANIMATE_RESIZE, AnimateAdapter, check_pose_percents, core_frame, set_while_sampling
 from ..common.core_nodes import clip_vision_encode_official, node_class
 from .attention import (CORE, SAGE, AttentionCounts, by_path, fused_forward_gen, lse_kernels, refusals,
                         seed_frame_attention_bias)
@@ -44,11 +44,13 @@ class WanAnimate2Adapter(AnimateAdapter):
         if self._fused:
             kernels = lse_kernels(inner)
             blocks = len(patched.get_model_object(BLOCKS))
+            fused = {}
             for i in range(blocks):
                 name = "{}.{}.self_attn".format(BLOCKS, i)
                 original = patched.get_model_object(name + ".forward_gen")
-                patched.add_object_patch(name + ".forward_gen", fused_forward_gen(
-                    patched.get_model_object(name), original, self._log_scale, kernels, self._counts))
+                fused[name + ".forward_gen"] = fused_forward_gen(
+                    patched.get_model_object(name), original, self._log_scale, kernels, self._counts)
+            set_while_sampling(patched, fused)
             logging.info("[%s] fused self-attention on %d blocks: the gen keys and the pose frames as two calls, combined "
                          "by their LSE, in place of core's per-frame loop.", self.node_name, blocks)
         return patched

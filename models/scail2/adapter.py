@@ -11,8 +11,8 @@ run as official SCAIL-2 encodes it: the VAE reference (cropped and resized to th
 size; in replacement mode on a black background) stretched to CLIP's square without antialias or
 8-bit rounding (core_nodes.clip_vision_encode_official).
 
-The pose tokens' RoPE as official SCAIL-2 builds it (rope.py), an object patch on the model
-clone, so it holds only while the sampler's clone is loaded.
+The pose tokens' RoPE as official SCAIL-2 builds it (rope.py), set on the model while the
+sampler's clone samples (animate.set_while_sampling), so it holds only then.
 
 The history frames as official SCAIL-2 feeds them (zai-org/SCAIL-2 wan/scail.py, wan-scail2
 branch): on every chained chunk the model gets the encoded previous frames clean at every step
@@ -31,7 +31,7 @@ import torch
 
 from ...libs.chunking import FULL, overlap_for_motion_frames, snap_down
 from ...libs.video import requantized
-from ..common.animate import AnimateAdapter, check_pose_percents, core_frame, mask_window
+from ..common.animate import AnimateAdapter, check_pose_percents, core_frame, mask_window, set_while_sampling
 from ..common.core_nodes import clip_vision_encode_official
 from .rope import official_pose_rope
 
@@ -174,9 +174,9 @@ class SCAIL2Adapter(AnimateAdapter):
         import comfy.patcher_extension
 
         patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.APPLY_MODEL, HISTORY_WRAPPER, self._with_history)
-        # an object patch: set on the model only while this clone is loaded, so other workflows on
-        # the same model keep core's pose RoPE
-        patched.add_object_patch(ROPE_ENCODE, official_pose_rope(patched.get_model_object(ROPE_ENCODE)))
+        # set on the model only while this clone samples, so other workflows on the same model keep
+        # core's pose RoPE
+        set_while_sampling(patched, {ROPE_ENCODE: official_pose_rope(patched.get_model_object(ROPE_ENCODE))})
         return patched
 
     def _with_history(self, executor, x, t, c_concat=None, *args, **kwargs):

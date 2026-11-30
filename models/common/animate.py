@@ -10,6 +10,46 @@ from .core_nodes import clip_vision_encode_official
 # how core's WanAnimateToVideo and WanAnimate2ToVideo resize the reference and the pose video for
 # the VAE (comfy_extras/nodes_wan.py: common_upscale, center crop)
 ANIMATE_RESIZE = "area"
+# the key of the SAMPLER_SAMPLE wrapper set_while_sampling installs
+WHILE_SAMPLING = "bcvideonodes_while_sampling"
+_UNSET = object()  # an attribute the module did not hold of its own
+
+
+def set_while_sampling(patched, objects):
+    """Sets ``objects`` ({dotted name under the model: object}, the names core's object patches
+    take) on the model of the patcher ``patched`` while it samples, and takes them off after: a
+    SAMPLER_SAMPLE wrapper on ``patched``, around each sampling call, which puts back an attribute
+    the module held of its own and deletes one it did not, so its class's method shows again.
+    With core's multigpu clones they go on every device's model, as their copied object patches
+    would.
+
+    Not core's object patch: for a method, its replacement holds the module it is set on, and the
+    restore core does later sets the module's own bound method on it, so either way the module is
+    left in a reference cycle. Once ComfyUI drops the model, the module outlives it with its
+    weights, in VRAM or RAM, after ComfyUI's record of the loaded model is gone, until Python's
+    garbage collector runs (tests/models/test_animate_model_record.py)."""
+    import comfy.patcher_extension
+    import comfy.utils
+
+    def while_sampling(executor, guider, *args, **kwargs):
+        # the patchers the guider samples with: {device: patcher} under multigpu, else its own
+        patchers = guider.model_options.get("multigpu_clones", {None: guider.model_patcher}).values()
+        held = []
+        try:
+            for patcher in patchers:
+                for name, value in objects.items():
+                    module, attribute = comfy.utils.resolve_attr(patcher.model, name)
+                    held.append((module, attribute, vars(module).get(attribute, _UNSET)))
+                    setattr(module, attribute, value)
+            return executor(guider, *args, **kwargs)
+        finally:
+            for module, attribute, before in reversed(held):
+                if before is _UNSET:
+                    delattr(module, attribute)
+                else:
+                    setattr(module, attribute, before)
+
+    patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.SAMPLER_SAMPLE, WHILE_SAMPLING, while_sampling)
 
 
 def check_pose_percents(start, end):
@@ -105,7 +145,8 @@ class AnimateAdapter:
         patcher that dies to its parent. An interrupt leaves the patcher to the garbage collector
         (its traceback holds the sampler's frames), and a second clone would make that parent a
         temporary that dies in the same collection: the record is lost, and every later model
-        load warns "memory leak with model ..." and runs a full garbage collection."""
+        load warns "memory leak with model ..." and runs a full garbage collection. A method of
+        the model is replaced through set_while_sampling, never as an object patch."""
         return patched
 
     def continuation(self, anchor, offset):
