@@ -151,18 +151,18 @@ The model weights keep their own licences:
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
-| BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | Apache-2.0 |
+| BreezyVoice | `MediaTek-Research/BreezyVoice` (asked for by its old name, `MediaTek-Research/BreezyVoice-300M`, which redirects) | Apache-2.0 |
 | Stand-In (Wan 2.2 T2V A14B) | `BowenXue/Stand-In` `Stand-In_wan2.2_T2V_A14B_{high,low}.ckpt` | Apache-2.0 (model card) |
 | RVC pretrained_v2 (RVC Train) | `f0G*.pth`, `f0D*.pth` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
 | ContentVec (RVC's hubert_base) | `hubert_base/pytorch_model.bin` | MIT card (lj1995)*; ContentVec MIT |
 | RMVPE | `rmvpe.pt` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
 | Mel-Band-RoFormer (Kim) | `MelBandRoformer.ckpt` | MIT |
-| htdemucs_ft | `htdemucs_ft/*.th` | MIT |
+| htdemucs_ft | `htdemucs_ft/*.th` | none stated for the weights (demucs' code is MIT) |
 | HunyuanVideo-Foley XXL / XL, its DAC VAE, Synchformer | `tencent/HunyuanVideo-Foley` (or `phazei/HunyuanVideo-Foley` conversions) | Tencent Hunyuan Community License: not in the EU, the UK and South Korea (output included); above 100M monthly active users a licence from Tencent |
 | SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | `google/siglip2-base-patch16-512`, `laion/larger_clap_general` | Apache-2.0 |
 | LTX-2.3, LTX-2.5 (LTX Foley) | `Lightricks/LTX-2.3`, `Lightricks/LTX-2.5` | LTX-2 / LTX-2.x Community License: a paid licence from USD 10M annual revenue |
 | LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
-| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | Apache-2.0 (code and weights; the model repo's README, "License Agreement") |
+| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | none stated for the weights (the model card names none; its README's "License Agreement" covers the code, Apache-2.0) |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
 | Wan 2.2 S2V module (Wan S2V Model Loader) | `drozbay/Wan2.2-S2V-14B-module` `wan22_s2v_module_bf16.safetensors` | Apache-2.0 (model card; extracted from `Wan-AI/Wan2.2-S2V-14B`, Apache-2.0) |
 | CoInteract (on Wan 2.2 S2V 14B) | `georgexin/cointeract` `checkpoint.safetensors`, `checkpoint_pose.safetensors` | Apache-2.0 (model card) |

@@ -85,8 +85,8 @@ module's 2.0 B parameters). Kept bf16: the audio encoder, the pose encoder and t
 mask (core reads its rows directly, never through a Linear) and the injectors' adaptive-norm
 Linears (the per-frame scale and shift from the audio, a modulation layer, as the `--wan` filter
 keeps the trunk's time projection). Not `--wan`: that filter keeps every S2V-module layer 16-bit
-(noctrex's int8 convrot S2V file quantizes none of them either), so it would write the bf16 module
-back. The audio injector in int8 has not been measured on the real model: compare lip sync
+(beycanai/video-models' int8 convrot S2V file, made with `--wan`, quantizes none of them), so it
+would write the bf16 module back. The audio injector in int8 has not been measured on the real model: compare lip sync
 (SyncNet) against the bf16 module before relying on it. A trunk is converted with the `--wan`
 filter (the 10 Linears of each of its 40 blocks).
 

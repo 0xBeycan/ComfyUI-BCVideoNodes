@@ -15,7 +15,7 @@ models are put in place by hand ([Put in place by hand](#put-in-place-by-hand)).
 | SAM 3.1 Multiplex | `sam3.1_multiplex_fp16.safetensors` | [beycanai/utility-models](https://huggingface.co/beycanai/utility-models), `checkpoints/` | the first `checkpoints` folder, by default `ComfyUI/models/checkpoints/` | fp16 | Meta's SAM License |
 | Qwen3-TTS | the model, its tokenizer and `speech_tokenizer/` | `Qwen/Qwen3-TTS-12Hz-<model>` | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | as released | Apache-2.0 |
 | VoxCPM2 | `model.safetensors`, `audiovae.pth`, config and tokenizer | `openbmb/VoxCPM2` | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | as released | Apache-2.0 |
-| BreezyVoice | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `MediaTek-Research/BreezyVoice-300M` | `ComfyUI/models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | as released | Apache-2.0 |
+| BreezyVoice | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `MediaTek-Research/BreezyVoice` (asked for by its old name, `MediaTek-Research/BreezyVoice-300M`, which redirects) | `ComfyUI/models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | as released | Apache-2.0 |
 | G2PW, BreezyVoice's `bopomofo` rare | its model, a 589 MB zip | its authors' storage | `ComfyUI/models/tts/breezyvoice/G2PWModel/` | as released | Apache-2.0 (the g2pw package) |
 | Qwen3-ASR-1.7B | safetensors, transformers' native Qwen3-ASR | `Qwen/Qwen3-ASR-1.7B-hf` | `ComfyUI/models/asr/Qwen3-ASR-1.7B-hf/` | as released | Apache-2.0 |
 | Qwen3-ForcedAligner-0.6B | safetensors | `Qwen/Qwen3-ForcedAligner-0.6B-hf` | `ComfyUI/models/asr/Qwen3-ForcedAligner-0.6B-hf/` | as released | Apache-2.0 |
@@ -121,7 +121,7 @@ file stops the node with the file's name and where it comes from.
 | `models/rvc_base/` | `rmvpe.pt` (the `rmvpe` f0 method) | [lj1995/VoiceConversionWebUI](https://huggingface.co/lj1995/VoiceConversionWebUI/blob/main/rmvpe.pt) | MIT card; training data includes M4Singer-derived audio (CC BY-NC-SA 4.0) |
 | `models/rvc_base/pretrained_v2/` | `f0G32k.pth`, `f0D32k.pth`, `f0G40k.pth`, `f0D40k.pth`, `f0G48k.pth`, `f0D48k.pth` (RVC Train, the rate you train at) | [lj1995/VoiceConversionWebUI](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main/pretrained_v2) | MIT card; trained on VCTK (CC-BY-4.0) |
 | `models/separation/` | `MelBandRoformer.ckpt` (Kim's vocal model) | [KimberleyJSN/melbandroformer](https://huggingface.co/KimberleyJSN/melbandroformer) | MIT |
-| `models/separation/htdemucs_ft/` | `htdemucs_ft.yaml` and the four `.th` files it names | demucs' `remote/` (adefossez/demucs) | MIT |
+| `models/separation/htdemucs_ft/` | `htdemucs_ft.yaml` and the four `.th` files it names | demucs' `remote/` (adefossez/demucs) | none stated for the weights (demucs' code is MIT) |
 
 The weights of lj1995/VoiceConversionWebUI carry a `LICENSE.txt` that adds, above the MIT text, a
 research-use and full-responsibility clause ("本软件仅供研究使用..."); the GitHub code's LICENSE is
@@ -151,7 +151,8 @@ pack's Wan S2V Model Loader loads with the S2V module:
   `low_model`; T2V or I2V), their LoRAs (the SVI 2.0 Pro LoRAs for `svi_pro`:
   [Wan video](wan.md)), the Wan VAE and the text encoder.
 - Wan S2V: the trunk into `ComfyUI/models/diffusion_models/` (a Wan 2.2 14B T2V / I2V or Bernini-R
-  expert, int8 convrot; or a full S2V file such as noctrex/Wan2.2-S2V-14B-int8_convrot), loaded by
+  expert, int8 convrot; or a full S2V file such as `wan2.2_s2v_14B_int8_convrot.safetensors` of
+  [beycanai/video-models](https://huggingface.co/beycanai/video-models)), loaded by
   Wan S2V Model Loader with the module; the wav2vec2 audio encoder into
   `ComfyUI/models/audio_encoders/` (Comfy-Org's `wav2vec2_large_english_fp16`), loaded by core's
   Load Audio Encoder. CoInteract runs on Wan 2.2 S2V 14B as Wan S2V Model Loader loads it.

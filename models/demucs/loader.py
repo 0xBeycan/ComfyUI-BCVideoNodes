@@ -1,7 +1,7 @@
-"""htdemucs_ft (Demucs v4 fine-tuned, MIT) through the optional `demucs` package, from ComfyUI's
-models/separation/htdemucs_ft (htdemucs_ft.yaml and its four .th files, the layout demucs'
-LocalRepo reads), built once and kept, run through ComfyUI's model management. Nothing is
-downloaded: a missing file raises with where to get it."""
+"""htdemucs_ft (Demucs v4 fine-tuned; no licence stated for the weights) through the optional `demucs`
+package (MIT), from ComfyUI's models/separation/htdemucs_ft (htdemucs_ft.yaml and its four .th files,
+the layout demucs' LocalRepo reads), built once and kept, run through ComfyUI's model management.
+Nothing is downloaded: a missing file raises with where to get it."""
 from ...libs import log
 from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes

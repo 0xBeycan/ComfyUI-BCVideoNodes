@@ -344,10 +344,10 @@ Then set `repo_dir` to the checkout; `python` empty takes its
 `.venv/bin/python`, and `model_dir` and `tokenizer_dir` empty take the two
 folders above (any other folder can be typed in). The node downloads nothing.
 
-Licence: Step-Audio-EditX's code and weights are Apache-2.0 (the code is not
-shipped with this package: the user clones it; the weights' licence is in the
-model repository's README, "License Agreement"). Step-Audio-Tokenizer's model card says
-Apache-2.0.
+Licence: Step-Audio-EditX's code is Apache-2.0 (not shipped with this package:
+the user clones it). No licence is stated for its weights: the model card names
+none, and its README's "License Agreement" covers the code. Step-Audio-Tokenizer's
+model card says Apache-2.0.
 
 ## Speech Preview, Save Speech and Load Speech
 
@@ -449,8 +449,8 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 |--------|------------|-------|--------|---------|
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-<model>` | the model, its tokenizer and `speech_tokenizer/` | `models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | `model.safetensors`, `audiovae.pth`, config and tokenizer | `models/tts/voxcpm2/openbmb--VoxCPM2/` | Apache-2.0 |
-| BreezyVoice | `MediaTek-Research/BreezyVoice-300M` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | Apache-2.0 |
-| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`) | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | Apache-2.0 |
+| BreezyVoice | `MediaTek-Research/BreezyVoice` (asked for by its old name, `MediaTek-Research/BreezyVoice-300M`, which redirects) | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | Apache-2.0 |
+| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`) | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | none stated for the weights |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
 
 G2PW (BreezyVoice's `bopomofo` rare; the g2pw

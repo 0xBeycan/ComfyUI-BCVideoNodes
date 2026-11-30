@@ -139,7 +139,8 @@ fetched):
 VRAM: the official code peaks at about 45 GB (480p) and 59 GB (720p) with the bf16 DiT on the
 GPU. The MoE adds 1.47 GB (bf16) to the model. For a 32 GB card the route is offline: merge the
 LoRA into the bf16 S2V weights and re-quantise the merged DiT to int8 convrot (as
-noctrex/Wan2.2-S2V-14B-int8_convrot is made), the MoE kept bf16 and added alone. Neither the
+`wan2.2_s2v_14B_int8_convrot.safetensors` of beycanai/video-models is made), the MoE kept bf16 and
+added alone. Neither the
 conversion nor an MoE-only apply is done yet; a runtime LoRA on int8 convrot weights is not
 verified.
 

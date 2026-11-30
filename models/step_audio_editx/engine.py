@@ -1,6 +1,6 @@
-"""Step-Audio-EditX (stepfun-ai/Step-Audio-EditX; code and weights Apache-2.0): its edit types and
-what each takes, and the edit of one clip, run by the worker (worker.py) in the venv built for it,
-never in ComfyUI's process.
+"""Step-Audio-EditX (stepfun-ai/Step-Audio-EditX; code Apache-2.0, no licence stated for the weights):
+its edit types and what each takes, and the edit of one clip, run by the worker (worker.py) in the
+venv built for it, never in ComfyUI's process.
 
 - The worker is started on first use with the settings' Python and checkout, loads the model once
   (vLLM and CosyVoice, from local folders) and is kept: the next edit with the same settings reuses

@@ -91,9 +91,10 @@ its weights, and models/step_audio_editx/worker.py (the pack's own code) runs th
 
 - The code (https://github.com/stepfun-ai/Step-Audio-EditX, README, "License Agreement"): "The code in
   this open-source repository is licensed under the Apache 2.0 License."
-- The weights (https://huggingface.co/stepfun-ai/Step-Audio-EditX): Apache-2.0, per the model
-  repository's README ("License Agreement"). Step-Audio-Tokenizer (https://huggingface.co/stepfun-ai/Step-Audio-Tokenizer), which
-  it runs with, is apache-2.0 on its model card.
+- The weights (https://huggingface.co/stepfun-ai/Step-Audio-EditX): no licence stated. The model card
+  names none, and its README's "License Agreement" is the sentence above, about the code.
+  Step-Audio-Tokenizer (https://huggingface.co/stepfun-ai/Step-Audio-Tokenizer), which it runs with, is
+  apache-2.0 on its model card.
 
 
 CoInteract (the CoInteract nodes)
