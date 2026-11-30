@@ -84,7 +84,7 @@ Shared widgets:
 | `seed`, `seed_mode`        | -, increment   | `increment`: chunk i uses `seed + i`. `fixed`: every chunk uses `seed`.  |
 | `last_chunk`               | fit (SCAIL-2: full) | How long the last chunk runs. `fit`: it shrinks to the frames still needed, snapped up to 4k+1. `full`: it runs the full `frames_per_chunk`, with the driving inputs extended past their end (`tail_padding`). `min29`: like `fit`, but never fewer than 29 frames (capped at `frames_per_chunk`), as the official Wan-Animate-2 pads its last clip. Either way the output is exactly `total_frames`; the extra frames are cut. See Length math. |
 | `tail_padding`             | last_frame     | How the driving inputs are extended past their last frame when a chunk needs frames beyond them. `last_frame`: the last frame is repeated (the motion stops). `ping_pong`: the input plays backwards from its end, as the official Wan Animate code pads (the motion continues along the same path in reverse). See Tail padding. The last required widget of every sampler. |
-| `color_anchor_strength`    | 0.0 (off)      | Optional. Above 0 every chunk after the first is colour-matched to the frames it was seeded with, blended in by this value (1 = fully). In replacement mode only the character. See Color anchor. The last widget of every sampler. |
+| `color_anchor_strength`    | 0.0 (off)      | Optional. Above 0 every chunk after the first is colour-matched to the frames it was seeded with, blended in by this value (1 = fully). In replacement mode only the character. See Color anchor. The last widget the three samplers share; Wan Animate 2's `fused_self_attention` comes after it. |
 
 The sampling stack is built once per run in this order:
 `ModelSamplingSD3(model, shift)` -> `BasicScheduler(patched, ...)` (or
@@ -201,6 +201,7 @@ neither: it looked better in testing. All are a click apart.
 | `pose_start_percent`, `pose_end_percent` | FLOAT, 0.0 / 1.0 | Sampling window for the pose branch. start > end is an error. |
 | `attn_log_scale`            | FLOAT, default -1.3 | The official `log_scale`: a logit bias on every generation self-attention's keys of latent frame 1, the seed frame. -1.3 is the distilled checkpoint's config (`infer/wan_animate_2_distillation.yaml`); set 0.0 for the base checkpoint. Core has no equivalent; 0.0 is core's behaviour. |
 | `positive_pose`             | CONDITIONING (optional) | Prompt for the pose branch (motion, not character). Defaults to `positive`. The official pipeline never sends it empty; its default is `人物动作的参考视频`. |
+| `fused_self_attention`      | BOOLEAN (optional, the last widget), default False | Off: core's generation self-attention, one call per latent frame. On: the same attention as two calls combined by their log-sum-exp (below). For A/B runs. |
 
 The overlap is the core node's `CONTINUE_MOTION_FRAMES` (1 in current core),
 read from the class at run time.
@@ -213,20 +214,56 @@ core node resizes the pose video for the VAE.
 
 `attn_log_scale` is applied as an attention override
 (`transformer_options["optimized_attention_override"]`): generation
-self-attention calls are recognised by shape and run through PyTorch SDPA
-with an additive mask on the seed frame's keys; every other call
+self-attention calls are recognised by shape; every other call
 (cross-attention, the pose branch) goes to the attention override installed
 before this node, so a sage / flash / NABLA attention patch keeps working
-there, or to core's attention when there is none. The biased calls always run
-on PyTorch SDPA, even with a sage or flash patch connected, because those
-kernels take no additive mask; set `attn_log_scale` to 0.0 to keep the patched
-backend for every call. An attention patch that installs itself on top during
-sampling (core's block-sparse attention does) takes the calls it handles before
-this override sees them, and those get no bias. Each chunk logs how many
-attention calls got the bias, and warns when a nonzero `attn_log_scale`
-matched none. Without the bias the distilled
-model attends to the previous chunk's last frame e^1.3 = 3.7x harder than it
-was trained to, which is what made chained chunks drift soft.
+there, or to core's attention when there is none. A biased call runs as
+three key groups (the keys before the seed frame, the seed frame's, the
+keys after it), each a kernel call that also returns the log-sum-exp (LSE)
+of its logits; the seed frame's LSE is shifted by `attn_log_scale` and the
+three are combined in float32. That is exactly the softmax with the bias
+added to the seed frame's logits, with no mask, so the call keeps a fast
+kernel: Patch Sage Attention (ComfyUI-BCNodes) when it is on the model and
+takes all three groups; otherwise the call runs on PyTorch SDPA with the
+bias as an additive mask, as before. PyTorch's flash attention is not used
+here: on an RTX 5090 its three calls took as long as the one masked call
+(29.9 against 29.5 ms at 720p), where Patch Sage Attention's fp8 kernel
+took 17.1 ms (1.73x; its fp16 kernel 21.1 ms, 1.40x), as accurate as its
+plain unbiased call. An attention patch that
+installs itself on top during sampling (core's block-sparse attention does)
+takes the calls it handles before this override sees them, and those get
+no bias. Each chunk logs how many attention calls got the bias and on which
+path ("applied to 8800 attention calls in chunk 1 (8800 via SageAttention
+LSE)"), warns once when SageAttention refused calls (with the reasons), and
+warns when a nonzero `attn_log_scale` matched none. Without the bias the
+distilled model attends to the previous chunk's last frame e^1.3 = 3.7x
+harder than it was trained to, which is what made chained chunks drift soft.
+
+`fused_self_attention` changes how the generation self-attention is
+computed, not what it computes. Core's block runs it frame by frame: frame
+j's queries over every generation key plus pose frame j-1's keys (frame 0
+over the generation keys only), one call per latent frame, each reading the
+shared generation keys again. On, each block's self-attention is replaced
+(an object patch of `self_attn.forward_gen` on the sampler's model clone,
+there only while it samples) by two calls: every generation query over the
+generation keys (in the three seed-frame groups when `attn_log_scale` is
+not 0), and frames 1 onward over their pose frames as one batched call,
+combined per token by their LSE in float32 and rounded once. The
+projections, the reference strength, attn1 patches, modulation,
+cross-attention, the FFN and `pose_strength` stay core's. It runs on the
+same kernels as the bias (Patch Sage Attention, then flash); a block neither
+takes, or a step without pose (the pose window), runs core's own loop. Each
+chunk logs the block calls per kernel and warns when blocks ran core's loop.
+Measured on an RTX 5090 at 720p, 22 latent frames, one block's attention:
+1.38x faster than core's loop on Patch Sage Attention's fp8 kernel
+(attn_log_scale 0; 1.44x at -1.3), 1.12-1.16x on its fp16 kernel,
+1.03-1.04x on flash, as accurate as core's loop; its peak memory was lower
+than the loop's at attn_log_scale 0 and about 1 GB higher at -1.3.
+The work saved is the per-call overhead (SageAttention quantizes the shared
+keys and values again in every per-frame call); the attention itself is the
+same amount of work, so whether it is faster is measured, not assumed:
+`tests/compare_wan_animate2_attention.py` times one block both ways, and an
+A/B run settles it.
 
 The base Animate 2 checkpoint with a Wan 2.1 I2V distill LoRA (lightx2v) is
 not a combination the official repository runs; its fast path is the
@@ -473,7 +510,7 @@ The log line names the padding used (`last frame held to ...` or
 
 ## Color anchor
 
-`color_anchor_strength` (optional, the last widget; default 0 = off) keeps
+`color_anchor_strength` (optional, the last shared widget; default 0 = off) keeps
 the colours of a long video on those of its first chunk. Every chunk after
 the first regenerates the frames it was seeded with (the overlap) before its
 own; the loop estimates one per-channel transform in CIE Lab (mean and std,

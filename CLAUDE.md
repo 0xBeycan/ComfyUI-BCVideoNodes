@@ -409,7 +409,15 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
     the first chained chunk's window reaches back by no more than them, and the overlap is what
     they decode to (`libs/chunking.overlap_for_motion_frames`);
   - `check_videos(pose_video, animate_inputs)`: checks between the videos, before any is held;
-  - `patch_model`: model patches, once per run (Wan Animate 2: the seed-frame attention bias;
+  - `patch_model`: model patches, once per run, on the run's own clone (ModelSamplingSD3's), in
+    place, never cloned again: ComfyUI's record of the loaded model follows a dead sampling
+    patcher to its parent, and after an interrupt (the patcher freed by the garbage collector) a
+    second clone's parent dies with it, so every later model load warns of a memory leak and runs
+    a full collection (`tests/models/test_animate_model_record.py`) (Wan Animate 2: the
+    seed-frame attention bias, and with `fused_self_attention` an object patch of every block's
+    `self_attn.forward_gen`, both on key groups combined by their LSE: the bias on Patch Sage
+    Attention's `attend_with_lse` else core's masked SDPA, a fused block on it else flash else
+    core's loop (`models/wan_animate2/attention.py`);
     SCAIL-2: an APPLY_MODEL wrapper that feeds the model a chained chunk's history as official
     SCAIL-2 does, the encoded previous frames clean at every step and the 4 mask channels
     (core's `c_concat`) 1 on their latent frames, 0 elsewhere, where core's noise mask alone
@@ -456,11 +464,20 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   `WanAnimateToVideo` leaves the Wan VAE encoder's features in a reference cycle (GiBs of VRAM at
   720p until Python's own collector runs).
 - The colour anchor is not the adapter's either, beyond its region: it is the samplers'
-  `color_anchor_strength` widget (optional, the last widget, after the `sigmas_override` link;
+  `color_anchor_strength` widget (optional, the last shared widget, after the `sigmas_override`
+  link, followed only by a node's own `_last_inputs` (Wan Animate 2's `fused_self_attention`);
   default 0 = off, and 0 skips the code path), `libs/color.py`.
 
 ## Coding style
 
+- A MODEL the pack samples with is one clone below a model ComfyUI keeps alive (the node's
+  input, a cached output): clone once and patch that clone in place, never a clone of a clone
+  the pack made itself. ComfyUI's record of a loaded model (`model_management.LoadedModel`)
+  follows a dead patcher to its parent only while the parent lives; an interrupt frees the
+  patcher through the garbage collector, a temporary parent dies in the same collection, and
+  every later model load then warns "memory leak with model ..." and runs a full collection
+  (~0.35 s each on a 5090). Test it with core's own ModelPatcher and LoadedModel, as
+  `tests/models/test_animate_model_record.py` does.
 - Before writing new code, search the pack for code that already does the same work (grep for
   the operation, not only the name). If it exists, call it. If the same code would end up in
   two places, move it into one function and call that from both. Never write a second copy.
@@ -560,6 +577,11 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
 
 ## Tests and gates
 
+- A change runs the tests it can affect, not the whole suite: the test files of the modules it
+  touches and of the modules that import them (grep for the import), plus the gate when an
+  import changes. The whole suite runs only for a change to shared code (`libs/`,
+  `models/common/`, `nodes/common.py`, `pipelines/long_video.py`, `pipelines/sampling.py`) or
+  one that spans many modules. A docs-only change runs nothing.
 - The suite, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python -m pytest tests`.
   Expect every test to pass with 0 skipped; a skip means ComfyUI or a dependency is not on the
   path. A bare `pytest` from the repo root fails by design: `tests/pytest.ini` anchors pytest's
@@ -586,6 +608,9 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   the executor imports. The pack is bound there from its `__init__` after the server exists, as
   ComfyUI loads it, so its root registers the link stamp.
 
+- `tests/compare_wan_animate2_attention.py` measures Wan Animate 2's attention on a CUDA GPU (the
+  biased call and one fused block against core's path and a float32 reference, in time and
+  peak VRAM; SKIP without CUDA); it is not part of the suite.
 - `tests/nodes/test_video_input_route.py` states Load Video's plan route: its answer equals what
   `load_video` loads and raises, and the file stays inside the input folder, or the output or temp
   folder its annotation names (`name [output]`, `name [temp]`: a video dragged from the queue or

@@ -12,7 +12,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision,  # noqa: E402,F401
-                           FakeNodeOutput, FakeProgressBar, FakeWanAnimate2ToVideo, core_concat_mask, fake_common_upscale,
+                           FakeModel, FakeNodeOutput, FakeProgressBar, FakeWanAnimate2ToVideo, core_concat_mask, fake_common_upscale,
                            node_module, official_clip_pixels, reference_concat_mask, run)
 
 
@@ -167,10 +167,12 @@ def test_animate2_attn_log_scale_installs_the_attention_override(node_module, ca
     assert "optimized_attention_override" not in Calls.sampler[0]["model"].model_options["transformer_options"]
 
     Calls.animate, Calls.sampler = [], []
-    run(node_module, pose_frames=81, attn_log_scale=-1.3, shift=5.0)
+    handed = FakeModel()
+    run(node_module, pose_frames=81, attn_log_scale=-1.3, shift=5.0, model=handed)
     model = Calls.sampler[0]["model"]
     assert callable(model.model_options["transformer_options"]["optimized_attention_override"])
-    assert model.shift == 5.0  # the clone keeps ModelSamplingSD3's patch
+    assert model.shift == 5.0  # ModelSamplingSD3's clone, patched in place
+    assert handed.model_options == {"transformer_options": {}}  # the model the node was handed is not patched
     assert "attn_log_scale -1.30" in caplog.text
 
 

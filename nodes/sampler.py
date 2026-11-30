@@ -61,6 +61,11 @@ class _LongVideoSampler:
         raise NotImplementedError
 
     @classmethod
+    def _last_inputs(cls):
+        """The subclass's optional widgets after the shared ones (its adapter's prepare pops them)."""
+        return {}
+
+    @classmethod
     def INPUT_TYPES(cls):
         import nodes as comfy_nodes
 
@@ -99,8 +104,9 @@ class _LongVideoSampler:
             "optional": {
                 **optional,
                 "sigmas_override": SIGMAS_OVERRIDE,
-                # the last widget: saved workflows store widget values by position
+                # saved workflows store widget values by position: new widgets go after this one, in _last_inputs
                 "color_anchor_strength": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "0 = off. Above 0, every chunk after the first gets one colour transform (per-channel Lab mean and std) that maps its regenerated overlap frames onto the frames it was seeded with, applied to the whole chunk before it is trimmed and carried, so the colours stay anchored to the first chunk; the value blends it in (1 = the full transform). In replacement mode (Wan Animate with background_video and character_mask, SCAIL-2 with replacement_mode) only the character is measured and corrected, since the background comes from the source every chunk."}),
+                **cls._last_inputs(),
             },
             "hidden": dict(LINK_INPUTS),
         }
@@ -187,6 +193,12 @@ class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
             "positive_pose": ("CONDITIONING", {"tooltip": "Prompt for the pose branch. Defaults to positive. The official pipeline never leaves it empty (default: 人物动作的参考视频)."}),
         }
         return required, optional
+
+    @classmethod
+    def _last_inputs(cls):
+        return {
+            "fused_self_attention": ("BOOLEAN", {"default": False, "tooltip": "Off: core's generation self-attention, one call per latent frame (the frame's queries over every generation key plus that frame's pose keys). On: the same attention as two calls, every query over the generation keys and the frames over their pose frames as one batched call, combined exactly by their log-sum-exp (the same result up to rounding), so the shared keys are not read again for every frame. Runs on Patch Sage Attention (ComfyUI-BCNodes) when it is on the model, else on PyTorch's flash attention; a block neither takes runs core's loop, with a warning. For A/B runs."}),
+        }
 
 
 class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
