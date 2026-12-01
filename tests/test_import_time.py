@@ -58,7 +58,7 @@ NODE_KEYS = [
     "BCVWanAnimatePreprocess", "BCVWanAnimatePreprocessGuard", "BCVSCAIL2LongVideoSampler", "BCVSCAIL2ColoredMask",
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
-    "BCVSaveVideo", "BCVVideoComparer",
+    "BCVSaveVideo", "BCVVideoComparer", "BCVKandinskyVideoUpscale",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -145,6 +145,22 @@ CHECK3_MODULES = [
     "libs.resize",
     "libs.video_decode",
     "pipelines.video_input",
+    "pipelines.kandinsky_vsr",
+    "models.kandinsky6_vsr",
+    "models.kandinsky6_vsr.config",
+    "models.kandinsky6_vsr.keys",
+    "models.kandinsky6_vsr.geometry",
+    "models.kandinsky6_vsr.piflow",
+    "models.kandinsky6_vsr.nabla",
+    "models.kandinsky6_vsr.dit",
+    "models.kandinsky6_vsr.loader",
+    "models.kandinsky6_vsr.kvae",
+    "models.kandinsky6_vsr.kvae.layers",
+    "models.kandinsky6_vsr.kvae.enc_dec",
+    "models.kandinsky6_vsr.kvae.model",
+    "models.kandinsky6_vsr.latent_upscaler",
+    "models.kandinsky6_vsr.latent_upscaler.blocks",
+    "models.kandinsky6_vsr.latent_upscaler.model",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).

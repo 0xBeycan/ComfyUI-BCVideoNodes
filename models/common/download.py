@@ -1,4 +1,5 @@
-"""Model download used by the pose loader and the SAM3 segmentation on first use."""
+"""Model download used on first use by the pose loader, the SAM3 segmentation and the Kandinsky video
+upscale: a file missing from its ComfyUI model folder is fetched into it."""
 import os
 import time
 import urllib.error
@@ -105,13 +106,22 @@ def download(url, path):
     os.replace(part, path)
 
 
+def model_path(folder, filename, url, directory=None):
+    """Full path of `filename` in ComfyUI's model folder `folder` (any path ComfyUI lists for it,
+    extra_model_paths.yaml included); when it is in none, downloaded from `url` first into
+    `directory`, by default ComfyUI's models/<folder>."""
+    found = folder_paths.get_full_path(folder, filename)
+    if found:
+        return found
+    directory = directory or os.path.join(folder_paths.models_dir, folder)
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, filename)
+    download(url, path)
+    return path
+
+
 def detection_model_path(filename, repo=None):
     """Full path of `filename` in models/detection, downloaded from the Hugging Face repository
     `repo` (None: the pack's own, MODEL_URL) first when it is not there."""
-    found = folder_paths.get_full_path(DETECTION_FOLDER, filename)
-    if found:
-        return found
-    os.makedirs(_detection_path, exist_ok=True)
-    path = os.path.join(_detection_path, filename)
-    download((MODEL_URL if repo is None else repo_url(repo)) + filename, path)
-    return path
+    return model_path(DETECTION_FOLDER, filename, (MODEL_URL if repo is None else repo_url(repo)) + filename,
+                      _detection_path)

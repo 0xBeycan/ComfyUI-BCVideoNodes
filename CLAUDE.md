@@ -4,8 +4,9 @@
 
 ComfyUI custom nodes for Wan Animate and SCAIL-2: the preprocess (pose, SAM 3.1 Multiplex person
 mask, face crops, pose and mask guards, SCAIL-2 colored masks and their guard), three
-long-video samplers, and the video nodes (Load Video, Get Video Info, Load Reference Image, Conform
-Video, Save Video, Video Comparer, with their player in `web/js/`). The 21 node keys are locked,
+long-video samplers, the video nodes (Load Video, Get Video Info, Load Reference Image, Conform
+Video, Save Video, Video Comparer, with their player in `web/js/`) and Kandinsky Video Upscale
+(Kandinsky 6.0 VSR 2.0, kandinskylab's 2-step distilled video super-resolution). The 22 node keys are locked,
 and so is everything ComfyUI reads from a node (inputs, types, order, defaults, ranges, return
 types, categories, display names), because saved workflows depend on it: a change to it needs
 the owner. `tests/test_package.py` and the gate's
@@ -32,7 +33,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 21 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 22 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the full-clear hook (register_full_clear_hook)
@@ -44,8 +45,9 @@ nodes/               common (the PREPROCESS and VIDEO categories, _config, _Conf
                      preprocess (the two WanAnimate wrappers, composed of the nodes above),
                      scail2 (SCAIL-2 Colored Mask, the SCAIL-2 Preprocess wrapper, SCAIL-2 Preprocess Guard),
                      video_input (Load Video, Get Video Info, Load Reference Image, Conform Video),
-                     video_output (Save Video, Video Comparer), full_clear (drop_cached_models: the hook
-                     ComfyUI-BCNodes' full clear calls, and its registration)
+                     video_output (Save Video, Video Comparer), kandinsky_vsr (Kandinsky Video Upscale),
+                     full_clear (drop_cached_models: the hook ComfyUI-BCNodes' full clear calls, and its
+                     registration)
 pipelines/           long_video (the chunk loop), pose, sapiens2_pose (Pose Detection with a Sapiens2 pose_model:
                      Sapiens2 body, feet and hands, ViTPose-H face), face, scail2 (the colored masks, the driving video
                      on black, face_crop's face close-up: the face box, the window of the generation's size
@@ -53,12 +55,18 @@ pipelines/           long_video (the chunk loop), pose, sapiens2_pose (Pose Dete
                      the extra reference's mask on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
                      the node calls), video_input (Load Video, Load Reference Image (fitted and at the source size),
-                     Conform Video)
+                     Conform Video), kandinsky_vsr (Kandinsky Video Upscale: the passes and their crossfade, the
+                     frames as the encoder takes them, the encode, the tile loop (latent upscaler, degraded
+                     start, π-Flow, decode in segments), the band stitch, the output; the stages' VRAM)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
-                     postprocess), wan_animate/, wan_animate2/, scail2/ (adapter, rope)
+                     postprocess), wan_animate/, wan_animate2/, scail2/ (adapter, rope),
+                     kandinsky6_vsr/ (config: the model files' metadata; keys: the DiT's Diffusers names;
+                     geometry: the run's sizes; piflow: the sampler; nabla; dit: the SR DiT on core's
+                     Kandinsky 5 layers; kvae/ and latent_upscaler/: vendored, with the package's LICENSE;
+                     loader: the three models in ModelPatchers, their downloads, unload)
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
                      grow + blockify the preprocess and the guards call, final_mask, painted_black; block_size 0
                      cuts no blocks, the Mask Guard's raw-mask mode), chunking, sigmas, video (tail padding;
@@ -80,7 +88,7 @@ scripts/             offline model conversion and upload: convert_models, onnx_e
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test
 docs/                the user documentation, linked from README.md (one line per page): a page per topic
                      (pose and Face Crop, SAM 3.1 Multiplex, the guards, the WanAnimate and the SCAIL-2
-                     preprocess, the samplers, the video nodes), each node under a heading of its own
+                     preprocess, the samplers, the video nodes, the video upscale), each node under a heading of its own
                      (`BCVKey` — Display Name), and the reference pages (models, unused outputs, development).
                      A new node gets its section on its topic page under that heading: what it does, its
                      inputs and widgets with their defaults, its outputs. A new page gets one line in
@@ -99,7 +107,9 @@ docs/                the user documentation, linked from README.md (one line per
   `models/__init__.py` imports the model packages: that is the registration list.
 - The layers above `models/`, and `scripts/`, may import a model package directly: the SAM 3.1
   Multiplex pipeline and the full-clear hook (`nodes/full_clear.py`) import
-  `models/sam3_1_multiplex/` (SAM is not registered), the Sapiens2 pose pipeline
+  `models/sam3_1_multiplex/` (SAM is not registered), the Kandinsky Video Upscale pipeline
+  (`pipelines/kandinsky_vsr.py`), its node (for the widget choices) and the full-clear hook import
+  `models/kandinsky6_vsr/` (not registered either), the Sapiens2 pose pipeline
   (`pipelines/sapiens2_pose.py`) imports `crop_input` and `FACE` of `models/sapiens2/`,
   `scripts/convert_models.py` imports the ViTPose decoder and `scripts/convert_sapiens2.py` the
   Sapiens2 wrapper. No pipeline imports an animate adapter package but the SCAIL-2 guard
@@ -180,7 +190,10 @@ pack adds after that still turns the saving off for that prompt, with a console 
   `scripts/convert_models.py` (its `MODELS`) writes the file and `scripts/upload_models.py`
   (`REPO_ID`, `FOLDER`) uploads it; an entry registered with `repo=` from the top level of that
   repository (Sapiens2: `REPO`, `beycanai/sapiens2-convrot`, in `models/sapiens2/__init__.py`).
-  Either way it lands in ComfyUI's `models/detection/`. Add its row to `docs/models.md`.
+  Either way it lands in ComfyUI's `models/detection/`. Add its row to `docs/models.md`. A model
+  outside the registry (SAM 3.1 Multiplex, Kandinsky 6.0 VSR) keeps its own loader; its files come
+  through `models/common/download.model_path` (a file missing from its ComfyUI model folder is
+  fetched into it).
 - Add the package to the import list in `models/__init__.py`. The loader loads the pose
   estimator and the person detector by their registry names (`models/common/loader.py`:
   `POSE_ESTIMATOR`, `DETECTOR`), and another pose estimator by the name Pose Detection's
@@ -367,7 +380,7 @@ pack adds after that still turns the saving off for that prompt, with a console 
     so importing either package triggers neither E1 nor E3.
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 21 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 22 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -475,7 +488,8 @@ pack adds after that still turns the saving off for that prompt, with a console 
   nothing was loaded); idempotent, and the next node call loads the model again. Ours is
   `drop_cached_models` (`nodes/full_clear.py`, registered by the root `__init__` when a PromptServer
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
-  holds) and of `models/sam3_1_multiplex/loader.py`. A loader that keeps a model between runs gets
+  holds), of `models/sam3_1_multiplex/loader.py` and of `models/kandinsky6_vsr/loader.py` (its SR
+  DiT, KVAE and latent upscaler slots). A loader that keeps a model between runs gets
   an `unload()` and is called from it.
 
 ## Closed decisions
@@ -494,7 +508,9 @@ rate exactly as typed (empty: the source's rate as it is): the source's real fra
 grid (output m = the first source frame at or after m / force_fps), dropped below the source rate,
 repeated above it, never blended or interpolated, the reference loader's indices; the audio is the
 source's over the loaded span (owner, 2026-10-03); the video player is not a node (it lives
-in the Load Video, Save Video and Video Comparer previews).
+in the Load Video, Save Video and Video Comparer previews); Kandinsky Video Upscale keeps every
+frame at the input's rate: the official 24 fps resampling and frame dropping are not ported, nor
+its cut to 361 frames (a longer clip runs in crossfaded passes) (owner, 2026-12-01).
 
 ## Roadmap
 
@@ -523,4 +539,18 @@ in the Load Video, Save Video and Video Comparer previews).
   rights reserved.` as their first line: `libs/pose_utils/pose2d_utils.py`,
   `libs/pose_utils/human_visualization.py`, `pipelines/face.py`, `models/common/wrapper.py`,
   `models/{vitpose,yolo}/wrapper.py`, `models/vitpose/decode.py`.
+- The files vendored from kandinskylab's Kandinsky 6.0 video-sr (its MIT `src/kandinsky_sr`,
+  commit 2c9f25d) are MIT under kandinskylab's copyright (`models/kandinsky6_vsr/LICENSE`) and keep
+  `# Copyright (c) 2026 kandinskylab` as their first line: `models/kandinsky6_vsr/geometry.py`,
+  `piflow.py`, `nabla.py`, `kvae/{layers,enc_dec,model}.py`, `latent_upscaler/{blocks,model}.py`.
+- Code ported from the same repo's official ComfyUI node (its `comfyui/` folder) is Apache-2.0 (a
+  copy in `models/kandinsky6_vsr/LICENSE-APACHE`). Each file holding it carries a header comment,
+  right after any copyright line, naming the source file (kandinskylab/kandinsky-video-sr, commit
+  2c9f25d), the licence and "Modified: ported onto this pack's layers": `models/kandinsky6_vsr/dit.py`
+  (from `ldm/model.py`), `keys.py` (`checkpoint_keys.py`), `loader.py` (`_patcher`, `_codec_dtype`,
+  from `nodes.py`), `piflow.py` (`degraded_start`, `sample`, from `sampling.py`), `nabla.py`
+  (`validate_shape`, the fractal flatten helpers, `attention`, `warmup`, from `nabla.py`),
+  `geometry.py` (`closest_base`, `tile_size`, `tile_grid`, `latent_grid`, from `nodes.py`) and
+  `pipelines/kandinsky_vsr.py` (the flow, from `nodes.py`). `piflow.py`, `nabla.py` and
+  `geometry.py` carry both notices.
 - The model weights keep their own licences, listed in the README.

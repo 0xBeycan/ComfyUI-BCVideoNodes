@@ -1,6 +1,6 @@
 """The loaders' unloads the full clear calls (models/common/loader.py, models/sam3_1_multiplex/
-loader.py): every kept model dropped, the bytes of its weights reported, idempotent, and the next
-load builds it again."""
+loader.py, models/kandinsky6_vsr/loader.py): every kept model dropped, the bytes of its weights
+reported, idempotent, and the next load builds it again."""
 import types
 import weakref
 
@@ -37,3 +37,16 @@ def test_the_sam_loader_drops_its_model_and_text_encoder(monkeypatch):
     assert full_clear.sam3_unload() == {"sam.safetensors": 600}
     assert loaded == {"name": None, "model": None, "clip": None} and all(r() is None for r in refs)
     assert full_clear.sam3_unload() == {}
+
+
+def test_the_kandinsky_loader_drops_its_three_slots(monkeypatch):
+    loaded = full_clear.kandinsky_loaded
+    dit, vae = torch.nn.Linear(100, 1, bias=False), torch.nn.Linear(25, 2, bias=False)
+    refs = [weakref.ref(dit.weight), weakref.ref(vae.weight)]
+    monkeypatch.setitem(loaded, "dit", ("dit.safetensors", types.SimpleNamespace(module=dit)))
+    monkeypatch.setitem(loaded, "vae", ("vae.safetensors", types.SimpleNamespace(module=vae)))
+    monkeypatch.setitem(loaded, "latent_upscaler", None)
+    del dit, vae
+    assert full_clear.kandinsky_unload() == {"dit.safetensors": 400, "vae.safetensors": 200}
+    assert loaded == {"dit": None, "vae": None, "latent_upscaler": None} and all(r() is None for r in refs)
+    assert full_clear.kandinsky_unload() == {}

@@ -13,12 +13,14 @@ FULL_CLEAR_HOOKS = "bc_full_clear_hooks"
 
 
 def drop_cached_models():
-    """This pack's hook: drops the person detector and the pose models (models/common/loader.py) and
-    SAM 3.1 Multiplex (models/sam3_1_multiplex/loader.py); {model name: bytes of its weights}."""
+    """This pack's hook: drops the person detector and the pose models (models/common/loader.py), SAM
+    3.1 Multiplex (models/sam3_1_multiplex/loader.py) and the Kandinsky 6.0 VSR models
+    (models/kandinsky6_vsr/loader.py); {model name: bytes of its weights}."""
     from ..models.common import loader
+    from ..models.kandinsky6_vsr import loader as kandinsky6_vsr
     from ..models.sam3_1_multiplex import loader as sam3_1_multiplex
 
-    return {**loader.unload(), **sam3_1_multiplex.unload()}
+    return {**loader.unload(), **sam3_1_multiplex.unload(), **kandinsky6_vsr.unload()}
 
 
 def register_full_clear_hook():

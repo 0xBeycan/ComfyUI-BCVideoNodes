@@ -153,3 +153,17 @@ def test_a_missing_file_is_fetched_from_its_repo(tmp_path, monkeypatch):
         ("https://huggingface.co/beycanai/utility-models/resolve/main/detection/a.safetensors", str(tmp_path / "a.safetensors")),
         ("https://huggingface.co/beycanai/sapiens2-convrot/resolve/main/b.safetensors", str(tmp_path / "b.safetensors")),
     ]
+
+
+def test_a_missing_file_of_any_model_folder_lands_in_that_folder(tmp_path, monkeypatch):
+    # a file ComfyUI lists is used as it is; a missing one is fetched into models/<folder>
+    fetched = []
+    monkeypatch.setattr(dl.folder_paths, "get_full_path", lambda folder, filename: "/listed/" + filename
+                        if filename == "here.safetensors" else None)
+    monkeypatch.setattr(dl.folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setattr(dl, "download", lambda url, path: fetched.append((url, path)))
+    assert dl.model_path("vae", "here.safetensors", "https://x/here") == "/listed/here.safetensors"
+    assert dl.model_path("latent_upscale_models", "lu.safetensors", "https://x/lu") == \
+        str(tmp_path / "latent_upscale_models" / "lu.safetensors")
+    assert (tmp_path / "latent_upscale_models").is_dir()
+    assert fetched == [("https://x/lu", str(tmp_path / "latent_upscale_models" / "lu.safetensors"))]

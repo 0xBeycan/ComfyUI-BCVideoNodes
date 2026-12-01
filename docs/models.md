@@ -1,7 +1,8 @@
 # Models
 
-The preprocess nodes download their models on first use. The samplers' models are not
-downloaded: you load them with core's loader nodes ([Models you load yourself](#models-you-load-yourself)).
+The preprocess nodes and Kandinsky Video Upscale download their models on first use. The
+samplers' models are not downloaded: you load them with core's loader nodes
+([Models you load yourself](#models-you-load-yourself)).
 
 ## Downloaded on first use
 
@@ -11,6 +12,9 @@ downloaded: you load them with core's loader nodes ([Models you load yourself](#
 | ViTPose-H wholebody | `vitpose_h_wholebody_fp16.safetensors` | [beycanai/utility-models](https://huggingface.co/beycanai/utility-models), `detection/` | `ComfyUI/models/detection/` | fp16 | Apache-2.0 |
 | Sapiens2 pose | `sapiens2_pose_<size>_<precision>.safetensors` | [beycanai/sapiens2-convrot](https://huggingface.co/beycanai/sapiens2-convrot), top level | `ComfyUI/models/detection/` | bf16, or int8 ConvRot computing in bf16 | Sapiens2 License (Meta) |
 | SAM 3.1 Multiplex | `sam3.1_multiplex_fp16.safetensors` | [beycanai/utility-models](https://huggingface.co/beycanai/utility-models), `checkpoints/` | the first `checkpoints` folder, by default `ComfyUI/models/checkpoints/` | fp16 | Meta's SAM License |
+| Kandinsky 6.0 VSR 2.0 SR DiT | `kandinsky6_vsr_2.0_int8_convrot.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/` | `ComfyUI/models/diffusion_models/` | int8 ConvRot block linears computing in bf16, the modulation in fp32 | MIT (kandinskylab) |
+| Kandinsky 6.0 VSR 2.0 KVAE | `kandinsky6_vsr_kvae_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | bf16 | MIT (kandinskylab) |
+| Kandinsky 6.0 VSR 2.0 latent upscalers | `kandinsky6_vsr_latent_upscaler_x2_bf16.safetensors`, `kandinsky6_vsr_latent_upscaler_x4_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `latent_upscale_models/` | `ComfyUI/models/latent_upscale_models/` | bf16 | MIT (kandinskylab) |
 
 `<size>` is `5b`, `1b`, `0.8b` or `0.4b` and `<precision>` `int8_convrot` or `bf16`: one file per
 Sapiens2 choice of Pose Detection's `pose_model` ("Sapiens2 1b int8 convrot" is
@@ -28,9 +32,12 @@ Which node fetches which:
 - SAM 3.1 Multiplex: SAM 3.1 Multiplex Video Track; SCAIL-2 Preprocess, always; WanAnimate
   Preprocess unless none of `mask`, `final_mask` and `bg_images` is connected; Mask Guard and
   WanAnimate Preprocess Guard with `reference_image` connected (the reference check).
+- Kandinsky 6.0 VSR 2.0: Kandinsky Video Upscale, the SR DiT and the KVAE when its `model` and
+  `vae` are the default files, and the latent upscaler of the scale (x2 for `2x` and `2.25x`, x4
+  for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
 
-A file already in a folder ComfyUI lists for `detection` or `checkpoints` (`extra_model_paths.yaml`
-included) is used as it is; only a missing one is downloaded, with a progress bar on the node and a
+A file already in a folder ComfyUI lists for `detection`, `checkpoints`, `diffusion_models`, `vae`
+or `latent_upscale_models` (`extra_model_paths.yaml` included) is used as it is; only a missing one is downloaded, with a progress bar on the node and a
 console line (`downloading <file> from <url>`). Each model is built once per process and kept
 between runs; ComfyUI's model management moves its weights between devices, and ComfyUI-BCNodes'
 full clear drops it (the next run builds it again). The detector and the pose models are native
@@ -45,6 +52,14 @@ How the files are made:
   made with convert_to_quant, from the fp32 file for 0.4b and 5b and from the bf16 file for 0.8b
   and 1b; the script's `--print-quant` prints the command a size's file was made with.
 - SAM 3.1 Multiplex: `Comfy-Org/sam3.1`'s file, unchanged.
+- Kandinsky 6.0 VSR 2.0: from kandinskylab's Diffusers bundle
+  `Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers`. The KVAE file holds the bundle's KVAE in bf16;
+  each latent upscaler file holds one scale's entry of the bundle's upscaler bank, its tensors
+  unchanged (the x2 file, 1.53 GB, only the tensors the x2 forward reads; an older x2 file that also
+  holds the bank entry's x4 path still loads, the node leaves those tensors out); the
+  SR DiT's 192 block linears are int8 ConvRot, the rest as in the bundle. Each file carries the
+  bundle's config of its component in its metadata (the DiT also the scheduler's), which the node
+  reads its architecture and sampling settings from.
 
 ## When a download fails
 
