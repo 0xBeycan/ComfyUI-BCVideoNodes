@@ -49,20 +49,23 @@ _loaded = {}
 _released = []
 
 
-def repo_folder(folder, path, repo, files, patterns=None):
+def repo_folder(folder, path, repo, files, patterns=None, old_paths=()):
     """The local copy of the Hugging Face repository `repo`: `path` inside any of ComfyUI's `folder`
     model folders (models/<folder>/ and the extra model paths) that holds every file of `files` (paths
-    inside the repository); otherwise the files of `repo` matching `patterns` (None: the missing ones
-    of `files`) are downloaded into `path` of the first such folder (huggingface_hub, resumed where a
-    previous run stopped), and every file of `files` must be there after."""
+    inside the repository), else the first of `old_paths` (where an earlier name of the repository put
+    it: read where it is, never downloaded into) that does; otherwise the files of `repo` matching
+    `patterns` (None: the missing ones of `files`) are downloaded into `path` of the first such folder
+    (huggingface_hub, resumed where a previous run stopped), and every file of `files` must be there
+    after."""
     import folder_paths
 
     model_folder(folder)
     roots = folder_paths.get_folder_paths(folder)
-    for root in roots:
-        local = os.path.join(root, path)
-        if all(os.path.isfile(os.path.join(local, name)) for name in files):
-            return local
+    for candidate in (path, *old_paths):
+        for root in roots:
+            local = os.path.join(root, candidate)
+            if all(os.path.isfile(os.path.join(local, name)) for name in files):
+                return local
     local = os.path.join(roots[0], path)
     wanted = list(patterns) if patterns is not None else \
         [name for name in files if not os.path.isfile(os.path.join(local, name))]
@@ -91,10 +94,12 @@ def weights_dir(engine, repo):
     return os.path.join(model_folder(TTS_FOLDER), _tts_path(engine, repo))
 
 
-def fetch(engine, repo, files):
+def fetch(engine, repo, files, old_repos=()):
     """The folder holding `files` of the Hugging Face repository `repo` for the TTS engine `engine`:
-    <owner>--<name> in its models/tts/<engine>/ (repo_folder)."""
-    return repo_folder(TTS_FOLDER, _tts_path(engine, repo), repo, files)
+    <owner>--<name> in its models/tts/<engine>/ (repo_folder), or the folder of one of `old_repos`, the
+    repository's earlier names, that holds them already."""
+    return repo_folder(TTS_FOLDER, _tts_path(engine, repo), repo, files,
+                       old_paths=[_tts_path(engine, old) for old in old_repos])
 
 
 def files_bytes(folder, files):

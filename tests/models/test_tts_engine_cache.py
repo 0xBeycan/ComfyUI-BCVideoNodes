@@ -30,6 +30,21 @@ def test_fetch_downloads_only_the_missing_files_into_the_engine_folder(fake, tmp
     assert tts.files_bytes(folder, ["config.json", "vocab.json"]) == 4
 
 
+def test_fetch_reads_a_complete_folder_of_an_old_repository_name_and_never_downloads_into_it(fake):
+    old, new = tts.weights_dir("engine", "Owner/Old-Name"), tts.weights_dir("engine", "Owner/Name")
+    os.makedirs(old)
+    for name in ("a.json", "b.bin"):
+        with open(os.path.join(old, name), "w", encoding="utf-8") as f:
+            f.write("{}")
+    assert tts.fetch("engine", "Owner/Name", ["a.json", "b.bin"], old_repos=("Owner/Old-Name",)) == old
+    assert fake.downloads == []
+    # a file the old folder lacks: the repository's current name, into its own folder
+    assert tts.fetch("engine", "Owner/Name", ["a.json", "c.bin"], old_repos=("Owner/Old-Name",)) == new
+    assert fake.downloads == [("Owner/Name", "a.json"), ("Owner/Name", "c.bin")] and not os.path.exists(old + "/c.bin")
+    # both complete: the current name's
+    assert tts.fetch("engine", "Owner/Name", ["a.json"], old_repos=("Owner/Old-Name",)) == new
+
+
 def model(label, n):
     return tts.EngineModel(label, f"runtime {label}", {"a": torch.nn.Linear(n, 1, bias=False),
                                                        "b": torch.nn.Linear(n, 2, bias=False)}, note=label)

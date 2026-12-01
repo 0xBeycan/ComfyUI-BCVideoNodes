@@ -3,6 +3,7 @@ mtkresearch/BreezyVoice d592c9d: cosyvoice.cli.frontend, cosyvoice.cli.model, hy
 speech tokenizer on the CPU, the reference at 16 kHz turned into the model's inputs once per voice, a
 line spoken whole in one call, and the text side ported from its single_inference.py, compared with
 the original functions written out below. Nothing runs a model."""
+import os
 import re
 from collections import Counter, defaultdict
 
@@ -99,11 +100,13 @@ def frontend_and_utils(fake):
 
 # --- the build and the voice ----------------------------------------------------------------------------
 
+FILES = ["cosyvoice.yaml", "llm.pt", "flow.pt", "hift.pt", "campplus.onnx", "speech_tokenizer_v1.onnx", "spk2info.pt"]
+
+
 def test_the_model_is_built_as_its_script_builds_it(fake):
     tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference(rate=44100))
-    folder = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice-300M")
-    assert sorted(f for _, f in fake.downloads) == sorted(["cosyvoice.yaml", "llm.pt", "flow.pt", "hift.pt",
-                                                           "campplus.onnx", "speech_tokenizer_v1.onnx", "spk2info.pt"])
+    folder = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice")
+    assert sorted(fake.downloads) == sorted(("MediaTek-Research/BreezyVoice", f) for f in FILES)
     assert fake.named("load_hyperpyyaml") == [{"path": f"{folder}/cosyvoice.yaml"}]
     assert fake.named("CosyVoiceFrontEnd") == [{
         "model_dir": folder, "campplus_model": f"{folder}/campplus.onnx",
@@ -111,16 +114,33 @@ def test_the_model_is_built_as_its_script_builds_it(fake):
         "instruct": False, "allowed_special": "all"}]
     assert fake.named("CosyVoiceModel.load") == [{"llm_model": f"{folder}/llm.pt", "flow_model": f"{folder}/flow.pt",
                                                   "hift_model": f"{folder}/hift.pt"}]
-    loaded = tts._loaded[("breezyvoice", "BreezyVoice-300M")]
+    loaded = tts._loaded[("breezyvoice", "BreezyVoice")]
     assert list(loaded.weights) == ["llm", "flow", "hift"] and loaded.extras["sample_rate"] == 22050
+
+
+def test_weights_downloaded_under_the_old_repository_name_are_read_where_they_are(fake):
+    # the repository was MediaTek-Research/BreezyVoice-300M (the name redirects); its folder is never downloaded into
+    old = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice-300M")
+    os.makedirs(old)
+    for name in FILES:
+        with open(os.path.join(old, name), "w", encoding="utf-8") as f:
+            f.write("{}")
+    tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())
+    assert fake.downloads == [] and fake.named("load_hyperpyyaml") == [{"path": f"{old}/cosyvoice.yaml"}]
+    assert not os.path.exists(tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice"))
+    # an old folder missing a file is not the copy: the files come from the repository's name into its folder
+    tts.drop(("breezyvoice", "BreezyVoice"))
+    os.remove(os.path.join(old, "spk2info.pt"))
+    tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())
+    assert sorted(fake.downloads) == sorted(("MediaTek-Research/BreezyVoice", f) for f in FILES)
 
 
 def test_the_speech_tokenizer_runs_on_the_cpu(fake):
     # the frontend builds it on CUDA, outside ComfyUI's model management (522 MB and its arena would stay on the
     # GPU while Wan samples); the voice node is its only user
     tts.make_voice("breezyvoice", configs(bopomofo="off"), tts_fakes.reference())
-    folder = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice-300M")
-    session = tts._loaded[("breezyvoice", "BreezyVoice-300M")].extras["frontend"].speech_tokenizer_session
+    folder = tts.weights_dir("breezyvoice", "MediaTek-Research/BreezyVoice")
+    session = tts._loaded[("breezyvoice", "BreezyVoice")].extras["frontend"].speech_tokenizer_session
     assert session.path == f"{folder}/speech_tokenizer_v1.onnx" and session.providers == ["CPUExecutionProvider"]
     assert session.sess_options.graph_optimization_level == "ORT_ENABLE_ALL"
     assert fake.named("frontend_zero_shot")[0]["speech_tokenizer"] == ["CPUExecutionProvider"]
@@ -195,23 +215,43 @@ def test_bopomofo_rare_annotates_as_the_script_does(fake):
     assert len(fake.named("G2PWConverter")) == 1
 
 
-def test_g2pw_keeps_its_model_in_the_tts_models_folder(fake, tmp_path):
-    import os
+MIRROR = "https://huggingface.co/beycanai/tts-models/resolve/main/tts/breezyvoice/"
+G2PW_FILES = ["MONOPHONIC_CHARS.txt", "POLYPHONIC_CHARS.txt", "config.py", "g2pw.onnx", "version"]
+BERT_FILES = ["config.json", "tokenizer.json", "tokenizer_config.json", "vocab.txt"]
 
+
+def test_g2pw_and_its_tokenizer_come_from_the_mirror_into_the_tts_models_folder(fake, tmp_path):
     import folder_paths
 
-    # not G2PWConverter's default, G2PWModel/ in ComfyUI's working directory: the breezyvoice folder of the tts models
+    # not G2PWConverter's defaults (G2PWModel/ in the working directory from a URL that is gone, the tokenizer in the
+    # Hugging Face cache): beycanai/tts-models' copies, into the breezyvoice folder of the tts models; the file a
+    # folder is checked by (G2PW's `version`, the tokenizer's vocab.txt) last
+    root = os.path.join(folder_paths.models_dir, "tts", "breezyvoice")
     tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
-    assert fake.named("G2PWConverter") == [{"model_dir": os.path.join(folder_paths.models_dir, "tts", "breezyvoice",
-                                                                      "G2PWModel")}]
-    # a tts folder of the extra model paths that holds it already
+    g2pw, bert = os.path.join(root, "G2PWModel"), os.path.join(root, "bert-base-chinese")
+    assert fake.named("G2PWConverter") == [{"model_dir": g2pw, "model_source": bert}]
+    assert fake.fetched == ([(f"{MIRROR}G2PWModel/{f}", os.path.join(g2pw, f)) for f in G2PW_FILES]
+                            + [(f"{MIRROR}bert-base-chinese/{f}", os.path.join(bert, f)) for f in BERT_FILES])
+    # a cut run resumes: only the files not there yet
+    os.remove(os.path.join(g2pw, "g2pw.onnx"))
+    os.remove(os.path.join(g2pw, "version"))
+    fake.fetched.clear()
+    tts.drop(("breezyvoice", "BreezyVoice"))
+    tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
+    assert fake.fetched == [(f"{MIRROR}G2PWModel/{f}", os.path.join(g2pw, f)) for f in ("g2pw.onnx", "version")]
+    # a tts folder of the extra model paths that holds them already: used where it is, nothing downloaded
     extra = tmp_path / "extra_tts"
     (extra / "breezyvoice" / "G2PWModel").mkdir(parents=True)
     (extra / "breezyvoice" / "G2PWModel" / "version").write_text("2")
-    folder_paths.add_model_folder_path("tts", str(extra))
-    tts.drop(("breezyvoice", "BreezyVoice-300M"))
+    (extra / "breezyvoice" / "bert-base-chinese").mkdir()
+    (extra / "breezyvoice" / "bert-base-chinese" / "vocab.txt").write_text("[PAD]")
+    folder_paths.add_model_folder_path("tts", str(extra), is_default=True)
+    fake.fetched.clear()
+    tts.drop(("breezyvoice", "BreezyVoice"))
     tts.make_voice("breezyvoice", configs(), tts_fakes.reference())
-    assert fake.named("G2PWConverter")[1] == {"model_dir": str(extra / "breezyvoice" / "G2PWModel")}
+    assert fake.named("G2PWConverter")[2] == {"model_dir": str(extra / "breezyvoice" / "G2PWModel"),
+                                              "model_source": str(extra / "breezyvoice" / "bert-base-chinese")}
+    assert fake.fetched == []
 
 
 @pytest.mark.parametrize("text", ["鱻行長好天", "好[:ㄏㄠ3]行", "行", "ab長", "長[:ㄔㄤ2]"])

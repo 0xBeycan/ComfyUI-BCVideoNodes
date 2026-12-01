@@ -3,7 +3,8 @@ libraries.
 
 `install(monkeypatch, tmp_path)` puts stand-ins for every library the TTS engines import into
 sys.modules: soundfile, qwen_tts, faster_qwen3_tts, voxcpm, the BreezyVoice checkout's cosyvoice (with its utils/word_utils.py on disk),
-hyperpyyaml, g2pw, onnxruntime, and huggingface_hub.snapshot_download; ComfyUI's models folder is moved under tmp_path,
+hyperpyyaml, g2pw, onnxruntime, huggingface_hub.snapshot_download and the pack's own download (models/common/download.py,
+recorded in `fake.fetched`, the file written); ComfyUI's models folder is moved under tmp_path,
 the VRAM make_room and the GPU load are recorded instead of run. Each fake records the calls it gets
 in `fake.calls` as (name, kwargs) with the arguments by name, so a test states which API calls an
 engine makes, with which values. The fakes have the signatures of the sources the engines were
@@ -26,6 +27,7 @@ tts = Names("tts", {
            "drop_when_evicted", "unload", "mono_samples", "wav_file", "output_samples", "seed_everything"),
     "missing_engine": Ref("libs.optional", "missing_package"),
     **seams("models.common.engine", "make_room", "compute_device", "_loaded", "_released"),
+    **seams("models.common.download", "download"),
     "load_models": Seam(Ref("models.common.wrapper", "load_models")),
     "registry": Ref("models.common.registry"),
     "qwen3": Ref("models.qwen3_tts.engine"),
@@ -79,7 +81,7 @@ def install(monkeypatch, tmp_path):
 
     # speakers: the CustomVoice models' talker_config.spk_id, as get_supported_speakers lists them
     speakers = ["aiden", "dylan", "eric", "ono_anna", "ryan", "serena", "sohee", "uncle_fu", "vivian"]
-    fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, speakers=speakers, readings={}, downloads=[],
+    fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, speakers=speakers, readings={}, downloads=[], fetched=[],
                                  rooms=[], loads=[], device=torch.device("cpu"), prefill=60,
                                  compute=torch.device("cuda"))
 
@@ -118,6 +120,14 @@ def install(monkeypatch, tmp_path):
     import huggingface_hub
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+
+    def download(url, path):
+        """The pack's downloader: (url, path) recorded, the file written."""
+        fake.fetched.append((url, path))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("2")
+
+    monkeypatch.setattr(tts, "download", download)
 
     def make_room(nbytes):
         fake.rooms.append(nbytes)
@@ -404,8 +414,9 @@ def install(monkeypatch, tmp_path):
         return {"llm": Weights("llm"), "flow": Weights("flow"), "hift": Weights("hift"), "get_tokenizer": "tokenizer",
                 "feat_extractor": "mel", "allowed_special": "all", "sample_rate": 22050}
 
-    def g2pw_converter(model_dir="G2PWModel/"):
-        record("G2PWConverter", model_dir=model_dir)
+    def g2pw_converter(model_dir="G2PWModel/", style="bopomofo", model_source=None, num_workers=None, batch_size=None,
+                       turnoff_tqdm=True, enable_non_tradional_chinese=False):
+        record("G2PWConverter", model_dir=model_dir, model_source=model_source)
         return lambda text: [[fake.readings.get(char) for char in text]]
 
     breezy_modules = {

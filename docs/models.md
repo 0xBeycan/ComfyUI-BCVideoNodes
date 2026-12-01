@@ -18,8 +18,9 @@ A few audio models are put in place by hand ([Put in place by hand](#put-in-plac
 | Kandinsky 6.0 VSR 2.0 latent upscalers | `kandinsky6_vsr_latent_upscaler_x2_bf16.safetensors`, `kandinsky6_vsr_latent_upscaler_x4_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `latent_upscale_models/` | `ComfyUI/models/latent_upscale_models/` | bf16 | MIT (kandinskylab) |
 | Qwen3-TTS | the model, its tokenizer and `speech_tokenizer/` | `Qwen/Qwen3-TTS-12Hz-<model>` | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | as released | Apache-2.0 |
 | VoxCPM2 | `model.safetensors`, `audiovae.pth`, config and tokenizer | `openbmb/VoxCPM2` | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | as released | Apache-2.0 |
-| BreezyVoice | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `MediaTek-Research/BreezyVoice` (asked for by its old name, `MediaTek-Research/BreezyVoice-300M`, which redirects) | `ComfyUI/models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | as released | Apache-2.0 |
-| G2PW, BreezyVoice's `bopomofo` rare | its model, a 589 MB zip | its authors' storage | `ComfyUI/models/tts/breezyvoice/G2PWModel/` | as released | Apache-2.0 (the g2pw package) |
+| BreezyVoice | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `MediaTek-Research/BreezyVoice` | `ComfyUI/models/tts/breezyvoice/MediaTek-Research--BreezyVoice/` (a folder downloaded under the repository's old name, `MediaTek-Research--BreezyVoice-300M/`, is read where it is) | as released | Apache-2.0 |
+| G2PW, BreezyVoice's `bopomofo` rare | `g2pw.onnx` (635 MB), its config and character lists | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/G2PWModel/` (the g2pw package's own download URL is gone) | `ComfyUI/models/tts/breezyvoice/G2PWModel/` | as released | Apache-2.0 (the g2pw package) |
+| G2PW's BERT tokenizer (`bert-base-chinese`) | its tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/bert-base-chinese/` | `ComfyUI/models/tts/breezyvoice/bert-base-chinese/` | as released | Apache-2.0 |
 | Qwen3-ASR-1.7B | safetensors, transformers' native Qwen3-ASR | `Qwen/Qwen3-ASR-1.7B-hf` | `ComfyUI/models/asr/Qwen3-ASR-1.7B-hf/` | as released | Apache-2.0 |
 | Qwen3-ForcedAligner-0.6B | safetensors | `Qwen/Qwen3-ForcedAligner-0.6B-hf` | `ComfyUI/models/asr/Qwen3-ForcedAligner-0.6B-hf/` | as released | Apache-2.0 |
 | Whisper large-v3 | `model.safetensors` and the config and tokenizer files | `openai/whisper-large-v3` | `ComfyUI/models/asr/whisper-large-v3/` | as released | Apache-2.0 (model card) |
@@ -50,8 +51,8 @@ Which node fetches which:
   for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
 - The TTS engines' weights: the voice nodes of that engine, the first time one needs them (the
   files of the chosen model only, and only those not there yet); the repositories and files are
-  in [Speech nodes](speech-nodes.md#models). G2PW: BreezyVoice's `bopomofo` rare, with its BERT
-  tokenizer (`bert-base-chinese`) into the Hugging Face cache.
+  in [Speech nodes](speech-nodes.md#models). G2PW and its BERT tokenizer: BreezyVoice's `bopomofo`
+  rare.
 - The ASR engines: Speech QA, when its engine first runs (Qwen3-ForcedAligner with
   `word_timestamps`); only the files the engine reads, not the Flax, PyTorch-bin and fp32 copies,
   the optimizer state or the openai-whisper files.
@@ -93,7 +94,7 @@ How the files are made:
 
 ## When a download fails
 
-A download of the pack's own (every file above but the TTS and ASR engines') streams into
+A download of the pack's own (every file above but the TTS and ASR engines', G2PW's included) streams into
 `<file>.part` next to the target and is renamed to the file only when it is complete, so a cut
 download never leaves a truncated model behind. A dropped connection is resumed from the bytes on
 disk with an HTTP Range request, up to 5 attempts 2 s apart; a server that ignores the range sends

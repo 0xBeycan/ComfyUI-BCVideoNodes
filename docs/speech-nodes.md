@@ -449,13 +449,14 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 |--------|------------|-------|--------|---------|
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-<model>` | the model, its tokenizer and `speech_tokenizer/` | `models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | `model.safetensors`, `audiovae.pth`, config and tokenizer | `models/tts/voxcpm2/openbmb--VoxCPM2/` | Apache-2.0 |
-| BreezyVoice | `MediaTek-Research/BreezyVoice` (asked for by its old name, `MediaTek-Research/BreezyVoice-300M`, which redirects) | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | Apache-2.0 |
+| BreezyVoice | `MediaTek-Research/BreezyVoice` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice/` (a folder downloaded under the repository's old name, `MediaTek-Research--BreezyVoice-300M/`, is read where it is) | Apache-2.0 |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`) | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | none stated for the weights |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
 
 G2PW (BreezyVoice's `bopomofo` rare; the g2pw
-package is Apache-2.0) downloads its model on first use, a 589 MB zip from its
-authors' storage, into `models/tts/breezyvoice/G2PWModel/` (or uses that folder
-of any `tts` extra model path that holds it; the package's own default is a
-folder in ComfyUI's working directory), and its BERT tokenizer
-(`bert-base-chinese`) into the Hugging Face cache.
+package is Apache-2.0) takes its model and its BERT tokenizer (`bert-base-chinese`)
+from `models/tts/breezyvoice/G2PWModel/` and `models/tts/breezyvoice/bert-base-chinese/`
+(or those folders of any `tts` extra model path that holds them), downloaded on
+first use from the copies in `beycanai/tts-models` (`tts/breezyvoice/`): the
+package's own download URL is gone, and its defaults are a folder in ComfyUI's
+working directory and the Hugging Face cache.
