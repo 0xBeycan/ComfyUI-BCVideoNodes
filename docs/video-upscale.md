@@ -23,10 +23,10 @@ and blended back with a Hann window. The frame count and the frame rate never ch
   - `scale` `2.25x` (or `2x`, `4x`): 2x and 4x tile at that scale with the latent upscaler of the
     scale; 2.25x pre-upscales the frames by 1.125 (bilinear, each side rounded to a multiple of 16)
     and tiles at 2x, so its result is 2.25x within a few pixels (720 x 1280 gives 1632 x 2880).
-  - `seed` 42: the noise seed; a batch of tiles is seeded with seed + its first tile's index, and
-    every pass of a long clip uses the same seed.
-  - `tiles_batch_size` 1 (1 to 16): tiles denoised together in one DiT call; faster where the
-    VRAM allows, the same result.
+  - `seed` 42: the noise seed; a batch of tiles is seeded with seed + its first tile's index; in a
+    long clip each tile draws its noise once for its whole length with seed + its index.
+  - `tiles_batch_size` 1 (1 to 16): tiles denoised together in one DiT call (in a long clip, DiT
+    windows of one tile); faster where the VRAM allows, the same result.
   - `overlap` 0.2: the least overlap of neighbouring tiles, as a fraction of the tile; the tiles
     are spread evenly over the frame.
   - `target_resolution` `none` (or `hd`, `fullhd`, `2k`): the result scaled down, one factor for
@@ -36,16 +36,18 @@ and blended back with a Hann window. The frame count and the frame rate never ch
   - `use_nabla` off: on, the DiT's attention is NABLA, the sparse attention the model was trained
     with (PyTorch flex attention, compiled on first use). CUDA only; elsewhere core's attention
     runs.
-  - `chunk_frames` 361 (9 to 361): frames per pass, snapped down to 1 + 8k. 361 (15 s at 24 fps)
-    is the most the model takes in one pass.
-  - `chunk_overlap` 8: frames two passes of a long clip share, crossfaded.
+  - `chunk_frames` 361 (9 to 361): the most frames the DiT sees at once; a clip of at most this
+    many frames is one pass. 361 (15 s at 24 fps, 91 latent frames) is the most the model takes in
+    one pass.
+  - `chunk_overlap` 8: frames two DiT windows of a long clip share, rounded to whole latent frames
+    (4 frames each: 8 is 2).
   - `decode_segment` `auto` (or `1`, `2`, `4`): latent frames per KVAE decode segment.
   - `attention` `comfyui` (or `sage`): the DiT's attention when `use_nabla` is off.
 - out: `images` (IMAGE)
 
-What a pass does, as the official ComfyUI node does it (kandinskylab's video-sr, its
-`Kandinsky6VSRUpscale` with the latent upscaler), without its 24 fps resampling and its cut to
-361 frames:
+A clip of at most `chunk_frames` frames is one pass, as the official ComfyUI node runs it
+(kandinskylab's video-sr, its `Kandinsky6VSRUpscale` with the latent upscaler), without its 24 fps
+resampling and its cut to 361 frames:
 
 1. the frames rounded to 8 bits, padded at the end to 1 + 8k frames by repeating the last frame
    (cut back at the end; the official cuts the clip down to 1 + 8k instead), pre-upscaled at 2.25x,
@@ -58,14 +60,21 @@ What a pass does, as the official ComfyUI node does it (kandinskylab's video-sr,
 5. the decoded tiles blended with a Hann window, the padding cut off, and with `target_resolution`
    the result scaled down.
 
-A clip longer than `chunk_frames` runs in passes of `chunk_frames` frames, each starting
-`chunk_overlap` frames before the previous one ends, the last one ending at the clip's end. Each
-pass is upscaled on its own with the same seed, and the output crossfades linearly from the earlier
-pass to the later one over the frames they share (frame j of an overlap of n takes the later pass
-at (j + 1) / (n + 1)). A frame inside the overlap is a crossfade of two independent passes and looks
-slightly softer than a single pass (its detail energy measured 0.56 to 0.87 of a single pass's),
-which is why the default overlap is short: at 361 frames in passes of 121, overlaps of 8, 16 and 24
-frames showed no seam above the frame-to-frame noise, and 8 blends the fewest frames.
+A clip longer than `chunk_frames` runs the same steps tile by tile over its whole length, so no
+frame is ever blended from two decodes:
+
+1. the whole clip encoded once by the KVAE (segment by segment with its causal cache);
+2. per tile, the latent upscaler over the tile's whole latent sequence, run in pieces that each read
+   enough frames of context on either side (the sum of its temporal kernels' reach: 18 latent frames
+   for x2, 24 for x4) to give the whole-sequence result;
+3. one degraded start for the tile's whole sequence, drawn with seed + the tile index, so a latent
+   frame's noise depends only on its place in the clip;
+4. the DiT in windows of at most `(chunk_frames - 1) // 4 + 1` latent frames (91 for 361), each
+   starting `chunk_overlap` (in whole latent frames) before the previous one ends, the last one
+   ending at the clip's end; each window denoises its slice of the one start as one official pass
+   does (its positions from 0), and the windows are joined in latent space: over the latent frames
+   two windows share, frame j of n takes the later window at (j + 1) / (n + 1);
+5. one decode of the tile's whole joined latent, then the Hann blend into the output.
 
 `decode_segment` sets the KVAE decode's VRAM: the decoder runs a tile segment by segment with its
 cache of the frames before. Measured on an RTX 5090 for a 768 x 512 tile and 121 frames, above the
@@ -92,7 +101,12 @@ the latent upscalers are the official modules, in bf16 where the GPU supports it
 
 Memory: the output is allocated once, as float16 for a float16 input (Load Video's `precision`
 `fp16`, read a few frames at a time) or bfloat16 for a bfloat16 one, else as float32. It is large at
-4x: 361 frames of 720p at 4x (2880 x 5120) are about 32 GB in float16, 64 GB in float32. While a pass
-runs, the blend holds one tile row of it as float32 (3 x frames x 512 or 768 rows x the output's
-width x 4 bytes) and, with `target_resolution`, the pass's result at the upscaled size as 8-bit
-pixels.
+4x: 361 frames of 720p at 4x (2880 x 5120) are about 32 GB in float16, 64 GB in float32. Besides it,
+the run holds in RAM the clip's encoded latent (in bf16, about 0.6 MB per latent frame of a 2.25x
+720p clip), one decoded tile as 8-bit pixels (3 x frames x 512 x 768 bytes, about 1.2 MB a frame),
+and, for the blend, the 8-bit pixels of the tile overlaps that wait for their last tile (about one
+overlap strip across the output's width, a fraction of the output); with `target_resolution`, the
+whole result at the upscaled size as 8-bit pixels. In a long clip each of these grows with the clip,
+while the VRAM of every stage does not: the latent upscaler and the DiT run on windows of at most
+`chunk_frames`, the encode and the decode segment by segment; only a tile's upscaled and denoised
+latent sequences sit on the GPU whole (a few hundred kB per latent frame).

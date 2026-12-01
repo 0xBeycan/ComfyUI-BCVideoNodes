@@ -90,11 +90,11 @@ class KVAE(nn.Module):
             cache[i] = make_dict(f'{i}_block', p=self.conf[block]["num_res_blocks"] + 1)
         return cache
 
-    def encode(self, segment, frames):
+    def encode(self, segment, frames, latent_device=None):
         """The latent [B, z, T', h, w] of a `frames`-frame clip, encoded in the official segments
         (encode_segments) with one cache: segment(start, stop) gives frames start..stop as the encoder
         takes them, [B, C, stop - start, H, W] normalized (normalize_data) in the module's dtype on its
-        device."""
+        device. The latent is gathered on `latent_device` (default: the module's)."""
         cache = self.make_empty_cache('enc')
         latent, at = None, 0
         start = 0
@@ -103,7 +103,8 @@ class KVAE(nn.Module):
             mode = torch.chunk(moments, 2, dim=1)[0]
             if latent is None:
                 length = 1 + (frames - 1) // self.conf['enc']['temporal_compress_times']
-                latent = mode.new_empty((*mode.shape[:2], length, *mode.shape[3:]))
+                latent = torch.empty((*mode.shape[:2], length, *mode.shape[3:]), dtype=mode.dtype,
+                                     device=latent_device or mode.device)
             latent[:, :, at:at + mode.shape[2]] = mode
             at += mode.shape[2]
             start += size

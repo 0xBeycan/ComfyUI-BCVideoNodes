@@ -16,14 +16,14 @@ kvsr = Names("kandinsky_vsr", {
            "pre_upscaled_size", "closest_base", "tile_size", "padded_source_size", "pad_bottom_right",
            "axis_positions_even", "tile_grid", "latent_grid", "hann_window_2d", "target_size", "TileGrid"),
     **seams("models.kandinsky6_vsr.geometry", "BASE_RESOLUTIONS"),
-    **refs("models.kandinsky6_vsr.piflow", "DXPolicy", "shift_timesteps", "policy_rollout_fm", "degraded_start",
-           "segments", "sample"),
+    **refs("models.kandinsky6_vsr.piflow", "DXPolicy", "shift_timesteps", "policy_rollout_fm", "segments", "sample"),
+    **seams("models.kandinsky6_vsr.piflow", "degraded_start"),
     **refs("models.kandinsky6_vsr.nabla", "local_patching", "local_merge", "fractal_flatten_batch",
            "fractal_unflatten_batch", "fractal_flatten_grid", "validate_shape"),
     **refs("models.kandinsky6_vsr.dit", "Kandinsky6SRDiT", "NABLA"),
     **refs("models.kandinsky6_vsr.kvae.model", "encode_segments", "decode_segments"),
     "KVAEModule": Ref("models.kandinsky6_vsr.kvae.model", "KVAE"),
-    **refs("models.kandinsky6_vsr.latent_upscaler.model", "UNUSED"),
+    **refs("models.kandinsky6_vsr.latent_upscaler.model", "UNUSED", "temporal_radius"),
     "LatentUpscalerModule": Ref("models.kandinsky6_vsr.latent_upscaler.model", "LatentUpscaler"),
     **refs("models.kandinsky6_vsr.loader", "REPO", "DEFAULT_DIT", "DEFAULT_VAE",
            "LATENT_UPSCALERS", "DOWNLOADS", "DIT_FOLDER", "VAE_FOLDER", "LATENT_UPSCALER_FOLDER", "unload", "choices",
@@ -31,9 +31,9 @@ kvsr = Names("kandinsky_vsr", {
     **seams("models.kandinsky6_vsr.loader", "load_dit", "load_kvae", "load_latent_upscaler", "_loaded"),
     "loader": Ref("models.kandinsky6_vsr.loader"),
     **refs("pipelines.kandinsky_vsr", "AUTO", "DECODE_SEGMENTS", "COMFYUI", "SAGE", "ATTENTIONS", "DECODE_BYTES",
-           "DECODE_MEASURED_PIXELS", "Sizes", "sizes", "plan_passes", "crossfade_weights", "decode_bytes",
-           "auto_decode_segment", "stage_bytes", "attention_options", "source_video", "Stitcher", "Output",
-           "upscale"),
+           "DECODE_MEASURED_PIXELS", "Sizes", "sizes", "window_overlap", "plan_windows", "join_weights",
+           "window_batches", "upscaler_piece", "decode_bytes", "auto_decode_segment", "stage_bytes",
+           "attention_options", "source_frames", "upscale_tile", "sample_windows", "Stitcher", "Output", "upscale"),
     **refs("nodes.kandinsky_vsr", "BCVKandinskyVideoUpscale", "CHUNK_FRAMES", "CHUNK_OVERLAP"),
 })
 
@@ -140,3 +140,26 @@ def tiny_models(seed=0):
         upscalers[scale] = kvsr.loader.LatentUpscaler(patcher(module), module, SCALING_FACTOR)
     return (kvsr.loader.DiT(patcher(dit), dit, torch.float32, dict(SAMPLING)),
             kvsr.loader.KVAE(patcher(vae), vae, SCALING_FACTOR), upscalers)
+
+
+# the released latent upscaler bank entries (latent_upscaler_config.json of the Diffusers bundle)
+LU_RELEASE_X4 = dict(LU_TINY, hidden_channels=2048, num_mid_blocks=3, num_post_blocks=3, num_pre_blocks=5,
+                     stage_channels=[2048, 1024, 512], in_channels=64, enable_x2_entry=False)
+LU_RELEASE_X2 = dict(LU_RELEASE_X4, enable_x2_entry=True, x2_adapter_blocks=2, x2_adapter_sources=[0, 4],
+                     x2_finisher="pxs_residual", x2_tail_mode="private_full")
+
+
+class PositionFreeDiT:
+    """A stand-in SR DiT whose prediction at a latent frame depends on that frame's input alone (no
+    attention, no RoPE), so a frame denoises the same in any window: each grid point's velocity is
+    the state scaled by (grid + 1) / n_grid plus 0.1. Has the attributes the pipeline reads."""
+
+    def __init__(self, channels=4, n_grid=3):
+        self.out_visual_dim, self.n_grid = channels, n_grid
+        self.attention_config, self.num_heads, self.head_dim = {}, 1, 1
+
+    def __call__(self, x, timestep, transformer_options=None):
+        import torch
+
+        state = x[:, :self.out_visual_dim].float()
+        return torch.cat([state * (g + 1) / self.n_grid + 0.1 for g in range(self.n_grid)], dim=1).to(x.dtype)

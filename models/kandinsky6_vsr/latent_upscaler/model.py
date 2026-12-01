@@ -27,6 +27,22 @@ UNUSED = {
 }
 
 
+def temporal_radius(module):
+    """The latent frames on either side that an output frame of `module` depends on (the pack's
+    addition): every 3x3x3 convolution pads, and reads, `temporal_pad` frames on each side, and they
+    all lie on the one path (the residual shortcuts are 1x1x1, the upsamples, the norms and their
+    modulation 1 frame deep), so the radius is their sum. A piece of the sequence run with this many
+    frames of context on either side gives the whole-sequence call's result on the piece."""
+    radius = 0
+    for layer in module.modules():
+        if isinstance(layer, TemporalReplicateConv3d):
+            radius += layer.temporal_pad
+        elif isinstance(layer, nn.Conv3d) and layer.kernel_size[0] != 1:
+            raise ValueError(f"{type(layer).__name__} with a temporal kernel {layer.kernel_size[0]}: the latent "
+                             f"upscaler's temporal radius is not known for it.")
+    return radius
+
+
 class X2Branch(nn.Module):
     def __init__(self, config, w1, w2, w3, zq_dim):
         super().__init__()

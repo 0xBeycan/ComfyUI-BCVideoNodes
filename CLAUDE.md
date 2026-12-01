@@ -55,9 +55,11 @@ pipelines/           long_video (the chunk loop), pose, sapiens2_pose (Pose Dete
                      the extra reference's mask on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
                      the node calls), video_input (Load Video, Load Reference Image (fitted and at the source size),
-                     Conform Video), kandinsky_vsr (Kandinsky Video Upscale: the passes and their crossfade, the
-                     frames as the encoder takes them, the encode, the tile loop (latent upscaler, degraded
-                     start, π-Flow, decode in segments), the band stitch, the output; the stages' VRAM)
+                     Conform Video), kandinsky_vsr (Kandinsky Video Upscale: the one-pass flow (the official's) and
+                     the long clip's, tile by tile over the whole clip with the DiT in latent windows joined in
+                     latent space; the frames as the encoder takes them, the encode, the latent upscaler (in
+                     pieces with temporal context), the degraded start, π-Flow, the decode in segments, the cell
+                     stitch, the output; the stages' VRAM)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download, loader, wrapper, blocks, pose_input,
                      core_nodes, animate), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
@@ -510,7 +512,9 @@ repeated above it, never blended or interpolated, the reference loader's indices
 source's over the loaded span (owner, 2026-10-03); the video player is not a node (it lives
 in the Load Video, Save Video and Video Comparer previews); Kandinsky Video Upscale keeps every
 frame at the input's rate: the official 24 fps resampling and frame dropping are not ported, nor
-its cut to 361 frames (a longer clip runs in crossfaded passes) (owner, 2026-12-01).
+its cut to 361 frames (owner, 2026-12-01); a longer clip is never blended in pixel space: one encode and
+one decode per tile over the whole clip, the DiT in latent windows sharing one start and joined in
+latent space (owner, 2026-12-01).
 
 ## Roadmap
 
