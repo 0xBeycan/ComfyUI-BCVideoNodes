@@ -86,10 +86,10 @@ def split(state_dict):
 def checkpoint_path(variant):
     """The file of the checkpoint `variant` (a VARIANTS name) in models/cointeract, downloaded from its
     repository on first use."""
-    from ..common.download import model_path
+    from ..common.download import model_path, repo_url
 
     repo, filename = VARIANTS[variant]
-    return model_path(FOLDER, filename, repo)
+    return model_path(FOLDER, filename, repo_url(repo) + filename)
 
 
 def load(path):

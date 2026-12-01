@@ -18,20 +18,21 @@ Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0
 samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM
 nodes core's SAM 3.1 Multiplex tracker.
 
-The preprocess nodes download their models on first use, and so do the speech, ASR, Stand-In,
-S2V module and CoInteract nodes, each from its model's repository. The samplers' models (the
-diffusion model, the VAE, the text encoder, the CLIP vision model and the LoRAs) you load yourself
-with core's loader nodes (the Wan S2V and CoInteract samplers' model with this pack's Wan S2V Model
-Loader); the Wan Animate and SCAIL-2 ones are in
+The preprocess nodes and Kandinsky Video Upscale download their models on first use, and so do
+the speech, ASR, Stand-In, S2V module and CoInteract nodes, each from its model's repository. The
+samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
+LoRAs) you load yourself with core's loader nodes (the Wan S2V and CoInteract samplers' model with
+this pack's Wan S2V Model Loader); the Wan Animate and SCAIL-2 ones are in
 [beycanai/video-models](https://huggingface.co/beycanai/video-models).
 [Models](docs/models.md) lists every file, where it comes from, where it goes and which node
 needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
 
 The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
 nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
-decoder and encoder) come with ComfyUI. The previews are plain JavaScript in `web/js/`, which
-ComfyUI serves; nothing to build. The TTS engines of the speech nodes are optional and
-installed one by one ([Installing the engines](docs/speech-nodes.md#installing-the-engines));
+decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
+`sageattention` (optional; its default `comfyui` does not). The previews are plain JavaScript in
+`web/js/`, which ComfyUI serves; nothing to build. The TTS engines of the speech nodes are optional
+and installed one by one ([Installing the engines](docs/speech-nodes.md#installing-the-engines));
 the pack imports none of them until a voice node runs. The voice conversion and separation
 nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
 `pyworld`, `praat-parselmouth`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
@@ -49,6 +50,8 @@ pip install pytest onnx huggingface_hub "transformers>=5.16"
 - [Video nodes](docs/video-nodes.md): loading a video at the model's size, the video info, the
   reference image, conforming, saving and comparing, and the player in the node; the AV clock,
   retiming the generated frames on it, and the segment colour match.
+- [Video upscale](docs/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
+  2x, 2.25x or 4x, its settings, its passes and its memory.
 - [Pose and Face Crop](docs/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
   and the face crops.
 - [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): the person mask on every frame, its modes and
@@ -102,9 +105,16 @@ pip install pytest onnx huggingface_hub "transformers>=5.16"
 
 ## Licences
 
-The code is MIT (`LICENSE`), except the files vendored from the Alibaba Wan
-team's WanAnimate preprocess, which are Apache-2.0 and keep their copyright
-header (`libs/pose_utils/LICENSE`):
+The code is MIT (`LICENSE`). The files vendored from kandinskylab's Kandinsky
+6.0 video-sr are MIT too, under kandinskylab's copyright, which they keep as
+their first line (`models/kandinsky6_vsr/LICENSE`): `models/kandinsky6_vsr/`
+`geometry.py`, `piflow.py`, `nabla.py`, `kvae/*.py` and `latent_upscaler/*.py`.
+Code ported from that repo's ComfyUI node is Apache-2.0
+(`models/kandinsky6_vsr/LICENSE-APACHE`), marked by a header comment in each
+file that holds it: `models/kandinsky6_vsr/dit.py`, `keys.py`, `loader.py`,
+`piflow.py`, `nabla.py`, `geometry.py` and `pipelines/kandinsky_vsr.py`.
+The files vendored from the Alibaba Wan team's WanAnimate preprocess are
+Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
 
 - `libs/pose_utils/pose2d_utils.py`
 - `libs/pose_utils/human_visualization.py`
@@ -145,6 +155,7 @@ The model weights keep their own licences:
 | YOLOv10x | `yolov10x_fp32.safetensors` | AGPL-3.0 |
 | SAM 3.1 | `sam3.1_multiplex_fp16.safetensors` | Meta's SAM License |
 | Sapiens2 pose | `sapiens2_pose_*.safetensors` | Sapiens2 License (Meta) |
+| Kandinsky 6.0 VSR 2.0 | `kandinsky6_vsr_*.safetensors` | MIT (kandinskylab) |
 | Silero VAD | inside the `silero-vad` package | MIT |
 | Qwen3-ASR-1.7B, Qwen3-ForcedAligner-0.6B | `Qwen/Qwen3-ASR-1.7B-hf`, `Qwen/Qwen3-ForcedAligner-0.6B-hf` | Apache-2.0 |
 | Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |

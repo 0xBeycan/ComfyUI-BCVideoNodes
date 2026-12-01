@@ -17,6 +17,7 @@ stand_in = Names("stand_in", {
     **seams("pipelines.stand_in", "reference_face", "patched_experts"),
     **refs("libs.av_types", "STAND_IN_TYPE", "StandIn"),
     **seams("models.common.download", "model_path", "download"),
+    **refs("models.common.download", "repo_url"),
     **seams("pipelines.pose", "detect"),
     **refs("pipelines.face", "face_bboxes_from_pose"),
     **refs("models.common.attention", "OVERRIDE", "scoped", "call_next", "patch_blocks"),
@@ -113,7 +114,7 @@ def forward(patcher, x, timestep, context, cond_or_uncond, **options):
 def stand_in_files(tmp_path, monkeypatch):
     """The official weights of the two experts as plain checkpoints of different LoRAs (seed 1: HIGH,
     seed 2: LOW), returned by a mocked models/common/download.model_path, which records what it was
-    asked for (nothing is downloaded): {"calls": [(folder, filename, repo)], file name: its blocks}."""
+    asked for (nothing is downloaded): {"calls": [(folder, filename, url)], file name: its blocks}."""
     torch = pytest.importorskip("torch")
     files = {"calls": []}
     paths = {}
@@ -122,8 +123,8 @@ def stand_in_files(tmp_path, monkeypatch):
         paths[filename] = str(tmp_path / filename)
         torch.save(state_dict(files[filename]), paths[filename])
 
-    def model_path(folder, filename, repo):
-        files["calls"].append((folder, filename, repo))
+    def model_path(folder, filename, url):
+        files["calls"].append((folder, filename, url))
         return paths[filename]
 
     monkeypatch.setattr(stand_in, "model_path", model_path)

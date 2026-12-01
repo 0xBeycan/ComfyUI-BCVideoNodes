@@ -96,7 +96,7 @@ def patched_experts(high_model, low_model, vae, stand_in):
     with the reference image of `stand_in` (BCV_STAND_IN: one image, encoded by `vae` as one frame) and
     its strength, each expert with its own official weights (weights.HIGH, weights.LOW), downloaded
     into models/stand_in on first use."""
-    from ..models.common.download import model_path
+    from ..models.common.download import model_path, repo_url
     from ..models.stand_in import patch, weights
 
     reference = stand_in["reference"]
@@ -106,6 +106,6 @@ def patched_experts(high_model, low_model, vae, stand_in):
     patched = []
     for model, filename in ((high_model, weights.HIGH), (low_model, weights.LOW)):
         latent = model.get_model_object("latent_format").process_in(encoded)
-        blocks = weights.load(model_path(weights.FOLDER, filename, weights.REPO))
+        blocks = weights.load(model_path(weights.FOLDER, filename, repo_url(weights.REPO) + filename))
         patched.append(patch.apply(model, latent, blocks, stand_in["strength"]))
     return tuple(patched)

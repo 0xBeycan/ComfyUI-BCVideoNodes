@@ -33,7 +33,7 @@ design, because `tests/pytest.ini` anchors pytest's rootdir at `tests/` so that 
 imports the root `__init__`. The suite includes the layer test, `tests/test_layers.py`, which walks
 every import, lazy ones included.
 
-Without torch or ComfyUI, the node contract of all fifty-eight nodes and the length math:
+Without torch or ComfyUI, the node contract of all fifty-nine nodes and the length math:
 
 ```
 python -m pytest tests/test_package.py tests/libs/test_chunking.py
@@ -183,7 +183,7 @@ PYTHONPATH=/path/to/ComfyUI python tests/test_import_time.py
 ```
 
 A standalone script, run after the suite (`tests/conftest.py` keeps pytest from collecting it). It
-checks the package import (under 0.1 s, no heavy module, the 58 node keys in order), each node
+checks the package import (under 0.1 s, no heavy module, the 59 node keys in order), each node
 module, each layer module against the heavy modules it may pull in, and the modules that must
 import without ComfyUI.
 

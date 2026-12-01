@@ -54,10 +54,10 @@ def weight_dtype_options(weight_dtype):
 def s2v_module_path():
     """The S2V module file (S2V_MODULE) in models/diffusion_models or a path mapped to it, downloaded
     there on first use (models/common/download.model_path)."""
-    from ..common.download import model_path
+    from ..common.download import model_path, repo_url
 
     repo, filename = S2V_MODULE
-    return model_path(MODULE_FOLDER, filename, repo)
+    return model_path(MODULE_FOLDER, filename, repo_url(repo) + filename)
 
 
 def module_files():

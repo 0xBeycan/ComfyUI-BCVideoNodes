@@ -96,11 +96,16 @@ OUTPUT = {
     "BCVSaveSpeech": ("Save Speech", "BCVideoNodes/Audio", ()),
 }
 
+# id -> (display name, category, output names): the diffusion video nodes
+VIDEO_DIFFUSION = {
+    "BCVKandinskyVideoUpscale": ("Kandinsky Video Upscale", "BCVideoNodes/Video", ("images",)),
+}
+
 
 def test_mappings():
     nodes = importlib.import_module("bcvideonodes")
-    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT)
-    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT)
+    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT) | set(VIDEO_DIFFUSION)
+    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT) | set(VIDEO_DIFFUSION)
     assert nodes.WEB_DIRECTORY == "./web"
 
 
@@ -136,6 +141,22 @@ def test_preprocess_node_contract(node_id):
     assert cls.DESCRIPTION
     assert cls.RETURN_NAMES == outputs
     assert len(cls.RETURN_TYPES) == len(cls.RETURN_NAMES)
+    assert callable(getattr(cls, cls.FUNCTION))
+    assert inspect.ismethod(cls.INPUT_TYPES)
+
+
+@pytest.mark.parametrize("node_id", sorted(VIDEO_DIFFUSION))
+def test_video_diffusion_node_contract(node_id):
+    nodes = importlib.import_module("bcvideonodes")
+    display_name, category, outputs = VIDEO_DIFFUSION[node_id]
+    assert nodes.NODE_DISPLAY_NAME_MAPPINGS[node_id] == display_name
+
+    cls = nodes.NODE_CLASS_MAPPINGS[node_id]
+    assert cls.__name__ == node_id
+    assert cls.CATEGORY == category
+    assert cls.DESCRIPTION
+    assert cls.RETURN_NAMES == outputs and cls.RETURN_TYPES == ("IMAGE",)
+    assert not getattr(cls, "OUTPUT_NODE", False) and not getattr(cls, "HEAVY_OUTPUTS", ())
     assert callable(getattr(cls, cls.FUNCTION))
     assert inspect.ismethod(cls.INPUT_TYPES)
 

@@ -1,9 +1,9 @@
 # Models
 
-The preprocess nodes download their models on first use, and so do the speech and ASR engines,
-Stand-In, the S2V module and CoInteract. The samplers' models are not downloaded: you load them
-with core's loader nodes ([Models you load yourself](#models-you-load-yourself)). A few audio
-models are put in place by hand ([Put in place by hand](#put-in-place-by-hand)).
+The preprocess nodes and Kandinsky Video Upscale download their models on first use, and so do the
+speech and ASR engines, Stand-In, the S2V module and CoInteract. The samplers' models are not
+downloaded: you load them with core's loader nodes ([Models you load yourself](#models-you-load-yourself)).
+A few audio models are put in place by hand ([Put in place by hand](#put-in-place-by-hand)).
 
 ## Downloaded on first use
 
@@ -13,6 +13,9 @@ models are put in place by hand ([Put in place by hand](#put-in-place-by-hand)).
 | ViTPose-H wholebody | `vitpose_h_wholebody_fp16.safetensors` | [beycanai/utility-models](https://huggingface.co/beycanai/utility-models), `detection/` | `ComfyUI/models/detection/` | fp16 | Apache-2.0 |
 | Sapiens2 pose | `sapiens2_pose_<size>_<precision>.safetensors` | [beycanai/sapiens2-convrot](https://huggingface.co/beycanai/sapiens2-convrot), top level | `ComfyUI/models/detection/` | bf16, or int8 ConvRot computing in bf16 | Sapiens2 License (Meta) |
 | SAM 3.1 Multiplex | `sam3.1_multiplex_fp16.safetensors` | [beycanai/utility-models](https://huggingface.co/beycanai/utility-models), `checkpoints/` | the first `checkpoints` folder, by default `ComfyUI/models/checkpoints/` | fp16 | Meta's SAM License |
+| Kandinsky 6.0 VSR 2.0 SR DiT | `kandinsky6_vsr_2.0_int8_convrot.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/` | `ComfyUI/models/diffusion_models/` | int8 ConvRot block linears computing in bf16, the modulation in fp32 | MIT (kandinskylab) |
+| Kandinsky 6.0 VSR 2.0 KVAE | `kandinsky6_vsr_kvae_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | bf16 | MIT (kandinskylab) |
+| Kandinsky 6.0 VSR 2.0 latent upscalers | `kandinsky6_vsr_latent_upscaler_x2_bf16.safetensors`, `kandinsky6_vsr_latent_upscaler_x4_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `latent_upscale_models/` | `ComfyUI/models/latent_upscale_models/` | bf16 | MIT (kandinskylab) |
 | Qwen3-TTS | the model, its tokenizer and `speech_tokenizer/` | `Qwen/Qwen3-TTS-12Hz-<model>` | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | as released | Apache-2.0 |
 | VoxCPM2 | `model.safetensors`, `audiovae.pth`, config and tokenizer | `openbmb/VoxCPM2` | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | as released | Apache-2.0 |
 | BreezyVoice | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `MediaTek-Research/BreezyVoice` (asked for by its old name, `MediaTek-Research/BreezyVoice-300M`, which redirects) | `ComfyUI/models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | as released | Apache-2.0 |
@@ -42,6 +45,9 @@ Which node fetches which:
 - SAM 3.1 Multiplex: SAM 3.1 Multiplex Video Track; SCAIL-2 Preprocess, always; WanAnimate
   Preprocess unless none of `mask`, `final_mask` and `bg_images` is connected; Mask Guard and
   WanAnimate Preprocess Guard with `reference_image` connected (the reference check).
+- Kandinsky 6.0 VSR 2.0: Kandinsky Video Upscale, the SR DiT and the KVAE when its `model` and
+  `vae` are the default files, and the latent upscaler of the scale (x2 for `2x` and `2.25x`, x4
+  for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
 - The TTS engines' weights: the voice nodes of that engine, the first time one needs them (the
   files of the chosen model only, and only those not there yet); the repositories and files are
   in [Speech nodes](speech-nodes.md#models). G2PW: BreezyVoice's `bopomofo` rare, with its BERT
@@ -53,16 +59,16 @@ Which node fetches which:
 - The S2V module: Wan S2V Model Loader with its `s2v_module` set to it.
 - CoInteract: CoInteract Long Video Sampler, the variant it runs.
 
-A file already in a folder ComfyUI lists for `detection`, `checkpoints`, `stand_in`,
-`diffusion_models` or `cointeract` (`extra_model_paths.yaml` included) is used as it is; only a
-missing one is downloaded, with a progress bar on the node and a console line (`downloading <file>
-from <url>`). The engines' files come through huggingface_hub; a folder that already holds them, in
-`models/tts/`, `models/asr/` or a `tts` or `asr` path of the extra model paths, is used as it is,
-without network. Each detector and pose model is built once per process and kept between runs;
-ComfyUI's model management moves its weights between devices, and ComfyUI-BCNodes' full clear drops
-it (the next run builds it again). The detector and the pose models are native torch modules stored
-as safetensors; `onnx` is not needed at runtime. Silero VAD (Speech Segments) is inside the
-`silero-vad` package; nothing is downloaded for it.
+A file already in a folder ComfyUI lists for `detection`, `checkpoints`, `diffusion_models`, `vae`,
+`latent_upscale_models`, `stand_in` or `cointeract` (`extra_model_paths.yaml` included) is used as
+it is; only a missing one is downloaded, with a progress bar on the node and a console line
+(`downloading <file> from <url>`). The engines' files come through huggingface_hub; a folder that
+already holds them, in `models/tts/`, `models/asr/` or a `tts` or `asr` path of the extra model
+paths, is used as it is, without network. Each detector, pose and Kandinsky model is built once per
+process and kept between runs; ComfyUI's model management moves its weights between devices, and
+ComfyUI-BCNodes' full clear drops it (the next run builds it again). The detector and the pose
+models are native torch modules stored as safetensors; `onnx` is not needed at runtime. Silero VAD
+(Speech Segments) is inside the `silero-vad` package; nothing is downloaded for it.
 
 How the files are made:
 
@@ -73,6 +79,14 @@ How the files are made:
   made with convert_to_quant, from the fp32 file for 0.4b and 5b and from the bf16 file for 0.8b
   and 1b; the script's `--print-quant` prints the command a size's file was made with.
 - SAM 3.1 Multiplex: `Comfy-Org/sam3.1`'s file, unchanged.
+- Kandinsky 6.0 VSR 2.0: from kandinskylab's Diffusers bundle
+  `Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers`. The KVAE file holds the bundle's KVAE in bf16;
+  each latent upscaler file holds one scale's entry of the bundle's upscaler bank, its tensors
+  unchanged (the x2 file, 1.53 GB, only the tensors the x2 forward reads; an older x2 file that also
+  holds the bank entry's x4 path still loads, the node leaves those tensors out); the
+  SR DiT's 192 block linears are int8 ConvRot, the rest as in the bundle. Each file carries the
+  bundle's config of its component in its metadata (the DiT also the scheduler's), which the node
+  reads its architecture and sampling settings from.
 - The S2V module's int8 convrot conversion (`wan22_s2v_module_int8_convrot.safetensors`, 2.8 GB) is
   made from the bf16 file with convert_to_quant ([the recipe](wan-audio.md#bcvwans2vmodelloader--wan-s2v-model-loader))
   and put into `ComfyUI/models/diffusion_models/` by hand.

@@ -8,6 +8,7 @@ from .nodes.preprocess import BCVWanAnimatePreprocess, BCVWanAnimatePreprocessGu
 from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2PreprocessGuard
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
 from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
+from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.wan import BCVWanI2VLongVideoSampler, BCVWanT2VSampler
@@ -49,6 +50,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVConformVideo": BCVConformVideo,
     "BCVSaveVideo": BCVSaveVideo,
     "BCVVideoComparer": BCVVideoComparer,
+    "BCVKandinskyVideoUpscale": BCVKandinskyVideoUpscale,
     "BCVAVClock": BCVAVClock,
     "BCVAudioMix": BCVAudioMix,
     "BCVSpeechSegments": BCVSpeechSegments,
@@ -110,6 +112,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVConformVideo": "Conform Video",
     "BCVSaveVideo": "Save Video",
     "BCVVideoComparer": "Video Comparer",
+    "BCVKandinskyVideoUpscale": "Kandinsky Video Upscale",
     "BCVAVClock": "AV Clock",
     "BCVAudioMix": "Audio Mix",
     "BCVSpeechSegments": "Speech Segments",

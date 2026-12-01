@@ -4,30 +4,31 @@
 
 ComfyUI custom nodes for Wan Animate and SCAIL-2: the preprocess (pose, SAM 3.1 Multiplex person
 mask, face crops, pose and mask guards, SCAIL-2 colored masks and their guard), three
-long-video samplers, and the video nodes (Load Video, Get Video Info, Load Reference Image, Conform
-Video, Save Video, Video Comparer, with their player in `web/js/`). The 21 node keys are locked,
+long-video samplers, the video nodes (Load Video, Get Video Info, Load Reference Image, Conform
+Video, Save Video, Video Comparer, with their player in `web/js/`) and Kandinsky Video Upscale
+(Kandinsky 6.0 VSR 2.0, kandinskylab's 2-step distilled video super-resolution). The 22 node keys are locked,
 and so is everything ComfyUI reads from a node (inputs, types, order, defaults, ranges, return
 types, categories, display names), because saved workflows depend on it: a change to it needs
 the owner. `tests/test_package.py` and the gate's
 `NODE_KEYS` pin the keys, their order, display names and categories.
 
 The audio-video (AV) layer is being added on top: the AV contract (the types and timing every AV
-node shares, Contracts below), its first node, AV Clock (`BCVAVClock`, the 22nd key), the audio
+node shares, Contracts below), its first node, AV Clock (`BCVAVClock`, the 23rd key), the audio
 nodes after the speech: Audio Mix, Speech Segments and Speech QA (`BCVAudioMix`,
-`BCVSpeechSegments`, `BCVSpeechQA`, keys 23 to 25), the silent Wan video path (Wan T2V Sampler,
-Wan I2V Long Video Sampler, Frame Interpolate, Frame Resample, Segment Color Match, keys 26 to
-30), the speech nodes (keys 31 to 38): Script Parse, the voice and design nodes (Qwen3-TTS Voice
+`BCVSpeechSegments`, `BCVSpeechQA`, keys 24 to 26), the silent Wan video path (Wan T2V Sampler,
+Wan I2V Long Video Sampler, Frame Interpolate, Frame Resample, Segment Color Match, keys 27 to
+31), the speech nodes (keys 32 to 39): Script Parse, the voice and design nodes (Qwen3-TTS Voice
 Design, Clone and Custom Voice, VoxCPM2 Voice Design and Clone, BreezyVoice Voice) and the Speech
-Router, and the audio-driven Wan (S2V) nodes (keys 39 to 41): Wan S2V Model Loader, Wan S2V Long Video Sampler (the segment planner inside) and
+Router, and the audio-driven Wan (S2V) nodes (keys 40 to 42): Wan S2V Model Loader, Wan S2V Long Video Sampler (the segment planner inside) and
 Bernini Config (`BCVBerniniConfig`), and Stand-In Preprocess and Prompt Timeline
-(`BCVStandInPreprocess`, `BCVPromptTimeline`, keys 42 and 43), and the voice conversion and separation
-nodes (`nodes/voice.py`, keys 44 to 49): RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset
-Prep, RVC Train and Separate Audio, the video-to-audio nodes (`nodes/v2a.py`, keys 50 to 52):
+(`BCVStandInPreprocess`, `BCVPromptTimeline`, keys 43 and 44), and the voice conversion and separation
+nodes (`nodes/voice.py`, keys 45 to 50): RVC Loader, RVC Convert, RVC Golden Pack, RVC Dataset
+Prep, RVC Train and Separate Audio, the video-to-audio nodes (`nodes/v2a.py`, keys 51 to 53):
 HunyuanVideo-Foley Loader, HunyuanVideo-Foley and LTX Foley, and Step-Audio-EditX Edit
-(`BCVStepAudioEdit`, key 53), the speech's edit pass before it is locked, run by a worker in
+(`BCVStepAudioEdit`, key 54), the speech's edit pass before it is locked, run by a worker in
 Step-Audio-EditX's own venv, and CoInteract Long Video Sampler and CoInteract Config
-(`BCVCoInteractLongVideoSampler`, `BCVCoInteractConfig`, keys 54 and 55), and Speech Preview, Save
-Speech and Load Speech (`BCVSpeechPreview`, `BCVSaveSpeech`, `BCVLoadSpeech`, keys 56 to 58): a
+(`BCVCoInteractLongVideoSampler`, `BCVCoInteractConfig`, keys 55 and 56), and Speech Preview, Save
+Speech and Load Speech (`BCVSpeechPreview`, `BCVSaveSpeech`, `BCVLoadSpeech`, keys 57 to 59): a
 speech shown in the node, kept as one FLAC file with its lines, loaded back. The AV nodes are
 pre-release: their keys, display names and widgets are provisional until the owner confirms them.
 
@@ -52,7 +53,7 @@ Four layers, `nodes -> pipelines -> models -> libs`:
 `WEB_DIRECTORY`, no build step.
 
 ```
-__init__.py          registration only: the 58 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
+__init__.py          registration only: the 59 node classes, NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS,
                      WEB_DIRECTORY = "./web", the link stamp of the unused heavy outputs (register_link_stamp,
                      which also hooks stamps_last to the server's startup), Load Video's plan route
                      (register_plan_route), the Prompt Timeline's token, image list and thumbnail routes
@@ -71,8 +72,9 @@ nodes/               common (the PREPROCESS and VIDEO categories, the AV nodes' 
                      preprocess (the two WanAnimate wrappers, composed of the nodes above),
                      scail2 (SCAIL-2 Colored Mask, the SCAIL-2 Preprocess wrapper, SCAIL-2 Preprocess Guard),
                      video_input (Load Video, Get Video Info, Load Reference Image, Conform Video),
-                     video_output (Save Video, Video Comparer), full_clear (drop_cached_models: the hook
-                     ComfyUI-BCNodes' full clear calls, and its registration), av (AV Clock), audio (Audio
+                     video_output (Save Video, Video Comparer), kandinsky_vsr (Kandinsky Video Upscale),
+                     full_clear (drop_cached_models: the hook ComfyUI-BCNodes' full clear calls, and its
+                     registration), av (AV Clock), audio (Audio
                      Mix, Speech Segments, Speech QA), wan (Wan T2V Sampler, Wan I2V Long Video
                      Sampler), interpolation (Frame Interpolate, Frame Resample), color
                      (Segment Color Match), tts (Script Parse, the voice and design nodes, the Speech Router),
@@ -102,7 +104,12 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      the extra reference's mask on black), guard/ (config, common, pose, mask, reference, report, timeline, combine,
                      scail2), sam3_1_multiplex/ (config, prompt, pose, prompt_pose, refine, track: the entry
                      the node calls), video_input (Load Video, read_image (an image file as core's Load Image
-                     reads it), Load Reference Image (fitted and at the source size), Conform Video), mix
+                     reads it), Load Reference Image (fitted and at the source size), Conform Video),
+                     kandinsky_vsr (Kandinsky Video Upscale: the one-pass flow (the official's) and the long
+                     clip's, tile by tile over the whole clip with the DiT in latent windows joined in latent
+                     space; the frames as the encoder takes them, the encode, the latent upscaler (in pieces
+                     with temporal context), the degraded start, π-Flow, the decode in segments, the cell
+                     stitch, the output; the stages' VRAM), mix
                      (Audio Mix: MixConfig, StemConfig, the ducking depth, the stems' gain, the true peak, the
                      loudness and the one master gain), speech_qa (Speech Segments and Speech QA:
                      SegmentsConfig, the auto engine table, the per-line clips, the report and metrics), tts
@@ -140,7 +147,7 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      read with PyAV; the speech view's payload)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download (and model_path: a file of a model
-                     folder, downloaded from its repository on first use), loader, wrapper, blocks, pose_input,
+                     folder, downloaded from its URL on first use), loader, wrapper, blocks, pose_input,
                      core_nodes, animate, while_sampling: set_while_sampling, the one way a model's method is
                      replaced (set only while the patcher samples, never core's object patch; replacements,
                      model_object), engine: the optional engines' weights (repo_folder, the one
@@ -155,7 +162,12 @@ models/              __init__ (imports the model packages in registration order)
                      (an int8 convrot file's .comfy_quant layers), for the pack's own model builders:
                      Sapiens2, the HunyuanVideo-Foley transformer), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
-                     postprocess), wan_animate/, wan_animate2/, scail2/ (adapter, rope), asr/ (engine: the ASR interface,
+                     postprocess), wan_animate/, wan_animate2/, scail2/ (adapter, rope),
+                     kandinsky6_vsr/ (config: the model files' metadata; keys: the DiT's Diffusers names;
+                     geometry: the run's sizes; piflow: the sampler; nabla; dit: the SR DiT on core's
+                     Kandinsky 5 layers; kvae/ and latent_upscaler/: vendored, with the package's LICENSE;
+                     loader: the three models in ModelPatchers, their downloads, unload), asr/ (engine: the
+                     ASR interface,
                      Transcript, weights_dir; qwen3_asr; whisper: Whisper large-v3 and Breeze-ASR-25 on one
                      code path; loader: ENGINES, load_engine); it is
                      not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
@@ -239,7 +251,7 @@ scripts/             offline model conversion and upload: convert_models, onnx_e
 tests/               tests/{nodes,pipelines,models,libs}/ mirror the layers; the gate, the layer test
 docs/                the user documentation, linked from README.md (one line per page): a page per topic
                      (pose and Face Crop, SAM 3.1 Multiplex, the guards, the WanAnimate and the SCAIL-2
-                     preprocess, the samplers, the video nodes, the Wan video path, Stand-In, the Prompt
+                     preprocess, the samplers, the video nodes, the video upscale, the Wan video path, Stand-In, the Prompt
                      Timeline, the audio-driven Wan, CoInteract, the audio mix and speech QA, the speech
                      nodes, voice conversion and separation, video to audio), each node under a heading of its own
                      (`BCVKey` — Display Name), and the reference pages (models, unused outputs, development).
@@ -260,7 +272,9 @@ docs/                the user documentation, linked from README.md (one line per
   `models/__init__.py` imports the model packages: that is the registration list.
 - The layers above `models/`, and `scripts/`, may import a model package directly: the SAM 3.1
   Multiplex pipeline and the full-clear hook (`nodes/full_clear.py`) import
-  `models/sam3_1_multiplex/` (SAM is not registered), the Sapiens2 pose pipeline
+  `models/sam3_1_multiplex/` (SAM is not registered), the Kandinsky Video Upscale pipeline
+  (`pipelines/kandinsky_vsr.py`), its node (for the widget choices) and the full-clear hook import
+  `models/kandinsky6_vsr/` (not registered either), the Sapiens2 pose pipeline
   (`pipelines/sapiens2_pose.py`) imports `crop_input` and `FACE` of `models/sapiens2/`, the S2V
   nodes and pipelines import `models/wan_s2v/` (not registered either), the CoInteract pipeline
   `models/cointeract/`, `scripts/convert_models.py` imports the ViTPose decoder and
@@ -357,7 +371,12 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   `scripts/convert_models.py` (its `MODELS`) writes the file and `scripts/upload_models.py`
   (`REPO_ID`, `FOLDER`) uploads it; an entry registered with `repo=` from the top level of that
   repository (Sapiens2: `REPO`, `beycanai/sapiens2-convrot`, in `models/sapiens2/__init__.py`).
-  Either way it lands in ComfyUI's `models/detection/`. Add its row to `docs/models.md`.
+  Either way it lands in ComfyUI's `models/detection/`. Add its row to `docs/models.md`. A model
+  outside the registry keeps its own loader: Kandinsky 6.0 VSR, the Wan S2V module, Stand-In and
+  CoInteract get their files through `models/common/download.model_path` (a file missing from its
+  ComfyUI model folder is fetched into models/<folder>), SAM 3.1 Multiplex its default file through
+  `download` into the first `checkpoints` folder, the ASR engines theirs through
+  `models/common/engine.py`.
 - Add the package to the import list in `models/__init__.py`. The loader loads the pose
   estimator and the person detector by their registry names (`models/common/loader.py`:
   `POSE_ESTIMATOR`, `DETECTOR`), and another pose estimator by the name Pose Detection's
@@ -506,7 +525,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
 - A widget whose special value means automatic (from the source: the speech's length, the input's
   rate, the clip's size) takes -1 for it, never 0, and its tooltip says what -1 does. An INT one
   steps by 1: ComfyUI's frontend snaps an INT widget to min + k * step (a step of 32 from -1 turns
-  960 into 959); the code rounds to the grid itself. The 21 locked nodes keep their values.
+  960 into 959); the code rounds to the grid itself. The 22 locked nodes keep their values.
 - A socket's name says what it carries, and a node's name what it takes and does. A socket named after
   a pack type (`speech` for BCV_SPEECH, `script`, `voice`, `rvc_model`, `av_plan`, ...) carries exactly
   that type, never another (an AUDIO is never called `speech`); `tests/nodes/test_socket_names.py`
@@ -581,7 +600,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   subprocess on a fake checkout (`tests/step_audio_editx_fakes.py`).
 - The gate, with the ComfyUI venv's Python: `PYTHONPATH=/path/to/ComfyUI python
   tests/test_import_time.py`. A standalone script (pytest does not collect it). It checks the
-  package import (under 0.1 s, no heavy module, the 58 keys in order), each node module, each
+  package import (under 0.1 s, no heavy module, the 59 keys in order), each node module, each
   module against its allowed heavy set, and the ComfyUI-free set.
 - Code outside the pack binds the repo root as a package and imports through it: tests and
   `scripts/` as `bcvideonodes` (`tests/conftest.py` runs the root `__init__` as ComfyUI does; the
@@ -789,7 +808,8 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   nothing was loaded); idempotent, and the next node call loads the model again. Ours is
   `drop_cached_models` (`nodes/full_clear.py`, registered by the root `__init__` when a PromptServer
   exists): the `unload()` of `models/common/loader.py` (every detector and pose model `_loaded`
-  holds), of `models/sam3_1_multiplex/loader.py`, of `models/common/engine.py` (what the optional
+  holds), of `models/sam3_1_multiplex/loader.py`, of `models/kandinsky6_vsr/loader.py` (its SR
+  DiT, KVAE and latent upscaler slots), of `models/common/engine.py` (what the optional
   engines built: the TTS and ASR engines' models, Silero VAD), of `models/rvc/loader.py`,
   `models/mel_roformer/loader.py` and `models/demucs/loader.py` (the RVC models and the speech
   separators), of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models) and of
@@ -812,7 +832,11 @@ rate exactly as typed (empty: the source's rate as it is): the source's real fra
 grid (output m = the first source frame at or after m / force_fps), dropped below the source rate,
 repeated above it, never blended or interpolated, the reference loader's indices; the audio is the
 source's over the loaded span (owner, 2026-10-03); the video player is not a node (it lives
-in the Load Video, Save Video and Video Comparer previews).
+in the Load Video, Save Video and Video Comparer previews); Kandinsky Video Upscale keeps every
+frame at the input's rate: the official 24 fps resampling and frame dropping are not ported, nor
+its cut to 361 frames (owner, 2026-12-01); a longer clip is never blended in pixel space: one encode and
+one decode per tile over the whole clip, the DiT in latent windows sharing one start and joined in
+latent space (owner, 2026-12-01).
 
 ## Roadmap
 
@@ -841,6 +865,20 @@ in the Load Video, Save Video and Video Comparer previews).
   rights reserved.` as their first line: `libs/pose_utils/pose2d_utils.py`,
   `libs/pose_utils/human_visualization.py`, `pipelines/face.py`, `models/common/wrapper.py`,
   `models/{vitpose,yolo}/wrapper.py`, `models/vitpose/decode.py`.
+- The files vendored from kandinskylab's Kandinsky 6.0 video-sr (its MIT `src/kandinsky_sr`,
+  commit 2c9f25d) are MIT under kandinskylab's copyright (`models/kandinsky6_vsr/LICENSE`) and keep
+  `# Copyright (c) 2026 kandinskylab` as their first line: `models/kandinsky6_vsr/geometry.py`,
+  `piflow.py`, `nabla.py`, `kvae/{layers,enc_dec,model}.py`, `latent_upscaler/{blocks,model}.py`.
+- Code ported from the same repo's official ComfyUI node (its `comfyui/` folder) is Apache-2.0 (a
+  copy in `models/kandinsky6_vsr/LICENSE-APACHE`). Each file holding it carries a header comment,
+  right after any copyright line, naming the source file (kandinskylab/kandinsky-video-sr, commit
+  2c9f25d), the licence and "Modified: ported onto this pack's layers": `models/kandinsky6_vsr/dit.py`
+  (from `ldm/model.py`), `keys.py` (`checkpoint_keys.py`), `loader.py` (`_patcher`, `_codec_dtype`,
+  from `nodes.py`), `piflow.py` (`degraded_start`, `sample`, from `sampling.py`), `nabla.py`
+  (`validate_shape`, the fractal flatten helpers, `attention`, `warmup`, from `nabla.py`),
+  `geometry.py` (`closest_base`, `tile_size`, `tile_grid`, `latent_grid`, from `nodes.py`) and
+  `pipelines/kandinsky_vsr.py` (the flow, from `nodes.py`). `piflow.py`, `nabla.py` and
+  `geometry.py` carry both notices.
 - `models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's `single_inference.py`
   (Apache-2.0): its header names the source and the changes, `models/breezyvoice/LICENSE` is the
   licence. The TTS engines themselves are not vendored: they are installed separately.

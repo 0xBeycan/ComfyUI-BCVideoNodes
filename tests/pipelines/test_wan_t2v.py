@@ -67,8 +67,9 @@ def test_stand_in_patches_each_expert_with_its_own_file(core, stand_in_files):
     pytest.importorskip("comfy.ldm.wan.model")
     high, low = tiny_wan(seed=0), tiny_wan(seed=3)
     run(high=high, low=low, stand_in={"reference": torch.rand(1, 16, 16, 3), "strength": 0.5})
-    assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, stand_in.REPO),
-                                       (stand_in.FOLDER, stand_in.LOW, stand_in.REPO)]
+    url = stand_in.repo_url(stand_in.REPO)
+    assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, url + stand_in.HIGH),
+                                       (stand_in.FOLDER, stand_in.LOW, url + stand_in.LOW)]
     for call, original, filename in zip(core.of("SamplerCustom"), (high, low), (stand_in.HIGH, stand_in.LOW)):
         patched = call["model"]  # ModelSamplingSD3's clone, the expert's one clone, Stand-In on it in place
         state = patched.get_wrappers("diffusion_model", stand_in.KEY)[0].__self__

@@ -38,8 +38,9 @@ def test_each_expert_runs_stand_in_with_its_own_file(stand_in_files):
     runs = high.clone(), low.clone()  # the sampler's one clones (ModelSamplingSD3's): patched in place
     patched = stand_in.patched_experts(*runs, vae, {"reference": reference, "strength": 0.7})
     assert patched[0] is runs[0] and patched[1] is runs[1]
-    assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, stand_in.REPO),
-                                       (stand_in.FOLDER, stand_in.LOW, stand_in.REPO)]
+    url = stand_in.repo_url(stand_in.REPO)
+    assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, url + stand_in.HIGH),
+                                       (stand_in.FOLDER, stand_in.LOW, url + stand_in.LOW)]
     assert len(vae.seen) == 1 and vae.seen[0].shape == (1, 32, 48, 3)  # encoded once, for both experts
     latent = comfy.latent_formats.Wan21().process_in(FakeVAE().encode(reference[:, :, :, :3]))
     for expert, original, filename in zip(patched, (high, low), (stand_in.HIGH, stand_in.LOW)):

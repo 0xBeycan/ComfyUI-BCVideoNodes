@@ -1,5 +1,6 @@
-"""Model download on first use: the pose loader's and SAM 3.1 Multiplex's models, and the files no core
-loader reads (model_path: the Wan S2V module, the Stand-In weights, CoInteract's checkpoints)."""
+"""Model download on first use: a file missing from its ComfyUI model folder is fetched into it (the
+pose loader's and SAM 3.1 Multiplex's models, Kandinsky Video Upscale's, and the files no core loader
+reads: the Wan S2V module, the Stand-In weights, CoInteract's checkpoints)."""
 import os
 import time
 import urllib.error
@@ -106,9 +107,10 @@ def download(url, path):
     os.replace(part, path)
 
 
-def model_path(folder, filename, repo):
-    """Full path of `filename` in models/<folder> (or a path mapped to that folder name), downloaded
-    from the Hugging Face repository `repo` into models/<folder> on first use."""
+def model_path(folder, filename, url):
+    """Full path of `filename` in models/<folder> or any other path of the model folder `folder`
+    (extra_model_paths.yaml included); when it is in none, downloaded from `url` into models/<folder>
+    first (the folder created and registered)."""
     from .folders import find_in_folder, model_folder
 
     found = find_in_folder(folder, filename)
@@ -117,17 +119,11 @@ def model_path(folder, filename, repo):
     target = model_folder(folder)
     os.makedirs(target, exist_ok=True)
     path = os.path.join(target, filename)
-    download(repo_url(repo) + filename, path)
+    download(url, path)
     return path
 
 
 def detection_model_path(filename, repo=None):
     """Full path of `filename` in models/detection, downloaded from the Hugging Face repository
     `repo` (None: the pack's own, MODEL_URL) first when it is not there."""
-    found = folder_paths.get_full_path(DETECTION_FOLDER, filename)
-    if found:
-        return found
-    os.makedirs(_detection_path, exist_ok=True)
-    path = os.path.join(_detection_path, filename)
-    download((MODEL_URL if repo is None else repo_url(repo)) + filename, path)
-    return path
+    return model_path(DETECTION_FOLDER, filename, (MODEL_URL if repo is None else repo_url(repo)) + filename)
