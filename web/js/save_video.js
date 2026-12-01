@@ -1,5 +1,5 @@
 import { app } from "../../../scripts/app.js";
-import { PlayerWidget, drawMessage, fitRect, guard, installPlayer, storedOutput, viewUrl, widget } from "./player.js";
+import { PlayerWidget, drawMessage, guard, installPlayer, storedOutput, viewUrl, widget } from "./player.js";
 
 // Save Video: the codec's widgets and the preview of the saved file.
 //
@@ -51,12 +51,14 @@ class SavedVideoWidget extends PlayerWidget {
 		return { audio: !!this.info?.audio };
 	}
 
+	fps() {
+		return this.info?.fps ?? null;
+	}
+
 	paint(ctx, box) {
 		const p = this.player;
-		const pic = p.picture();
-		const [w, h] = p.size();
-		const rect = pic ? fitRect(w, h, ...box) : null;
-		if (rect) ctx.drawImage(pic, ...rect);
+		const rect = this.fit(box);
+		if (rect) this.drawPicture(ctx, rect, box);
 		else if (p.failed) drawMessage(ctx, "the browser cannot play this file (it is saved)", box);
 		else drawMessage(ctx, p.pending() ? "loading…" : "run the workflow to see the video", box);
 	}

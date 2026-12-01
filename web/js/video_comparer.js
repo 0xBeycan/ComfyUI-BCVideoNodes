@@ -1,13 +1,17 @@
 import { app } from "../../../scripts/app.js";
-import { PlayerWidget, drawMessage, drawTag, fitRect, installPlayer, storedOutput, viewUrl } from "./player.js";
+import { PlayerWidget, blit, drawMessage, drawTag, installPlayer, storedOutput, viewUrl } from "./player.js";
 
 // Video Comparer. B (the first input) fills the node; while the pointer is over the picture, A (the
 // second input) is painted from the left edge up to the pointer, with a divider line and A/B tags.
-// Leave it and B is shown alone.
+// Leave it and B is shown alone. The player's fullscreen viewer splits the same way at every zoom,
+// and its loupe at the pointer's source pixel: A to the left of it, B from it on.
 //
 // Both clips come in ONE file that holds A and B side by side (nodes/video_output.py writes them
 // into a single video), each half painted into its own place: one decoder, one clock, nothing to
 // keep in sync. Clips of different length were cut to the shorter one and a note says so.
+//
+// The file is VP9 lossless in RGB (webm) at quality lossless, which Chromium browsers play and
+// others may not: a webm that fails says so too, beside the usual cause (a temp file gone).
 //
 // What is shown is the node's last output (the "bcv_video" entry). Nothing is saved into the
 // workflow file: like Preview Image, the comparison lives with the run.
@@ -22,6 +26,8 @@ class ComparerWidget extends PlayerWidget {
 		this.sides = []; // which halves the file holds, left to right: ["A", "B"], ["A"] or ["B"]
 		this.audio = false;
 		this.note = "";
+		this.rate = null; // the clips' frame rate
+		this.lossless = false; // the file is quality lossless's webm
 		this.hoverX = null; // local x while the pointer is over the picture
 	}
 
@@ -33,6 +39,8 @@ class ComparerWidget extends PlayerWidget {
 		const info = out?.[UI_KEY]?.[0];
 		this.sides = info?.sides ?? [];
 		this.audio = !!info?.audio;
+		this.rate = info?.fps ?? null;
+		this.lossless = /\.webm$/i.test(info?.filename ?? "");
 		const f = info?.frames ?? {};
 		this.note = this.sides.length === 2 && f.A !== f.B && info.fps
 			? `A ${(f.A / info.fps).toFixed(2)}s · B ${(f.B / info.fps).toFixed(2)}s — cut to the shorter clip`
@@ -42,6 +50,10 @@ class ComparerWidget extends PlayerWidget {
 
 	controls() {
 		return { audio: this.audio, note: this.note };
+	}
+
+	fps() {
+		return this.rate;
 	}
 
 	hover(x) {
@@ -58,36 +70,68 @@ class ComparerWidget extends PlayerWidget {
 		return { sx: i * sw, sw, sh: h };
 	}
 
-	paint(ctx, [bx, by, bw, bh]) {
-		const pic = this.player.picture();
-		const a = pic && this.half("A");
-		const b = pic && this.half("B");
-		const rectA = a && fitRect(a.sw, a.sh, bx, by, bw, bh);
-		const rectB = b && fitRect(b.sw, b.sh, bx, by, bw, bh);
-		const draw = (src, rect) => ctx.drawImage(pic, src.sx, 0, src.sw, src.sh, ...rect);
+	// The halves have one size, the picture's.
+	frameSize() {
+		const h = this.half("B") ?? this.half("A");
+		return h ? [h.sw, h.sh] : [0, 0];
+	}
 
-		if (!rectA && !rectB) {
-			const text = this.player.failed ? "not available (run the workflow again)" : this.player.pending() ? "loading…" : "run the workflow to compare";
-			drawMessage(ctx, text, [bx, by, bw, bh]);
-		} else if (!rectA || !rectB) {
-			draw(a ?? b, rectA ?? rectB);
-			drawTag(ctx, rectA ? "A" : "B", bx + bw - 8, by + 8, "right", bw - 16);
-		} else {
-			draw(b, rectB);
-			if (this.hoverX != null) {
-				const x = Math.min(Math.max(this.hoverX, bx), bx + bw);
-				ctx.save();
-				ctx.beginPath();
-				ctx.rect(bx, by, x - bx, bh);
-				ctx.clip();
-				draw(a, rectA);
-				ctx.restore();
-				ctx.fillStyle = "rgba(255,255,255,.9)";
-				ctx.fillRect(x - 1, by, 2, bh);
-				drawTag(ctx, "A", bx + 8, by + 8, "left", bw / 2 - 12);
-				drawTag(ctx, "B", bx + bw - 8, by + 8, "right", bw / 2 - 12);
-			}
+	paint(ctx, box) {
+		const rect = this.fit(box);
+		if (rect) return this.drawPicture(ctx, rect, box, this.hoverX);
+		const text = this.player.failed ? "not available (run the workflow again)" : this.player.pending() ? "loading…" : "run the workflow to compare";
+		if (!this.player.failed || !this.lossless) return drawMessage(ctx, text, box);
+		const [bx, by, bw, bh] = box;
+		drawMessage(ctx, text, [bx, by - 9, bw, bh]);
+		drawMessage(ctx, "or lossless needs Chromium: set quality to fast", [bx, by + 9, bw, bh]);
+	}
+
+	// B fills `rect`; with a split, A is drawn from the area's left edge up to it, with the divider
+	// and the tags at the area's top corners. One side alone is drawn with its tag.
+	drawPicture(ctx, rect, [bx, by, bw, bh], splitX) {
+		const pic = this.player.picture();
+		const a = this.half("A");
+		const b = this.half("B");
+		const draw = (src) => ctx.drawImage(pic, src.sx, 0, src.sw, src.sh, ...rect);
+		if (!a || !b) {
+			draw(a ?? b);
+			drawTag(ctx, a ? "A" : "B", bx + bw - 8, by + 8, "right", bw - 16);
+			return;
 		}
+		draw(b);
+		if (splitX == null) return;
+		const x = Math.min(Math.max(splitX, bx), bx + bw);
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(bx, by, x - bx, bh);
+		ctx.clip();
+		draw(a);
+		ctx.restore();
+		ctx.fillStyle = "rgba(255,255,255,.9)";
+		ctx.fillRect(x - 1, by, 2, bh);
+		drawTag(ctx, "A", bx + 8, by + 8, "left", bw / 2 - 12);
+		drawTag(ctx, "B", bx + bw - 8, by + 8, "right", bw / 2 - 12);
+	}
+
+	// The loupe follows the split: A left of the pointer's source pixel, B from it on, with the
+	// tags and a notch at the split's ends.
+	drawLoupe(ctx, x0, y0, n, ratio) {
+		const pic = this.player.picture();
+		const a = this.half("A");
+		const b = this.half("B");
+		if (!a || !b) return blit(ctx, pic, a ?? b, x0, y0, n, n, 0);
+		const m = n / 2;
+		blit(ctx, pic, a, x0, y0, m, n, 0);
+		blit(ctx, pic, b, x0 + m, y0, n - m, n, m);
+		const side = n / ratio;
+		ctx.save();
+		ctx.scale(ratio, ratio);
+		ctx.fillStyle = "rgba(255,255,255,.9)";
+		ctx.fillRect(side / 2 - 1, 0, 2, 6);
+		ctx.fillRect(side / 2 - 1, side - 6, 2, 6);
+		drawTag(ctx, "A", 8, 8, "left", side / 2 - 12);
+		drawTag(ctx, "B", side - 8, 8, "right", side / 2 - 12);
+		ctx.restore();
 	}
 }
 

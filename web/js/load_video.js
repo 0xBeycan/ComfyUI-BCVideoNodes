@@ -1,7 +1,7 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { fileUrl, installFileInput } from "./file_input.js";
-import { PlayerWidget, changeTracker, drawError, drawMessage, drawTag, fitRect, guard, installPlayer, shortNumber, widget } from "./player.js";
+import { PlayerWidget, changeTracker, drawError, drawMessage, drawTag, guard, installPlayer, shortNumber, widget } from "./player.js";
 
 // Load Video: the resolution labels of the chosen model, the upload of a video into input/ and a
 // video dragged from the queue or the media assets panel (file_input.js: the loader, its
@@ -377,20 +377,29 @@ class SourceWidget extends PlayerWidget {
 		return { audio: !!this.answer?.source?.audio };
 	}
 
+	// The rate the loader loads at: force_fps, else the source's.
+	fps() {
+		return this.answer?.info?.loaded_fps ?? null;
+	}
+
 	paint(ctx, box) {
+		const rect = this.fit(box);
+		if (rect) return this.drawPicture(ctx, rect, box);
+		const error = this.current()?.error;
+		if (error) return drawError(ctx, error, box);
+		const empty = !widget(this.node, "video")?.value;
+		drawMessage(ctx, this.player.failed ? "the browser cannot play this file" : empty ? "choose a video" : "loading…", box);
+	}
+
+	// The source in `rect`, then over `box` the loader's error, or the crop: what it cuts away dimmed,
+	// what it keeps outlined, the size and frames it loads.
+	drawPicture(ctx, rect, box) {
 		const p = this.player;
-		const pic = p.picture();
 		const [sw, sh] = p.size();
-		const rect = pic ? fitRect(sw, sh, ...box) : null;
 		const current = this.current();
-		if (rect) ctx.drawImage(pic, ...rect);
+		ctx.drawImage(p.picture(), ...rect);
 		if (current?.error) {
 			drawError(ctx, current.error, box);
-			return;
-		}
-		if (!rect) {
-			const empty = !widget(this.node, "video")?.value;
-			drawMessage(ctx, p.failed ? "the browser cannot play this file" : empty ? "choose a video" : "loading…", box);
 			return;
 		}
 		// the crop of the last answer while a newer one is pending (same file: another file drops it)
