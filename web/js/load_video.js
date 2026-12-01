@@ -1,6 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { PlayerWidget, drawMessage, drawTag, fitRect, guard, installPlayer, viewUrl } from "./player.js";
+import { PlayerWidget, drawMessage, drawTag, guard, installPlayer, viewUrl } from "./player.js";
 
 // Load Video: the resolution labels of the chosen model, the upload of a video into input/, a
 // video dragged from the queue or the media assets panel, the preview of the source file as the
@@ -94,7 +94,9 @@ function select(node, value) {
 	if (!video.options.values.includes(value)) video.options.values.push(value);
 	video.value = value;
 	video.callback?.(value);
-	node.setDirtyCanvas?.(true, false);
+	// the preview's repaint: the Vue renderer repaints a widget's own canvas only when asked, as it
+	// does after a value set in the node
+	node.bcvPlayer?.redraw();
 }
 
 // Uploads `file` into input/ (the endpoint the frontend's own uploads use) and selects it.
@@ -293,7 +295,7 @@ class FrameSync {
 		seconds.options.min = countToSeconds(1, range);
 		seconds.options.max = countToSeconds(range.maximum, range);
 		seconds.value = countToSeconds(count === null ? range.maximum : Math.min(count, range.maximum), range);
-		this.node.setDirtyCanvas?.(true, false);
+		this.node.bcvPlayer?.redraw();
 	}
 
 	// The slider's callback: frame_count gets the nearest count for its duration, empty at the right
@@ -306,7 +308,7 @@ class FrameSync {
 		const count = secondsToCount(seconds.value, range);
 		frames.value = count === range.maximum ? "" : String(count);
 		seconds.value = countToSeconds(count, range);
-		this.node.setDirtyCanvas?.(true, false);
+		this.node.bcvPlayer?.redraw();
 	}
 }
 
@@ -450,7 +452,7 @@ class SourceWidget extends PlayerWidget {
 		setPlaceholder(widget(this.node, "force_fps"), answer?.source ? rate(answer.source.fps) : null);
 		setPlaceholder(widget(this.node, "frame_count"), answer?.available);
 		this.node.bcvFrames?.answered(query, answer);
-		this.node.setDirtyCanvas?.(true, false);
+		this.redraw();
 	}
 
 	// The answer to the current widget values, or null while a newer one is pending.
@@ -462,20 +464,29 @@ class SourceWidget extends PlayerWidget {
 		return { audio: !!this.answer?.source?.audio };
 	}
 
+	// The rate the loader loads at: force_fps, else the source's.
+	fps() {
+		return this.answer?.info?.loaded_fps ?? null;
+	}
+
 	paint(ctx, box) {
+		const rect = this.fit(box);
+		if (rect) return this.drawPicture(ctx, rect, box);
+		const error = this.current()?.error;
+		if (error) return drawError(ctx, error, box);
+		const empty = !widget(this.node, "video")?.value;
+		drawMessage(ctx, this.player.failed ? "the browser cannot play this file" : empty ? "choose a video" : "loading…", box);
+	}
+
+	// The source in `rect`, then over `box` the loader's error, or the crop: what it cuts away dimmed,
+	// what it keeps outlined, the size and frames it loads.
+	drawPicture(ctx, rect, box) {
 		const p = this.player;
-		const pic = p.picture();
 		const [sw, sh] = p.size();
-		const rect = pic ? fitRect(sw, sh, ...box) : null;
 		const current = this.current();
-		if (rect) ctx.drawImage(pic, ...rect);
+		ctx.drawImage(p.picture(), ...rect);
 		if (current?.error) {
 			drawError(ctx, current.error, box);
-			return;
-		}
-		if (!rect) {
-			const empty = !widget(this.node, "video")?.value;
-			drawMessage(ctx, p.failed ? "the browser cannot play this file" : empty ? "choose a video" : "loading…", box);
 			return;
 		}
 		// the crop of the last answer while a newer one is pending (same file: another file drops it)

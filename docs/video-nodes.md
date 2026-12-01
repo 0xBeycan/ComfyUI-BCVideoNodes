@@ -10,7 +10,33 @@ the seek bar pauses the clip and seeks, a drag that starts on it scrubs
 (the picture stays on screen while each seek lands), and the clip plays on
 from there on release when it was playing; the seek bar stops
 short of the node's bottom corners, which resize it. Labels are cut to the
-node's width.
+node's width. The player works in both of ComfyUI's node renderers, the
+canvas and Vue nodes.
+
+The node shows a large clip scaled down; two buttons at the right of the
+player's top row show its real pixels. The magnifier turns the loupe on and
+off: while it is on and the pointer is over the picture, a square beside the
+pointer shows the pixels around it at 1:1, one video pixel per physical
+screen pixel, never smoothed. The ⛶ button opens the clip over the whole
+browser window, playing the node's own video (no second decode). It opens at
+fit; the wheel zooms around the pointer from fit or 1:1, whichever is
+smaller, up to 8x of 1:1 or fit, whichever is larger (a clip smaller than the
+window: from 1:1), and stops at 1:1 on the way; a drag pans, a double-click
+switches between fit and 1:1. Keys: `1` 1:1, `0` fit, `M` the loupe, Space
+play / pause, Left / Right one frame back / forward (at the clip's frame
+rate), Esc close (as does the button at the bottom right). At 1:1 and above
+the picture is drawn without smoothing, so at 1:1 every video pixel is one
+screen pixel exactly; below 1:1 it is smoothed. The bar at the bottom holds
+the play button, the time, the seek bar (it scrubs as the node's does), the
+mute button when the clip has sound, the frame number while paused, the zoom
+(in % of 1:1, marked "(1:1)" at exactly 1:1) and the loupe. The Video
+Comparer splits at the pointer there at every zoom, and its loupe shows A
+left of the pointer's pixel and B from it on; Load Video keeps its crop
+dimmed and outlined. No key, copy, cut or paste reaches the graph while the
+viewer is open, and the app's shortcuts (save, open, select all, ...) and Tab
+do nothing there; the browser keeps its zoom, reload and developer tools;
+closing it leaves the node as it was, playing or paused as you left it.
+Neither the loupe nor the viewer is saved into the workflow.
 
 ## `BCVLoadVideo` — Load Video
 
@@ -287,8 +313,8 @@ Two videos in one node with a divider: B (the first input, labelled
 `video_b`) fills the node; while the pointer is over the picture, A (the
 second input, labelled `video_a`) is drawn from the left edge up to the
 pointer, with the A tag on the left and B on the right. Both are
-written side by side into one temporary H.264 file (crf 18, a keyframe every
-second), so they play in step from one decoder. Both inputs are optional:
+written side by side into one temporary file (a keyframe every second), so
+they play in step from one decoder. Both inputs are optional:
 with one connected, that clip plays alone, its tag (A or B) at the top right;
 with neither there is nothing to play, and the node shows "run the workflow
 to compare".
@@ -296,10 +322,29 @@ to compare".
 - in: `fps` 24; optional `video_b`, `video_a` (IMAGE; their keys stay
   `video_a` first and `video_b` second, so saved workflows keep their links),
   `audio` (played with them, cut to their length; from Get Video Info, see
-  there)
+  there), `quality` `lossless` (the last widget, so a workflow saved before it
+  loads with `lossless`)
 - out: none
 
+`quality` picks the file:
+
+- `lossless` (default): VP9 lossless in RGB (webm, Opus audio). The frames
+  are rounded to 8 bits and written as they are, with no YUV conversion and
+  no chroma subsampling, so the browser shows every pixel exactly (measured
+  bit-exact in Chromium). It costs a larger file and a slower encode: at
+  2 x 1080p about 0.5 MB a frame, up to 5 MB with film grain, and about
+  1.5-2x the encode time of `fast`. Playing a large grainy clip, the browser
+  can skip frames; paused or scrubbed, every frame is exact. It plays in
+  Chromium browsers (Chrome, Edge, the ComfyUI desktop app); in another
+  browser use `fast`. When the browser cannot play the file, the node says so
+  and suggests `fast`.
+- `fast`: H.264 at crf 18 in `yuv420p` (AAC audio), Save Video's `h264-mp4`
+  colour: about 0.1 MB a frame at 2 x 1080p, but colour at half resolution and
+  the compression soften fine colour detail, grain and texture.
+
 Clips of different length are cut to the shorter one, and the node says so;
-a smaller frame is scaled to fit the larger and letterboxed on black. Nothing
+a smaller frame is scaled to fit the larger and letterboxed on black. In both
+qualities an odd width or height is cut to even: the last column or row is
+dropped. Nothing
 is saved into the workflow: like Preview Image, the comparison lives with the
 run.

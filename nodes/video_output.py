@@ -1,17 +1,19 @@
 """Save Video and Video Comparer: IMAGE frames written as a video file one frame at a time
 (libs/video_encode.py), shown in the node by the pack's player (web/js). The Video Comparer writes
-its two clips side by side into one temporary H.264 file (libs/video_compare.py) through the same
-encoder path, so its colour conversion and tags are Save Video's h264-mp4."""
+its two clips side by side into one temporary file (libs/video_compare.py) through the same encoder
+path: by its quality widget, lossless (VP9 lossless in RGB, write_lossless: the frames' 8-bit pixels
+exactly) or fast (Save Video's h264-mp4 at crf 18, its colour conversion and tags)."""
 
-from ..libs.video_encode import CODECS, union, widget_values
+from ..libs.video_encode import CODECS, LOSSLESS, union, widget_values
 from .common import VIDEO
 
 UI_KEY = "bcv_video"  # the ui payload the web player reads
 FIRST_CODEC = next(iter(CODECS))
 FPS = ("FLOAT", {"default": 24.0, "min": 1.0, "max": 240.0, "step": 0.01,
                  "tooltip": "Frames per second of the video. Wire Get Video Info's loaded_fps to keep the source's timing."})
-COMPARER_CODEC = "h264-mp4"
+COMPARER_CODEC = "h264-mp4"  # the Video Comparer's fast quality
 COMPARER_CRF = 18
+QUALITY = ("lossless", "fast")  # the Video Comparer's quality widget, the default first
 
 
 def _preview(file, subfolder, folder_type, fps, frames, audio, **extra):
@@ -101,6 +103,9 @@ class BCVVideoComparer:
                 "video_a": ("IMAGE", {"display_name": "video_b", "tooltip": "Fills the node."}),
                 "video_b": ("IMAGE", {"display_name": "video_a", "tooltip": "Drawn over B from the left edge up to the pointer."}),
                 "audio": ("AUDIO", {"tooltip": "Played with the clips, cut to their length. Take it from Get Video Info's audio output, not Load Video's: a link to Load Video keeps its whole decoded clip in memory until this node has run, at the end of the run."}),
+                # Last: a saved workflow's widgets_values ([fps]) still fill fps and leave quality at
+                # its default; a prompt without it gets compare()'s default, the same.
+                "quality": (list(QUALITY), {"default": QUALITY[0], "tooltip": "lossless: every pixel exactly as the frames hold it, rounded to 8 bits (VP9 lossless in RGB, webm), so fine colour detail, grain and texture show as they are. It plays in Chromium browsers (Chrome, Edge, the ComfyUI desktop app); elsewhere use fast. It costs a larger file (at 2 x 1080p about 0.5 MB a frame, up to 5 MB with film grain, against 0.1 MB for fast) and a slower encode (about 1.5-2x fast's); playing a large grainy clip, the browser can skip frames. fast: H.264 at crf 18 in yuv420p, as Save Video writes it: a small file, but colour at half resolution and the compression soften fine colour detail, grain and texture. Both cut an odd width or height to even: the last column or row is dropped."}),
             },
         }
 
@@ -108,16 +113,16 @@ class BCVVideoComparer:
     FUNCTION = "compare"
     OUTPUT_NODE = True
     CATEGORY = VIDEO
-    DESCRIPTION = "Compares two videos in the node: B (the first input) fills the node; while the pointer is over the picture, A (the second input) is drawn from the left edge up to a divider at the pointer. Both are written side by side into one temporary H.264 file, so they play in step; clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger. With one input connected, that clip plays alone."
+    DESCRIPTION = "Compares two videos in the node: B (the first input) fills the node; while the pointer is over the picture, A (the second input) is drawn from the left edge up to a divider at the pointer. Both are written side by side into one temporary file, so they play in step: with quality lossless (the default) every pixel exactly as the frames hold it (VP9 lossless in RGB, a large file; it plays in Chromium browsers: Chrome, Edge, the ComfyUI desktop app, elsewhere use fast), with fast a small H.264 file whose colour is subsampled. Both cut an odd width or height to even (the last column or row is dropped). Clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger. With one input connected, that clip plays alone."
 
-    def compare(self, fps, video_a=None, video_b=None, audio=None):
+    def compare(self, fps, video_a=None, video_b=None, audio=None, quality=QUALITY[0]):
         import os
         import uuid
 
         import folder_paths
 
         from ..libs.video_compare import side_by_side_frames, side_by_side_geometry
-        from ..libs.video_encode import has_audio, write_video
+        from ..libs.video_encode import has_audio, write_lossless, write_video
 
         sides = [(tag, images) for tag, images in (("A", video_b), ("B", video_a)) if images is not None and images.shape[0] > 0]
         if not sides:
@@ -125,12 +130,16 @@ class BCVVideoComparer:
         frames, h, w = side_by_side_geometry(sides)
         temp = folder_paths.get_temp_directory()
         os.makedirs(temp, exist_ok=True)
-        file = f"bcv.compare.{uuid.uuid4().hex[:8]}.{CODECS[COMPARER_CODEC]['extension']}"
+        lossless = quality == "lossless"
+        file = f"bcv.compare.{uuid.uuid4().hex[:8]}.{CODECS[LOSSLESS['codec'] if lossless else COMPARER_CODEC]['extension']}"
+        path, pictures = os.path.join(temp, file), side_by_side_frames(sides, frames, h, w)
         audio = audio if has_audio(audio) else None
-        # a keyframe every second keeps the seek bar responsive
-        write_video(os.path.join(temp, file), side_by_side_frames(sides, frames, h, w), fps, COMPARER_CODEC, COMPARER_CRF,
-                    CODECS[COMPARER_CODEC]["preset"]["default"], CODECS[COMPARER_CODEC]["pix_fmt"]["default"], audio,
-                    keyframe_interval=max(1, round(fps)))
+        keyframes = max(1, round(fps))  # a keyframe every second keeps the seek bar responsive
+        if lossless:
+            write_lossless(path, pictures, fps, audio, keyframe_interval=keyframes)
+        else:
+            write_video(path, pictures, fps, COMPARER_CODEC, COMPARER_CRF, CODECS[COMPARER_CODEC]["preset"]["default"],
+                        CODECS[COMPARER_CODEC]["pix_fmt"]["default"], audio, keyframe_interval=keyframes)
         entry = _preview(file, "", "temp", fps, {tag: int(images.shape[0]) for tag, images in sides}, audio is not None,
                          sides=[tag for tag, _ in sides])
         return {"ui": {UI_KEY: [entry]}}
