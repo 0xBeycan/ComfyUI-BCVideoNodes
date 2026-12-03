@@ -622,6 +622,11 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
 - The tests start ComfyUI as `main.py --cpu` (`tests/conftest.py`, `tests/unused_outputs_runtime.py`,
   the gate's probes), as ComfyUI-BCNodes' runtime tests do: the same results on any machine, and on
   one without a GPU `comfy.model_management` does not import otherwise.
+- Every test is light and runs on the CPU: tiny configs with seeded random weights, synthetic
+  inputs, no real model file, no GPU, no download. The same suite runs on the owner's machine and in
+  CI (a runner without a GPU), so a test that needs a GPU, a real checkpoint or a download does not
+  belong in it. Real-model and GPU checks run on a pod during development, outside the suite
+  (`tests/compare_wan_animate2_attention.py` is one).
 - Then the gate (above). The layer test, `tests/test_layers.py`, runs in the suite.
 - The tests state behaviour: hand-written expected values, and comparisons with an external
   reference (the vendored or official implementation, core ComfyUI, a formula written out in the
