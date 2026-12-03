@@ -364,9 +364,10 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   loader, no core loader node in between, and the files it needs: a pose, detection, TTS, ASR,
   separation, voice-conversion or foley model, an audio encoder only a node of the pack reads) is
   downloaded automatically when its file is missing, from the owner's `beycanai/*` Hugging Face
-  repositories (never from the upstream repository: a file that is not there is uploaded to beycanai
-  first), into its ComfyUI model folder, and the node's model widget lists its default file before
-  the first download (`choices` in `models/kandinsky6_vsr/loader.py`). A model the user loads with
+  repositories, into its ComfyUI model folder, and the node's model widget lists its default file
+  before the first download (`choices` in `models/kandinsky6_vsr/loader.py`). A model published
+  upstream is copied into a beycanai repository and the code's download URL points there, never
+  upstream. A model the user loads with
   core's loader nodes (diffusion models, VAEs, text encoders, CLIP vision, LoRAs through Load LoRA)
   is never downloaded: `docs/models.md` names where to get it.
 
