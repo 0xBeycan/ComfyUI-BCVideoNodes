@@ -883,7 +883,7 @@ latent space (owner, 2026-12-01).
   PR's `tests` check has passed. A release is cut from `main`.
 - `.github/workflows/tests.yml` runs every gate of "Tests and gates" (the import-time gate, then the
   suite, where a skip is red) on CPU against ComfyUI `v0.44.0`, the minimum the README names, on each
-  push to alpha, each pull request to main and on demand. Raising that ComfyUI version is its own
+  pull request to main and on demand (`workflow_dispatch`, once the workflow is on main). Raising that ComfyUI version is its own
   change: `COMFYUI_REF` in the workflow and the README's minimum together.
 - The A/B test scripts are outside the repo and not under git: back them up before editing them.
 

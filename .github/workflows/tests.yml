@@ -5,8 +5,6 @@ name: Tests
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [alpha]
   workflow_dispatch:
 
 permissions:
