@@ -811,14 +811,15 @@ def tiny_wan_vae():
 
 
 def test_latent_0_decodes_alone_to_frame_0_and_the_last_latent_only_to_the_last_4_frames():
-    # continue_from's anchor decodes latent 0 alone (one latent, frame 0 exactly as in the whole decode);
-    # SA-END drops its end latent before decoding (the frames before it exactly as with it)
+    # continue_from's anchor decodes latent 0 alone (one latent, frame 0 as in the whole decode);
+    # SA-END drops its end latent before decoding (the frames before it as with it); both to float64
+    # rounding: a decode of another length can sum in another order on the CPU
     vae = tiny_wan_vae()
     latents = torch.randn(1, 4, 6, 2, 2, dtype=torch.float64, generator=torch.Generator().manual_seed(1))
     with torch.no_grad():
         whole = vae.decode(latents)
         assert bool(torch.isfinite(whole).all()) and whole.shape[2] == 21
-        assert torch.equal(vae.decode(latents[:, :, :1]), whole[:, :, :1])
+        assert torch.allclose(vae.decode(latents[:, :, :1]), whole[:, :, :1], rtol=0, atol=1e-12)
         assert torch.allclose(vae.decode(latents[:, :, :5]), whole[:, :, :-4], rtol=0, atol=1e-12)
 
 

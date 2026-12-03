@@ -441,13 +441,14 @@ def test_audio_latent_i_reads_buckets_4i_minus_5_to_4i_plus_3(files):
 
 def test_a_window_front_padded_with_its_first_bucket_three_times_is_core_s(files):
     """The S2V first chunk: its window starts 3 buckets before bucket 0, bucket 0 in their place
-    (pipelines/audio_video.py): the patched model's output is core's on the unpadded window, exactly."""
+    (pipelines/audio_video.py): the patched model's output is core's on the unpadded window, to float32
+    rounding (the longer window can sum in another order on the CPU)."""
     core = core_load(files["full"])
     patched = s2v.s2v_patched(ours(files), framepack_rope="core")
     audio = inputs()["audio_embed"]
     padded = torch.cat([audio[..., :1].repeat(1, 1, 1, 3), audio], dim=-1)  # core cuts it to 4 x T
-    assert torch.equal(forward(patched, audio=False, audio_embed=padded), forward(core))
-    assert not torch.equal(forward(patched), forward(core))
+    assert torch.allclose(forward(patched, audio=False, audio_embed=padded), forward(core), rtol=0, atol=1e-5)
+    assert not torch.allclose(forward(patched), forward(core), rtol=0, atol=1e-5)
 
 
 def test_the_audio_history_is_on_unless_a_pod_arm_turns_it_off(files):
