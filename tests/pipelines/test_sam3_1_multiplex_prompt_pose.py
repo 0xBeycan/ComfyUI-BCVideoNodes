@@ -839,7 +839,8 @@ def test_the_rule_on_a_tracked_clip_refines_the_one_frame_that_lost_the_hand(pp_
     points = hand_on_the_person(LOSES)
     # the points reach the decoder at x * 1008, y * 1008 of pose_data's normalised position
     assert refine["frame"] == LOSES
-    assert refine["points"] == pytest.approx([(x / RIG_W * 1008, y / RIG_H * 1008) for x, y in points.values()])
+    expected = [(x / RIG_W * 1008, y / RIG_H * 1008) for x, y in points.values()]
+    assert np.array(refine["points"]) == pytest.approx(np.array(expected))
     assert (out.result["refined frames"], out.result["points"], out.result["demoted"], out.result["re-tracked"]) == \
         (1, 3, 2, 36)
 
@@ -854,7 +855,8 @@ def test_the_rule_on_a_tracked_clip_refines_each_frame_of_a_loss_over_several(pp
     assert [r["frame"] for r in out.refines] == [20, 21, 22]
     for refine in out.refines:
         points = hand_on_the_person(refine["frame"]).values()
-        assert refine["points"] == pytest.approx([(x / RIG_W * 1008, y / RIG_H * 1008) for x, y in points])
+        expected = [(x / RIG_W * 1008, y / RIG_H * 1008) for x, y in points]
+        assert np.array(refine["points"]) == pytest.approx(np.array(expected))
     assert (out.result["refined frames"], out.result["points"], out.result["demoted"], out.result["re-tracked"]) == \
         (3, 9, 2, 34)
 
@@ -967,7 +969,7 @@ def test_the_two_triggers_join_their_frames_and_a_frame_both_pick_gets_the_pose_
     assert [r["frame"] for r in out.refines] == [LOSES, 36]
     # the pose's points first, then the region's (past 16 the refine keeps the first 8 and the last 8)
     pose = [((200.5 + j) / 512 * 1008, 300.5 / 512 * 1008) for j in range(3)]
-    assert out.refines[0]["points"] == pytest.approx(pose + alone["points"])
+    assert np.array(out.refines[0]["points"]) == pytest.approx(np.array(pose + alone["points"]))
     assert ("point(s) on the right forearm and hand and in a region the mask dropped (held on frames "
             f"{LOSES - 1} and {LOSES + 1})") in caplog.text
     assert out.result["refined frames"] == 2 and out.result["refined for a dropped region"] == 1

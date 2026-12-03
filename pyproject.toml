@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-bcvideonodes"
-version = "0.2.0"
+version = "2.1.0"
 description = "Video and audio nodes for ComfyUI: load, prepare, generate, check and save videos of any length, with their speech, voice and sound, from small nodes that work in any video pipeline. Every node is built to be fast and light on RAM and VRAM."
 authors = [{ name = "0xBeycan" }]
 license = { text = "MIT" }

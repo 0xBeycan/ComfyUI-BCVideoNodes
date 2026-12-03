@@ -25,7 +25,13 @@ CONFIG = {"hidden_size": 32, "image_size": SIZE, "intermediate_size": 64, "num_a
 
 @pytest.fixture(scope="module")
 def clip_vision():
-    model = clip_vision_module.ClipVisionModel(CONFIG)
+    # On the CPU wherever the suite runs: there core's path and ours give equal tensors; on a GPU
+    # they differ in the last bits (last_hidden_state from the fifth decimal on).
+    import comfy.model_management
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(comfy.model_management, "text_encoder_device", lambda: torch.device("cpu"))
+        model = clip_vision_module.ClipVisionModel(CONFIG)
     generator = torch.Generator().manual_seed(0)
     with torch.no_grad():
         for parameter in model.model.parameters():

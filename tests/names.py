@@ -112,18 +112,23 @@ def seams(module, *names):
 
 
 class Names:
-    """The names a test body reads, by the rows of one table."""
+    """The names a test body reads, by the rows of one table.
+
+    Its own state lives in slots, so it has no `__dict__`: pytest 9.2's monkeypatch takes a patched
+    name's old value from the target's `__dict__` when it has one, would find nothing there, and
+    would delete the module attribute on undo."""
+
+    __slots__ = ("__table", "__rows", "__alias")
 
     def __init__(self, table, rows, alias="bcvideonodes"):
-        self.__dict__["_Names__table"] = table
-        self.__dict__["_Names__rows"] = dict(rows)
-        self.__dict__["_Names__alias"] = alias
+        object.__setattr__(self, "_Names__table", table)
+        object.__setattr__(self, "_Names__rows", dict(rows))
+        object.__setattr__(self, "_Names__alias", alias)
 
     def __row(self, name):
-        rows = self.__dict__["_Names__rows"]
+        rows = self.__rows
         if name not in rows:
-            raise AttributeError(f"{name!r} is not in the {self.__dict__['_Names__table']!r} Names table: "
-                                 f"add a row for it")
+            raise AttributeError(f"{name!r} is not in the {self.__table!r} Names table: add a row for it")
         return rows[name]
 
     def __getattr__(self, name):
