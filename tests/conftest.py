@@ -20,6 +20,17 @@ try:
 except ImportError:
     pass
 
+# ComfyUI started as `main.py --cpu`, as ComfyUI-BCNodes' runtime tests start it: the tests run the
+# same on any machine, and on one without a GPU comfy.model_management does not import otherwise
+if importlib.util.find_spec("comfy") is not None:
+    import comfy.options
+
+    _argv, sys.argv = sys.argv, ["comfy", "--cpu"]
+    comfy.options.enable_args_parsing()
+    import comfy.cli_args  # noqa: E402,F401  (parses --cpu here)
+
+    sys.argv = _argv
+
 # a standalone script, run as python tests/test_import_time.py
 collect_ignore = ["test_import_time.py"]
 

@@ -395,7 +395,12 @@ def run_probe(cwd, probe, *args, env=None):
     `cwd` as its working directory (and `env` as its environment, when given); returns what it
     returned."""
     code = (
-        "import importlib.util, json\n"
+        "import importlib.util, json, sys\n"
+        # ComfyUI as `main.py --cpu`: without a GPU, comfy.model_management does not import otherwise
+        "if importlib.util.find_spec('comfy') is not None:\n"
+        "    sys.argv = ['comfy', '--cpu']\n"
+        "    import comfy.options\n"
+        "    comfy.options.enable_args_parsing()\n"
         "import torch, numpy\n"
         f"spec = importlib.util.spec_from_file_location('bcv_import_gate', {json.dumps(os.path.abspath(__file__))})\n"
         "gate = importlib.util.module_from_spec(spec)\n"

@@ -24,6 +24,13 @@ import os
 import sys
 import uuid
 
+# ComfyUI started as `main.py --cpu`, as ComfyUI-BCNodes' runtime tests start it: on a machine
+# without a GPU, comfy.model_management does not import otherwise
+sys.argv = [sys.argv[0], "--cpu"]
+import comfy.options  # noqa: E402
+
+comfy.options.enable_args_parsing()
+
 TESTS = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.dirname(TESTS)
 COLORED = "BCVSCAIL2ColoredMask"

@@ -619,6 +619,9 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   path. A bare `pytest` from the repo root fails by design: `tests/pytest.ini` anchors pytest's
   rootdir at `tests/`, so pytest never imports the root `__init__`.
 - Without torch or ComfyUI: `python -m pytest tests/test_package.py tests/libs/test_chunking.py`.
+- The tests start ComfyUI as `main.py --cpu` (`tests/conftest.py`, `tests/unused_outputs_runtime.py`,
+  the gate's probes), as ComfyUI-BCNodes' runtime tests do: the same results on any machine, and on
+  one without a GPU `comfy.model_management` does not import otherwise.
 - Then the gate (above). The layer test, `tests/test_layers.py`, runs in the suite.
 - The tests state behaviour: hand-written expected values, and comparisons with an external
   reference (the vendored or official implementation, core ComfyUI, a formula written out in the
@@ -849,12 +852,23 @@ latent space (owner, 2026-12-01).
   render in `pipelines/`, new preprocess nodes, and no change to the SCAIL-2 sampler (it takes any
   pose video and colored mask).
 - Multi-person: phase 2 (see Closed decisions), multi-speaker S2V with it (the README's Roadmap).
+- CI on main: `.github/workflows/tests.yml` is on alpha and reaches main with the alpha -> main pull
+  request, which runs it. Once it is on main: add its `tests` check to main's ruleset as a required
+  status check (ComfyUI-BCNodes' ruleset has it), and run it once by hand there (`workflow_dispatch`
+  needs the workflow on the default branch).
 
 ## Git and process
 
 - The owner's global rules (user-level Claude configuration) apply: work and commit on the
   checked-out branch, no new branches or worktrees unless the owner asks, push only when the
   owner says so.
+- Work happens on `alpha`. `main` takes `alpha` only through a pull request (main's ruleset: no
+  direct or force push, no deletion, merge commits), only when the owner says so, and only once the
+  PR's `tests` check has passed. A release is cut from `main`.
+- `.github/workflows/tests.yml` runs every gate of "Tests and gates" (the import-time gate, then the
+  suite, where a skip is red) on CPU against ComfyUI `v0.44.0`, the minimum the README names, on each
+  push to alpha, each pull request to main and on demand. Raising that ComfyUI version is its own
+  change: `COMFYUI_REF` in the workflow and the README's minimum together.
 - The A/B test scripts are outside the repo and not under git: back them up before editing them.
 
 ## Licences
