@@ -37,15 +37,17 @@ def speak(voice, text="Hello there.", lang="en", style="", seed=7):
 def test_the_files_and_the_load(fake):
     voice = design(instruct="a calm low voice", runtime="transformers")
     repo = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
-    assert [r for r, _ in fake.downloads] == [repo] * 11
-    assert {f for _, f in fake.downloads} == {
+    # beycanai/tts-models' copy of the repository
+    url = "https://huggingface.co/beycanai/tts-models/resolve/main/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-1.7B-VoiceDesign/"
+    assert {u for u, _ in fake.fetched} == {url + f for f in (
         "config.json", "generation_config.json", "merges.txt", "model.safetensors", "preprocessor_config.json",
         "tokenizer_config.json", "vocab.json", "speech_tokenizer/config.json", "speech_tokenizer/configuration.json",
-        "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json"}
+        "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json")}
+    assert len(fake.fetched) == 11
     import torch
 
     load = fake.named("Qwen3TTSModel.from_pretrained")
-    assert load == [{"path": tts.weights_dir("qwen3_tts", repo), "device_map": "cpu", "dtype": torch.bfloat16,
+    assert load == [{"path": tts_fakes.weights_dir("qwen3_tts", repo), "device_map": "cpu", "dtype": torch.bfloat16,
                      "attn_implementation": "sdpa"}]
     loaded = tts._loaded[("qwen3_tts", "1.7B-VoiceDesign", "transformers")]
     assert list(loaded.weights) == ["talker", "codec"]
@@ -222,7 +224,7 @@ def test_the_cuda_graphs_runtime(fake):
 
     voice = clone(runtime="cuda_graphs", reference_text="ref words")
     assert fake.named("FasterQwen3TTS.from_pretrained") == [{
-        "path": tts.weights_dir("qwen3_tts", "Qwen/Qwen3-TTS-12Hz-1.7B-Base"), "device": "cpu",
+        "path": tts_fakes.weights_dir("qwen3_tts", "Qwen/Qwen3-TTS-12Hz-1.7B-Base"), "device": "cpu",
         "dtype": torch.bfloat16, "attn_implementation": "sdpa"}]
     assert not fake.named("Qwen3TTSModel.from_pretrained")
     speak(voice)

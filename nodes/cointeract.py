@@ -38,7 +38,6 @@ class BCVCoInteractLongVideoSampler:
                 "positive": ("CONDITIONING", {"tooltip": "The prompt of every chunk."}),
                 "negative": ("CONDITIONING", {"tooltip": "Official: Blurry, worst quality, blurred details, static frame, violent emotions, rapid hand shaking, subtitles, ugly, deformed, extra fingers, poorly drawn hands, poorly drawn face."}),
                 "vae": ("VAE",),
-                "audio_encoder": ("AUDIO_ENCODER", {"tooltip": "CoInteract's audio encoder: jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn, converted to fp16 safetensors (docs/cointeract.md), loaded by core's Load Audio Encoder. Not the S2V English encoder: CoInteract's audio layers are trained on the zh-cn features."}),
                 "clock": (CLOCK_TYPE, {"tooltip": "The clip's timing (AV Clock): CoInteract is trained at 25 fps, gen_fps 25, retime resample (Frame Resample takes it to out_fps)."}),
                 "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech that drives the video")}),
                 "person_image": ("IMAGE", {"tooltip": "The person (the first frame is used), stretched to width x height as the official code does: give it the video's aspect. The identity reference, and the frame chunk 0 is decoded behind."}),
@@ -80,11 +79,13 @@ class BCVCoInteractLongVideoSampler:
                    "every chunk. Defaults: the official euler / simple, 40 steps, cfg 7, shift 7, the last chunk run whole; "
                    "CoInteract Config holds the other settings. With a Prompt Timeline's positive the model runs its blocks, chunk "
                    "by chunk. Outputs the duration's frames (Frame Resample takes them to out_fps), their count and the chunk "
-                   "plan as text.")
+                   "plan as text. Its audio encoder is CoInteract's own (the zh-cn wav2vec2 large it is trained on, the only "
+                   "one the official code loads), downloaded into models/audio_encoders on first use.")
 
-    def generate(self, model, positive, negative, vae, audio_encoder, clock, speech, person_image, width, height, duration,
+    def generate(self, model, positive, negative, vae, clock, speech, person_image, width, height, duration,
                  shift, sampler_name, scheduler, steps, denoise, cfg, seed, seed_mode, last_chunk, product_image=None,
                  pose_video=None, config=None, sigmas_override=None, prompt_graph=None, unique_id=None):
+        from ..models.cointeract.audio_encoder import load_audio_encoder
         from ..pipelines import audio_video, cointeract
 
         switches = ab_switches(prompt_graph, unique_id, cointeract.AB_DEFAULTS)
@@ -93,7 +94,7 @@ class BCVCoInteractLongVideoSampler:
             config = cointeract.CoInteractConfig()
         latents, frames = cointeract.chunk_plan(seconds, clock, config.chunk_latents, last_chunk)
         cointeract.check_model(model)  # before the clip is prepared; the checkpoint goes on the sampler's clone (generate)
-        clip = cointeract.prepare(clock, config, audio_encoder, speech_audio, vae, width, height, person_image, latents,
+        clip = cointeract.prepare(clock, config, load_audio_encoder(), speech_audio, vae, width, height, person_image, latents,
                                   product_image, pose_video, audio_prefix=switches.pop("audio_prefix"),
                                   padded_encode=switches.pop("padded_encode"),
                                   audio_window_stride=switches.pop("audio_window_stride"), pose_tail=switches.pop("pose_tail"))

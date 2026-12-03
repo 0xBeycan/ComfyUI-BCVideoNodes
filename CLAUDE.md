@@ -147,18 +147,19 @@ pipelines/           long_video (the chunk loop), sampling (the schedule, sample
                      read with PyAV; the speech view's payload)
 models/              __init__ (imports the model packages in registration order),
                      common/ (registry, interfaces, checkpoint, download (and model_path: a file of a model
-                     folder, downloaded from its URL on first use), loader, wrapper, blocks, pose_input,
+                     folder, downloaded from its URL on first use; model_file and model_dir: a file and a model
+                     folder's missing files, from their path in a beycanai repository laid out as ComfyUI's
+                     models folder, TTS_MODELS or VIDEO_MODELS), loader, wrapper, blocks, pose_input,
                      core_nodes, animate, while_sampling: set_while_sampling, the one way a model's method is
                      replaced (set only while the patcher samples, never core's object patch; replacements,
-                     model_object), engine: the optional engines' weights (repo_folder, the one
-                     download), their models under ComfyUI's model management (EngineModel; container_patcher: one
+                     model_object), engine: the optional engines' weights (fetch, through
+                     download.model_dir), their models under ComfyUI's model management (EngineModel; container_patcher: one
                      ModelPatcher over a container of modules, never on a module itself (a Hugging Face model's `device` is
                      read-only), the RVC loader's too; managed: one module as its own runtime; on_evict, drop_when_evicted: what a runtime keeps on the
                      device outside its weights, freed when ComfyUI evicts it), the multi-slot cache of
                      everything they build and its unload;
                      vad: Silero VAD, an optional engine on the CPU, for Speech Segments; attention: an attention override scoped to one module's forward, set by
-                     set_while_sampling (patch_blocks); folders: model folders a loader registers on first use, model_folder also
-                     repo_folder's; quant: the operations core builds a quantized diffusion model with
+                     set_while_sampling (patch_blocks); folders: model folders a loader registers on first use; quant: the operations core builds a quantized diffusion model with
                      (an int8 convrot file's .comfy_quant layers), for the pack's own model builders:
                      Sapiens2, the HunyuanVideo-Foley transformer), vitpose/, yolo/, sapiens2/ (net, wrapper, decode, keypoints),
                      sam3_1_multiplex/ (adapter, loader,
@@ -172,8 +173,8 @@ models/              __init__ (imports the model packages in registration order)
                      code path; loader: ENGINES, load_engine); it is
                      not registered: the speech_qa pipeline imports it; the TTS engines (the `tts_engine` family):
                      qwen3_tts/ (the CustomVoice speakers' labels too), voxcpm2/, breezyvoice/ (engine, frontend: its script's text side, ported); wan_s2v/
-                     (loader: the S2V module, downloaded on first use, or a conversion of it (int8
-                     convrot) from diffusion_models, attached to a trunk, core's loading; patches: the per-model
+                     (loader: the S2V module (bf16 or int8 convrot), downloaded on first use, or another
+                     conversion of it from diffusion_models, attached to a trunk, core's loading; patches: the per-model
                      S2V patches, the I2V flag, the audio gate, the FramePack RoPE fix, Bernini's context
                      tokens, the per-token timesteps, the official audio history; in_context: those tokens
                      joined at core's S2V blocks (Bernini's source ids), the timestep layout and where core's
@@ -188,7 +189,8 @@ models/              __init__ (imports the model packages in registration order)
                      Mel-Band-RoFormer; loader), demucs/ (loader of the optional demucs package);
                      hunyuan_foley/ (net, synchformer, dac: ported from Tencent HunyuanVideo-Foley under its
                      licence; features: rates and the encoders' frame preprocessing; wrapper: the five models
-                     as EngineModels, the Euler flow sampler; loader: models/foley, the transformer
+                     as EngineModels, the Euler flow sampler; loader: models/foley (beycanai/video-models' foley/
+                     files listed before they are there, the one picked downloaded), the transformer
                      with core's casting operations or, an int8 convrot file, its mixed-precision ones,
                      unload) and ltx_foley/
                      (adapter: the Foley V2A recipe on core's LTXV nodes), not registered: pipelines/v2a.py
@@ -199,6 +201,9 @@ models/              __init__ (imports the model packages in registration order)
                      the worker settings, the kept worker, edit, unload; not registered: the speech_edit
                      pipeline imports it); cointeract/ (checkpoint: the variants' files, downloaded into
                      models/cointeract on first use, the official keys renamed to core's, the MoE's tensors;
+                     audio_encoder: CoInteract's zh-cn wav2vec2, the only encoder the official code loads,
+                     downloaded into models/audio_encoders on first use, built as core's Load Audio Encoder
+                     builds it, kept, unload;
                      patch: the LoRA through core's loader, the Human-Aware MoE per block), not registered:
                      the CoInteract pipeline imports it
 libs/                log, bbox, keypoints, mask (and the final mask: FinalMaskConfig, final_blocks, the one
@@ -277,7 +282,8 @@ docs/                the user documentation, linked from README.md (one line per
   `models/kandinsky6_vsr/` (not registered either), the Sapiens2 pose pipeline
   (`pipelines/sapiens2_pose.py`) imports `crop_input` and `FACE` of `models/sapiens2/`, the S2V
   nodes and pipelines import `models/wan_s2v/` (not registered either), the CoInteract pipeline
-  `models/cointeract/`, `scripts/convert_models.py` imports the ViTPose decoder and
+  `models/cointeract/` (and CoInteract Long Video Sampler and the full-clear hook its
+  `audio_encoder`), `scripts/convert_models.py` imports the ViTPose decoder and
   `scripts/convert_sapiens2.py` the Sapiens2 wrapper. No pipeline imports an animate adapter
   package but the SCAIL-2 guard (`pipelines/guard/scail2.py`), which reads the colored-mask
   conventions (`ON`, `REPLACEMENT`, `mask_convention`) of `models/scail2/adapter.py`; the sampler
@@ -383,11 +389,16 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   (`REPO_ID`, `FOLDER`) uploads it; an entry registered with `repo=` from the top level of that
   repository (Sapiens2: `REPO`, `beycanai/sapiens2-convrot`, in `models/sapiens2/__init__.py`).
   Either way it lands in ComfyUI's `models/detection/`. Add its row to `docs/models.md`. A model
-  outside the registry keeps its own loader: Kandinsky 6.0 VSR, the Wan S2V module, Stand-In and
-  CoInteract get their files through `models/common/download.model_path` (a file missing from its
-  ComfyUI model folder is fetched into models/<folder>), SAM 3.1 Multiplex its default file through
-  `download` into the first `checkpoints` folder, the ASR engines theirs through
-  `models/common/engine.py`.
+  outside the registry keeps its own loader: Kandinsky 6.0 VSR, the Wan S2V module, Stand-In,
+  CoInteract (its checkpoints and audio encoder), HunyuanVideo-Foley's files, RMVPE and
+  Mel-Band-RoFormer get their files through `models/common/download.model_path` (a file missing from
+  its ComfyUI model folder is fetched into models/<folder>; `model_file` when the file's path in its
+  beycanai repository is `<folder>/<file>`); a model that is a folder (the TTS and ASR
+  engines', Step-Audio-EditX's, ContentVec, the pretrained_v2 pair, htdemucs_ft, HunyuanVideo-Foley's
+  SigLIP2 and CLAP) through `download.model_dir` (its missing files, from the folder's path in a
+  beycanai repository laid out as ComfyUI's models folder: `TTS_MODELS`, `VIDEO_MODELS`; the engines
+  through `models/common/engine.fetch` and `models/asr/engine.weights_dir`); SAM 3.1 Multiplex its
+  default file through `download` into the first `checkpoints` folder.
 - Add the package to the import list in `models/__init__.py`. The loader loads the pose
   estimator and the person detector by their registry names (`models/common/loader.py`:
   `POSE_ESTIMATOR`, `DETECTOR`), and another pose estimator by the name Pose Detection's
@@ -596,7 +607,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
     so importing either package triggers neither E1 nor E3.
 - The optional engines (Silero VAD, pyloudnorm; the transformers ASR models; the TTS libraries:
   librosa, soundfile, qwen_tts, faster_qwen3_tts, voxcpm, BreezyVoice's cosyvoice,
-  hyperpyyaml, g2pw; huggingface_hub for their weights) are imported inside the function that runs
+  hyperpyyaml, g2pw) are imported inside the function that runs
   them, never at module level; their top-level names are in the gate's `HEAVY`; a missing one
   raises at run time with its install command (`pip install --no-deps ...`, the lines run in the
   pods' image; a TTS engine's after the line every engine needs,
@@ -833,7 +844,7 @@ official behaviour (the two-expert samplers' include `pipelines/sampling.AB_DEFA
   `models/mel_roformer/loader.py` and `models/demucs/loader.py` (the RVC models and the speech
   separators), of `models/hunyuan_foley/loader.py` (the HunyuanVideo-Foley models) and of
   `models/step_audio_editx/engine.py` (the Step-Audio-EditX worker, stopped; its weight files'
-  bytes). A loader that keeps a model between runs gets an `unload()` and is called from it.
+  bytes) and of `models/cointeract/audio_encoder.py` (CoInteract's audio encoder). A loader that keeps a model between runs gets an `unload()` and is called from it.
 
 ## Closed decisions
 

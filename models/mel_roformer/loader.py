@@ -1,15 +1,13 @@
 """Kim's Mel-Band-RoFormer vocal model (KimberleyJSN/melbandroformer, MIT) from ComfyUI's
-models/separation, built once and kept, run through ComfyUI's model management. Nothing is
-downloaded: a missing file raises with where to get it."""
+models/separation, built once and kept, run through ComfyUI's model management. A missing file is
+downloaded there from its copy in beycanai/tts-models' separation/."""
 import os
 
 from ...libs import log
 from ...libs.tensor_bytes import module_bytes
-from ..common.folders import find_in_folder
 
 FOLDER = "separation"
 KIM_FILE = "MelBandRoformer.ckpt"
-KIM_SOURCE = "https://huggingface.co/KimberleyJSN/melbandroformer"
 # ZFTurbo's configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml: the model, then the
 # audio and inference settings
 KIM_CONFIG = dict(dim=384, depth=6, stereo=True, num_stems=1, time_transformer_depth=1, freq_transformer_depth=1,
@@ -33,19 +31,17 @@ def unload():
 
 
 def load_kim():
-    """(model, patcher): Kim's vocal Mel-Band-RoFormer from models/separation/MelBandRoformer.ckpt, in
-    eval mode, built once and kept."""
+    """(model, patcher): Kim's vocal Mel-Band-RoFormer from models/separation/MelBandRoformer.ckpt (downloaded
+    on first use), in eval mode, built once and kept."""
     if _loaded["model"] is None:
         import comfy.utils
         from comfy import model_management as mm
         from comfy.model_patcher import ModelPatcher
 
+        from ..common.download import TTS_MODELS, model_file
         from .net import MelBandRoformer
 
-        path = find_in_folder(FOLDER, KIM_FILE)
-        if path is None:
-            raise FileNotFoundError(f"Mel-Band-RoFormer is missing: put {KIM_FILE} from {KIM_SOURCE} into ComfyUI's "
-                                    f"models/{FOLDER} folder.")
+        path = model_file(FOLDER, KIM_FILE, TTS_MODELS)
         with log.step(f"loading {os.path.basename(path)}"):
             model = MelBandRoformer(**KIM_CONFIG)
             model.load_state_dict(comfy.utils.load_torch_file(path, safe_load=True), strict=True)

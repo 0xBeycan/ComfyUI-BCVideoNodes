@@ -13,9 +13,8 @@ Wan 2.2 S2V 14B, and runs only on that model. Two nodes, in the `BCVideoNodes/Wa
 | **CoInteract Long Video Sampler** | `BCVCoInteractLongVideoSampler` | the checkpoint on the model (the pose one with a pose video), every chunk of the speech |
 | **CoInteract Config** | `BCVCoInteractConfig` | every adjustable CoInteract setting, at its official default |
 
-Wiring: Wan S2V Model Loader -> CoInteract Long Video Sampler (with the prompt, the VAE, the zh-cn
-audio encoder from core's Load Audio Encoder, AV Clock at 25 fps, the person image, the product
-photo as it is and the speech; CoInteract Config optional) -> Frame Resample (25 -> 30) -> Save
+Wiring: Wan S2V Model Loader -> CoInteract Long Video Sampler (with the prompt, the VAE, AV Clock at
+25 fps, the person image, the product photo as it is and the speech; CoInteract Config optional) -> Frame Resample (25 -> 30) -> Save
 Video. The nodes are written against the official code and tested on toy tensors; they have not
 run on the real model yet.
 
@@ -27,28 +26,23 @@ run on the real model yet.
   `checkpoint_pose.safetensors` (pose-driven video; the same layout, other values; 2.8 GB each).
   The sampler picks it by its input: `pose_video` connected, the pose checkpoint; else the
   standard one. No core loader reads it (its keys are not core's, and its MoE
-  is not a LoRA), so the sampler downloads the one it needs into `ComfyUI/models/cointeract/` on
-  first use (a path mapped to `cointeract` in extra_model_paths.yaml is read too). The source of
-  each file is one constant (`models/cointeract/checkpoint.py`: `STANDARD`, `POSE`).
+  is not a LoRA), so the sampler downloads the one it needs from the copies in
+  [beycanai/video-models](https://huggingface.co/beycanai/video-models) (`cointeract/`) into
+  `ComfyUI/models/cointeract/` on first use (a path mapped to `cointeract` in extra_model_paths.yaml
+  is read too). The file of each variant is one constant (`models/cointeract/checkpoint.py`:
+  `VARIANTS`).
 - The audio encoder: `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, the one CoInteract's
-  audio layers were trained on (not S2V's English wav2vec2). Its Hugging Face repository holds a
-  PyTorch `.bin`; converted once to fp16 safetensors, core's Load Audio Encoder loads it (it
-  strips the `wav2vec2.` prefix and reads it as a wav2vec2 large, `do_normalize` on, as the
-  model's own preprocessor):
-
-  ```
-  python - <<'EOF'
-  import torch
-  from safetensors.torch import save_file
-  state = torch.load("pytorch_model.bin", map_location="cpu", weights_only=True)
-  # lm_head is the CTC head, which the audio encoder does not use
-  state = {key: value.half().contiguous() for key, value in state.items() if not key.startswith("lm_head.")}
-  save_file(state, "ComfyUI/models/audio_encoders/wav2vec2_large_xlsr53_zh_cn_fp16.safetensors")
-  EOF
-  ```
-
-  The steps follow core's loader as read; the conversion has not been run here yet. The
-  encoder's fine-tune data includes ST-CMDS (CC BY-NC-ND 4.0): see the README's licences.
+  audio layers were trained on (not S2V's English wav2vec2), and the only one the official code
+  loads: its `WanS2VAudioEncoder` is built from that model's config (`vocab_size` 3503) and its file
+  is recognised by the hash of its keys and shapes (luoxyhappy/CoInteract 8858e65,
+  `diffsynth/models/wav2vec.py`, `diffsynth/configs/model_config.py`). So the sampler has no
+  audio encoder input: it loads `wav2vec2_large_xlsr53_zh_cn_fp16.safetensors` itself (the model's
+  `pytorch_model.bin` in fp16 without `lm_head`, its CTC head, which the encoder does not use) as
+  core's Load Audio Encoder builds it (the `wav2vec2.` prefix stripped, a wav2vec2 large,
+  `do_normalize` on, as the model's own preprocessor), downloaded from beycanai/video-models
+  (`audio_encoders/`) into `ComfyUI/models/audio_encoders/` on first use, and keeps it between runs
+  (ComfyUI-BCNodes' full clear drops it). The encoder's fine-tune data includes ST-CMDS
+  (CC BY-NC-ND 4.0): see the README's licences.
 
 ## Timing
 
@@ -82,7 +76,7 @@ with a console warning.
 
 ## `BCVCoInteractLongVideoSampler` — CoInteract Long Video Sampler
 
-- in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `audio_encoder`, `clock`, `speech`
+- in: `model` (Wan 2.2 S2V 14B), `positive`, `negative`, `vae`, `clock`, `speech`
   (BCV_SPEECH: from the Speech Router, or an outside recording through Load Audio -> (Separate
   Audio's `vocals`) -> Speech Segments), `person_image`, `width` 720, `height` 1280, `duration` -1, `shift` 7,
   `sampler_name` euler, `scheduler` simple, `steps` 40, `denoise` 1.0, `cfg` 7, `seed` 0, `seed_mode`

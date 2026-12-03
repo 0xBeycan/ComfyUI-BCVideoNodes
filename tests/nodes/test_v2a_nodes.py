@@ -2,6 +2,7 @@
 HunyuanVideo-Foley and LTX Foley (their widgets and defaults, the clock's out_fps replacing the fps
 widget, the config handed to the pipeline), their category and outputs."""
 import dataclasses
+import os
 import types
 
 import pytest
@@ -102,10 +103,55 @@ def test_the_loader_lists_models_foley(monkeypatch, tmp_path):
     monkeypatch.setattr(folder_paths, "filename_list_cache", {})
     required = spec("BCVHunyuanFoleyLoader")["required"]
     assert list(required) == ["model", "vae", "synchformer", "siglip2", "clap"]
-    assert required["model"][0] == ["hunyuanvideo_foley.pth", "hunyuanvideo_foley_xl_fp8_e4m3fn.safetensors"]
+    # beycanai/video-models' foley/ listed before it is there, beside what models/foley holds
+    assert required["model"][0] == ["hunyuanvideo_foley.pth", "hunyuanvideo_foley_int8_convrot.safetensors",
+                                    "hunyuanvideo_foley_xl_fp8_e4m3fn.safetensors",
+                                    "hunyuanvideo_foley_xl_int8_convrot.safetensors"]
     assert required["vae"][0] == ["vae_128d_48k.pth"]
-    assert required["synchformer"][0] == ["synchformer_state_dict_fp16.safetensors"]
+    assert required["synchformer"][0] == ["synchformer_state_dict.pth", "synchformer_state_dict_fp16.safetensors"]
     assert required["siglip2"][0] == required["clap"][0] == ["larger_clap_general", "siglip2-base-patch16-512"]
+    # the defaults: the XXL transformer (the owner's pick until the two are compared), each other part's one file
+    assert defaults("BCVHunyuanFoleyLoader") == {
+        "model": "hunyuanvideo_foley_int8_convrot.safetensors", "vae": "vae_128d_48k.pth",
+        "synchformer": "synchformer_state_dict.pth", "siglip2": "siglip2-base-patch16-512", "clap": "larger_clap_general"}
+
+
+def test_before_any_download_the_loader_lists_beycanais_files(monkeypatch, tmp_path):
+    import folder_paths
+
+    monkeypatch.setitem(folder_paths.folder_names_and_paths, "foley", ([str(tmp_path)], set()))
+    monkeypatch.setattr(folder_paths, "filename_list_cache", {})
+    required = spec("BCVHunyuanFoleyLoader")["required"]
+    assert required["model"][0] == ["hunyuanvideo_foley_int8_convrot.safetensors",
+                                    "hunyuanvideo_foley_xl_int8_convrot.safetensors"]
+    assert (required["vae"][0], required["synchformer"][0]) == (["vae_128d_48k.pth"], ["synchformer_state_dict.pth"])
+    assert required["siglip2"][0] == required["clap"][0] == ["larger_clap_general", "siglip2-base-patch16-512"]
+
+
+def test_a_picked_beycanai_file_or_folder_is_downloaded_into_models_foley(monkeypatch, tmp_path):
+    import folder_paths
+
+    monkeypatch.setitem(folder_paths.folder_names_and_paths, "foley", ([str(tmp_path)], set()))
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path / "models"))
+    fetched = []
+
+    def download(url, path):
+        fetched.append((url, path))
+        open(path, "wb").close()
+
+    monkeypatch.setattr(v2a, "download", download)
+    url = "https://huggingface.co/beycanai/video-models/resolve/main/foley/"
+    for name in v2a.DOWNLOADS:
+        target = os.path.join(str(tmp_path / "models" / "foley"), name)
+        assert v2a._file(name, "x") == target and fetched[-1] == (url + name, target)
+    for name, files in v2a.DOWNLOAD_FOLDERS.items():
+        fetched.clear()
+        folder = str(tmp_path / name)  # the folder path a model folder holds: the first foley folder
+        assert v2a._folder(name, "x", "repo") == folder
+        assert fetched == [(f"{url}{name}/{file}", os.path.join(folder, file)) for file in files]
+    fetched.clear()
+    assert v2a._folder("siglip2-base-patch16-512", "x", "repo") == str(tmp_path / "siglip2-base-patch16-512")
+    assert fetched == []  # there now: nothing fetched again
 
 
 def test_the_loader_node_calls_the_loader(monkeypatch):

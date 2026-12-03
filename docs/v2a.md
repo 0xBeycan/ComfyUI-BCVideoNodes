@@ -27,25 +27,28 @@ The node names, keys and widgets are provisional until the owner confirms them.
 
 `BCVHunyuanFoleyLoader`, category `BCVideoNodes/Audio`.
 
-- widgets: `model` (the diffusion transformer: `hunyuanvideo_foley.pth` XXL or
-  `hunyuanvideo_foley_xl.pth` XL, or a safetensors conversion, fp8 and int8
-  convrot included; XXL or XL is read from the weights), `vae` (`vae_128d_48k.pth` or a
-  conversion), `synchformer` (`synchformer_state_dict.pth` or a conversion),
-  `siglip2` and `clap` (folders holding the Hugging Face repositories)
+- widgets: `model` (the diffusion transformer: `hunyuanvideo_foley_int8_convrot.safetensors`
+  XXL, the default, or `hunyuanvideo_foley_xl_int8_convrot.safetensors` XL, or another file in
+  `models/foley`: the `.pth` files, an fp8 conversion; XXL or XL is read from the weights), `vae`
+  (`vae_128d_48k.pth`, the default, or a conversion), `synchformer` (`synchformer_state_dict.pth`,
+  the default, or a conversion), `siglip2` (`siglip2-base-patch16-512`, the default) and `clap`
+  (`larger_clap_general`, the default): folders holding the Hugging Face repositories
 - out: `hunyuan_foley`
 
-Everything lives in `ComfyUI/models/foley/` and nothing is downloaded: put the
-files there yourself. The Hugging Face repository is not gated; the weights
-and their output are under the Tencent Hunyuan Community License (Licences
+Everything lives in `ComfyUI/models/foley/`. Each widget lists the files of
+[beycanai/video-models](https://huggingface.co/beycanai/video-models)' `foley/` before they are there,
+and the file or folder picked is downloaded into `models/foley` on first use; another file there is
+read as it is. The weights and their output are under the Tencent Hunyuan Community License (Licences
 below).
 
-| File or folder | From |
-|----------------|------|
-| `hunyuanvideo_foley.pth`, `hunyuanvideo_foley_xl.pth`, `vae_128d_48k.pth`, `synchformer_state_dict.pth` | `tencent/HunyuanVideo-Foley` |
-| fp8 / fp16 safetensors conversions (same weight names) | `phazei/HunyuanVideo-Foley` |
-| int8 convrot conversions (below) | made from phazei's bf16 safetensors with convert_to_quant |
-| `siglip2-base-patch16-512/` (config and weights) | `google/siglip2-base-patch16-512` |
-| `larger_clap_general/` (config, weights, tokenizer) | `laion/larger_clap_general` |
+| File or folder | In beycanai/video-models' `foley/` | Source |
+|----------------|------------------------------------|--------|
+| `hunyuanvideo_foley_int8_convrot.safetensors`, `hunyuanvideo_foley_xl_int8_convrot.safetensors` | yes | int8 convrot conversions (below) of `tencent/HunyuanVideo-Foley`'s two transformers |
+| `vae_128d_48k.pth`, `synchformer_state_dict.pth` | yes | `tencent/HunyuanVideo-Foley` |
+| `siglip2-base-patch16-512/` (config, weights, tokenizer) | yes | `google/siglip2-base-patch16-512` |
+| `larger_clap_general/` (config, weights, tokenizer) | yes | `laion/larger_clap_general` |
+| `hunyuanvideo_foley.pth`, `hunyuanvideo_foley_xl.pth` | no: put them there yourself | `tencent/HunyuanVideo-Foley` |
+| fp8 / fp16 safetensors conversions (same weight names) | no: put them there yourself | `phazei/HunyuanVideo-Foley` |
 
 The widgets list the files by name: `vae` the files with "vae" in their name,
 `synchformer` those with "synch", `model` the others; `siglip2` and `clap` the

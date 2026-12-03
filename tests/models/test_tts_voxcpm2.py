@@ -30,10 +30,11 @@ def speak(voice, text="Hello there.", style="", seed=3):
 
 def test_the_files_and_the_load(fake):
     voice = design(control="a young woman, gentle voice", optimize=False)
-    assert sorted(fake.downloads) == sorted(("openbmb/VoxCPM2", f) for f in (
+    url = "https://huggingface.co/beycanai/tts-models/resolve/main/tts/voxcpm2/openbmb--VoxCPM2/"
+    assert sorted(u for u, _ in fake.fetched) == sorted(url + f for f in (
         "config.json", "model.safetensors", "audiovae.pth", "special_tokens_map.json", "tokenization_voxcpm2.py",
         "tokenizer.json", "tokenizer_config.json"))
-    assert fake.named("VoxCPM.from_pretrained") == [{"hf_model_id": tts.weights_dir("voxcpm2", "openbmb/VoxCPM2"),
+    assert fake.named("VoxCPM.from_pretrained") == [{"hf_model_id": tts_fakes.weights_dir("voxcpm2", "openbmb/VoxCPM2"),
                                                      "load_denoiser": False, "optimize": False, "device": "cpu"}]
     assert list(tts._loaded[("voxcpm2", "VoxCPM2", False)].weights) == ["model"]
     assert voice["prompt"] is None and voice["lang"] == "" and voice["load"] == {"optimize": False}
@@ -188,7 +189,7 @@ def test_normalize_runs_the_package_normaliser_on_the_whole_text(fake):
 def test_what_a_voice_refuses(fake, kind, changes, reference, match):
     with pytest.raises(ValueError, match=match):
         tts_fakes.voice(kind, tts_fakes.reference() if reference else None, **changes)
-    assert not fake.downloads
+    assert not fake.fetched
 
 
 def test_a_controlled_clone_does_not_read_the_reference_text(fake):

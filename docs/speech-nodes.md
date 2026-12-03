@@ -334,15 +334,15 @@ git checkout a652e87052c109e26f616d60971376ff47a829d4   # the code the worker wa
 apt-get install -y build-essential                      # only when there is no C compiler
 uv sync --python 3.12 --refresh                         # makes .venv (Python 3.12, its own torch and vLLM)
 
-git lfs install
-git clone https://huggingface.co/stepfun-ai/Step-Audio-EditX /path/to/ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX
-git clone https://huggingface.co/stepfun-ai/Step-Audio-Tokenizer /path/to/ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer
 # optional, the 4-bit model: git clone https://huggingface.co/stepfun-ai/Step-Audio-EditX-AWQ-4bit /path/to/weights
 ```
 
 Then set `repo_dir` to the checkout; `python` empty takes its
-`.venv/bin/python`, and `model_dir` and `tokenizer_dir` empty take the two
-folders above (any other folder can be typed in). The node downloads nothing.
+`.venv/bin/python`. `model_dir` and `tokenizer_dir` empty take
+`models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` and
+`.../stepfun-ai--Step-Audio-Tokenizer/`, whose missing files the node downloads
+from `beycanai/tts-models` once the checkout and the venv are found ([Models](#models));
+a folder typed there (the 4-bit model's) is used as it is.
 
 Licence: Step-Audio-EditX's code is Apache-2.0 (not shipped with this package:
 the user clones it). No licence is stated for its weights: the model card names
@@ -445,13 +445,18 @@ as data (its top-level `utils` name is ComfyUI's own package's).
 
 ## Models
 
-| Engine | Repository | Files | Folder | Licence |
-|--------|------------|-------|--------|---------|
+Every engine's files are downloaded on first use from the engine repository's copy in
+[beycanai/tts-models](https://huggingface.co/beycanai/tts-models), at the folder's path there
+(`tts/<engine>/<folder>/`); only the files the engine reads, and a folder that already holds them is
+used as it is.
+
+| Engine | Source | Files | Folder | Licence |
+|--------|--------|-------|--------|---------|
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-<model>` | the model, its tokenizer and `speech_tokenizer/` | `models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | `model.safetensors`, `audiovae.pth`, config and tokenizer | `models/tts/voxcpm2/openbmb--VoxCPM2/` | Apache-2.0 |
-| BreezyVoice | `MediaTek-Research/BreezyVoice` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice/` (a folder downloaded under the repository's old name, `MediaTek-Research--BreezyVoice-300M/`, is read where it is) | Apache-2.0 |
-| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` (or `-AWQ-4bit`) | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | none stated for the weights |
-| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | the whole repository, cloned by hand (above) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
+| BreezyVoice | `MediaTek-Research/BreezyVoice` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` (the repository's earlier name; a folder an earlier version of the pack downloaded, `MediaTek-Research--BreezyVoice/`, is read where it is) | Apache-2.0 |
+| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | the model, its tokenizer and `CosyVoice-300M-25Hz/` (with `model_dir` empty) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | none stated for the weights |
+| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | `linguistic_tokenizer.npy`, `speech_tokenizer_v1.onnx` and its Paraformer ASR model (with `tokenizer_dir` empty) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
 
 G2PW (BreezyVoice's `bopomofo` rare; the g2pw
 package is Apache-2.0) takes its model and its BERT tokenizer (`bert-base-chinese`)

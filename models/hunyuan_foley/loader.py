@@ -1,12 +1,13 @@
 """HunyuanVideo-Foley's files in ComfyUI's models/foley folder, loaded once and kept (unload() drops them).
 
-The files are never downloaded: the user puts them into models/foley (tencent/HunyuanVideo-Foley is not
-gated on Hugging Face; its weights are under the Tencent Hunyuan Community License). models/foley holds
-the diffusion transformer (tencent/HunyuanVideo-Foley's hunyuanvideo_foley.pth or hunyuanvideo_foley_xl.pth,
-or a safetensors conversion of either, fp8 and int8 convrot ones included), the DAC VAE (vae_128d_48k.pth or a conversion),
-Synchformer (synchformer_state_dict.pth or a conversion), and two folders with the Hugging Face
-repositories google/siglip2-base-patch16-512 and laion/larger_clap_general (their config, weights and, for
-CLAP, tokenizer files)."""
+models/foley holds the diffusion transformer (tencent/HunyuanVideo-Foley's hunyuanvideo_foley.pth or
+hunyuanvideo_foley_xl.pth, or a safetensors conversion of either, fp8 and int8 convrot ones included), the
+DAC VAE (vae_128d_48k.pth or a conversion), Synchformer (synchformer_state_dict.pth or a conversion), and
+two folders with the Hugging Face repositories google/siglip2-base-patch16-512 and laion/larger_clap_general
+(their config, weights and tokenizer files). The files of beycanai/video-models' foley/ (DOWNLOADS: the two
+transformers as int8 convrot conversions, the others as their sources hold them; the weights are under the
+Tencent Hunyuan Community License) are listed by the loader's widgets before they are there, and the one picked
+is downloaded into models/foley on first use."""
 import os
 
 import torch
@@ -22,13 +23,26 @@ FOLDER = "foley"
 WEIGHT_EXTENSIONS = (".pth", ".pt", ".safetensors", ".sft")
 # which weight files each loader widget lists, by a word in the file name
 MODEL, VAE, SYNCHFORMER = "model", "vae", "synch"
+# the files and folders of beycanai/video-models' foley/, downloaded into models/foley when picked and missing: the
+# widgets' defaults (the XXL transformer, the default until the two are compared) and the XL transformer
+DEFAULT_MODEL, XL_MODEL = "hunyuanvideo_foley_int8_convrot.safetensors", "hunyuanvideo_foley_xl_int8_convrot.safetensors"
+DEFAULT_VAE, DEFAULT_SYNCHFORMER = "vae_128d_48k.pth", "synchformer_state_dict.pth"
+DEFAULT_SIGLIP2, DEFAULT_CLAP = "siglip2-base-patch16-512", "larger_clap_general"
+DOWNLOADS = (DEFAULT_MODEL, XL_MODEL, DEFAULT_VAE, DEFAULT_SYNCHFORMER)
+# each folder's files (all its source repository's but the README)
+DOWNLOAD_FOLDERS = {
+    DEFAULT_SIGLIP2: ("config.json", "model.safetensors", "preprocessor_config.json", "special_tokens_map.json",
+                      "tokenizer.json", "tokenizer.model", "tokenizer_config.json"),
+    DEFAULT_CLAP: ("config.json", "merges.txt", "preprocessor_config.json", "pytorch_model.bin", "special_tokens_map.json",
+                   "tokenizer.json", "tokenizer_config.json", "vocab.json"),
+}
 
 _loaded = {"key": None, "model": None}
 
 
 def weight_files(kind):
-    """The weight files in the foley folders for a widget: VAE the files with "vae" in their name,
-    SYNCHFORMER those with "synch", MODEL the others."""
+    """The weight files for a widget, sorted: those of DOWNLOADS (listed before they are downloaded) and those in
+    the foley folders; VAE the files with "vae" in their name, SYNCHFORMER those with "synch", MODEL the others."""
     import folder_paths
 
     model_folder(FOLDER)
@@ -38,15 +52,16 @@ def weight_files(kind):
         base = os.path.basename(name).lower()
         return VAE if VAE in base else SYNCHFORMER if SYNCHFORMER in base else MODEL
 
-    return [name for name in names if kind_of(name) == kind]
+    return sorted({name for name in (*DOWNLOADS, *names) if kind_of(name) == kind})
 
 
 def encoder_folders():
-    """The folders in the foley folders that hold a Hugging Face model (a config.json)."""
+    """The folders for the SigLIP2 and CLAP widgets, sorted: those of DOWNLOAD_FOLDERS (listed before they are
+    downloaded) and those in the foley folders that hold a Hugging Face model (a config.json)."""
     import folder_paths
 
     model_folder(FOLDER)
-    found = set()
+    found = set(DOWNLOAD_FOLDERS)
     for folder in folder_paths.get_folder_paths(FOLDER):
         if os.path.isdir(folder):
             found.update(name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name, "config.json")))
@@ -54,6 +69,11 @@ def encoder_folders():
 
 
 def _file(name, what):
+    """The path of the weight file `name` in the foley folders, a DOWNLOADS file downloaded when missing."""
+    from ..common.download import VIDEO_MODELS, model_file
+
+    if name in DOWNLOADS:
+        return model_file(FOLDER, name, VIDEO_MODELS)
     path = find_in_folder(FOLDER, name)
     if path is None or not os.path.isfile(path):
         raise FileNotFoundError(f"{what} {name!r} is not in models/{FOLDER}; put the file there and refresh.")
@@ -61,6 +81,11 @@ def _file(name, what):
 
 
 def _folder(name, what, repo):
+    """The folder `name` in the foley folders, a DOWNLOAD_FOLDERS one with its missing files downloaded."""
+    from ..common.download import VIDEO_MODELS, model_dir
+
+    if name in DOWNLOAD_FOLDERS:
+        return model_dir(FOLDER, name, DOWNLOAD_FOLDERS[name], VIDEO_MODELS)
     config = find_in_folder(FOLDER, name, "config.json")
     if config is not None:
         return os.path.dirname(config)

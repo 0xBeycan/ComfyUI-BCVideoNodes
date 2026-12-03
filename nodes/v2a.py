@@ -41,11 +41,11 @@ class BCVHunyuanFoleyLoader:
 
         return {
             "required": {
-                "model": (loader.weight_files(loader.MODEL), {"tooltip": "The diffusion transformer in models/foley: hunyuanvideo_foley.pth (XXL) or hunyuanvideo_foley_xl.pth (XL), or a safetensors conversion (fp8 and int8 convrot included: docs/v2a.md); XXL or XL is read from the weights."}),
-                "vae": (loader.weight_files(loader.VAE), {"tooltip": "The DAC VAE in models/foley: vae_128d_48k.pth or a conversion (a file with \"vae\" in its name)."}),
-                "synchformer": (loader.weight_files(loader.SYNCHFORMER), {"tooltip": "Synchformer in models/foley: synchformer_state_dict.pth or a conversion (a file with \"synch\" in its name)."}),
-                "siglip2": (loader.encoder_folders(), {"tooltip": "The folder in models/foley holding google/siglip2-base-patch16-512 (config and weights; only the vision tower is loaded)."}),
-                "clap": (loader.encoder_folders(), {"tooltip": "The folder in models/foley holding laion/larger_clap_general (config, weights and tokenizer; only the text model is loaded)."}),
+                "model": (loader.weight_files(loader.MODEL), {"default": loader.DEFAULT_MODEL, "tooltip": f"The diffusion transformer in models/foley: {loader.DEFAULT_MODEL} (XXL, the default) or {loader.XL_MODEL} (XL), int8 convrot conversions of tencent/HunyuanVideo-Foley's hunyuanvideo_foley.pth and hunyuanvideo_foley_xl.pth, the one picked downloaded from beycanai/video-models on first use; or another file there (the .pth files, an fp8 conversion: docs/v2a.md). XXL or XL is read from the weights."}),
+                "vae": (loader.weight_files(loader.VAE), {"default": loader.DEFAULT_VAE, "tooltip": f"The DAC VAE in models/foley: {loader.DEFAULT_VAE} (downloaded from beycanai/video-models on first use) or a conversion (a file with \"vae\" in its name)."}),
+                "synchformer": (loader.weight_files(loader.SYNCHFORMER), {"default": loader.DEFAULT_SYNCHFORMER, "tooltip": f"Synchformer in models/foley: {loader.DEFAULT_SYNCHFORMER} (downloaded from beycanai/video-models on first use) or a conversion (a file with \"synch\" in its name)."}),
+                "siglip2": (loader.encoder_folders(), {"default": loader.DEFAULT_SIGLIP2, "tooltip": f"The folder in models/foley holding google/siglip2-base-patch16-512: {loader.DEFAULT_SIGLIP2}, downloaded from beycanai/video-models on first use (only the vision tower is loaded)."}),
+                "clap": (loader.encoder_folders(), {"default": loader.DEFAULT_CLAP, "tooltip": f"The folder in models/foley holding laion/larger_clap_general: {loader.DEFAULT_CLAP}, downloaded from beycanai/video-models on first use (only the text model is loaded)."}),
             }
         }
 
@@ -53,7 +53,7 @@ class BCVHunyuanFoleyLoader:
     RETURN_NAMES = ("hunyuan_foley",)
     FUNCTION = "load"
     CATEGORY = AUDIO
-    DESCRIPTION = "Loads HunyuanVideo-Foley (Tencent, XXL or XL) from models/foley: the diffusion transformer, the DAC VAE, Synchformer, SigLIP2 and CLAP. Nothing is downloaded: put the files into models/foley. The weights are under the Tencent Hunyuan Community License (not valid in the EU, the UK and South Korea, its output included; see NOTICE). Loaded once and kept; ComfyUI moves the models between devices."
+    DESCRIPTION = "Loads HunyuanVideo-Foley (Tencent, XXL or XL) from models/foley: the diffusion transformer, the DAC VAE, Synchformer, SigLIP2 and CLAP. Each default file or folder missing there is downloaded from beycanai/video-models on first use, as is the XL transformer when it is picked. The weights are under the Tencent Hunyuan Community License (not valid in the EU, the UK and South Korea, its output included; see NOTICE). Loaded once and kept; ComfyUI moves the models between devices."
 
     def load(self, model, vae, synchformer, siglip2, clap):
         from ..models.hunyuan_foley import loader

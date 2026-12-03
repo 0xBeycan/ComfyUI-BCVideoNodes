@@ -114,3 +114,28 @@ def test_htdemucs_keeps_a_silent_input_silent(identity_demucs):
     vocals, background = voice.separate_audio(voice.audio_dict(torch.zeros(1, 2, 44100), 44100), "htdemucs_ft", 2)
     assert torch.equal(vocals["waveform"], torch.zeros(1, 2, 44100))
     assert torch.equal(background["waveform"], torch.zeros(1, 2, 44100))
+
+
+@pytest.mark.parametrize("load, first", [
+    ("load_kim", "separation/MelBandRoformer.ckpt"),
+    ("load_htdemucs_ft", "separation/htdemucs_ft/htdemucs_ft.yaml"),
+])
+def test_a_missing_separator_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):
+    import folder_paths
+
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
+    # the demucs package is imported first; its loader is never reached here
+    monkeypatch.setitem(sys.modules, "demucs", types.ModuleType("demucs"))
+    monkeypatch.setitem(sys.modules, "demucs.pretrained", types.SimpleNamespace(get_model=None))
+    fetched = []
+
+    def download(url, path):
+        fetched.append((url, path))
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(voice, "download", download)
+    with pytest.raises(RuntimeError, match="offline"):
+        getattr(voice, load)()
+    # beycanai/tts-models' separation/, into ComfyUI's models/separation
+    assert fetched == [(f"https://huggingface.co/beycanai/tts-models/resolve/main/{first}", str(tmp_path / first))]

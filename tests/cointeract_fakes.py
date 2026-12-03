@@ -19,6 +19,8 @@ ci = Names("ci", {
                                Ref("pipelines.cointeract", "cointeract_patched")),
     "check_model": Seam(Ref("models.cointeract.patch", "check_model"), Ref("pipelines.cointeract", "check_model")),
     "download": Ref("models.common.download"),
+    "audio_encoder": Ref("models.cointeract.audio_encoder"),
+    **seams("models.cointeract.audio_encoder", "load_audio_encoder"),
     **refs("pipelines.cointeract", "TRAINED_FPS", "FEATURE_RATE", "PRODUCT_SCALE", "CHUNK",
            "AUDIO_WINDOW_STRIDES", "AB_DEFAULTS", "CoInteractConfig", "product_pad", "stretched", "window_buckets", "chunk_plan",
            "pose_input", "chunk_conditioning"),

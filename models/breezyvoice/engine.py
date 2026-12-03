@@ -28,7 +28,6 @@ from ...libs.audio import resample_samples
 from ...libs.optional import missing_package
 from ...libs.script import primary_language
 from ..common import engine
-from ..common.folders import find_in_folder, model_folder
 from .frontend import annotate_rare, normalize, read_word_tables
 
 ENGINE = "breezyvoice"
@@ -44,10 +43,12 @@ INSTALL = (f"{engine.SHARED_INSTALL}, then git clone https://github.com/mtkresea
            f"diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 pyarrow==25.0.1 matplotlib==3.11.2 "
            f"contourpy==1.3.3 cycler==0.12.1 fonttools==4.66.1 kiwisolver==1.5.1 pyparsing==3.3.3 "
            f"python-dateutil==2.9.0.post0 six gdown==6.4.1 wget==3.2")
-REPO = "MediaTek-Research/BreezyVoice"
-# the repository's earlier name: the weights downloaded under it (models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/,
-# the folder beycanai/tts-models mirrors) are read where they are
-OLD_REPO = "MediaTek-Research/BreezyVoice-300M"
+# the weights' folder, models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/: the repository's earlier name,
+# under which beycanai/tts-models holds its copy
+REPO = "MediaTek-Research/BreezyVoice-300M"
+# the repository's current name: the weights an earlier version of the pack downloaded under it
+# (models/tts/breezyvoice/MediaTek-Research--BreezyVoice/) are read where they are
+OLD_REPO = "MediaTek-Research/BreezyVoice"
 FILES = ("cosyvoice.yaml", "llm.pt", "flow.pt", "hift.pt", "campplus.onnx", "speech_tokenizer_v1.onnx", "spk2info.pt")
 MODEL = "BreezyVoice"
 PROMPT_RATE = 16000  # the rate the frontend reads the reference at (load_wav(path, 16000))
@@ -55,9 +56,7 @@ LANGUAGES = ("zh", "en")  # Taiwanese Mandarin, with English code-switching
 RARE, OFF = "rare", "off"
 BOPOMOFO = (RARE, OFF)
 # G2PW's model (`bopomofo` rare) and the BERT tokenizer it reads: folders of models/tts/breezyvoice/, downloaded from
-# the copies in MIRROR's tts/breezyvoice/ (g2pw 0.1.1's own download URL is gone); a folder's last file is written
-# last, so a folder that holds it is complete (`version`: what G2PWConverter checks before it downloads)
-MIRROR = "beycanai/tts-models"
+# the copies in beycanai/tts-models (g2pw 0.1.1's own download URL is gone)
 G2PW = "G2PWModel"
 G2PW_FILES = ("MONOPHONIC_CHARS.txt", "POLYPHONIC_CHARS.txt", "config.py", "g2pw.onnx", "version")
 BERT = "bert-base-chinese"
@@ -112,23 +111,6 @@ def _model():
     return loaded, loaded.load()
 
 
-def _mirrored(name, files):
-    """The folder `name` of the tts models' breezyvoice/: the first tts folder that holds the last of `files`,
-    else models/tts/breezyvoice/<name>/ with its missing `files` downloaded from MIRROR, in their order."""
-    from ..common.download import download, repo_url
-
-    found = find_in_folder(engine.TTS_FOLDER, ENGINE, name, files[-1])
-    if found:
-        return os.path.dirname(found)
-    folder = os.path.join(model_folder(engine.TTS_FOLDER), ENGINE, name)
-    os.makedirs(folder, exist_ok=True)
-    for file in files:
-        path = os.path.join(folder, file)
-        if not os.path.isfile(path):
-            download(f"{repo_url(MIRROR)}{engine.TTS_FOLDER}/{ENGINE}/{name}/{file}", path)
-    return folder
-
-
 def _text(loaded, text, bopomofo):
     """`text` as the frontend reads it: normalised, and annotated when `bopomofo` is RARE."""
     extras = loaded.extras
@@ -143,8 +125,11 @@ def _text(loaded, text, bopomofo):
             extras["tables"] = read_word_tables(extras["word_utils"])
             # not G2PWConverter's defaults (G2PWModel/ in the working directory, downloaded from a URL that is gone, and
             # the tokenizer in the Hugging Face cache): both in the tts models' breezyvoice/
-            extras["g2pw"] = G2PWConverter(model_dir=_mirrored(G2PW, G2PW_FILES),
-                                           model_source=_mirrored(BERT, BERT_FILES))
+            from ..common.download import TTS_MODELS, model_dir
+
+            extras["g2pw"] = G2PWConverter(
+                model_dir=model_dir(engine.TTS_FOLDER, f"{ENGINE}/{G2PW}", G2PW_FILES, TTS_MODELS),
+                model_source=model_dir(engine.TTS_FOLDER, f"{ENGINE}/{BERT}", BERT_FILES, TTS_MODELS))
         text = annotate_rare(text, extras["g2pw"], extras["tables"])
     return text
 

@@ -17,8 +17,8 @@ train/train.py, train/train_index.py), in one process and one folder per experim
    and config.json;
 5. the index (train_index: IVF Flat over every feature row, nprobe 1), built before training so a
    missing faiss fails in seconds;
-6. training from pretrained_v2 f0G/f0D at the rate (their absence is an error: no silent training
-   from scratch), checkpoints for resuming, the voice saved every `save_every` epochs and at the end
+6. training from pretrained_v2 f0G/f0D at the rate (downloaded when missing; a failed download is an
+   error: no silent training from scratch), checkpoints for resuming, the voice saved every `save_every` epochs and at the end
    into ComfyUI's models/rvc/<name>/ with the index.
 
 The pure parts (slicing, normalising, the file list, the index size, the buckets, the voice file)
@@ -371,12 +371,13 @@ def build_index(dataset):
 # --- training ------------------------------------------------------------------------------------
 
 def pretrained_paths(rate_tag):
-    """(generator, discriminator) of pretrained_v2 at `rate_tag`; FileNotFoundError when one is missing:
-    training never starts from scratch."""
-    from ..models.rvc.loader import PRETRAINED_DIR, base_path
+    """(generator, discriminator) of pretrained_v2 at `rate_tag`, downloaded into models/rvc_base when missing (a
+    failed download raises): training never starts from scratch."""
+    from ..models.rvc.loader import PRETRAINED_DIR, base_dir
 
-    return tuple(base_path(PRETRAINED_DIR, f"f0{kind}{rate_tag}.pth", what=f"the pretrained_v2 {kind} at {rate_tag}")
-                 for kind in ("G", "D"))
+    names = tuple(f"f0{kind}{rate_tag}.pth" for kind in ("G", "D"))
+    folder = base_dir(PRETRAINED_DIR, names)
+    return tuple(os.path.join(folder, name) for name in names)
 
 
 def load_item(line, data):

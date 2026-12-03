@@ -18,8 +18,9 @@ The flows:
 RVC Convert and RVC Dataset Prep take speech as a `speech` (BCV_SPEECH) only: an outside recording goes
 Load Audio -> (Separate Audio's `vocals`) -> Speech Segments -> `speech`.
 
-The model files live in ComfyUI's models folder and are never downloaded by the nodes (see
-[Models](models.md#voice-conversion-and-separation)). The optional Python packages are imported only by the node that
+The shared models (ContentVec, RMVPE, the pretrained_v2 pair) and the separators are downloaded into
+ComfyUI's models folder on first use from beycanai/tts-models (see
+[Models](models.md#downloaded-on-first-use)); the voices are your own ([Models](models.md#voice-models-of-your-own)). The optional Python packages are imported only by the node that
 needs them; a missing one stops that node with the `pip install` command:
 
 | Package | Needed for |

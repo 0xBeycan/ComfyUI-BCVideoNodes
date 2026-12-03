@@ -93,10 +93,11 @@ def test_each_variant_is_its_own_file_downloaded_into_models_cointeract_once(tmp
     monkeypatch.setitem(folder_paths.folder_names_and_paths, ci.FOLDER, ([], set()))
     monkeypatch.setattr(ci.download, "download", download)
     path = str(tmp_path / "cointeract" / filename)
-    assert ci.VARIANTS[variant] == ("georgexin/cointeract", filename)
+    assert ci.VARIANTS[variant] == filename
     assert ci.checkpoint_path(variant) == path
     assert ci.checkpoint_path(variant) == path  # there now: not fetched again
-    assert fetched == [(f"https://huggingface.co/georgexin/cointeract/resolve/main/{filename}", path)]
+    # georgexin/cointeract's files, as beycanai/video-models holds them, in its cointeract/
+    assert fetched == [(f"https://huggingface.co/beycanai/video-models/resolve/main/cointeract/{filename}", path)]
 
 
 def test_the_keys_are_renamed_to_core_s_and_the_hoi_branch_is_left_out(ckpt):
@@ -259,3 +260,51 @@ def test_wrong_models_and_checkpoints_are_refused(model, ckpt, state):
                           "diffusion_model.blocks.9.self_attn.q.lora_B.default.weight": torch.zeros(128, 4)})
     with pytest.raises(ValueError, match="have no weight in this model"):
         ci.cointeract_patched(model.clone(), extra, moe)
+
+
+def test_the_audio_encoder_is_downloaded_once_and_built_as_core_builds_it(tmp_path, monkeypatch):
+    import comfy.audio_encoders.audio_encoders
+    import comfy.utils
+    import folder_paths
+
+    fetched, built = [], []
+
+    def download(url, path):
+        fetched.append((url, path))
+        open(path, "wb").close()
+
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setitem(folder_paths.folder_names_and_paths, ci.audio_encoder.FOLDER, ([], set()))
+    monkeypatch.setattr(ci.download, "download", download)
+    monkeypatch.setattr(comfy.utils, "load_torch_file", lambda path, safe_load=False: {"read": path, "safe": safe_load})
+    encoder = types.SimpleNamespace(model=torch.nn.Linear(4, 2, bias=False))
+    monkeypatch.setattr(comfy.audio_encoders.audio_encoders, "load_audio_encoder_from_sd",
+                        lambda sd: built.append(sd) or encoder)
+    monkeypatch.setitem(ci.audio_encoder._loaded, "encoder", None)
+    path = str(tmp_path / "audio_encoders" / "wav2vec2_large_xlsr53_zh_cn_fp16.safetensors")
+    assert ci.load_audio_encoder() is encoder and ci.load_audio_encoder() is encoder  # built once, kept
+    # the fp16 conversion of jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn, as beycanai/video-models holds it
+    assert fetched == [("https://huggingface.co/beycanai/video-models/resolve/main/audio_encoders/"
+                        "wav2vec2_large_xlsr53_zh_cn_fp16.safetensors", path)]
+    assert built == [{"read": path, "safe": True}]  # core's Load Audio Encoder: a safe load, then from_sd
+    # the full clear drops it with its bytes; the next use builds it again from the file already there
+    assert ci.audio_encoder.unload() == {"wav2vec2_large_xlsr53_zh_cn_fp16.safetensors": 32}
+    assert ci.audio_encoder.unload() == {}
+    assert ci.load_audio_encoder() is encoder and len(fetched) == 1 and len(built) == 2
+    ci.audio_encoder.unload()
+
+
+def test_a_file_core_cannot_read_as_an_audio_encoder_says_what_to_do(tmp_path, monkeypatch):
+    import comfy.audio_encoders.audio_encoders
+    import comfy.utils
+    import folder_paths
+
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setitem(folder_paths.folder_names_and_paths, ci.audio_encoder.FOLDER, ([], set()))
+    (tmp_path / "audio_encoders").mkdir()
+    (tmp_path / "audio_encoders" / ci.audio_encoder.FILE).write_bytes(b"")
+    monkeypatch.setattr(comfy.utils, "load_torch_file", lambda path, safe_load=False: {})
+    monkeypatch.setattr(comfy.audio_encoders.audio_encoders, "load_audio_encoder_from_sd", lambda sd: None)
+    monkeypatch.setitem(ci.audio_encoder._loaded, "encoder", None)
+    with pytest.raises(RuntimeError, match="delete it to download it again"):
+        ci.load_audio_encoder()

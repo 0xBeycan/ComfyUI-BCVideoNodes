@@ -70,7 +70,9 @@ adds 1024 tokens to every self-attention.
 
 Weights: the official `Stand-In_wan2.2_T2V_A14B_high.ckpt` (the high-noise
 expert) and `..._low.ckpt` (the low-noise one) of `BowenXue/Stand-In` (fp32,
-629 MB each), downloaded into `ComfyUI/models/stand_in/` the first time a
+629 MB each), downloaded from the copies in
+[beycanai/video-models](https://huggingface.co/beycanai/video-models) (`stand_in/`)
+into `ComfyUI/models/stand_in/` the first time a
 sampler runs Stand-In (a file already there, or in a `stand_in` path of
 ComfyUI's extra model paths, is used as it is). No core loader loads them:
 Stand-In is a patch of the model, not a ComfyUI LoRA. They are read with

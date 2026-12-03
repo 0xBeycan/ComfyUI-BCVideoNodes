@@ -48,9 +48,11 @@ class StepAudioEditConfig:
     python: str = widget("", "The Python of the venv built for Step-Audio-EditX. Empty: the checkout's own "
                              ".venv (what `uv sync` in the checkout makes).")
     model_dir: str = widget("", "The stepfun-ai/Step-Audio-EditX weights folder (or the AWQ-4bit one). Empty: "
-                                "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX.")
+                                "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX, downloaded "
+                                "there on first use.")
     tokenizer_dir: str = widget("", "The stepfun-ai/Step-Audio-Tokenizer folder. Empty: "
-                                    "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer.")
+                                    "ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer, downloaded "
+                                    "there on first use.")
     gpu_memory_utilization: float = number(0.5, 0.05, 0.95, 0.01, "The share of the GPU's memory vLLM takes for "
                                                                   "the model and its cache (tts_infer.py's 0.5); "
                                                                   "ComfyUI frees it before the worker starts. The "

@@ -8,18 +8,16 @@ AutomaticSpeechRecognitionPipeline), two engines on one code path:
 
 Both run as Breeze-ASR-25's model card runs it, with return_timestamps=True (long-form decoding past
 30 s needs it) or "word" for the word times (both generation_configs carry Whisper's alignment heads),
-under ComfyUI's model management (models/common/engine.managed). Only the files transformers reads are downloaded:
-the repositories also hold Flax, PyTorch-bin and fp32 copies, an optimizer state and openai-whisper
-files. Written from source reading, not run against the weights.
+under ComfyUI's model management (models/common/engine.managed). Only the files transformers reads are downloaded,
+from the repositories' copies in beycanai/tts-models (models/asr/engine.weights_dir). Written from source reading,
+not run against the weights.
 """
 from ..common.engine import managed
 from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
-PATTERNS = ("config.json", "generation_config.json", "preprocessor_config.json", "tokenizer*.json",
-            "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt",
-            "model.safetensors")
-REQUIRED = ("config.json", "generation_config.json", "model.safetensors", "preprocessor_config.json",
-            "tokenizer_config.json", "vocab.json", "merges.txt")
+FILES = ("added_tokens.json", "config.json", "generation_config.json", "merges.txt", "model.safetensors",
+         "normalizer.json", "preprocessor_config.json", "special_tokens_map.json", "tokenizer.json",
+         "tokenizer_config.json", "vocab.json")
 
 
 class WhisperAsr(AsrEngine):
@@ -33,7 +31,7 @@ class WhisperAsr(AsrEngine):
 
     @classmethod
     def load(cls):
-        path = weights_dir(cls.REPO, PATTERNS, REQUIRED)
+        path = weights_dir(cls.REPO, FILES)
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
         processor = WhisperProcessor.from_pretrained(path)

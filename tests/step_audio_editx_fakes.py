@@ -36,9 +36,11 @@ editx = Names("editx", {
     **seams("models.step_audio_editx.session", "QUIT_TIMEOUT_S"),
     **refs("models.step_audio_editx.engine", "NAME", "REPO", "TOKENIZER_REPO", "INFOS", "EDITS", "NEEDS_TEXT",
            "Settings", "split_edit", "venv_python", "worker_settings",
-           "weights_bytes", "worker", "_worker"),
+           "weights_bytes", "worker", "_worker", "MODEL_FILES", "TOKENIZER_FILES"),
     **seams("models.step_audio_editx.engine", "edit", "unload"),
     "make_room": Seam(Ref("models.common.engine", "make_room")),
+    # the pack's downloader, which an empty weight folder's files come through
+    **seams("models.common.download", "download"),
     **refs("pipelines.speech_edit", "ALL", "StepAudioEditConfig", "selected", "target_texts", "rebuild",
            "edit_speech"),
     **refs("nodes.speech_edit", "BCVStepAudioEdit"),

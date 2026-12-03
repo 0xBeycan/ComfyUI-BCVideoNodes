@@ -10,8 +10,6 @@ from typing import List, Optional, TypedDict
 
 import torch
 
-from ..common.engine import repo_folder
-
 # the rate every engine reads (Whisper's and Qwen3-ASR's feature extractors)
 SAMPLE_RATE = 16000
 # the weights live in ComfyUI's models/asr/<repository name>
@@ -66,8 +64,10 @@ def compute_dtype():
     return torch.bfloat16 if mm.should_use_bf16(mm.get_torch_device()) else torch.float32
 
 
-def weights_dir(repo, patterns, required):
+def weights_dir(repo, files):
     """The local folder of the Hugging Face repository `repo`: models/asr/<repository name> in any of
-    ComfyUI's asr folders that holds every file of `required`; otherwise the files of `repo` that match
-    `patterns` are downloaded into the first asr folder (models/common/engine.repo_folder)."""
-    return repo_folder(FOLDER, repo.rsplit("/", 1)[-1], repo, required, patterns)
+    ComfyUI's asr folders that holds every file of `files`; otherwise its missing files are downloaded into
+    the first asr folder from its copy in beycanai/tts-models' asr/<repository name>/ (models/common/download.model_dir)."""
+    from ..common.download import TTS_MODELS, model_dir
+
+    return model_dir(FOLDER, repo.rsplit("/", 1)[-1], files, TTS_MODELS)

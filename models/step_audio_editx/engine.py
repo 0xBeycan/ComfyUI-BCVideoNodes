@@ -26,6 +26,17 @@ from .worker import read_wav, write_wav
 NAME = "step_audio_editx"
 REPO = "stepfun-ai/Step-Audio-EditX"
 TOKENIZER_REPO = "stepfun-ai/Step-Audio-Tokenizer"
+# the files of each repository a default weight folder is downloaded with, from beycanai/tts-models' copies: all but
+# the READMEs, .gitattributes, the model card's images and the ASR model's example audio, which nothing loads
+MODEL_FILES = ("config.json", "configuration_step1.py", "modeling_step1.py", "model-00001.safetensors",
+               "model.safetensors.index.json", "tokenizer.model", "tokenizer_config.json",
+               *(f"CosyVoice-300M-25Hz/{name}" for name in ("FLOW_VERSION", "campplus.onnx", "cosyvoice.yaml", "flow.pt",
+                                                            "hift.pt", "speech_tokenizer_v1.onnx")))
+PARAFORMER = "dengcunqin/speech_paraformer-large_asr_nat-zh-cantonese-en-16k-vocab8501-online"
+TOKENIZER_FILES = ("linguistic_tokenizer.npy", "speech_tokenizer_v1.onnx",
+                   *(f"{PARAFORMER}/{name}" for name in (".mdl", ".msc", ".mv", "am.mvn", "config.yaml", "configuration.json",
+                                                         "model.pt", "seg_dict", "tokens.json", "tokens.txt",
+                                                         "write_tokens_from_txt.py")))
 # the weight files the full clear counts
 WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".onnx")
 # the official README: "For optimal performance, keep audio under 30 seconds per inference."
@@ -96,22 +107,28 @@ def venv_python(repo_dir):
 
 def worker_settings(python, repo_dir, model_dir, tokenizer_dir, **options):
     """The Settings of the widgets: an empty `python` is the checkout's uv venv, an empty weight
-    folder ComfyUI/models/tts/step_audio_editx/<owner>--<repo>/. Raises when a path is missing."""
+    folder ComfyUI/models/tts/step_audio_editx/<owner>--<repo>/, its missing files downloaded from
+    beycanai/tts-models once the checkout and the venv are found (common.fetch). Raises when a path is
+    missing."""
     if not repo_dir:
         raise ValueError("repo_dir is empty: set it to the Step-Audio-EditX checkout (docs/speech-nodes.md, "
                          "Step-Audio-EditX Edit, has the setup).")
     repo_dir = os.path.abspath(os.path.expanduser(repo_dir))
     python = os.path.abspath(os.path.expanduser(python)) if python else venv_python(repo_dir)
-    model_dir = os.path.abspath(os.path.expanduser(model_dir)) if model_dir else common.weights_dir(NAME, REPO)
-    tokenizer_dir = (os.path.abspath(os.path.expanduser(tokenizer_dir)) if tokenizer_dir
-                     else common.weights_dir(NAME, TOKENIZER_REPO))
-    for what, path, want in (("repo_dir", os.path.join(repo_dir, "tts.py"), "the checkout's tts.py"),
-                             ("python", python, "the Python of the venv built for Step-Audio-EditX"),
-                             ("model_dir", os.path.join(model_dir, "config.json"), f"{REPO}'s files"),
-                             ("tokenizer_dir", tokenizer_dir, f"{TOKENIZER_REPO}'s files")):
+    model_dir = os.path.abspath(os.path.expanduser(model_dir)) if model_dir else ""
+    tokenizer_dir = os.path.abspath(os.path.expanduser(tokenizer_dir)) if tokenizer_dir else ""
+    checks = [("repo_dir", os.path.join(repo_dir, "tts.py"), "the checkout's tts.py"),
+              ("python", python, "the Python of the venv built for Step-Audio-EditX")]
+    if model_dir:
+        checks.append(("model_dir", os.path.join(model_dir, "config.json"), f"{REPO}'s files"))
+    if tokenizer_dir:
+        checks.append(("tokenizer_dir", tokenizer_dir, f"{TOKENIZER_REPO}'s files"))
+    for what, path, want in checks:
         if not os.path.exists(path):
             raise ValueError(f"{what}: {path} does not exist; it must hold {want} (docs/speech-nodes.md, "
                              f"Step-Audio-EditX Edit, has the setup).")
+    model_dir = model_dir or common.fetch(NAME, REPO, MODEL_FILES)
+    tokenizer_dir = tokenizer_dir or common.fetch(NAME, TOKENIZER_REPO, TOKENIZER_FILES)
     return Settings(python, repo_dir, model_dir, tokenizer_dir, **options)
 
 

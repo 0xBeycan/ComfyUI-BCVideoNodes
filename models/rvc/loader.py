@@ -1,8 +1,8 @@
 """RVC's files and loaded models: the voice models (.pth) and their retrieval indexes (.index) in
 ComfyUI's models/rvc, the shared models in models/rvc_base (RVC's assets folder: hubert_base/,
 rmvpe.pt, pretrained_v2/), each loaded once and kept, and run through ComfyUI's model management
-(ModelPatcher, load_models_gpu), so Wan and the other models can evict them. Nothing is downloaded:
-a missing file raises with where to get it.
+(ModelPatcher, load_models_gpu), so Wan and the other models can evict them. A missing shared model is
+downloaded into models/rvc_base from its copy in beycanai/tts-models' rvc_base/.
 
 Precision: fp16 on a CUDA device ComfyUI runs fp16 on, as upstream's GPU configs; float32
 elsewhere."""
@@ -14,7 +14,7 @@ from ...libs import log
 from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes
 from ..common.engine import container_patcher
-from ..common.folders import find_in_folder, model_folder
+from ..common.folders import model_folder
 from .hubert import FEATURE_DIMS
 
 VOICE_FOLDER = "rvc"
@@ -22,9 +22,10 @@ BASE_FOLDER = "rvc_base"
 HUBERT_DIR = "hubert_base"
 RMVPE_FILE = "rmvpe.pt"
 PRETRAINED_DIR = "pretrained_v2"
+# the files of hubert_base/: ContentVec as a transformers HuBERT
+HUBERT_FILES = ("config.json", "preprocessor_config.json", "pytorch_model.bin")
 VOICE_EXTENSION = ".pth"
 INDEX_EXTENSION = ".index"
-SOURCE = "https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main"
 # an RVC retrieval index (convert with an index, training); numpy and packaging come with ComfyUI
 FAISS_INSTALL = "pip install --no-deps faiss-cpu==1.15.1"
 
@@ -80,15 +81,12 @@ def voice_path(name):
     return path
 
 
-def base_path(*parts, what):
-    """The full path of `parts` under models/rvc_base (the first folder that has it); FileNotFoundError
-    saying where `what` comes from when none has it."""
-    path = find_in_folder(BASE_FOLDER, *parts)
-    if path is not None:
-        return path
-    raise FileNotFoundError(
-        f"{what} is missing: put {'/'.join(parts)} into ComfyUI's models/{BASE_FOLDER} folder. It is in {SOURCE} "
-        f"(RVC's assets: hubert_base/, rmvpe.pt, pretrained_v2/).")
+def base_dir(path, files):
+    """The folder `path` of models/rvc_base holding `files`, their missing ones downloaded from beycanai/tts-models'
+    rvc_base/ (models/common/download.model_dir)."""
+    from ..common.download import TTS_MODELS, model_dir
+
+    return model_dir(BASE_FOLDER, path, files, TTS_MODELS)
 
 
 def _precision(device):
@@ -197,9 +195,9 @@ def load_hubert():
 
         from .hubert import load_hubert as build
 
-        folder = base_path(HUBERT_DIR, "config.json", what="ContentVec (RVC's hubert_base)")
+        folder = base_dir(HUBERT_DIR, HUBERT_FILES)
         with log.step("loading ContentVec"):
-            model = build(os.path.dirname(folder), _precision(mm.get_torch_device()))
+            model = build(folder, _precision(mm.get_torch_device()))
             _loaded["hubert"] = (model, _patcher(model))
     return _loaded["hubert"]
 
@@ -209,9 +207,10 @@ def load_rmvpe():
     if _loaded["rmvpe"] is None:
         from comfy import model_management as mm
 
+        from ..common.download import TTS_MODELS, model_file
         from .rmvpe import E2E, MelSpectrogram
 
-        path = base_path(RMVPE_FILE, what="RMVPE (the rmvpe f0 method)")
+        path = model_file(BASE_FOLDER, RMVPE_FILE, TTS_MODELS)
         with log.step("loading RMVPE"):
             network = E2E(4, 1, (2, 2))
             network.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)

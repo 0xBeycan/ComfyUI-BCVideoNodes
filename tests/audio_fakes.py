@@ -34,7 +34,11 @@ audio = Names("audio", {
     "engine_managed": Seam(Ref("models.asr.qwen3_asr", "managed"), Ref("models.asr.whisper", "managed")),
     **refs("models.asr.qwen3_asr", "Qwen3Asr", "ALIGNED", "aligned", "MAX_NEW_TOKENS", "BATCH"),
     **refs("models.asr.whisper", "WhisperAsr", "BreezeAsr"),
-    "WHISPER_PATTERNS": Ref("models.asr.whisper", "PATTERNS"),
+    "WHISPER_FILES": Ref("models.asr.whisper", "FILES"),
+    "QWEN3_ASR_FILES": Ref("models.asr.qwen3_asr", "FILES"),
+    "QWEN3_ALIGNER_FILES": Ref("models.asr.qwen3_asr", "ALIGNER_FILES"),
+    # the pack's downloader, where the ASR folders' missing files are fetched through
+    **seams("models.common.download", "download"),
     **refs("nodes.audio", "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"),
     **refs("nodes.common", "AUDIO"),
     **refs("libs.av_types", "SPEECH_TYPE", "SCRIPT_TYPE"),

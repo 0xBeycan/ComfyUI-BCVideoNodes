@@ -24,9 +24,13 @@ class FakeVAE:
         return torch.randn(1, 16, 1, pixels.shape[1] // 8, pixels.shape[2] // 8, generator=generator)
 
 
-def test_the_weights_come_from_the_official_repository_into_their_own_folder():
-    # docs/models.md: BowenXue/Stand-In's fp32 checkpoints, one per Wan 2.2 T2V A14B expert
-    assert stand_in.REPO == "BowenXue/Stand-In" and stand_in.FOLDER == "stand_in"
+# docs/models.md: BowenXue/Stand-In's fp32 checkpoints, one per Wan 2.2 T2V A14B expert, as beycanai/video-models
+# holds them, in its stand_in/
+MIRROR = "https://huggingface.co/beycanai/video-models/resolve/main/stand_in/"
+
+
+def test_the_weights_come_from_the_mirror_into_their_own_folder():
+    assert stand_in.FOLDER == "stand_in"
     assert (stand_in.HIGH, stand_in.LOW) == ("Stand-In_wan2.2_T2V_A14B_high.ckpt", "Stand-In_wan2.2_T2V_A14B_low.ckpt")
 
 
@@ -38,9 +42,8 @@ def test_each_expert_runs_stand_in_with_its_own_file(stand_in_files):
     runs = high.clone(), low.clone()  # the sampler's one clones (ModelSamplingSD3's): patched in place
     patched = stand_in.patched_experts(*runs, vae, {"reference": reference, "strength": 0.7})
     assert patched[0] is runs[0] and patched[1] is runs[1]
-    url = stand_in.repo_url(stand_in.REPO)
-    assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, url + stand_in.HIGH),
-                                       (stand_in.FOLDER, stand_in.LOW, url + stand_in.LOW)]
+    assert stand_in_files["calls"] == [(stand_in.FOLDER, stand_in.HIGH, MIRROR + stand_in.HIGH),
+                                       (stand_in.FOLDER, stand_in.LOW, MIRROR + stand_in.LOW)]
     assert len(vae.seen) == 1 and vae.seen[0].shape == (1, 32, 48, 3)  # encoded once, for both experts
     latent = comfy.latent_formats.Wan21().process_in(FakeVAE().encode(reference[:, :, :, :3]))
     for expert, original, filename in zip(patched, (high, low), (stand_in.HIGH, stand_in.LOW)):
@@ -81,8 +84,7 @@ def test_a_missing_file_is_downloaded_once_into_models_stand_in(tmp_path, monkey
     identity = {"reference": torch.rand(1, 32, 32, 3), "strength": 1.0}
     patched = stand_in.patched_experts(tiny_wan(), tiny_wan(), FakeVAE(), identity)
     folder = tmp_path / "stand_in"
-    assert fetched == [(f"https://huggingface.co/BowenXue/Stand-In/resolve/main/{name}", str(folder / name))
-                       for name in (stand_in.HIGH, stand_in.LOW)]
+    assert fetched == [(MIRROR + name, str(folder / name)) for name in (stand_in.HIGH, stand_in.LOW)]
     for expert, name in zip(patched, (stand_in.HIGH, stand_in.LOW)):
         assert same_blocks(expert.get_wrappers("diffusion_model", stand_in.KEY)[0].__self__.blocks, blocks[name])
     fetched.clear()

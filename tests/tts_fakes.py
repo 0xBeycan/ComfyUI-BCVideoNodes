@@ -3,8 +3,8 @@ libraries.
 
 `install(monkeypatch, tmp_path)` puts stand-ins for every library the TTS engines import into
 sys.modules: soundfile, qwen_tts, faster_qwen3_tts, voxcpm, the BreezyVoice checkout's cosyvoice (with its utils/word_utils.py on disk),
-hyperpyyaml, g2pw, onnxruntime, huggingface_hub.snapshot_download and the pack's own download (models/common/download.py,
-recorded in `fake.fetched`, the file written); ComfyUI's models folder is moved under tmp_path,
+hyperpyyaml, g2pw, onnxruntime and the pack's own download (models/common/download.py, recorded in `fake.fetched`
+as (url, path), the file written); ComfyUI's models folder is moved under tmp_path,
 the VRAM make_room and the GPU load are recorded instead of run. Each fake records the calls it gets
 in `fake.calls` as (name, kwargs) with the arguments by name, so a test states which API calls an
 engine makes, with which values. The fakes have the signatures of the sources the engines were
@@ -23,7 +23,7 @@ tts = Names("tts", {
            "join_style", "primary_language", "NAMES", "language_labels"),
     **refs("libs.av_types", "Script", "ScriptLine", "Speech", "SpeechLine", "SCRIPT_TYPE", "SPEECH_TYPE"),
     **refs("libs.audio", "audio_dict", "resample", "silence"),
-    **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "weights_dir", "fetch", "files_bytes", "loaded", "drop",
+    **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "fetch", "files_bytes", "loaded", "drop",
            "drop_when_evicted", "unload", "mono_samples", "wav_file", "output_samples", "seed_everything"),
     "missing_engine": Ref("libs.optional", "missing_package"),
     **seams("models.common.engine", "make_room", "compute_device", "_loaded", "_released"),
@@ -59,6 +59,16 @@ word_to_dataset_frequency = Counter({"好": 90000, "長": 50000, "行": 5000, "�
 '''
 
 
+def weights_dir(engine, repo):
+    """ComfyUI/models/tts/<engine>/<owner>--<name>/: where the engine `engine` keeps the Hugging Face repository
+    `repo` (models/common/engine.fetch), under the models folder install() set."""
+    import os
+
+    import folder_paths
+
+    return os.path.join(folder_paths.models_dir, "tts", engine, repo.replace("/", "--"))
+
+
 def module(name, **attrs):
     """A fake module `name` with `attrs`, with a module spec (transformers looks libraries up by spec)."""
     import importlib.machinery
@@ -81,7 +91,7 @@ def install(monkeypatch, tmp_path):
 
     # speakers: the CustomVoice models' talker_config.spk_id, as get_supported_speakers lists them
     speakers = ["aiden", "dylan", "eric", "ono_anna", "ryan", "serena", "sohee", "uncle_fu", "vivian"]
-    fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, speakers=speakers, readings={}, downloads=[], fetched=[],
+    fake = types.SimpleNamespace(calls=[], wavs={}, lengths={}, speakers=speakers, readings={}, fetched=[],
                                  rooms=[], loads=[], device=torch.device("cpu"), prefill=60,
                                  compute=torch.device("cuda"))
 
@@ -101,31 +111,14 @@ def install(monkeypatch, tmp_path):
     monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path / "models"))
     monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
 
-    def snapshot_download(repo_id, local_dir, allow_patterns):
-        """The files the patterns name (the engines name every file exactly), written into local_dir."""
-        import os
-
-        record("snapshot_download", repo_id=repo_id, local_dir=local_dir, allow_patterns=allow_patterns)
-        for filename in allow_patterns:
-            fake.downloads.append((repo_id, filename))
-            path = os.path.join(local_dir, filename)
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            if filename.endswith(".pt") or filename.endswith(".pth"):
-                torch.save({"weight": torch.zeros(4)}, path)
-            else:
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write("{}")
-        return local_dir
-
-    import huggingface_hub
-
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
-
     def download(url, path):
-        """The pack's downloader: (url, path) recorded, the file written."""
+        """The pack's downloader: (url, path) recorded, the file written (a torch file for .pt and .pth)."""
         fake.fetched.append((url, path))
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("2")
+        if path.endswith((".pt", ".pth")):
+            torch.save({"weight": torch.zeros(4)}, path)
+        else:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("{}")
 
     monkeypatch.setattr(tts, "download", download)
 

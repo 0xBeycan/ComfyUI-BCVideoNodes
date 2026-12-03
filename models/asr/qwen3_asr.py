@@ -13,9 +13,10 @@ from ...libs.script import language_names
 from ..common.engine import managed
 from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
-# the files transformers reads from the -hf repositories
-PATTERNS = ("*.json", "*.jinja", "*.safetensors")
-REQUIRED = ("config.json", "model.safetensors", "tokenizer.json", "processor_config.json")
+# the files transformers reads from the -hf repositories: the ASR's, the aligner's (no generation config)
+FILES = ("chat_template.jinja", "config.json", "generation_config.json", "model.safetensors", "processor_config.json",
+         "tokenizer.json", "tokenizer_config.json")
+ALIGNER_FILES = tuple(name for name in FILES if name != "generation_config.json")
 # the ASR's languages (transformers' processing_qwen3_asr.LANGUAGE_CODE_TO_NAME, as the model card lists them)
 LANGUAGES = language_names(("ar", "yue", "zh", "cs", "da", "nl", "en", "fil", "fi", "fr", "de", "el", "hi", "hu", "id",
                             "it", "ja", "ko", "mk", "ms", "fa", "pl", "pt", "ro", "ru", "es", "sv", "th", "tr", "vi"))
@@ -54,13 +55,13 @@ class Qwen3Asr(AsrEngine):
 
     @classmethod
     def load(cls):
-        processor, model = cls._build(cls.REPO, "Qwen3ASRForConditionalGeneration")
+        processor, model = cls._build(cls.REPO, FILES, "Qwen3ASRForConditionalGeneration")
         return cls(processor, model)
 
     @staticmethod
-    def _build(repo, model_class):
-        """(processor, managed model) of `repo`, its model the transformers class `model_class`."""
-        path = weights_dir(repo, PATTERNS, REQUIRED)
+    def _build(repo, files, model_class):
+        """(processor, managed model) of `repo` (its `files`), its model the transformers class `model_class`."""
+        path = weights_dir(repo, files)
         try:
             import transformers
             from transformers import AutoProcessor
@@ -75,7 +76,8 @@ class Qwen3Asr(AsrEngine):
     def load_aligner(self):
         """The forced aligner, built on the first call that asks for word times."""
         if self.aligner is None:
-            self.aligner_processor, self.aligner = self._build(self.ALIGNER_REPO, "Qwen3ASRForTokenClassification")
+            self.aligner_processor, self.aligner = self._build(self.ALIGNER_REPO, ALIGNER_FILES,
+                                                                "Qwen3ASRForTokenClassification")
 
     def held(self):
         return {**self.asr.held(), **(self.aligner.held() if self.aligner is not None else {})}

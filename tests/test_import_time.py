@@ -270,6 +270,7 @@ CHECK3_MODULES = [
     "models.step_audio_editx.engine",
     "pipelines.speech_edit",
     "models.cointeract",
+    "models.cointeract.audio_encoder",
     "models.cointeract.checkpoint",
     "models.cointeract.patch",
     "pipelines.cointeract",

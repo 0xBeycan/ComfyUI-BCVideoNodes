@@ -129,9 +129,38 @@ def test_pretrained_generator_speaker_rows_resized():
     assert torch.equal(net.emb_g.weight, torch.ones(3, 4))
 
 
-def test_pretrained_must_exist(monkeypatch):
-    monkeypatch.setattr(voice, "find_in_folder", lambda name, *parts: None)
-    with pytest.raises(FileNotFoundError, match="f0G40k.pth"):
+def test_the_pretrained_pair_at_the_rate_is_downloaded_from_the_mirror(monkeypatch, tmp_path):
+    import folder_paths
+
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
+    fetched = []
+
+    def download(url, path):
+        fetched.append((url, path))
+        with open(path, "wb") as f:
+            f.write(b"x")
+
+    monkeypatch.setattr(voice, "download", download)
+    folder = tmp_path / "rvc_base" / "pretrained_v2"
+    assert voice.pretrained_paths("40k") == (str(folder / "f0G40k.pth"), str(folder / "f0D40k.pth"))
+    # beycanai/tts-models' rvc_base/ (a copy of lj1995/VoiceConversionWebUI's pretrained_v2)
+    url = "https://huggingface.co/beycanai/tts-models/resolve/main/rvc_base/pretrained_v2/"
+    assert fetched == [(url + "f0G40k.pth", str(folder / "f0G40k.pth")), (url + "f0D40k.pth", str(folder / "f0D40k.pth"))]
+    assert voice.pretrained_paths("40k") and len(fetched) == 2  # there now: not fetched again
+
+
+def test_a_failed_pretrained_download_stops_training(monkeypatch, tmp_path):
+    import folder_paths
+
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
+
+    def download(url, path):
+        raise RuntimeError(f"Could not download {os.path.basename(path)}")
+
+    monkeypatch.setattr(voice, "download", download)
+    with pytest.raises(RuntimeError, match="f0G40k.pth"):
         voice.pretrained_paths("40k")
 
 

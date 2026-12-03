@@ -1,7 +1,7 @@
 """Stand-In's weights: a rank-128 LoRA on the q, k and v projections of the reference tokens in every
-self-attention block, one file per Wan 2.2 T2V A14B expert (high noise, low noise), downloaded into
-ComfyUI's models/stand_in/ on first use (models/common/download.model_path: no core loader loads
-them).
+self-attention block, one file per Wan 2.2 T2V A14B expert (high noise, low noise; BowenXue/Stand-In's),
+downloaded from beycanai/video-models' stand_in/ into ComfyUI's models/stand_in/ on first use
+(models/common/download.model_path: no core loader loads them).
 
 Two layouts of the same tensors are read: the official checkpoints (`blocks.<i>.self_attn.<q|k|v>_
 loras.<down|up>.weight`, fp32, a torch pickle, read with torch's weights-only unpickler, which runs
@@ -9,8 +9,7 @@ no code from the file) and safetensors conversions (the same keys, or with `diff
 front, as Kijai's fp16 files)."""
 import re
 
-# where the weights come from and go: the repository, each expert's file, the models folder
-REPO = "BowenXue/Stand-In"
+# each expert's file, and the models folder it goes into (and beycanai/video-models holds it in)
 HIGH = "Stand-In_wan2.2_T2V_A14B_high.ckpt"
 LOW = "Stand-In_wan2.2_T2V_A14B_low.ckpt"
 FOLDER = "stand_in"

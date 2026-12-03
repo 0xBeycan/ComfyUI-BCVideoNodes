@@ -30,12 +30,12 @@ class BCVWanS2VModelLoader:
     def INPUT_TYPES(cls):
         import folder_paths
 
-        from ..models.wan_s2v.loader import S2V_MODULE, WEIGHT_DTYPES, module_files
+        from ..models.wan_s2v.loader import MODULE_FILES, WEIGHT_DTYPES, module_files
 
         return {
             "required": {
                 "model_name": (folder_paths.get_filename_list("diffusion_models"), {"tooltip": "The trunk: a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit), with s2v_module; or a full S2V, IS2V or Bernini-R-S2V file, with s2v_module none."}),
-                "s2v_module": ([NONE] + module_files(), {"default": NONE, "tooltip": f"The S2V module (the 165 S2V-only tensors: audio injector, audio encoder, pose encoder, frame packer, condition mask), attached to the trunk: {S2V_MODULE[1]} ({S2V_MODULE[0]}'s, bf16, 4.0 GB), downloaded into models/diffusion_models on first use, or a conversion of it in models/diffusion_models with s2v_module in its name (int8 convrot: docs/wan-audio.md). none: model_name is a full S2V model."}),
+                "s2v_module": ([NONE] + module_files(), {"default": NONE, "tooltip": f"The S2V module (the 165 S2V-only tensors: audio injector, audio encoder, pose encoder, frame packer, condition mask), attached to the trunk: {MODULE_FILES[0]} (bf16, 4.0 GB) or {MODULE_FILES[1]} (its int8 convrot conversion), the one picked downloaded from beycanai/video-models into models/diffusion_models on first use; or another conversion of it in models/diffusion_models with s2v_module in its name (docs/wan-audio.md). none: model_name is a full S2V model."}),
                 "weight_dtype": (list(WEIGHT_DTYPES), {"default": WEIGHT_DTYPES[0], "advanced": True, "tooltip": "As core's Load Diffusion Model. default keeps the files' own (an int8 convrot trunk stays int8)."}),
             }
         }
@@ -44,8 +44,8 @@ class BCVWanS2VModelLoader:
     RETURN_NAMES = ("model",)
     FUNCTION = "load"
     CATEGORY = WAN_AUDIO
-    DESCRIPTION = ("Loads a Wan 2.2 S2V model: a 14B trunk (T2V, I2V or Bernini-R expert) with the S2V module attached (downloaded "
-                   "on first use, or an int8 convrot conversion of it), or a full S2V file. Core detects and loads it as its own "
+    DESCRIPTION = ("Loads a Wan 2.2 S2V model: a 14B trunk (T2V, I2V or Bernini-R expert) with the S2V module attached (bf16 or "
+                   "int8 convrot, downloaded on first use), or a full S2V file. Core detects and loads it as its own "
                    "Wan S2V; the trunk's and the module's quantisation is kept. The model gets the pack's patches: an I2V "
                    "trunk's concat, the audio gate (the inject scale), "
                    "Bernini's in-context tokens (a Bernini-R redub), every token at its own timestep where core's "

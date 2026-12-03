@@ -5,9 +5,10 @@ vad.py).
 - An engine library is imported inside the function that uses it, never at module level, so a
   missing engine never breaks the pack's import; it raises libs/optional.missing_package's
   ImportError, which names the install command, when a node needs it.
-- Its weights come from the engine's official Hugging Face repository into a folder of ComfyUI's
-  models/<folder>/ on first use (repo_folder): only the files the engine reads, and a folder that
-  already holds them is used as it is, so a run without network works once the files are in place.
+- Its weights come from the copy of its Hugging Face repository in beycanai/tts-models (download.TTS_MODELS),
+  into the same folder of ComfyUI's models/<folder>/ on first use (download.model_dir): only the files the engine
+  reads, and a folder that already holds them is used as it is, so a run without network works once the
+  files are in place.
 - A loaded model is an EngineModel: the library's object (`runtime`) and the nn.Modules holding its
   weights, under one ModelPatcher, so ComfyUI's model management loads them to the GPU (load) and
   evicts them when another model, Wan, needs the room, as it does any model. A TTS engine builds its
@@ -31,7 +32,6 @@ from ...libs.audio import check_clip, mono
 from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes
 from . import wrapper
-from .folders import model_folder
 
 # the models folder the TTS engines' weights go into: ComfyUI/models/tts/<engine>/<owner>--<name>/
 TTS_FOLDER = "tts"
@@ -49,57 +49,21 @@ _loaded = {}
 _released = []
 
 
-def repo_folder(folder, path, repo, files, patterns=None, old_paths=()):
-    """The local copy of the Hugging Face repository `repo`: `path` inside any of ComfyUI's `folder`
-    model folders (models/<folder>/ and the extra model paths) that holds every file of `files` (paths
-    inside the repository), else the first of `old_paths` (where an earlier name of the repository put
-    it: read where it is, never downloaded into) that does; otherwise the files of `repo` matching
-    `patterns` (None: the missing ones of `files`) are downloaded into `path` of the first such folder
-    (huggingface_hub, resumed where a previous run stopped), and every file of `files` must be there
-    after."""
-    import folder_paths
-
-    model_folder(folder)
-    roots = folder_paths.get_folder_paths(folder)
-    for candidate in (path, *old_paths):
-        for root in roots:
-            local = os.path.join(root, candidate)
-            if all(os.path.isfile(os.path.join(local, name)) for name in files):
-                return local
-    local = os.path.join(roots[0], path)
-    wanted = list(patterns) if patterns is not None else \
-        [name for name in files if not os.path.isfile(os.path.join(local, name))]
-    try:
-        from huggingface_hub import snapshot_download
-    except ImportError as error:
-        raise missing_package("huggingface_hub", f"pip install --no-deps huggingface_hub, or put {repo}'s files into "
-                                                 f"{local} by hand", error) from error
-    with log.step(f"downloading {', '.join(wanted)} of {repo} into {local}"):
-        snapshot_download(repo_id=repo, local_dir=local, allow_patterns=wanted)
-    missing = [name for name in files if not os.path.isfile(os.path.join(local, name))]
-    if missing:
-        raise RuntimeError(f"{repo} was downloaded into {local} but {', '.join(missing)} is missing; download the "
-                           f"repository's files there by hand.")
-    return local
-
-
 def _tts_path(engine, repo):
-    """Where the TTS engine `engine` keeps the Hugging Face repository `repo` inside a tts folder."""
-    return os.path.join(engine, repo.replace("/", "--"))
-
-
-def weights_dir(engine, repo):
-    """ComfyUI/models/tts/<engine>/<owner>--<name>/, the folder of the Hugging Face repository `repo`
-    for the TTS engine `engine`; nothing is downloaded."""
-    return os.path.join(model_folder(TTS_FOLDER), _tts_path(engine, repo))
+    """Where the TTS engine `engine` keeps the files of the Hugging Face repository `repo` inside a tts folder
+    (and beycanai/tts-models its copy inside its tts/)."""
+    return f"{engine}/{repo.replace('/', '--')}"
 
 
 def fetch(engine, repo, files, old_repos=()):
     """The folder holding `files` of the Hugging Face repository `repo` for the TTS engine `engine`:
-    <owner>--<name> in its models/tts/<engine>/ (repo_folder), or the folder of one of `old_repos`, the
-    repository's earlier names, that holds them already."""
-    return repo_folder(TTS_FOLDER, _tts_path(engine, repo), repo, files,
-                       old_paths=[_tts_path(engine, old) for old in old_repos])
+    <owner>--<name> in its models/tts/<engine>/, its missing files downloaded from beycanai/tts-models' copy
+    (download.model_dir), or the folder of one of `old_repos`, other names of the repository, that holds
+    them already."""
+    from .download import TTS_MODELS, model_dir
+
+    return model_dir(TTS_FOLDER, _tts_path(engine, repo), files, TTS_MODELS,
+                     old_paths=[_tts_path(engine, old) for old in old_repos])
 
 
 def files_bytes(folder, files):

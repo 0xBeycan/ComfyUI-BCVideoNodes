@@ -1,6 +1,7 @@
 """The CoInteract checkpoint (georgexin/cointeract checkpoint.safetensors, or checkpoint_pose.safetensors for
 the pose variant: the same 1502 bf16 tensors, other values) read for core's Wan S2V model. No core
-loader reads it, so it is downloaded into models/cointeract on first use (checkpoint_path).
+loader reads it, so it is downloaded from beycanai/video-models' cointeract/ into models/cointeract on first
+use (checkpoint_path).
 
 What the file holds (the trainable parameters of the official training, train.sh):
 - a rank-128 PEFT LoRA, `<module>.lora_A.default.weight` / `.lora_B.default.weight`, no alpha, on
@@ -22,11 +23,10 @@ module level."""
 import re
 
 PREFIX = "diffusion_model."
-# the checkpoint variants (the pose one for a clip with a pose video), each its source Hugging Face repository and file
+# the checkpoint variants (the pose one for a clip with a pose video), each its file
 STANDARD, POSE = "standard", "pose"
-VARIANTS = {STANDARD: ("georgexin/cointeract", "checkpoint.safetensors"),
-            POSE: ("georgexin/cointeract", "checkpoint_pose.safetensors")}
-# the model folder they are downloaded into: models/cointeract
+VARIANTS = {STANDARD: "checkpoint.safetensors", POSE: "checkpoint_pose.safetensors"}
+# the model folder they are downloaded into, models/cointeract (and beycanai/video-models holds them in)
 FOLDER = "cointeract"
 # the LoRA targets: block attention, the FFN under the official MoE wrapper's name, the audio injectors
 _LORA = re.compile(r"^(?P<module>blocks\.\d+\.(?:self_attn|cross_attn)\.[qkvo]|blocks\.\d+\.ffn\.ffn_base\.[02]"
@@ -84,12 +84,11 @@ def split(state_dict):
 
 
 def checkpoint_path(variant):
-    """The file of the checkpoint `variant` (a VARIANTS name) in models/cointeract, downloaded from its
-    repository on first use."""
-    from ..common.download import model_path, repo_url
+    """The file of the checkpoint `variant` (a VARIANTS name) in models/cointeract, downloaded from
+    beycanai/video-models on first use."""
+    from ..common.download import VIDEO_MODELS, model_file
 
-    repo, filename = VARIANTS[variant]
-    return model_path(FOLDER, filename, repo_url(repo) + filename)
+    return model_file(FOLDER, VARIANTS[variant], VIDEO_MODELS)
 
 
 def load(path):

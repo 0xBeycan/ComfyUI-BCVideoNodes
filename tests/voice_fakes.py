@@ -23,7 +23,12 @@ voice = Names("voice", {
     **seams("models.rvc.convert", "pitch_hz"),
     **refs("models.rvc.loader", "Voice", "read_voice", "voice_metadata", "build_synthesizer", "unload",
            "VOICE_FOLDER", "BASE_FOLDER"),
-    **seams("models.rvc.loader", "load_voice", "prepare", "find_in_folder", "voice_files", "index_files", "voice_path"),
+    **seams("models.rvc.loader", "load_voice", "prepare", "base_dir", "voice_files", "index_files", "voice_path"),
+    **refs("models.rvc.loader", "load_hubert", "load_rmvpe"),
+    **refs("models.mel_roformer.loader", "load_kim"),
+    **refs("models.demucs.loader", "load_htdemucs_ft"),
+    # the pack's downloader, which every missing base model and separator goes through
+    **seams("models.common.download", "download"),
     "rvc_loaded": Ref("models.rvc.loader", "_loaded"),
     **refs("models.rvc.training", "CONFIGS", "RATE_TAGS", "BUCKETS", "bucket_of", "bucket_batches", "bucket_length",
            "ivf_lists",

@@ -12,12 +12,11 @@ from while_sampling_fakes import sampling
 stand_in = Names("stand_in", {
     **refs("models.stand_in.patch", "KEY", "video_extent", "reference_positions", "StandIn", "check", "apply"),
     **seams("models.stand_in.patch", "reference_kv"),
-    **refs("models.stand_in.weights", "parse", "load", "REPO", "HIGH", "LOW", "FOLDER"),
+    **refs("models.stand_in.weights", "parse", "load", "HIGH", "LOW", "FOLDER"),
     **refs("pipelines.stand_in", "CROP_SCALE", "SIZE", "BORDER", "white_background", "pad_square", "square_crop"),
     **seams("pipelines.stand_in", "reference_face", "patched_experts"),
     **refs("libs.av_types", "STAND_IN_TYPE", "StandIn"),
     **seams("models.common.download", "model_path", "download"),
-    **refs("models.common.download", "repo_url"),
     **seams("pipelines.pose", "detect"),
     **refs("pipelines.face", "face_bboxes_from_pose"),
     **refs("models.common.attention", "OVERRIDE", "scoped", "call_next", "patch_blocks"),

@@ -18,8 +18,9 @@ Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0
 samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM
 nodes core's SAM 3.1 Multiplex tracker.
 
-The preprocess nodes and Kandinsky Video Upscale download their models on first use, and so do
-the speech, ASR, Stand-In, S2V module and CoInteract nodes, each from its model's repository. The
+Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
+repositories (each a copy of its source): the preprocess, Kandinsky Video Upscale, speech, ASR, voice
+conversion, separation, Stand-In, S2V module, CoInteract and HunyuanVideo-Foley models. The
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
 LoRAs) you load yourself with core's loader nodes (the Wan S2V and CoInteract samplers' model with
 this pack's Wan S2V Model Loader); the Wan Animate and SCAIL-2 ones are in
@@ -197,16 +198,16 @@ SAM 3.1 (`Comfy-Org/sam3.1`'s file, unchanged) is fetched from
 `beycanai/utility-models` under Meta's SAM License, which that repository
 carries in `licenses/sam3.1_LICENSE`.
 
-The Stand-In weights are downloaded from `BowenXue/Stand-In` into
-`models/stand_in/` on first use; their model card states Apache-2.0, and the
-repository holds no licence file. Stand-In Preprocess uses neither the official
+The Stand-In weights (`BowenXue/Stand-In`'s) are downloaded from
+`beycanai/video-models` into `models/stand_in/` on first use; their model card
+states Apache-2.0, and the source repository holds no licence file. Stand-In Preprocess uses neither the official
 preprocessors' face models (insightface antelopev2 and BiSeNet: research-only
 terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
 background from the mask it is given.
 
-The CoInteract checkpoint is downloaded into `models/cointeract/` on first use; its audio encoder
-is fetched by hand ([CoInteract](docs/cointeract.md#models)). The Hugging Face repository of the
-checkpoint holds no licence file; its card and the code repository state
+The CoInteract checkpoint is downloaded into `models/cointeract/` on first use, and its audio
+encoder into `models/audio_encoders/`, both from `beycanai/video-models` ([CoInteract](docs/cointeract.md#models)).
+The Hugging Face repository of the checkpoint holds no licence file; its card and the code repository state
 Apache-2.0. The zh-cn audio encoder was fine-tuned on data that includes
 ST-CMDS, whose page gives CC BY-NC-ND 4.0; whether that binds the weights is a
 legal question no licence file answers.
@@ -215,8 +216,8 @@ The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose
 `LICENSE.md` carries it.
 
-The voice conversion and separation weights are not redistributed or downloaded by this
-package ([Models](docs/models.md#voice-conversion-and-separation)). *The lj1995/VoiceConversionWebUI repository's
+The voice conversion and separation weights are downloaded from `beycanai/tts-models`, copies of
+their sources ([Models](docs/models.md#downloaded-on-first-use)). *The lj1995/VoiceConversionWebUI repository's
 `LICENSE.txt` adds a research-use and full-responsibility clause above its MIT text; the
 RVC code's own LICENSE on GitHub is plain MIT. `pm` pitch uses praat-parselmouth
 (GPL-3.0), an optional package.

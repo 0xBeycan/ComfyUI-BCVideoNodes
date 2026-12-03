@@ -55,23 +55,27 @@ clip needs this conditioning.
 
 ## `BCVWanS2VModelLoader` — Wan S2V Model Loader
 
-- in: `model_name` (diffusion_models), `s2v_module` (`none`,
-  `wan22_s2v_module_bf16.safetensors`, or a conversion of it: below), `weight_dtype` (as core's Load
+- in: `model_name` (diffusion_models), `s2v_module` (`none`, `wan22_s2v_module_bf16.safetensors`,
+  `wan22_s2v_module_int8_convrot.safetensors`, or another conversion of it: below), `weight_dtype` (as core's Load
   Diffusion Model)
 - out: `model`
 
 The trunk is a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit);
 the module is the 165 S2V-only tensors (audio injector, audio encoder, pose encoder, frame packer,
-condition mask: `drozbay/Wan2.2-S2V-14B-module`, bf16, 4.0 GB). No core loader can attach the
-module to a trunk, so the loader downloads it on first use into `ComfyUI/models/diffusion_models/`
-(a copy already in a `diffusion_models` path, `models/unet` included, is used as it is). Core
+condition mask): `wan22_s2v_module_bf16.safetensors` (`drozbay/Wan2.2-S2V-14B-module`'s, bf16, 4.0 GB)
+or `wan22_s2v_module_int8_convrot.safetensors` (its int8 convrot conversion, 2.8 GB). No core loader can
+attach the module to a trunk, so the loader downloads the one picked on first use from
+[beycanai/video-models](https://huggingface.co/beycanai/video-models) (`diffusion_models/wan_2.2/s2v/`)
+into `ComfyUI/models/diffusion_models/` (a copy already in a `diffusion_models` path, `models/unet`
+included, is used as it is). Core
 detects and loads the two as one Wan S2V model, with the trunk's own key prefix and quantisation,
 and the module's. With `s2v_module` none the file is a full S2V, IS2V or Bernini-R-S2V model. An
 MoE trunk is two loaders: the high and the low expert, each with the module.
 
-`s2v_module` also lists every file in the `diffusion_models` paths with `s2v_module` in its name: a
-conversion of the module, read from there (never downloaded). The int8 convrot module (2.8 GB) is
-made from the bf16 one with convert_to_quant (silveroxides/convert_to_quant 1.3.4), on the pod:
+`s2v_module` lists both before they are there, then every other file in the `diffusion_models` paths
+with `s2v_module` in its name: another conversion of the module, read from there (never downloaded).
+The int8 convrot module was made from the bf16 one with convert_to_quant
+(silveroxides/convert_to_quant 1.3.4), on the pod:
 
 ```
 ctq -i wan22_s2v_module_bf16.safetensors -o wan22_s2v_module_int8_convrot.safetensors \

@@ -12,7 +12,7 @@ import pytest
 from names import Names, Ref, refs, seams
 
 s2v = Names("s2v", {
-    **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "S2V_MODULE", "MODULE_FOLDER", "WEIGHT_DTYPES",
+    **refs("models.wan_s2v.loader", "S2V_MODULES", "DETECTION_KEY", "MODULE_FILES", "MODULE_FOLDER", "WEIGHT_DTYPES",
            "weight_dtype_options", "s2v_module_path", "unet_prefix", "attach_module", "load_s2v_model", "MODULE_WORD",
            "module_files", "module_file_path"),
     **refs("models.wan_s2v.patches", "GATE", "WRAPPER_KEY", "INJECTOR_FORWARD", "FRAMEPACK_FORWARD", "CONTEXT_FORWARD",

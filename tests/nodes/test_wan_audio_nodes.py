@@ -39,28 +39,34 @@ def model_folders(tmp_path, monkeypatch):
     folder_paths.filename_list_cache.pop("diffusion_models", None)
 
 
+BF16, INT8 = "wan22_s2v_module_bf16.safetensors", "wan22_s2v_module_int8_convrot.safetensors"
+
+
 def test_the_loader_s_widgets(model_folders):
-    """s2v_module: none, the downloaded bf16 module (listed before it is there), then each conversion of it in
-    the diffusion_models folders (a file with s2v_module in its name: an int8 convrot one), read from there."""
+    """s2v_module: none, the two modules of beycanai/video-models (bf16 and int8 convrot, listed before they are
+    there), then each other conversion of it in the diffusion_models folders (a file with s2v_module in its
+    name), read from there."""
     required = spec("BCVWanS2VModelLoader")["required"]
     assert list(required) == ["model_name", "s2v_module", "weight_dtype"]  # the FramePack RoPE fix: always on (a pod A/B switch)
-    assert s2v.S2V_MODULE == ("drozbay/Wan2.2-S2V-14B-module", "wan22_s2v_module_bf16.safetensors")
-    assert required["s2v_module"][0] == ["none", s2v.S2V_MODULE[1]] and required["s2v_module"][1]["default"] == "none"
+    assert s2v.MODULE_FILES == (BF16, INT8)
+    assert required["s2v_module"][0] == ["none", BF16, INT8] and required["s2v_module"][1]["default"] == "none"
     folder = model_folders / "unet"
     folder.mkdir(parents=True)
-    for name in ("wan22_s2v_module_int8_convrot.safetensors", s2v.S2V_MODULE[1], "wan2.2_t2v_high_noise_14B_int8_convrot.safetensors"):
+    for name in (INT8, BF16, "wan22_s2v_module_fp8.safetensors", "wan2.2_t2v_high_noise_14B_int8_convrot.safetensors"):
         (folder / name).write_bytes(b"")
     folder_paths.filename_list_cache.pop("diffusion_models", None)
     choices = spec("BCVWanS2VModelLoader")["required"]["s2v_module"][0]
-    assert choices == ["none", s2v.S2V_MODULE[1], "wan22_s2v_module_int8_convrot.safetensors"]
-    assert s2v.module_file_path(choices[2]) == str(folder / choices[2])
-    assert s2v.module_file_path(choices[1]) == str(folder / choices[1])  # the download's own lookup (models/unet maps to it)
+    assert choices == ["none", BF16, INT8, "wan22_s2v_module_fp8.safetensors"]
+    assert s2v.module_file_path(choices[3]) == str(folder / choices[3])
+    for name in (BF16, INT8):  # the download's own lookup (models/unet maps to it)
+        assert s2v.module_file_path(name) == str(folder / name)
 
 
-def test_the_module_is_downloaded_once_into_diffusion_models(model_folders, monkeypatch, tmp_path):
-    """First use: one download from the module's repository into models/diffusion_models (through a
-    .part file, download's own); then the file found there, no network. A module already in a path
-    mapped to diffusion_models (core's models/unet) is used as it is."""
+@pytest.mark.parametrize("filename", [BF16, INT8])
+def test_the_module_is_downloaded_once_into_diffusion_models(model_folders, monkeypatch, tmp_path, filename):
+    """First use: one download of the module picked from beycanai/video-models' diffusion_models/wan_2.2/s2v/ into
+    models/diffusion_models (through a .part file, download's own); then the file found there, no network. A
+    module already in a path mapped to diffusion_models (core's models/unet) is used as it is."""
     paths = write_files(str(tmp_path), tiny_s2v())
     fetched = []
 
@@ -70,16 +76,16 @@ def test_the_module_is_downloaded_once_into_diffusion_models(model_folders, monk
             out.write(source.read())
 
     monkeypatch.setattr(s2v, "download", fake_download)
-    repo, filename = s2v.S2V_MODULE
     target = str(model_folders / s2v.MODULE_FOLDER / filename)
-    assert s2v.s2v_module_path() == target
-    assert fetched == [(s2v.repo_url(repo) + filename, target)] and os.path.exists(target)
-    assert s2v.s2v_module_path() == target and len(fetched) == 1
+    assert s2v.module_file_path(filename) == target
+    url = f"https://huggingface.co/beycanai/video-models/resolve/main/diffusion_models/wan_2.2/s2v/{filename}"
+    assert fetched == [(url, target)] and os.path.exists(target)
+    assert s2v.module_file_path(filename) == target and len(fetched) == 1
     os.remove(target)
     mapped = model_folders / "unet" / filename
     mapped.parent.mkdir(parents=True)
     mapped.write_bytes(b"")
-    assert s2v.s2v_module_path() == str(mapped) and len(fetched) == 1
+    assert s2v.module_file_path(filename) == str(mapped) and len(fetched) == 1
 
 
 def test_the_loader_returns_the_patched_s2v_model(model_folders, monkeypatch, tmp_path):
@@ -99,7 +105,7 @@ def test_the_loader_returns_the_patched_s2v_model(model_folders, monkeypatch, tm
 
     monkeypatch.setattr(comfy.model_management, "get_torch_device", lambda: torch.device("cpu"))
     loader = nodes.BCVWanS2VModelLoader()
-    (model,) = loader.load("trunk.safetensors", s2v.S2V_MODULE[1], "default")
+    (model,) = loader.load("trunk.safetensors", BF16, "default")
     (full,) = loader.load("full.safetensors", "none", "default")
     for patched in (model, full):  # the official FramePack positions and timestep layout
         assert s2v.is_patched(patched) and while_sampling.replacements(patched)[s2v.FRAMEPACK_FORWARD] is s2v._framepack_forward

@@ -428,7 +428,7 @@ def test_contentvec_and_a_voice_load_through_core_model_management(tmp_path, mon
     # `device` on the module it holds when load_models_gpu loads it and when it is unloaded, so the patcher
     # holds a container of it (RVC Convert's prepare and RVC Dataset Prep load it this way)
     save_tiny_contentvec(tmp_path / "hubert_base")
-    monkeypatch.setattr(voice, "find_in_folder", lambda folder, *parts: str(tmp_path.joinpath(*parts)))
+    monkeypatch.setattr(voice, "base_dir", lambda path, files: str(tmp_path / path))
     rvc_voice = voice.load_voice(save_tiny_voice(tmp_path / "voice.pth"))
     hubert, rmvpe_model = voice.prepare(rvc_voice)
     hubert_patcher = voice.rvc_loaded["hubert"][1]
@@ -480,3 +480,25 @@ def test_a_voice_and_an_index_written_again_are_read_again(tmp_path, monkeypatch
     # replaced, never kept beside the old ones
     assert list(voice.rvc_loaded["voices"]) == [(path, index_path)] and list(voice.rvc_loaded["indexes"]) == [index_path]
     assert voice.load_voice(path, index_path) is third
+
+
+@pytest.mark.parametrize("load, first", [
+    ("load_hubert", "rvc_base/hubert_base/config.json"),
+    ("load_rmvpe", "rvc_base/rmvpe.pt"),
+])
+def test_a_missing_shared_model_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):
+    import folder_paths
+
+    monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
+    monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
+    fetched = []
+
+    def download(url, path):
+        fetched.append((url, path))
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(voice, "download", download)
+    with pytest.raises(RuntimeError, match="offline"):
+        getattr(voice, load)()
+    # beycanai/tts-models' rvc_base/, into ComfyUI's models/rvc_base
+    assert fetched == [(f"https://huggingface.co/beycanai/tts-models/resolve/main/{first}", str(tmp_path / first))]

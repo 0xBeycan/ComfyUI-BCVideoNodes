@@ -2,14 +2,13 @@
 Whisper: whisper-large-v3 and Breeze-ASR-25), the weights folder, a transformers model under the
 ModelPatcher ComfyUI moves, the engines kept in the engines' cache and its unload. The calls each
 engine makes are the ones its library's source and model card give; nothing here loads a real model."""
-import os
 import sys
 import types
 
 import numpy as np
 import pytest
 
-from audio_fakes import audio, fake_module, missing
+from audio_fakes import audio, fake_module
 
 torch = pytest.importorskip("torch")
 
@@ -171,18 +170,27 @@ def test_qwen3_load_reads_the_hf_checkpoint(monkeypatch, tmp_path):
 
     monkeypatch.setitem(sys.modules, "transformers", fake_module(
         "transformers", AutoProcessor=Processor, Qwen3ASRForConditionalGeneration=Model, Qwen3ASRForTokenClassification=Model))
-    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, patterns, required: f"/weights/{repo}")
+    asked = []
+    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, files: asked.append((repo, files)) or f"/weights/{repo}")
     monkeypatch.setattr(audio, "engine_managed", lambda name, model: managed(model, name))
     engine = audio.Qwen3Asr.load()
     assert built == [("processor", "/weights/Qwen/Qwen3-ASR-1.7B-hf"),
                      ("model", "/weights/Qwen/Qwen3-ASR-1.7B-hf", audio.compute_dtype())]
     engine.load_aligner()
     assert built[-1][:2] == ("model", "/weights/Qwen/Qwen3-ForcedAligner-0.6B-hf") and engine.aligner.label.endswith("0.6B-hf")
+    # the files transformers reads (the -hf repositories' listings, but README.md; the aligner has no generation config)
+    assert asked == [("Qwen/Qwen3-ASR-1.7B-hf", audio.QWEN3_ASR_FILES),
+                     ("Qwen/Qwen3-ForcedAligner-0.6B-hf", audio.QWEN3_ALIGNER_FILES)]
+    assert sorted(audio.QWEN3_ASR_FILES) == ["chat_template.jinja", "config.json", "generation_config.json",
+                                             "model.safetensors", "processor_config.json", "tokenizer.json",
+                                             "tokenizer_config.json"]
+    assert sorted(audio.QWEN3_ALIGNER_FILES) == ["chat_template.jinja", "config.json", "model.safetensors",
+                                                 "processor_config.json", "tokenizer.json", "tokenizer_config.json"]
 
 
 def test_qwen3_without_native_transformers_support_says_so(monkeypatch):
     monkeypatch.setitem(sys.modules, "transformers", fake_module("transformers", AutoProcessor=object))
-    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, patterns, required: "/weights")
+    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, files: "/weights")
     with pytest.raises(RuntimeError, match="native Qwen3-ASR"):
         audio.Qwen3Asr.load()
 
@@ -250,28 +258,19 @@ def test_whisper_load(monkeypatch, engine, repo):
 
     monkeypatch.setitem(sys.modules, "transformers", fake_module(
         "transformers", WhisperProcessor=Processor, WhisperForConditionalGeneration=Model))
-    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, patterns, required: asked.append((repo, patterns)) or "/w")
+    monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, files: asked.append((repo, files)) or "/w")
     monkeypatch.setattr(audio, "engine_managed", lambda name, model: managed(model, name))
     loaded_engine = getattr(audio, engine).load()
-    assert asked == [(repo, audio.WHISPER_PATTERNS)]
+    assert asked == [(repo, audio.WHISPER_FILES)]
     assert built == [("processor", "/w"), ("model", "/w", audio.compute_dtype())] and loaded_engine.held() == {repo: 123}
 
 
 def test_whisper_downloads_only_what_transformers_reads():
-    import fnmatch
-
-    # the files of both repositories (Hugging Face listings, 2026-10)
-    wanted = ["config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json",
-              "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt", "model.safetensors"]
-    unwanted = ["flax_model.msgpack", "pytorch_model.bin", "pytorch_model.fp32-00001-of-00002.bin",
-                "model.fp32-00001-of-00002.safetensors", "model.safetensors.index.fp32.json",
-                "pytorch_model.bin.index.fp32.json", "optimizer.bin", "scheduler.bin", "random_states_0.pkl",
-                "whisper-github/45df/breeze-asr-25.pt", "README.md", "BreezeASR25.png"]
-
-    def matched(name):
-        return any(fnmatch.fnmatch(name, pattern) for pattern in audio.WHISPER_PATTERNS)
-
-    assert all(matched(name) for name in wanted) and not any(matched(name) for name in unwanted)
+    # the files transformers reads, of both repositories (Hugging Face listings, 2026-10); their copies in
+    # beycanai/tts-models hold just these (and README.md, LICENSE)
+    assert sorted(audio.WHISPER_FILES) == sorted([
+        "config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json",
+        "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt", "model.safetensors"])
 
 
 def test_the_whisper_engines():
@@ -327,26 +326,27 @@ def test_weights_dir_uses_a_complete_folder_without_downloading(monkeypatch, asr
     folder.mkdir(parents=True)
     for name in ("config.json", "model.safetensors"):
         (folder / name).write_text("{}")
-    missing(monkeypatch, "huggingface_hub")
-    assert audio.weights_dir("MediaTek-Research/Breeze-ASR-25", ("*.json",), ("config.json", "model.safetensors")) == str(folder)
+    monkeypatch.setattr(audio, "download", lambda url, path: pytest.fail(f"downloaded {url}"))
+    assert audio.weights_dir("MediaTek-Research/Breeze-ASR-25", ("config.json", "model.safetensors")) == str(folder)
 
 
-def test_weights_dir_downloads_the_matching_files(monkeypatch, asr_folders):
-    calls = []
+def test_weights_dir_downloads_the_missing_files_from_the_mirror(monkeypatch, asr_folders):
+    fetched = []
 
-    def snapshot_download(repo_id, local_dir, allow_patterns):
-        calls.append((repo_id, local_dir, allow_patterns))
-        os.makedirs(local_dir, exist_ok=True)
-        for name in ("config.json", "model.bin"):
-            with open(os.path.join(local_dir, name), "w") as f:
-                f.write("x")
+    def download(url, path):
+        fetched.append((url, path))
+        with open(path, "w") as f:
+            f.write("x")
 
-    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_module("huggingface_hub", snapshot_download=snapshot_download))
-    path = audio.weights_dir("openai/whisper-large-v3", ("*.json", "model.bin"), ("config.json", "model.bin"))
-    assert path == str(asr_folders / "asr" / "whisper-large-v3")
-    assert calls == [("openai/whisper-large-v3", path, ["*.json", "model.bin"])]
-    with pytest.raises(RuntimeError, match="tokenizer.json is missing"):
-        audio.weights_dir("Systran/other", ("*",), ("config.json", "tokenizer.json"))
+    monkeypatch.setattr(audio, "download", download)
+    folder = asr_folders / "asr" / "whisper-large-v3"
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text("{}")
+    path = audio.weights_dir("openai/whisper-large-v3", ("config.json", "model.safetensors"))
+    # beycanai/tts-models holds the copy as asr/<repository name>/; only the missing file is fetched
+    assert path == str(folder)
+    assert fetched == [("https://huggingface.co/beycanai/tts-models/resolve/main/asr/whisper-large-v3/model.safetensors",
+                        str(folder / "model.safetensors"))]
 
 
 # --- the engine cache --------------------------------------------------------------------------------------

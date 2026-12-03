@@ -267,16 +267,37 @@ def test_an_empty_python_is_the_checkouts_uv_venv(step, tmp_path):
     assert settings(step, python="").python == expected
 
 
-def test_empty_weight_folders_are_comfyuis_tts_folder(step, monkeypatch, tmp_path):
+def test_empty_weight_folders_are_comfyuis_tts_folder_downloaded_from_the_mirror(step, monkeypatch, tmp_path):
     import folder_paths
 
     monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path / "models"))
+    monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
+    fetched = []
+
+    def download(url, path):
+        fetched.append((url, path))
+        open(path, "w").close()
+
+    monkeypatch.setattr(editx, "download", download)
     base = tmp_path / "models" / "tts" / "step_audio_editx"
-    fakes.write_files(str(base / "stepfun-ai--Step-Audio-EditX"), {"config.json": 1})
-    (base / "stepfun-ai--Step-Audio-Tokenizer").mkdir()
+    model, tokenizer = base / "stepfun-ai--Step-Audio-EditX", base / "stepfun-ai--Step-Audio-Tokenizer"
+    fakes.write_files(str(model), {"config.json": 1})  # a file already there is not fetched again
     chosen = settings(step, model_dir="", tokenizer_dir="")
-    assert (chosen.model_dir, chosen.tokenizer_dir) == (str(base / "stepfun-ai--Step-Audio-EditX"),
-                                                        str(base / "stepfun-ai--Step-Audio-Tokenizer"))
+    assert (chosen.model_dir, chosen.tokenizer_dir) == (str(model), str(tokenizer))
+    # beycanai/tts-models' copies, in the tts folder's layout
+    url = "https://huggingface.co/beycanai/tts-models/resolve/main/tts/step_audio_editx/"
+    assert fetched == ([(f"{url}stepfun-ai--Step-Audio-EditX/{name}", str(model / name))
+                        for name in editx.MODEL_FILES if name != "config.json"]
+                       + [(f"{url}stepfun-ai--Step-Audio-Tokenizer/{name}", str(tokenizer / name))
+                          for name in editx.TOKENIZER_FILES])
+    assert settings(step, model_dir="", tokenizer_dir="") == chosen and len(fetched) == len(editx.MODEL_FILES) - 1 + \
+        len(editx.TOKENIZER_FILES)  # complete now: nothing fetched again
+
+
+def test_nothing_is_downloaded_before_the_checkout_and_the_venv_are_found(step, monkeypatch):
+    monkeypatch.setattr(editx, "download", lambda url, path: pytest.fail(f"downloaded {url}"))
+    with pytest.raises(ValueError, match="repo_dir: .*tts.py does not exist"):
+        settings(step, repo_dir=step.model, model_dir="", tokenizer_dir="")
 
 
 def test_a_python_that_cannot_run_raises(step, tmp_path):

@@ -18,30 +18,37 @@ def fake(monkeypatch, tmp_path):
     return tts_fakes.install(monkeypatch, tmp_path)
 
 
-def test_fetch_downloads_only_the_missing_files_into_the_engine_folder(fake, tmp_path):
+MIRROR = "https://huggingface.co/beycanai/tts-models/resolve/main/tts/"
+
+
+def test_fetch_downloads_only_the_missing_files_into_the_engine_folder_from_the_mirror(fake, tmp_path):
     folder = tts.fetch("qwen3_tts", "Qwen/Some-Model", ["config.json", "speech_tokenizer/model.safetensors"])
     assert folder == os.path.join(str(tmp_path / "models"), "tts", "qwen3_tts", "Qwen--Some-Model")
-    assert folder == tts.weights_dir("qwen3_tts", "Qwen/Some-Model")
-    assert fake.downloads == [("Qwen/Some-Model", "config.json"), ("Qwen/Some-Model", "speech_tokenizer/model.safetensors")]
+    assert folder == tts_fakes.weights_dir("qwen3_tts", "Qwen/Some-Model")
+    # beycanai/tts-models holds the copy in ComfyUI's models layout: tts/<engine>/<owner>--<name>/
+    url = f"{MIRROR}qwen3_tts/Qwen--Some-Model/"
+    assert fake.fetched == [(url + "config.json", os.path.join(folder, "config.json")),
+                            (url + "speech_tokenizer/model.safetensors",
+                             os.path.join(folder, "speech_tokenizer/model.safetensors"))]
     assert os.path.isfile(os.path.join(folder, "speech_tokenizer", "model.safetensors"))
-    assert fake.named("snapshot_download")[0]["local_dir"] == folder
     tts.fetch("qwen3_tts", "Qwen/Some-Model", ["config.json", "speech_tokenizer/model.safetensors", "vocab.json"])
-    assert fake.downloads[2:] == [("Qwen/Some-Model", "vocab.json")]
+    assert fake.fetched[2:] == [(url + "vocab.json", os.path.join(folder, "vocab.json"))]
     assert tts.files_bytes(folder, ["config.json", "vocab.json"]) == 4
 
 
-def test_fetch_reads_a_complete_folder_of_an_old_repository_name_and_never_downloads_into_it(fake):
-    old, new = tts.weights_dir("engine", "Owner/Old-Name"), tts.weights_dir("engine", "Owner/Name")
+def test_fetch_reads_a_complete_folder_of_another_repository_name_and_never_downloads_into_it(fake):
+    old, new = tts_fakes.weights_dir("engine", "Owner/Old-Name"), tts_fakes.weights_dir("engine", "Owner/Name")
     os.makedirs(old)
     for name in ("a.json", "b.bin"):
         with open(os.path.join(old, name), "w", encoding="utf-8") as f:
             f.write("{}")
     assert tts.fetch("engine", "Owner/Name", ["a.json", "b.bin"], old_repos=("Owner/Old-Name",)) == old
-    assert fake.downloads == []
-    # a file the old folder lacks: the repository's current name, into its own folder
+    assert fake.fetched == []
+    # a file the old folder lacks: the repository's name, into its own folder
     assert tts.fetch("engine", "Owner/Name", ["a.json", "c.bin"], old_repos=("Owner/Old-Name",)) == new
-    assert fake.downloads == [("Owner/Name", "a.json"), ("Owner/Name", "c.bin")] and not os.path.exists(old + "/c.bin")
-    # both complete: the current name's
+    assert fake.fetched == [(f"{MIRROR}engine/Owner--Name/{name}", os.path.join(new, name)) for name in ("a.json", "c.bin")]
+    assert not os.path.exists(old + "/c.bin")
+    # both complete: the repository's name's
     assert tts.fetch("engine", "Owner/Name", ["a.json"], old_repos=("Owner/Old-Name",)) == new
 
 
