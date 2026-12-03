@@ -80,8 +80,8 @@ holds the files:
 
 | Sampler input | Core node | ComfyUI folder | File in beycanai/video-models |
 |---------------|-----------|----------------|-------------------------------|
-| `model` | Load Diffusion Model | `models/diffusion_models/` | Wan Animate Long Video Sampler: `diffusion_models/wan2.2_animate_14B_int8_convrot.safetensors`; Wan Animate 2 Long Video Sampler: `diffusion_models/wan_animate_2_distill_int8_convrot.safetensors`; SCAIL-2 Long Video Sampler: `diffusion_models/wan2.1_14B_SCAIL_2_int8_convrot.safetensors` |
-| LoRAs on `model` | Load LoRA | `models/loras/` | the lightx2v distill LoRA `loras/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors`; for SCAIL-2 also `loras/wan2.1_SCAIL_2_DPO_lora_bf16.safetensors` and `loras/wan2.1_SCAIL_2_relight_lora_bf16.safetensors` |
+| `model` | Load Diffusion Model | `models/diffusion_models/` | Wan Animate Long Video Sampler: `diffusion_models/wan_2.2/animate/wan2.2_animate_14B_int8_convrot.safetensors`; Wan Animate 2 Long Video Sampler: `diffusion_models/wan_2.2/animate/wan2.2_animate_2_distill_int8_convrot.safetensors`; SCAIL-2 Long Video Sampler: `diffusion_models/wan2.1_14B_SCAIL_2_int8_convrot.safetensors` |
+| LoRAs on `model` | Load LoRA | `models/loras/` | the lightx2v distill LoRA `loras/wan_2.1/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors`; for SCAIL-2 also `loras/wan_2.1/wan2.1_SCAIL_2_DPO_lora_bf16.safetensors` and `loras/wan_2.1/wan2.1_SCAIL_2_relight_lora_bf16.safetensors` |
 | `positive`, `negative` | Load CLIP (type `wan`), then CLIP Text Encode (Prompt) | `models/text_encoders/` | `text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors` |
 | `vae` | Load VAE | `models/vae/` | `vae/wan_2.1_vae.safetensors` |
 | `clip_vision` | Load CLIP Vision | `models/clip_vision/` | `clip_vision/clip_vision_h.safetensors` |
