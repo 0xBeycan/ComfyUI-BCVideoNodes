@@ -186,7 +186,9 @@ def test_a_frame_without_face_keypoints_keeps_its_box_and_is_left_out_of_the_smo
     for mode in ("median", "size"):
         smoothed = face.face_bboxes_from_pose(pd, W, H, smoothing=mode)
         assert smoothed[2] == raw[2]
-        assert smoothed[1] == raw[1] and smoothed[3] == raw[3]
+        # its neighbours keep their box to the pixel: a coordinate at .5 can round either way
+        for f in (1, 3):
+            assert all(abs(s - r) <= 1 for s, r in zip(smoothed[f], raw[f])), (f, smoothed[f], raw[f])
 
 
 def test_smoothing_comes_before_the_padding():

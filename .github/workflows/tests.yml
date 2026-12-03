@@ -43,6 +43,7 @@ jobs:
 
       - name: Unit tests and the layer rule (a skip is red)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: bash  # -eo pipefail: pytest's exit code survives the tee
         run: |
           PYTHONPATH="$PWD/../ComfyUI" python -m pytest tests -q -rs 2>&1 | tee pytest.log
           if grep -qE '[0-9]+ skipped' pytest.log; then
