@@ -27,4 +27,4 @@ Repository = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
 [tool.comfy]
 PublisherId = "beycanai"
 DisplayName = "ComfyUI-BCVideoNodes"
-Icon = ""
+Icon = "https://raw.githubusercontent.com/0xBeycan/ComfyUI-BCVideoNodes/main/icon.png"
