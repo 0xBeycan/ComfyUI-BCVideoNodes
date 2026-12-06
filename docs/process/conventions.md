@@ -17,6 +17,18 @@
 | a node's frontend: its preview, widgets that follow another widget | `web/js/<node>.js`, on `web/js/player.js` |
 | a node's documentation | its section on its topic page, under `` `BCVKey` — Display Name ``: what it does, its inputs and widgets with their defaults, its outputs; a new page gets one line in `README.md`'s Documentation list, which lists no nodes |
 
+### Adding a node
+
+1. Its section on its topic page, approved first (`AGENTS.md` §3, The node surface).
+2. Its class in `nodes/<domain>.py` (Node interface, below); the work in `pipelines/` or `libs/`,
+   imported inside the method.
+3. Registered in the root `__init__.py` (`NODE_CLASS_MAPPINGS`, `NODE_DISPLAY_NAME_MAPPINGS`).
+4. Its key, display name and category in `tests/test_package.py` and the gate's `NODE_KEYS`
+   (`tests/test_import_time.py`).
+5. A heavy output (which ones are: `nodes/unused_outputs.py`) listed in its `HEAVY_OUTPUTS`.
+6. A preview, or a widget that follows another: `web/js/<node>.js`, on `web/js/player.js`.
+7. Its tests in `tests/nodes/`.
+
 ### Adding a model
 
 1. Its package, `models/<name>/`: the module, its wrapper, its pre/post-processing.
