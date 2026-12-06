@@ -39,14 +39,19 @@ measured for correctness, speed and RAM / VRAM, the bugs found fixed and reporte
   guard metrics JSON (keys are added, never renamed), the `BCVideoNodes` log format and its step
   lines, the model file format, `LOGITS_SINK`, the stamp key `bcv_linked_heavy`, `bc_link_stamp`
   and `bc_full_clear_hooks`.
-- ComfyUI-BCNodes reads `bc_link_stamp` and `bc_full_clear_hooks` too: a change that touches either
-  names, in its report to the maintainer, the change ComfyUI-BCNodes needs.
-- A new node or a change to what a node does starts on its topic page: its section (what it does,
-  inputs and widgets with their defaults, outputs) is written first, the maintainer approves it,
-  then the test, then the code.
-- What a node does is the maintainer's call. A decision fixes what a node does, not the code that
-  does it: the code is fixed or rebuilt freely as long as the node does the same job. No decision
-  is untouchable; one is revisited when there is a reason.
+- Each pack works alone. Installed together, this pack and ComfyUI-BCNodes share
+  `bc_full_clear_hooks` (the full clear calls every pack's model release) and the link stamp
+  (`bc_link_stamp`, `stamps_last`); both packs document them, and a change here that touches
+  either names, in its report to the maintainer, the change ComfyUI-BCNodes needs.
+- A new node or a change to a node's interface starts on its topic page: its section (what it
+  does, inputs, widgets, defaults, outputs) is written first, the maintainer approves it, then the
+  tests, then the code.
+- The job stays, the inside is free: the same inputs (the interface, saved workflows) give the
+  same result, and a simpler, faster, less bug-prone design that does the same job rebuilds the
+  code. No node and no decision is untouchable; one is revisited when there is a reason, and
+  changing what a node does is the maintainer's call.
+- A question these rules answer is not asked: it is fixed. Only product decisions and spending
+  go to the maintainer, few, each with a recommendation.
 - SAM naming: the SAM nodes and their code are named after the one model they run, SAM 3.1
   Multiplex: display names "SAM 3.1 Multiplex ...", modules `sam3_1_multiplex`, constants
   `SAM3_1_MULTIPLEX_*`, classes `SAM3_1Multiplex*`. The node keys `BCVSAM3*`, the `SAM3_CONFIG`
@@ -86,7 +91,18 @@ measured for correctness, speed and RAM / VRAM, the bugs found fixed and reporte
   detail stay separate.
 - Small functions with one job; explicit data contracts as TypedDict annotations over plain dicts.
 - Nothing silent: no silent fallback, skipped input or file, precision drop or swallowed error.
-  When what was asked cannot happen, the node stops with an error that says what to do.
+  A node whose output is used and that lacks an input its job needs stops with an error naming
+  that input; an input whose absence is part of the node's job (switch slots, inputs that grow as
+  they are linked, documented optional inputs) stays optional and keeps its documented behaviour.
+  Errors say what to do.
+- ComfyUI's own way first: a linked widget's value is found by following the link, as ComfyUI
+  resolves it; a batch whose every frame needs its own result goes through ComfyUI's list
+  mechanism (`OUTPUT_IS_LIST`); a node writes only into ComfyUI's output folder; a node's widgets
+  work together (sizes, rounding, divisibility).
+- Frontend: only the public API of the targeted ComfyUI's frontend version. Every extension works
+  in both renderers (classic canvas and Vue nodes). Accepted when a headless probe with
+  `alwaysRepeatWarnings`, running from the document's opening to its end, shows no warning or
+  error from the pack's frames.
 - A MODEL the pack samples with is cloned once below the model ComfyUI keeps alive and patched in
   place, never a clone of a clone; a method is replaced only while the clone samples
   (`docs/architecture/adding-a-model.md`).
@@ -95,16 +111,19 @@ measured for correctness, speed and RAM / VRAM, the bugs found fixed and reporte
 ### Output, speed and memory
 
 - Speed and RAM are equal priorities: no RAM saving that makes generation slower.
-- An optimization may change the output or not; the measure is the accepted previous output, and
-  the new output does not drift from it. Bit-identical where the change allows it. A departure from
-  the original behaviour is a widget setting, never hidden.
+- An optimization may change the output; the measure is the accepted previous output (the
+  maintainer looks, measurements compare), and the new output does not drift from it.
+  Bit-identical where the change allows it. A departure from the original behaviour is a widget
+  setting, never hidden. Mathematical errors are fixed everywhere, copied code included; working
+  code is not touched just to touch it.
 - No source is the reference by its name: the model team's official code, ComfyUI core and
   community nodes can each be wrong or right; a bug is found by analysis. A port does the same job
   in our style (preallocated outputs, no list -> stack/cat, no clones of read-only inputs, no
   leaks), takes the logic only (no import of, dependency on or reference to the original) and
   never reproduces its bugs.
-- A bug found in ComfyUI core or its frontend is fixed in the pack's own code first and reported
-  upstream.
+- A bug found in ComfyUI or its frontend is fixed in the pack first, then sent upstream as a pull
+  request from a fork; none is opened when one for the same bug is already open. Comfy-Org's CI
+  (`check-ai-co-authors.yml`) rejects a pull request whose commits carry an AI co-author trailer.
 - Precision is decided per tensor, by measurement, never globally. A half-precision clip is read a
   frame or a window at a time through `libs/video.requantized` (or HalfFrames), never widened
   whole; no float16 arithmetic on the CPU (`docs/architecture/overview.md`).
@@ -119,15 +138,20 @@ measured for correctness, speed and RAM / VRAM, the bugs found fixed and reporte
   values and comparisons with an external reference (the official or vendored implementation, core,
   a formula written out in the test). An intended behaviour change updates the tests that state the
   old behaviour, in the same commit.
-- A bug: find its root cause and every place it shows before the first fix. For behaviour users
-  rely on, a table of every input shape against the released version's result becomes tests.
-  Before saying what a released version does, read its code (`git show vX.Y.Z:<file>`).
+- A bug: find its root cause and every place it shows before the first fix. Before behaviour
+  users rely on changes, a table of every input shape against the released version's result
+  (`git show vX.Y.Z:<file>`) becomes tests, and all of it is fixed in one pass. A fix that brings a
+  new finding means the design is the cause: stop patching, rebuild it. What a released version
+  does is said only after reading its code.
 - Test bodies reach pack names through the `Names` tables (`tests/names.py`, `tests/*_fakes.py`):
   moving code changes table rows, never test bodies.
 - No test reads a real clip or needs a GPU, a real checkpoint or a download.
 
-### Licences and branches
+### Docs, licences and branches
 
+- The docs are one source for users and agents (the node pages). The contributor rules are
+  public; the maintainer's environment (containers, directories, pods) and real data never enter
+  the repository.
 - The code is MIT. A vendored file keeps its copyright line first; ported code carries a header
   comment naming its source file and commit, its licence and "Modified: ported onto this pack's
   layers". The files and their sources are listed in `README.md` §Licences.
@@ -138,7 +162,8 @@ measured for correctness, speed and RAM / VRAM, the bugs found fixed and reporte
 | Layer | Choice |
 |---|---|
 | Host | ComfyUI 0.44.0 or later (core's `WanAnimateToVideo`, `WanAnimate2ToVideo`, `WanSCAILToVideo`, SAM 3.1 tracker) |
-| Python | ComfyUI's (`requires-python >=3.9`) |
+| Python | development on 3.14; `requires-python` stays at ComfyUI's floor (>=3.10) and ty checks 3.10 and 3.14 |
+| Other versions | a contribution that adds support for them within these rules is accepted |
 | Dependencies | `opencv-python`; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp, `av` from ComfyUI |
 | Frontend | plain ES modules in `web/js/`, served by ComfyUI, no build |
 
