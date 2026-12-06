@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+# pytest-testmon's data when TESTMON_DATAFILE does not send it elsewhere
+.testmondata*
 .venv/
 venv/
 *.egg-info/

@@ -29,7 +29,7 @@ loop. See `conventions.md` §Testing.
 
 ## Notes
 
-- The runner is pytest; its commands live in `AGENTS.md` §6 and
+- The runner is pytest, with pytest-testmon for the tests a change affects; its commands live in `AGENTS.md` §6 and
   `.github/workflows/tests.yml`.
 - Tests are part of the Definition of Done — run `review-own-diff` and
   `wrap-session` before calling a change complete.

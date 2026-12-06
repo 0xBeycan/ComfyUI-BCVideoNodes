@@ -185,10 +185,10 @@ when a task touches a past decision.
 | Layer | Choice | Notes |
 |---|---|---|
 | Host | ComfyUI 0.44.0 or later | for the core nodes `README.md` §Install names |
-| Python | development on 3.14 | `requires-python` follows ComfyUI's floor; ty checks 3.10 and 3.14 |
+| Python | development on 3.14 | `requires-python` stays at ComfyUI's floor (`>=3.10`); ty checks 3.10 and 3.14 |
 | Dependencies | `opencv-python`; the rest from ComfyUI | `docs/architecture/stack.md` |
 | Frontend | plain ES modules in `web/js/`, served by ComfyUI | no build |
-| Tests | pytest | `docs/development.md` |
+| Gate | ruff, ty, pytest with pytest-testmon | `docs/architecture/stack.md` |
 | Other versions | a contribution that adds support for them within these rules is accepted | |
 
 Detailed companion: `docs/architecture/stack.md`.
@@ -218,16 +218,16 @@ when a command changes, change both together.
 
 | Command | What it does |
 |---|---|
-| `python -m pip install -r requirements.txt pytest onnx huggingface_hub "transformers>=5.16"` | install |
-| `PYTHONPATH=/path/to/ComfyUI python -m pytest tests` | the suite: every test passes, 0 skipped |
-| `PYTHONPATH=/path/to/ComfyUI python tests/test_import_time.py` | the import-time gate |
+| `python -m pip install -r requirements.txt pytest pytest-testmon onnx huggingface_hub "transformers>=5.16"` | install |
+| `ruff check` | lint (the version `pyproject.toml` pins) |
+| `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.10` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest` | the suite: every test passes, 0 skipped |
+| `PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py` | the import-time gate |
 | `python -m pytest tests/test_package.py tests/libs/test_chunking.py` | the part that runs without torch or ComfyUI |
 
-A change runs the tests it can affect: the test files of the modules it touches and of the modules
-that import them (grep for the import), plus the gate when an import changes. The whole suite runs
-for a change to shared code (`libs/`, `models/common/`, a module many others import) or one that
-spans many modules. A docs-only change runs nothing. Lint (ruff) and typecheck (ty) are not wired
-yet (`docs/product/roadmap.md`).
+A change runs the tests it can affect: `PYTHONPATH="$COMFYUI_DIR" python -m pytest --testmon` picks
+them, plus the import-time gate when an import changes. A docs-only change runs nothing. The full
+suite runs in CI and before a release.
 
 ## 7. Tool-specific entry files & commands
 

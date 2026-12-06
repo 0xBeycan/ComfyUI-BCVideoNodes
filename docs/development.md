@@ -8,7 +8,7 @@ parts are described.
 The tests and the offline scripts run on ComfyUI's Python, with the pack's requirements installed
 and these:
 
-- `pytest`: the tests.
+- `pytest` and `pytest-testmon`: the tests, and the ones a change affects.
 - `onnx`: `scripts/convert_models.py` (through `scripts/onnx_extract.py`) and its tests
   (`tests/models/test_models_extract.py`).
 - `transformers` 5.16 or later (with Sapiens2): the Sapiens2 parity and key-remap tests
@@ -18,13 +18,16 @@ and these:
 
 The Sapiens2 int8 ConvRot files are made with convert_to_quant (`ctq`), which no test needs.
 
+ty resolves the pack's relative imports only from a checkout whose folder name is a Python
+identifier: check it out (or mount it) as `bcvideonodes`.
+
 ## Tests
 
 A skip means ComfyUI or one of the packages above is not on the path. Each test file and helper
 says in its docstring what it covers: start from `tests/conftest.py` (how the tests bind the
-pack), `tests/pytest.ini` (why a bare `pytest` fails), `tests/test_layers.py`,
-`tests/test_import_time.py` (a standalone script, run after the suite) and the `tests/*_fakes.py`
-helpers. `tests/compare_wan_animate2_attention.py` is a GPU measurement outside the suite.
+pack), `tests/test_layers.py`, `tests/test_import_time.py` (a standalone script, run after the
+suite) and the `tests/*_fakes.py` helpers. `tests/compare_wan_animate2_attention.py` is a GPU
+measurement outside the suite.
 
 ## Offline scripts
 

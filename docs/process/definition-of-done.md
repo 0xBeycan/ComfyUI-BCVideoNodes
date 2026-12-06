@@ -9,9 +9,10 @@ not a wish list.
 - [ ] **Code** — within the layers; comments explain "why"; repo language.
 - [ ] **Contracts** — the TypedDict or topic-page section exists before the code that depends
       on it; no locked contract renamed or removed.
+- [ ] **Lint** (ruff) and **typecheck** (ty, 3.10 and 3.14) pass.
 - [ ] **Tests** — new/changed behaviour started from a failing test (both lanes); the tests the
-      change affects pass, plus the import-time gate when an import changed (`AGENTS.md` §6);
-      the full suite runs in CI and before a release.
+      change affects pass (pytest-testmon), plus the import-time gate when an import changed
+      (`AGENTS.md` §6); the full suite runs in CI and before a release.
 - [ ] **Frontend** — a `web/js` change works in both renderers, and the headless probe shows no
       warning or error from the pack's frames (`AGENTS.md` §3, Code).
 - [ ] **Security** — no secrets/PII committed or logged; a new dependency reviewed for what it
