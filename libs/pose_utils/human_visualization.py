@@ -223,7 +223,6 @@ def draw_aapose_new(
     ]
 
     H, W, C = img.shape
-    H, W, C = img.shape
 
     #if stickwidth_type == 'v1':
     #    stickwidth = max(int(min(H, W) / 200), 1)
