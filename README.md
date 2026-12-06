@@ -59,7 +59,7 @@ decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `s
 
 **Humans & agents start here**, in this order:
 
-1. **[`AGENTS.md`](./AGENTS.md)** — the rules, the stack, the repo map and the commands
+1. **[`AGENTS.md`](./AGENTS.md)** — the project's rules, the stack, the repo map and the commands
 2. [`docs/memory/context.md`](./docs/memory/context.md) — current working state
 3. [`docs/memory/progress.md`](./docs/memory/progress.md) — what's done / what's next
 

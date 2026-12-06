@@ -64,10 +64,11 @@ How anyone (agent or human) understands what the running node did and why it fai
 
 ## Testing
 
-The rules are in `AGENTS.md` §3 (Tests); this is how the suite is built.
+The rules are in `AGENTS.md` §3 (Test-first, Root cause, Tests); this is how the suite is built.
 
-- **The runner** — pytest, with pytest-testmon for the tests a change affects. Its commands live in `AGENTS.md` §6 and
-  `.github/workflows/tests.yml`; what they need and cover: [Development](../development.md).
+- **The runner** — pytest, with pytest-testmon for the tests a change affects. Its affected-test
+  and full-suite commands live in `AGENTS.md` §6 (the full-suite one also in
+  `.github/workflows/tests.yml`); what they need and cover: [Development](../development.md).
 - **Levels:**
   - **Unit** — a module's logic on small CPU tensors, ComfyUI stubbed where it is not needed. The
     bulk of the suite.

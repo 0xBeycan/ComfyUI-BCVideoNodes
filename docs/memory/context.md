@@ -3,16 +3,17 @@
 > Current working state and tribal knowledge for the next agent.
 
 - **Stage:** v2.1.0 is released from `main`. `alpha` holds new nodes not tested yet. The branch
-  `standards`, from `main`, carries the roadmap's phases 0-2 up to the release; phases 0 and 1
-  are done on it.
+  `standards`, from `main`, carries the roadmap's phases 0 and 1 and Phase 2's first two items;
+  it goes into `alpha` next.
 - **Active constraints:**
   - The external A/B test scripts that parse the log format (`docs/architecture/overview.md`
     §Contracts) live outside the repo and are not under git: back them up before editing them.
   - The repository is public: no personal data and none of the maintainer's environment in any
     file, the memory bank included.
 - **Open questions:**
-  - ComfyUI-Manager PR #3277: ltdrdata's one item for this pack (the Chinese `positive_pose`
-    tooltip) is fixed on `standards`; he re-evaluates the PR once every item is fixed.
+  - ComfyUI-Manager PR #3277: its maintainer's one item for this pack (the Chinese
+    `positive_pose` tooltip) is fixed on `standards`; the PR is re-evaluated once every item is
+    fixed.
   - ComfyUI-Manager shows the pack as "Conflicting", and the registry has its versions Flagged
     with no reason given. Asked of the registry's maintainer once this pack's and
     ComfyUI-BCNodes' new versions are out.

@@ -1,6 +1,6 @@
 name: Tests
 
-# Every command of AGENTS.md §6, in full, before alpha goes into main.
+# AGENTS.md §6's lint, typecheck, import-time and full-suite commands, before alpha goes into main.
 # A release is cut from main and does not run them again: its commit was tested here.
 on:
   pull_request:

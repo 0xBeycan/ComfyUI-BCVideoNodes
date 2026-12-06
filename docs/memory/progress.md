@@ -2,6 +2,34 @@
 
 > Newest entry on top. Each entry: what changed + the **Next step**.
 
+## 2026-12-07 — alpha's updates, a CPU-dependent face box, the working rules
+
+- `alpha`'s commits after its last merge of `main` are mapped onto this branch, each fact in its
+  one home: the registry icon, which models download themselves (`AGENTS.md` §3 Code), `alpha`
+  into `main` only through a pull request whose `tests` check passed, the CI notes, the required
+  check on `main` (roadmap). Their tolerances and CI setup were alpha-only or already superseded
+  here; `logo.png` stays on `alpha` (nothing uses it).
+- The Face Crop's default `size` smoothing truncated a whole-pixel coordinate that exp and log
+  return an ulp below itself, so a still face's box moved 1 px on some frames, which ones
+  depending on the CPU; fixed at the truncation, test first, the changing-size boxes pinned to
+  v2.1.0's. `alpha` had hidden it with a 1 px tolerance in the test.
+- `model_path`'s `directory` argument, which only ever got its default, is gone.
+- `AGENTS.md` opens by saying its rules add to the user's own instructions and never override
+  them. Plan first answers a question without an edit and reports steps outside the plan; new
+  golden rules **At the user's word** (CI, hooks, PR review, required checks, update bots, the
+  default lane), **Decisions** and **Root cause** (moved up from Tests); a comment that keeps code
+  with its reason stays; §6 has an affected-test and a full-suite row, and the full suite runs in
+  CI, when `alpha` goes into `main`, never after every change; an upstream pull request or a
+  slash command comes at the user's word, a project skill as a step of an agreed plan.
+- The memory update is the last step of an agreed plan, not of every session (the session
+  protocol, `wrap-session`, the roadmap, the docs map); `ponytail` runs on coding tasks inside
+  Plan first, not in every response (the prompt hook, the skill); `clean-code`, `write-tests`,
+  `review-own-diff`, `ideate`, `write-adr`, the workflow, the conventions and the Definition of
+  Done follow.
+- **Next step:** this branch merged into `alpha`, `alpha`'s notes in their one home and its nodes
+  through the same gate, so `main` can fast-forward to it; then the GPU run with ComfyUI-BCNodes
+  (`docs/product/roadmap.md`, Phase 2).
+
 ## 2026-12-06 — Phase 1: the gate
 
 - The tests run on the CPU as ComfyUI's `--cpu` (the test process, the runtime harness, the

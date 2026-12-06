@@ -23,14 +23,18 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 - [x] `alpha`'s updates outside those nodes (the registry icon among them) on the branch that
       leaves `main`, with phases 0 and 1.
-- [ ] The release is not cut directly: the branch goes into `main` through a pull request that is
+- [x] The working rules follow the user's own instructions (Genesis v0.17.0).
+- [ ] That branch merged into `alpha`, the branch work happens on; `alpha`'s notes in their one
+      home and its nodes through the same gate, so `main` can fast-forward to `alpha`.
+- [ ] The nodes run end to end on a GPU with real models, in one run with ComfyUI-BCNodes'
+      (Definition of Done, Release): the last step before the release.
+- [ ] The release is not cut directly: `main` takes the work through a pull request that is
       reviewed first, and the changes ComfyUI-Manager's maintainer asked for are made.
 - [ ] `tests.yml` reaches `main` with that pull request, which runs it; then its `tests` check is
       made required in `main`'s ruleset, and the workflow is run once by hand on `main`
       (`workflow_dispatch` needs the workflow on the default branch).
-- [ ] The nodes run end to end on a GPU with real models (Definition of Done, Release).
-- [ ] The release; then `main` into `alpha`, so `alpha` fast-forwards again, and `alpha` brought
-      to the same standards.
+- [ ] The release; then `main` into `alpha` if `main` took a merge commit, so `alpha`
+      fast-forwards again.
 
 ## Phase 3 — `alpha`'s new nodes
 
@@ -58,4 +62,5 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 > **Continuous (every phase):** pick a lane (`docs/process/workflow.md`) · obey
 > the shared invariants · record decisions (ADR when an alternative was
-> rejected) · DoD gate · update the memory bank every session.
+> rejected) · DoD gate · update the memory bank as the last step of each
+> agreed plan (`docs/process/ai-session-protocol.md`, End of session).

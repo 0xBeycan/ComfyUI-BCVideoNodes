@@ -22,8 +22,9 @@ skills/
 
 These apply to any project:
 
-- **`wrap-session`** — the end-of-session ritual: update the memory bank, run the
-  Definition of Done. The rot-guard for the vibe lane.
+- **`wrap-session`** — the end-of-session ritual, the last step of an agreed
+  plan that changed the repo (or run when the user asks): update the memory
+  bank, run the Definition of Done. The rot-guard for the vibe lane.
 - **`write-adr`** — scaffold a numbered ADR from the template.
 - **`review-own-diff`** — self-review a change against the Definition of Done
   before declaring it done.
@@ -33,13 +34,14 @@ These apply to any project:
   failing test first, pin behavior/contracts, keep the suite green.
 - **`ideate`** — diverge before you converge: for decisions with real design
   freedom (product angle, name, design direction, architecture fork), fix the
-  constraints, generate 3–5 genuinely different options, converge to one,
-  record the rejects. Opens the option space that `ponytail` then minimizes.
+  constraints, generate 3–5 genuinely different options, recommend one — the
+  user picks what the evidence does not settle — and record the rejects once the
+  choice is made. Opens the option space that `ponytail` then minimizes.
 - **`ponytail`** — minimal-code discipline (vendored from
   [upstream](https://github.com/DietrichGebert/ponytail), MIT): the "does this
   need to exist" ladder — YAGNI → reuse → stdlib → native → installed dep →
   one line → minimum code. Governs *how much* code exists; `clean-code` governs
-  its shape. The only always-on skill.
+  its shape. Active on every coding task, from the plan through the build.
 
 ## Wiring (per tool in use)
 
@@ -50,22 +52,24 @@ frontmatter `description` is loaded until a skill is actually needed
 
 - **Claude Code** — symlink each skill folder into `.claude/skills/`
   (`ln -s ../../skills/<name> .claude/skills/<name>`), and the
-  `UserPromptSubmit` hook in `.claude/settings.json` injects the always-on
-  skill (`ponytail`) into every prompt. **Pre-wired** for every built-in
+  `UserPromptSubmit` hook in `.claude/settings.json` reminds every prompt to
+  follow `ponytail` on a coding task. **Pre-wired** for every built-in
   skill.
 - **Other tools** — their native skill/rule location, pointing back here;
   generated on demand for tools actually in use (`AGENTS.md` §7).
 
 Re-run/update the wiring whenever a skill is added or removed.
 
-## Project-specific (added for the chosen stack)
+## Project-specific (added when a failure shows the need)
 
-Once the stack and project type are known, the agent should **research and add
-skills that fit this project** — from public skill registries or the web — as
-new folders here (e.g. a framework's conventions, a testing approach, an API
-client pattern). Keep each skill small, single-purpose, and in the repo language.
+When a named, recurring failure shows the project needs a skill (a
+framework's conventions, a testing approach, an API client pattern), the agent
+researches one — from public skill registries or the web — and proposes it in
+the plan with the failure it fixes and its source; it is added as a new folder
+here after the user's go. Keep each skill small, single-purpose, and in
+English.
 
-> Adding a non-trivial skill is a decision: an ADR if it rejects an alternative
-> or changes how the project is built. A skill earns its slot
+> Adding a non-trivial skill is a decision: an ADR when it rejects an
+> alternative (`AGENTS.md` §3). A skill earns its slot
 > only when its absence produces a **named, recurring failure** — descriptions
 > load every session, so the list is not free.

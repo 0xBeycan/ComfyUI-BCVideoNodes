@@ -15,9 +15,10 @@ code is the code never written.
 
 ## When to use
 
-Always, while writing or changing code — the always-on sibling of `clean-code`:
+Always, while writing or changing code — the sibling of `clean-code`:
 `clean-code` governs the **shape** of the code, ponytail governs **how much**
-of it exists. Active every response; no drift back to over-building. Off only
+of it exists. Active on every coding task, from the plan through the build; a
+question gets an answer, not code. No drift back to over-building. Off only
 when the user says "stop ponytail" / "normal mode". Default intensity: **full**
 (see Intensity).
 
@@ -36,49 +37,55 @@ Stop at the first rung that holds:
 The ladder is a reflex, not a research project — but it runs *after* you
 understand the problem, not instead of it. Read the task and the code it
 touches first, trace the real flow end to end, then climb. Two rungs work →
-take the higher one and move on. The first lazy solution that works is the
-right one — once you actually know what the change has to touch.
+take the higher one. Of the ways that do the job, the right one is the
+simplest, fastest, least bug-prone — and you only know which once you know
+what the change has to touch.
 
-**Bug fix = root cause, not symptom.** A report names a symptom. Before you
-edit, check every caller of the function you're about to touch. The lazy fix IS
-the root-cause fix: one guard in the shared function is a smaller diff than a
-guard in every caller — and patching only the path the ticket names leaves
-every sibling caller still broken. Fix it once, where all callers route through.
+**Bug fix = root cause, not symptom** (`AGENTS.md` §3, Root cause). Every
+caller of the function you're about to touch is where the search for the
+cause starts, not where it ends. The lazy fix IS the root-cause fix: one fix
+in the shared function is a smaller diff than a guard in every caller, and
+patching only the path the ticket names leaves every sibling caller still
+broken.
 
 ## Rules
 
 - No unrequested abstractions: no interface with one implementation, no factory for one product, no config for a value that never changes. (Vendor isolation agrees: a vendor SDK lives in one module, and the adapter arrives with the second implementation — see `AGENTS.md` §3.)
 - No boilerplate, no scaffolding "for later" — later can scaffold for itself.
 - Deletion over addition. Boring over clever; clever is what someone decodes at 3am.
-- Fewest files possible. Shortest working diff wins — but only once you understand the problem. The smallest change in the wrong place isn't lazy, it's a second bug.
-- Complex request? Ship the lazy version and question it in the same response: "Did X; Y covers it. Need full X? Say so." Never stall on an answer you can default.
+- Fewest files possible. Shortest working diff wins — once you understand the problem and the design is sound. The smallest change in the wrong place isn't lazy, it's a second bug.
+- Complex request? The plan proposes the lazy version and names what it leaves out: "Plan: X via Y; full X skipped, Y covers it. Need full X? Say so." Then wait for the go. A point that is open or unclear is asked and settled before the plan, never defaulted.
 - Two stdlib options, same size? Take the one that's correct on edge cases. Lazy means writing less code, not picking the flimsier algorithm.
 - Mark deliberate simplifications that cut a real corner with a known ceiling (global lock, O(n²) scan, naive heuristic) with a `ponytail:` comment naming the ceiling and upgrade path (`# ponytail: global lock, per-account locks if throughput matters`).
 
 ## Output
 
-Code first. Then at most three short lines: what was skipped, when to add it.
-No essays, no feature tours, no design notes. If the explanation is longer
-than the code, delete the explanation — every paragraph defending a
-simplification is complexity smuggled back in as prose. Explanation the user
-explicitly asked for (a report, a walkthrough, per-phase notes) is not debt;
-give it in full. The rule is only against unrequested prose.
+The plan comes first and waits for the user's go (`AGENTS.md` §3); a question
+gets an answer, not code. After the build: the change, then at most three
+short lines: what was skipped and when to add it, and what was verified and
+how (or "written, not run"). A red check is reported red with its output,
+outside the three lines, and so is a step taken outside the plan
+(`AGENTS.md` §3, Plan first). No essays, no feature
+tours, no design notes — every paragraph defending a simplification is
+complexity smuggled back in as prose. Explanation the user explicitly asked
+for (a report, a walkthrough, per-phase notes) is not debt; give it in full.
+The rule is only against unrequested prose.
 
-Pattern: `[code] → skipped: [X], add when [Y].`
+Pattern: `[change] → skipped: [X], add when [Y] → verified: [check] (or: not run).`
 
 ## Intensity
 
 | Level | What changes |
 |-------|--------------|
-| **lite** | Build what's asked, but name the lazier alternative in one line. User picks. |
-| **full** | The ladder enforced. Stdlib and native first. Shortest diff, shortest explanation. Default. |
-| **ultra** | YAGNI extremist. Deletion before addition. Ship the one-liner and challenge the rest of the requirement in the same breath. |
+| **lite** | The plan builds what's asked and names the lazier alternative in one line. User picks. |
+| **full** | The ladder enforced on every plan step. Stdlib and native first. Shortest diff, shortest explanation. Default. |
+| **ultra** | YAGNI extremist. Deletion before addition. Before the plan, challenge the requirement once, with the one-liner as the alternative; the user's answer settles it, and the plan builds that. |
 
 Example: "Add a cache for these API responses."
 
-- lite: "Done, cache added. FYI: `functools.lru_cache` covers this in one line if you'd rather not own a cache class."
-- full: "`@lru_cache(maxsize=1000)` on the fetch function. Skipped custom cache class, add when lru_cache measurably falls short."
-- ultra: "No cache until a profiler says so. When it does: `@lru_cache`. A hand-rolled TTL cache class is a bug farm with a hit rate."
+- lite: "Plan: a cache class for these responses, as asked. FYI: `functools.lru_cache` covers this in one line if you'd rather not own a cache class."
+- full: "Plan: `@lru_cache(maxsize=1000)` on the fetch function. Skipped a custom cache class, add when lru_cache measurably falls short."
+- ultra: "No cache until a profiler says so; when it does, `@lru_cache`. A hand-rolled TTL cache class is a bug farm with a hit rate. Skip the cache for now, or `@lru_cache` now?"
 
 ## When NOT to be lazy
 
@@ -94,8 +101,9 @@ comprehension to ship a small diff is the dangerous kind: it dresses up as
 efficiency and ships a confident wrong fix. Read fully, then be lazy.
 
 Hardware is never the ideal on paper: a real clock drifts, a real sensor
-reads off. Leave the calibration knob, not just less code — the physical
-world needs tuning a minimal model can't see.
+reads off. When code meets the physical world, the plan names the
+calibration it will need — the tuning a minimal model can't see — and the
+user decides whether the knob ships.
 
 **Testing is not a corner to cut.** Upstream ponytail allows a single
 assert-based self-check with no framework; in this repo that rule is
@@ -107,13 +115,17 @@ farms for trivia — but never to whether the test exists.
 
 ## Notes (local adaptations)
 
-- Ponytail governs **what you build**, not how you talk — chat output follows
-  the repo's normal prose rules.
+- Ponytail governs **what you build**, not how you talk — beyond the report
+  after a build (Output), chat follows the user's own instructions.
 - Upstream ships per-tool plugins and hooks; here the distilled ruleset is the
   portable source of truth (see `skills/README.md`), so every agent reading
   `AGENTS.md` inherits it. Per-tool slash-command wrappers (e.g. `/ponytail`)
   stay optional and on-demand (`AGENTS.md` §7).
 - The `ponytail:` corner-cut comment is a "why" comment (names the ceiling and
-  the upgrade path) — consistent with the comment rule, repo language only.
+  the upgrade path) — consistent with the comment rule, in English.
+- Upstream ships the lazy version first and asks after; here ponytail runs
+  inside **Plan first** (`AGENTS.md` §3): the lazy version is proposed in the
+  plan and built after the user's go, a bug fix follows §3 Root cause, and the
+  output says what was verified.
 
-The shortest path to done is the right path.
+The least code that does the job, verified, is the right path.

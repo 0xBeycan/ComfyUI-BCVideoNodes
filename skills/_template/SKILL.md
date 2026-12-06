@@ -16,4 +16,4 @@ description: {{One line on WHAT this does and WHEN the agent should reach for it
 
 ## Notes
 
-{{Gotchas, constraints, links to related skills or docs. Keep it in the repo language.}}
+{{Gotchas, constraints, links to related skills or docs. Keep it in English.}}

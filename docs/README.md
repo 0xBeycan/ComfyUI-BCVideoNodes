@@ -3,8 +3,10 @@
 Who writes what:
 
 - **Humans** author `product/`, `architecture/` (incl. ADRs), `process/` and the node pages.
-- **Agents** write `memory/` every session, and add ADRs + feature specs as work
-  demands.
+- **Agents** update `memory/` (this repo's working-state docs, not the agent
+  tool's own memory) as the last step of an agreed plan
+  (`process/ai-session-protocol.md`, End of session). They add ADRs + feature
+  specs as work demands.
 
 | Path                     | Purpose                                          |
 | ------------------------ | ------------------------------------------------ |
