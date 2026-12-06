@@ -145,13 +145,14 @@ def test_a_missing_file_is_fetched_from_its_repo(tmp_path, monkeypatch):
     # the pack's repo by default; a model registered with its own repo (Sapiens2) from that one
     fetched = []
     monkeypatch.setattr(dl.folder_paths, "get_full_path", lambda folder, filename: None)
-    monkeypatch.setattr(dl, "_detection_path", str(tmp_path))
+    monkeypatch.setattr(dl.folder_paths, "models_dir", str(tmp_path))
     monkeypatch.setattr(dl, "download", lambda url, path: fetched.append((url, path)))
-    assert dl.detection_model_path("a.safetensors") == str(tmp_path / "a.safetensors")
+    folder = tmp_path / "detection"
+    assert dl.detection_model_path("a.safetensors") == str(folder / "a.safetensors")
     dl.detection_model_path("b.safetensors", "beycanai/sapiens2-convrot")
     assert fetched == [
-        ("https://huggingface.co/beycanai/utility-models/resolve/main/detection/a.safetensors", str(tmp_path / "a.safetensors")),
-        ("https://huggingface.co/beycanai/sapiens2-convrot/resolve/main/b.safetensors", str(tmp_path / "b.safetensors")),
+        ("https://huggingface.co/beycanai/utility-models/resolve/main/detection/a.safetensors", str(folder / "a.safetensors")),
+        ("https://huggingface.co/beycanai/sapiens2-convrot/resolve/main/b.safetensors", str(folder / "b.safetensors")),
     ]
 
 
