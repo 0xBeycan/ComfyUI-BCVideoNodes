@@ -10,12 +10,12 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Phase 1 — The gate
 
-- [ ] Lint (ruff) and typecheck (ty, on Python 3.10 and 3.14) in `AGENTS.md` §6, `tests.yml` and
+- [x] Lint (ruff) and typecheck (ty, on Python 3.10 and 3.14) in `AGENTS.md` §6, `tests.yml` and
       the Definition of Done, and what they find fixed.
-- [ ] The tests a change affects found by pytest-testmon; the full suite in CI and before a
+- [x] The tests a change affects found by pytest-testmon; the full suite in CI and before a
       release.
-- [ ] `requires-python` at ComfyUI's floor (`>=3.10`).
-- [ ] CI in a ComfyUI image pinned to an exact version.
+- [x] `requires-python` at ComfyUI's floor (`>=3.10`).
+- [x] CI in a ComfyUI image pinned to an exact version (0.47.0, the pack's floor since).
 
 ## Phase 2 — Release from `main`
 
