@@ -33,7 +33,7 @@ design, because `tests/pytest.ini` anchors pytest's rootdir at `tests/` so that 
 imports the root `__init__`. The suite includes the layer test, `tests/test_layers.py`, which walks
 every import, lazy ones included.
 
-Without torch or ComfyUI, the node contract of all twenty-one nodes and the length math:
+Without torch or ComfyUI, the node contract of all twenty-two nodes and the length math:
 
 ```
 python -m pytest tests/test_package.py tests/libs/test_chunking.py
@@ -43,6 +43,27 @@ The samplers' tests (`tests/pipelines/test_long_video*.py`) run the chunk loop a
 nodes with real CPU tensors. The video node tests write small synthetic clips with PyAV; none reads
 a real clip, and no test needs a GPU.
 
+- `tests/conftest.py` imports PyAV before anything imports cv2, as ComfyUI does (its `nodes.py`
+  imports `comfy_api`, which imports `av`, before any custom node). The opencv-python of the
+  ComfyUI venv bundles its own FFmpeg; loaded first, it makes PyAV's x265 segfault at the slow
+  presets.
+- `tests/video_input_fakes.py` and `tests/video_output_fakes.py` write small synthetic clips with
+  PyAV into the test's tmp dir (lossless FFV1 with PCM audio for the loader, so a decoded pixel is
+  the pixel written; colour patches on a gradient that shifts a pixel per frame, for the
+  encoder).
+- `tests/nodes/test_unused_outputs_runtime.py` runs ComfyUI's PromptServer, validate_prompt and
+  PromptExecutor in a process of its own (`tests/unused_outputs_runtime.py`): under `python -m
+  pytest` the repo root is on sys.path and the pack's `nodes/` hides ComfyUI's `nodes.py`, which
+  the executor imports. The pack is bound there from its `__init__` after the server exists, as
+  ComfyUI loads it, so its root registers the link stamp.
+- `tests/nodes/test_video_input_route.py` states Load Video's plan route: its answer equals what
+  `load_video` loads and raises, and the file stays inside the input folder, or the output or temp
+  folder its annotation names (`name [output]`, `name [temp]`: a video dragged from the queue or
+  the media assets panel).
+- `tests/compare_wan_animate2_attention.py` measures Wan Animate 2's attention on a CUDA GPU (the
+  biased call and one fused block against core's path and a float32 reference, in time and
+  peak VRAM; SKIP without CUDA); it is not part of the suite.
+
 ## Import-time gate
 
 ```
@@ -50,7 +71,7 @@ PYTHONPATH=/path/to/ComfyUI python tests/test_import_time.py
 ```
 
 A standalone script, run after the suite (`tests/conftest.py` keeps pytest from collecting it). It
-checks the package import (under 0.1 s, no heavy module, the 21 node keys in order), each node
+checks the package import (under 0.1 s, no heavy module, the 22 node keys in order), each node
 module, each layer module against the heavy modules it may pull in, and the modules that must
 import without ComfyUI.
 

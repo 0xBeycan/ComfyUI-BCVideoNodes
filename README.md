@@ -59,33 +59,39 @@ pip install pytest onnx huggingface_hub "transformers>=5.16"
   and the models you load yourself.
 - [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
+- [Roadmap](docs/product/roadmap.md): multi-person, and what is not planned.
 - [Development](docs/development.md): the tests, the import-time gate and the offline scripts.
 
-## Roadmap
+## Contributing
 
-- **SCAIL-2 pose-driven mode: not planned.** The pack runs SCAIL-2's end-to-end
-  mode: the raw driving video is the pose input. The pose-driven mode drives the
-  model with a rendered 3D skeleton instead.
-  [zai-org/SCAIL-Pose](https://github.com/zai-org/SCAIL-Pose/tree/519c7f54cb972e7f92684213b7ef6c3e05a8f3b2)
-  marks end-to-end "(Recommended)", "More accurate and easier than pose-driven
-  for most cases", and keeps pose-driven for extremely challenging inputs. It
-  would be added only if a need for it appears.
-- **Multi-person** (all nodes): multi-person pose and mask are on the roadmap, to be
-  implemented and tested later. Today everything is optimised for one person; future
-  multi-person changes will take effect in multi-person mode only.
+The rules for people and coding agents are in [AGENTS.md](AGENTS.md); how the pack is built is in
+[Architecture](docs/architecture/overview.md), [Adding a model](docs/architecture/adding-a-model.md),
+[Contracts](docs/architecture/contracts.md) and the [decisions](docs/architecture/adr/).
 
 ## Licences
 
 The code is MIT (`LICENSE`). The files vendored from kandinskylab's Kandinsky
-6.0 video-sr are MIT too, under kandinskylab's copyright, which they keep as
-their first line (`models/kandinsky6_vsr/LICENSE`): `models/kandinsky6_vsr/`
+6.0 video-sr (its MIT `src/kandinsky_sr`, commit 2c9f25d) are MIT too, under
+kandinskylab's copyright, `# Copyright (c) 2026 kandinskylab`, which they keep
+as their first line (`models/kandinsky6_vsr/LICENSE`): `models/kandinsky6_vsr/`
 `geometry.py`, `piflow.py`, `nabla.py`, `kvae/*.py` and `latent_upscaler/*.py`.
-Code ported from that repo's ComfyUI node is Apache-2.0
+Code ported from that repo's ComfyUI node (its `comfyui/` folder,
+kandinskylab/kandinsky-video-sr commit 2c9f25d) is Apache-2.0
 (`models/kandinsky6_vsr/LICENSE-APACHE`), marked by a header comment in each
-file that holds it: `models/kandinsky6_vsr/dit.py`, `keys.py`, `loader.py`,
-`piflow.py`, `nabla.py`, `geometry.py` and `pipelines/kandinsky_vsr.py`.
+file that holds it, right after any copyright line, naming the source file, the
+licence and "Modified: ported onto this pack's layers":
+`models/kandinsky6_vsr/dit.py` (from `ldm/model.py`), `keys.py`
+(`checkpoint_keys.py`), `loader.py` (`_patcher`, `_codec_dtype`, from
+`nodes.py`), `piflow.py` (`degraded_start`, `sample`, from `sampling.py`),
+`nabla.py` (`validate_shape`, the fractal flatten helpers, `attention`,
+`warmup`, from `nabla.py`), `geometry.py` (`closest_base`, `tile_size`,
+`tile_grid`, `latent_grid`, from `nodes.py`) and `pipelines/kandinsky_vsr.py`
+(the flow, from `nodes.py`). `piflow.py`, `nabla.py` and `geometry.py` carry
+both notices.
 The files vendored from the Alibaba Wan team's WanAnimate preprocess are
-Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
+Apache-2.0 and keep their copyright header, `# Copyright 2024-2025 The Alibaba
+Wan Team Authors. All rights reserved.`, as their first line
+(`libs/pose_utils/LICENSE`):
 
 - `libs/pose_utils/pose2d_utils.py`
 - `libs/pose_utils/human_visualization.py`
