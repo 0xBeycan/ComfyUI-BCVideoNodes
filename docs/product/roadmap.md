@@ -1,15 +1,64 @@
 # Roadmap
 
-- **Multi-person** (all nodes): multi-person pose and mask are on the roadmap, to be
-  implemented and tested later. Today everything is optimised for one person; future
-  multi-person changes will take effect in multi-person mode only.
-- **SCAIL-2 pose-driven mode: not planned.** The pack runs SCAIL-2's end-to-end
-  mode: the raw driving video is the pose input. The pose-driven mode drives the
-  model with a rendered 3D skeleton (NLF 3D pose) instead.
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done
+
+## Phase 0 — Foundation
+
+- [x] Governance in place: rules, docs tree, memory bank
+- [x] Vision, stack and roadmap recorded; `LICENSE` written
+- [x] The nodes released (v2.1.0), with their suite, the layer test and the import-time gate
+- [x] Real CI commands wired (`.github/workflows/tests.yml` ↔ `AGENTS.md` §6)
+
+## Phase 1 — The gate
+
+- [ ] Lint (ruff) and typecheck (ty, on Python 3.10 and 3.14) in `AGENTS.md` §6, `tests.yml` and
+      the Definition of Done, and what they find fixed.
+- [ ] The tests a change affects found by pytest-testmon; the full suite in CI and before a
+      release.
+- [ ] `requires-python` at ComfyUI's floor (`>=3.10`).
+- [ ] CI in a ComfyUI image pinned to an exact version.
+
+## Phase 2 — Release from `main`
+
+`alpha` holds nodes not tested yet, so it does not go into `main` as it is.
+
+- [ ] `alpha`'s updates outside those nodes (the registry icon among them) on the branch that
+      leaves `main`, with phases 0 and 1.
+- [ ] The release is not cut directly: the branch goes into `main` through a pull request that is
+      reviewed first, and the changes ComfyUI-Manager's maintainer asked for are made.
+- [ ] The nodes run end to end on a GPU with real models (Definition of Done, Release).
+- [ ] The release; then `main` into `alpha`, so `alpha` fast-forwards again, and `alpha` brought
+      to the same standards.
+
+## Phase 3 — `alpha`'s new nodes
+
+- [ ] The maintainer tests `alpha`'s untested nodes; then `alpha` goes into `main`.
+
+## Later
+
+- **Multi-person** (all nodes): multi-person pose and mask are on the roadmap, to be implemented
+  and tested later. Today everything is optimised for one person; future multi-person changes
+  will take effect in multi-person mode only.
+
+## Not planned
+
+- **SCAIL-2 pose-driven mode.** The pack runs SCAIL-2's end-to-end mode: the raw driving video is
+  the pose input. The pose-driven mode drives the model with a rendered 3D skeleton (NLF 3D pose)
+  instead.
   [zai-org/SCAIL-Pose](https://github.com/zai-org/SCAIL-Pose/tree/519c7f54cb972e7f92684213b7ef6c3e05a8f3b2)
-  marks end-to-end "(Recommended)", "More accurate and easier than pose-driven
-  for most cases", and keeps pose-driven for extremely challenging inputs. It
-  would be added only if a need for it appears; it would then follow the layers:
-  the NLF model as its own `models/` package, the render in `pipelines/`, new
-  preprocess nodes, and no change to the SCAIL-2 sampler (it takes any pose video
-  and colored mask).
+  marks end-to-end "(Recommended)", "More accurate and easier than pose-driven for most cases",
+  and keeps pose-driven for extremely challenging inputs. It would be added only if a need for it
+  appears; it would then follow the layers: the NLF model as its own `models/` package, the
+  render in `pipelines/`, new preprocess nodes, and no change to the SCAIL-2 sampler (it takes any
+  pose video and colored mask).
+
+## Maturity gate — at alpha/beta
+
+- [ ] Switch the **default lane to spec** + adopt **PR review** ceremony
+- [ ] CI becomes a required, blocking gate on the default branch
+
+---
+
+> **Continuous (every phase):** pick a lane (`docs/process/workflow.md`) · obey
+> the shared invariants · record decisions (ADR when an alternative was
+> rejected) · DoD gate · update the memory bank every session.

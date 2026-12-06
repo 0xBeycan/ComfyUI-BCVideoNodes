@@ -1,0 +1,49 @@
+name: Tests
+
+# Every command of AGENTS.md §6, in full, before alpha goes into main.
+# A release is cut from main and does not run them again: its commit was tested here.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      # The minimum ComfyUI the README names; raise both together.
+      COMFYUI_REF: v0.44.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: ComfyUI next to the pack
+        run: git clone --depth 1 --branch "$COMFYUI_REF" https://github.com/comfyanonymous/ComfyUI ../ComfyUI
+
+      - name: Install (CPU torch, ComfyUI's requirements, the pack's and its dev dependencies)
+        id: install
+        run: |
+          pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -r ../ComfyUI/requirements.txt -r requirements.txt \
+            "pytest>=7.0" onnx huggingface_hub "transformers>=5.16"
+
+      # Each gate runs even when an earlier one failed, so one run reports all of them.
+      - name: Import time
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: PYTHONPATH="$PWD/../ComfyUI" python tests/test_import_time.py
+
+      - name: Unit tests and the layer rule (a skip is red)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: bash  # -eo pipefail: pytest's exit code survives the tee
+        run: |
+          PYTHONPATH="$PWD/../ComfyUI" python -m pytest tests -q -rs 2>&1 | tee pytest.log
+          if grep -qE '[0-9]+ skipped' pytest.log; then
+            echo "::error::a skip means ComfyUI or a dependency is not on the path"
+            exit 1
+          fi

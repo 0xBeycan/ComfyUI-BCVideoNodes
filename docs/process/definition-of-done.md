@@ -1,0 +1,21 @@
+# Definition of Done
+
+A change is **not done** until every applicable box is checked. This is a gate,
+not a wish list.
+
+- [ ] **Spec** — a node's interface change has its approved section on its topic page;
+      other spec-lane work has an up-to-date `docs/features/<name>.md`; vibe-lane work is
+      recorded in `docs/memory/progress.md`.
+- [ ] **Code** — within the layers; comments explain "why"; repo language.
+- [ ] **Contracts** — the TypedDict or topic-page section exists before the code that depends
+      on it; no locked contract renamed or removed.
+- [ ] **Tests** — new/changed behaviour started from a failing test (both lanes); the tests the
+      change affects pass, plus the import-time gate when an import changed (`AGENTS.md` §6);
+      the full suite runs in CI and before a release.
+- [ ] **Security** — no secrets/PII committed or logged; new deps vetted
+      (`docs/process/security.md`).
+- [ ] **Docs/memory** — the node's section says what the code does; `docs/memory/progress.md`
+      updated; ADR added if an alternative was rejected.
+- [ ] **Release** (only for a release) — the CPU tests do not reach the real models, CUDA or
+      the attention backends: the nodes run end to end on a GPU with real models first; everything
+      that names or describes the version is updated before it.

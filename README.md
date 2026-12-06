@@ -30,13 +30,6 @@ decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `s
 `sageattention` (optional; its default `comfyui` does not). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build.
 
-The tests and the offline conversion and upload scripts also need these
-([Development](docs/development.md)):
-
-```
-pip install pytest onnx huggingface_hub "transformers>=5.16"
-```
-
 ## Documentation
 
 - [Video nodes](docs/video-nodes.md): loading a video at the model's size, the video info, the
@@ -59,39 +52,34 @@ pip install pytest onnx huggingface_hub "transformers>=5.16"
   and the models you load yourself.
 - [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Roadmap](docs/product/roadmap.md): multi-person, and what is not planned.
-- [Development](docs/development.md): the tests, the import-time gate and the offline scripts.
+- [Roadmap](docs/product/roadmap.md): what comes next, multi-person, and what is not planned.
+- [Development](docs/development.md): what the tests and the offline scripts need and cover.
 
 ## Contributing
 
-The rules for people and coding agents are in [AGENTS.md](AGENTS.md); how the pack is built is in
-[Architecture](docs/architecture/overview.md), [Adding a model](docs/architecture/adding-a-model.md),
-[Contracts](docs/architecture/contracts.md) and the [decisions](docs/architecture/adr/).
+**Humans & agents start here**, in this order:
+
+1. **[`AGENTS.md`](./AGENTS.md)** — the rules, the stack, the repo map and the commands
+2. [`docs/memory/context.md`](./docs/memory/context.md) — current working state
+3. [`docs/memory/progress.md`](./docs/memory/progress.md) — what's done / what's next
+
+Everything else is read when a task needs it: [`docs/README.md`](./docs/README.md) maps it.
+
+Project structure: `nodes/` (the ComfyUI surface) → `pipelines/` → `models/` → `libs/`, imports
+one way; `web/js/` the frontend; `scripts/` offline; `tests/`. The full map: `AGENTS.md` §5.
 
 ## Licences
 
 The code is MIT (`LICENSE`). The files vendored from kandinskylab's Kandinsky
-6.0 video-sr (its MIT `src/kandinsky_sr`, commit 2c9f25d) are MIT too, under
-kandinskylab's copyright, `# Copyright (c) 2026 kandinskylab`, which they keep
-as their first line (`models/kandinsky6_vsr/LICENSE`): `models/kandinsky6_vsr/`
+6.0 video-sr are MIT too, under kandinskylab's copyright, which they keep as
+their first line (`models/kandinsky6_vsr/LICENSE`): `models/kandinsky6_vsr/`
 `geometry.py`, `piflow.py`, `nabla.py`, `kvae/*.py` and `latent_upscaler/*.py`.
-Code ported from that repo's ComfyUI node (its `comfyui/` folder,
-kandinskylab/kandinsky-video-sr commit 2c9f25d) is Apache-2.0
+Code ported from that repo's ComfyUI node is Apache-2.0
 (`models/kandinsky6_vsr/LICENSE-APACHE`), marked by a header comment in each
-file that holds it, right after any copyright line, naming the source file, the
-licence and "Modified: ported onto this pack's layers":
-`models/kandinsky6_vsr/dit.py` (from `ldm/model.py`), `keys.py`
-(`checkpoint_keys.py`), `loader.py` (`_patcher`, `_codec_dtype`, from
-`nodes.py`), `piflow.py` (`degraded_start`, `sample`, from `sampling.py`),
-`nabla.py` (`validate_shape`, the fractal flatten helpers, `attention`,
-`warmup`, from `nabla.py`), `geometry.py` (`closest_base`, `tile_size`,
-`tile_grid`, `latent_grid`, from `nodes.py`) and `pipelines/kandinsky_vsr.py`
-(the flow, from `nodes.py`). `piflow.py`, `nabla.py` and `geometry.py` carry
-both notices.
+file that holds it: `models/kandinsky6_vsr/dit.py`, `keys.py`, `loader.py`,
+`piflow.py`, `nabla.py`, `geometry.py` and `pipelines/kandinsky_vsr.py`.
 The files vendored from the Alibaba Wan team's WanAnimate preprocess are
-Apache-2.0 and keep their copyright header, `# Copyright 2024-2025 The Alibaba
-Wan Team Authors. All rights reserved.`, as their first line
-(`libs/pose_utils/LICENSE`):
+Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
 
 - `libs/pose_utils/pose2d_utils.py`
 - `libs/pose_utils/human_visualization.py`

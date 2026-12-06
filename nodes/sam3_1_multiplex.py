@@ -1,4 +1,8 @@
-"""SAM 3.1 Multiplex Config and SAM 3.1 Multiplex Video Track."""
+"""SAM 3.1 Multiplex Config and SAM 3.1 Multiplex Video Track.
+
+Their node keys (BCVSAM3Config, BCVSAM3VideoTrack), the SAM3_CONFIG type and their input names keep
+the spelling they were released with, because saved workflows use them; every other name is the
+model's, SAM 3.1 Multiplex."""
 
 from .common import PREPROCESS, _ConfigNode
 
