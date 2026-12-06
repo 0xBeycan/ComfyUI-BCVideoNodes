@@ -68,4 +68,6 @@ testpaths = ["tests"]
 [tool.comfy]
 PublisherId = "beycanai"
 DisplayName = "ComfyUI-BCVideoNodes"
+# The ComfyUI version the pack is built and tested on (the CI image); nothing older is promised.
+requires-comfyui = ">=0.47.0"
 Icon = ""

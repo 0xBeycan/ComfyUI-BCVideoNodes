@@ -12,38 +12,62 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    # The published ComfyUI Mac image (linux/arm64, torch on the CPU) is the job container: the ComfyUI, Python and
+    # torch the pack is built on; its tag names the ComfyUI requires-comfyui names, and a tag with another ComfyUI
+    # changes both together. Its entrypoint does not run here.
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: beycanai/comfyui:mac-1.3.1-comfyui0.47.0-py3.14-torch2.15.0-cpu
     env:
-      # The minimum ComfyUI the README names; raise both together.
-      COMFYUI_REF: v0.44.0
+      COMFYUI_DIR: /opt/ComfyUI
+    defaults:
+      run:
+        shell: bash
+        # ty resolves the pack's relative imports only in a folder whose name is a Python identifier
+        # (pyproject.toml, [tool.ty.environment]).
+        working-directory: bcvideonodes
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
         with:
-          python-version: "3.12"
+          path: bcvideonodes
 
-      - name: ComfyUI next to the pack
-        run: git clone --depth 1 --branch "$COMFYUI_REF" https://github.com/comfyanonymous/ComfyUI ../ComfyUI
-
-      - name: Install (CPU torch, ComfyUI's requirements, the pack's and its dev dependencies)
-        id: install
+      # The working copy takes the place of the copy the image bakes, and its requirements and the test dependencies
+      # (docs/development.md) go into ComfyUI's venv under the image's torch constraint.
+      - name: Link the pack into ComfyUI; its requirements and the test dependencies
+        id: setup
         run: |
-          pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
-          pip install -r ../ComfyUI/requirements.txt -r requirements.txt \
-            "pytest>=7.0" onnx huggingface_hub "transformers>=5.16"
+          dest=$COMFYUI_DIR/custom_nodes/comfyui-bcvideonodes
+          if [[ -e $dest ]]; then
+            mkdir -p "$COMFYUI_DIR/custom_nodes.baked"
+            mv "$dest" "$COMFYUI_DIR/custom_nodes.baked/"
+            echo "the image's copy moved to $COMFYUI_DIR/custom_nodes.baked"
+          fi
+          ln -s "$PWD" "$dest"
+          uv pip install -r requirements.txt pytest==9.2.0 onnx==1.23.2 huggingface_hub "transformers>=5.16"
 
       # Each gate runs even when an earlier one failed, so one run reports all of them.
-      - name: Import time
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: PYTHONPATH="$PWD/../ComfyUI" python tests/test_import_time.py
+      - name: ruff
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: uvx ruff@0.17.6 check
 
-      - name: Unit tests and the layer rule (a skip is red)
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: bash  # -eo pipefail: pytest's exit code survives the tee
+      - name: ty (Python 3.10, the floor)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.10 --output-format concise
+
+      - name: ty (Python 3.14)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.14 --output-format concise
+
+      - name: Import time
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py
+
+      - name: Unit tests and the layer rule
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        # Every package a test needs is installed above, so a skipped test is a check that did not run: red here.
         run: |
-          PYTHONPATH="$PWD/../ComfyUI" python -m pytest tests -q -rs 2>&1 | tee pytest.log
-          if grep -qE '[0-9]+ skipped' pytest.log; then
-            echo "::error::a skip means ComfyUI or a dependency is not on the path"
+          PYTHONPATH="$COMFYUI_DIR" python -m pytest -q -rs | tee "$RUNNER_TEMP/pytest.log"
+          if grep '^SKIPPED' "$RUNNER_TEMP/pytest.log"; then
+            echo "::error::pytest skipped the tests above"
             exit 1
           fi

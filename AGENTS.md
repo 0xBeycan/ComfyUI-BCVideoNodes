@@ -184,7 +184,7 @@ when a task touches a past decision.
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Host | ComfyUI 0.44.0 or later | for the core nodes `README.md` §Install names |
+| Host | ComfyUI 0.47.0 or later | `requires-comfyui` in `pyproject.toml`; the version CI's image runs |
 | Python | development on 3.14 | `requires-python` stays at ComfyUI's floor (`>=3.10`); ty checks 3.10 and 3.14 |
 | Dependencies | `opencv-python`; the rest from ComfyUI | `docs/architecture/stack.md` |
 | Frontend | plain ES modules in `web/js/`, served by ComfyUI | no build |
@@ -213,8 +213,8 @@ only when a top-level folder is added or removed.
 ## 6. Commands
 
 Run with the Python ComfyUI runs on, from the repo root (what each part needs:
-`docs/development.md`). `.github/workflows/tests.yml` runs them on CPU against the minimum ComfyUI;
-when a command changes, change both together.
+`docs/development.md`). `.github/workflows/tests.yml` runs all of them on each pull request to
+`main` and on demand; when a command changes, change both together.
 
 | Command | What it does |
 |---|---|

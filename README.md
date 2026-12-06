@@ -13,9 +13,9 @@ git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes
 pip install -r ComfyUI-BCVideoNodes/requirements.txt
 ```
 
-Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.44.0 or later: the
-samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM
-nodes core's SAM 3.1 Multiplex tracker.
+Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.47.0 or later, the
+version the pack is built and tested on; the samplers run core's `WanAnimateToVideo`,
+`WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM nodes core's SAM 3.1 Multiplex tracker.
 
 The preprocess nodes and Kandinsky Video Upscale download their models on first use. The
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
