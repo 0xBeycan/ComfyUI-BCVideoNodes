@@ -4,10 +4,9 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Phase 0 — Foundation
 
-- [x] Governance in place: rules, docs tree, memory bank
-- [x] Stack and roadmap recorded; `LICENSE` written
-- [x] The nodes released (v2.1.0), with their suite, the layer test and the import-time gate
-- [x] Real CI commands wired (`.github/workflows/tests.yml` ↔ `AGENTS.md` §6)
+- [x] Governance in place: rules, docs tree, memory bank, skills
+- [x] The nodes released (v2.1.0), with their suite, the layer test, the import-time gate and
+      their CI (`.github/workflows/tests.yml` ↔ `AGENTS.md` §6)
 
 ## Phase 1 — The gate
 
