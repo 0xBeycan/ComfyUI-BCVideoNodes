@@ -53,7 +53,7 @@ decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `s
 - [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
 - [Roadmap](docs/product/roadmap.md): what comes next, multi-person, and what is not planned.
-- [Development](docs/development.md): what the tests and the offline scripts need and cover.
+- [Development](docs/development.md): what the tests and the offline scripts need.
 
 ## Contributing
 

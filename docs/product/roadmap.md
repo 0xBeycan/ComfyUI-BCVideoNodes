@@ -5,7 +5,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Phase 0 — Foundation
 
 - [x] Governance in place: rules, docs tree, memory bank
-- [x] Vision, stack and roadmap recorded; `LICENSE` written
+- [x] Stack and roadmap recorded; `LICENSE` written
 - [x] The nodes released (v2.1.0), with their suite, the layer test and the import-time gate
 - [x] Real CI commands wired (`.github/workflows/tests.yml` ↔ `AGENTS.md` §6)
 
@@ -51,11 +51,6 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   appears; it would then follow the layers: the NLF model as its own `models/` package, the
   render in `pipelines/`, new preprocess nodes, and no change to the SCAIL-2 sampler (it takes any
   pose video and colored mask).
-
-## Maturity gate — at alpha/beta
-
-- [ ] Switch the **default lane to spec** + adopt **PR review** ceremony
-- [ ] CI becomes a required, blocking gate on the default branch
 
 ---
 

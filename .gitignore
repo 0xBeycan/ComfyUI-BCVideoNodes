@@ -1,37 +1,15 @@
-# --- Secrets & environment ---
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-
-# --- Python ---
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
 venv/
 *.egg-info/
-
-# --- Build output / artifacts ---
-dist/
-build/
-*.log
-
-# --- Agent-local state (personal permissions/settings, never shared) ---
-# Covers any tool's local overrides (.claude/settings.local.json, …), not
-# one vendor.
-**/*.local.json
-
-# --- OS / editor ---
 .DS_Store
-Thumbs.db
-.idea/
-.vscode/*
-!.vscode/extensions.json
-
-# --- Caches ---
-.cache/
-.tmp/
 
 test-videos
+
+# secrets (the upload script's token)
+.env
+.env.*
+# an agent tool's personal settings (.claude/settings.local.json)
+**/*.local.json

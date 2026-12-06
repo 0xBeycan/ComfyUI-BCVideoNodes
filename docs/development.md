@@ -1,7 +1,7 @@
 # Development
 
-The commands are in [AGENTS.md](../AGENTS.md) §6; this page is what they need and what they
-cover.
+The commands are in [AGENTS.md](../AGENTS.md) §6; this page is what they need and where their
+parts are described.
 
 ## Install
 
@@ -20,20 +20,11 @@ The Sapiens2 int8 ConvRot files are made with convert_to_quant (`ctq`), which no
 
 ## Tests
 
-- Every test passes with 0 skipped: a skip means ComfyUI or one of the packages above is not on
-  the path.
-- pytest runs as `python -m pytest tests`: a bare `pytest` from the repo root fails by design,
-  because `tests/pytest.ini` anchors pytest's rootdir at `tests/` so that pytest never imports the
-  root `__init__`.
-- Without torch or ComfyUI, `tests/test_package.py` and `tests/libs/test_chunking.py` check the
-  node contract of every node and the length math.
-- The suite includes the layer test, `tests/test_layers.py`, which walks every import, lazy ones
-  included. The import-time gate, `tests/test_import_time.py`, is a standalone script run after
-  the suite; what it checks is in its docstring.
-- The samplers' tests (`tests/pipelines/test_long_video*.py`) run the chunk loop against stubbed
-  core nodes with real CPU tensors. The video node tests write small synthetic clips with PyAV.
-- `tests/compare_wan_animate2_attention.py` measures Wan Animate 2's attention on a CUDA GPU; it
-  is not part of the suite.
+A skip means ComfyUI or one of the packages above is not on the path. Each test file and helper
+says in its docstring what it covers: start from `tests/conftest.py` (how the tests bind the
+pack), `tests/pytest.ini` (why a bare `pytest` fails), `tests/test_layers.py`,
+`tests/test_import_time.py` (a standalone script, run after the suite) and the `tests/*_fakes.py`
+helpers. `tests/compare_wan_animate2_attention.py` is a GPU measurement outside the suite.
 
 ## Offline scripts
 

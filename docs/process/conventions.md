@@ -31,8 +31,7 @@
    unlisted one).
 5. Seeded tiny-config tests (`tests/models/`).
 
-A new node, or a new choice in a widget, changes the node surface: its section on the topic page
-comes first.
+A new node, or a new choice in a widget, changes the node surface (`AGENTS.md` §3).
 
 ## Node interface
 
@@ -45,32 +44,17 @@ comes first.
 
 How anyone (agent or human) understands what the running node did and why it failed.
 
-- **The pack's lines:** through `libs/log.py`, under ComfyUI's own logging: one line when a step
-  starts, one when it ends with its duration and what it produced. Their format is a locked
-  contract ([overview](../architecture/overview.md#contracts)).
+- **The pack's lines** go through `libs/log.py`; their format is a locked contract
+  ([overview](../architecture/overview.md#contracts)).
 - **Use levels deliberately:** `debug` (dev detail) · `info` (notable events) · `warning`
   (recoverable) · `error` (needs attention). No `info`-spam in per-frame loops.
-- **Never log secrets or PII** — no tokens, passwords, full payloads. Redact at the boundary.
-- **Errors carry context** — what was being done, with which inputs, and the cause.
-
-## Validation & config
-
-- Validate input at boundaries: a node checks its inputs before the work and stops with an error
-  that names the input. The plan route resolves a file only inside ComfyUI's input folder, or the
-  output or temp folder its annotation names.
-- No configuration through environment variables at run time; never commit secrets.
 
 ## Testing
 
-Tests are mandatory, not optional. The runner is stack-specific; the discipline is not.
+The rules are in `AGENTS.md` §3 (Tests); this is how the suite is built.
 
 - **The runner** — pytest. Its commands live in `AGENTS.md` §6 and
   `.github/workflows/tests.yml`; what they need and cover: [Development](../development.md).
-- **Test-first, both lanes.** Write a failing test (or executable acceptance check) before the
-  code that satisfies it — in the vibe lane too. An agent has no gut feeling for regressions; the
-  failing test is its feedback loop.
-- **Behavior-changing code ships with a test.** Bug fix → a test that fails before the fix. New
-  behavior → a test that pins it.
 - **Levels:**
   - **Unit** — a module's logic on small CPU tensors, ComfyUI stubbed where it is not needed. The
     bulk of the suite.
@@ -79,14 +63,7 @@ Tests are mandatory, not optional. The runner is stack-specific; the discipline 
   - **Contract** — the node surface (`tests/test_package.py`), the layers (`tests/test_layers.py`),
     the import time (`tests/test_import_time.py`), the TypedDicts against the dicts the code
     writes.
-- **Test behavior, not implementation.** Assert on observable outcomes and contracts so refactors
-  don't break the suite.
-- **Vendor isolation, contract-tested at two.** A vendor SDK is imported in exactly one module;
-  when a second implementation arrives, every implementation is verified against the same
-  contract test.
 - **Coverage is not measured:** the behaviour users rely on is covered, not a percentage.
-- **Keep the suite green and fast.** A red main branch blocks merges; no skipped or flaky tests
-  left in.
 
 ## Commits & branches
 

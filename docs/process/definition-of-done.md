@@ -12,8 +12,8 @@ not a wish list.
 - [ ] **Tests** — new/changed behaviour started from a failing test (both lanes); the tests the
       change affects pass, plus the import-time gate when an import changed (`AGENTS.md` §6);
       the full suite runs in CI and before a release.
-- [ ] **Security** — no secrets/PII committed or logged; new deps vetted
-      (`docs/process/security.md`).
+- [ ] **Security** — no secrets/PII committed or logged; a new dependency reviewed for what it
+      pulls in and its licence.
 - [ ] **Docs/memory** — the node's section says what the code does; `docs/memory/progress.md`
       updated; ADR added if an alternative was rejected.
 - [ ] **Release** (only for a release) — the CPU tests do not reach the real models, CUDA or
