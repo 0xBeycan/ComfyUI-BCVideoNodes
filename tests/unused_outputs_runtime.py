@@ -186,6 +186,10 @@ async def main():
         import av  # noqa: F401  (first, as ComfyUI imports it; see tests/conftest.py)
     except ImportError:
         pass
+    # ComfyUI parses its command line before anything imports comfy.model_management, which picks its device
+    # then; the tests run on the CPU (--cpu), and a torch built without CUDA has no other device.
+    from comfy.cli_args import args
+    args.cpu = True
     import execution
     import nodes
     import server

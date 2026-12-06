@@ -25,6 +25,13 @@ collect_ignore = ["test_import_time.py"]
 
 PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Every test runs on the CPU, as ComfyUI does under --cpu: comfy.model_management picks its device when it
+# is first imported, and on a torch built without CUDA its default device fails. The torch-free part runs
+# without ComfyUI on the path.
+if importlib.util.find_spec("comfy") is not None:
+    from comfy.cli_args import args as _comfy_args
+    _comfy_args.cpu = True
+
 if "bcvideonodes" not in sys.modules:
     _spec = importlib.util.spec_from_file_location("bcvideonodes", os.path.join(PACK, "__init__.py"),
                                                    submodule_search_locations=[PACK])

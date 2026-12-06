@@ -266,6 +266,11 @@ def run_probe(cwd, probe, *args, env=None):
     code = (
         "import importlib.util, json\n"
         "import torch, numpy\n"
+        # ComfyUI parses its command line (comfy.cli_args) long before custom nodes load; the probes run on the CPU
+        # (--cpu), as a torch built without CUDA needs. Check 4's subprocesses have no ComfyUI to set it in.
+        "if importlib.util.find_spec('comfy') is not None:\n"
+        "    from comfy.cli_args import args\n"
+        "    args.cpu = True\n"
         f"spec = importlib.util.spec_from_file_location('bcv_import_gate', {json.dumps(os.path.abspath(__file__))})\n"
         "gate = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(gate)\n"
