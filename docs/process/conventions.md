@@ -37,7 +37,8 @@
    after all its imports, and the package added to the import list of `models/__init__.py`.
    Outside the registry: a loader of its own, whose `unload()` the full-clear hook calls
    (`nodes/full_clear.py`).
-3. Its file: where it is downloaded from (`models/common/download.py`), the script that makes it
+3. Its file: where it is downloaded from, when it is (`AGENTS.md` §3, Code;
+   `models/common/download.py`), the script that makes it
    when it is converted (`scripts/`), its row in [Models](../models.md).
 4. Its modules in the gate's `CHECK3_MODULES` (`tests/test_import_time.py`, which fails on an
    unlisted one).

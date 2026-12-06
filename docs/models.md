@@ -36,8 +36,8 @@ Which node fetches which:
   `vae` are the default files, and the latent upscaler of the scale (x2 for `2x` and `2.25x`, x4
   for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
 
-A file already in a folder ComfyUI lists for `detection`, `checkpoints`, `diffusion_models`, `vae`
-or `latent_upscale_models` (`extra_model_paths.yaml` included) is used as it is; only a missing one is downloaded, with a progress bar on the node and a
+A file already in a folder ComfyUI lists for its model folder (`extra_model_paths.yaml` included)
+is used as it is; only a missing one is downloaded, with a progress bar on the node and a
 console line (`downloading <file> from <url>`). Each model is built once per process and kept
 between runs; ComfyUI's model management moves its weights between devices, and ComfyUI-BCNodes'
 full clear drops it (the next run builds it again). The detector and the pose models are native

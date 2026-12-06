@@ -37,8 +37,9 @@ when a task touches a past decision.
 - **Git:** work and commit on the checked-out branch; no new branch or worktree unless the user
   asks. After each verified commit, push when the branch already tracks a remote; a branch with no
   remote is pushed only when the user says so. Never force-push; open a PR only when asked. Work
-  happens on `alpha`, which goes into `main` only when the user says so, once its tests have
-  passed. Contributors' pull requests go to `alpha`. A release comes last: everything that names
+  happens on `alpha`, which goes into `main` only through a pull request, only when the user says
+  so, and only once that pull request's `tests` check has passed. Contributors' pull requests go
+  to `alpha`. A release comes last: everything that names
   or describes the version is updated and committed before it.
 - **Spec in the spec lane:** spec-lane work starts from `docs/features/<name>.md`; a new node or a
   change to a node's interface starts from its section on its topic page (The node surface,
@@ -124,6 +125,13 @@ when a task touches a past decision.
   place, never a clone of a clone; a method is replaced only while the clone samples
   (`models/common/animate.py`).
 - A loader that keeps a model between runs gets an `unload()`, called from the full-clear hook.
+- A model only the pack's nodes load (their own loader, no core loader node in between) downloads
+  itself on first use into its ComfyUI model folder, from a beycanai Hugging Face repository, never
+  from upstream: a file published upstream is copied there (or its conversion uploaded) and the URL
+  points there. A widget that picks the file lists its default before the first download
+  (`models/kandinsky6_vsr/loader.choices`). A model loaded with core's loader nodes (diffusion
+  models, VAEs, text encoders, CLIP vision, LoRAs) is never downloaded;
+  [Models](docs/models.md#models-you-load-yourself) names where to get it.
 
 ### Output, speed and memory
 

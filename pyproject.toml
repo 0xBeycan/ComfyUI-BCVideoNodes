@@ -70,4 +70,4 @@ PublisherId = "beycanai"
 DisplayName = "ComfyUI-BCVideoNodes"
 # The ComfyUI version the pack is built and tested on (the CI image); nothing older is promised.
 requires-comfyui = ">=0.47.0"
-Icon = ""
+Icon = "https://raw.githubusercontent.com/0xBeycan/ComfyUI-BCVideoNodes/main/icon.png"

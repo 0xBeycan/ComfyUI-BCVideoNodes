@@ -25,7 +25,7 @@ identifier: check it out (or mount it) as `bcvideonodes`.
 
 A skip means ComfyUI or one of the packages above is not on the path. Each test file and helper
 says in its docstring what it covers: start from `tests/conftest.py` (how the tests bind the
-pack), `tests/test_layers.py`, `tests/test_import_time.py` (a standalone script, run after the
+pack), `tests/test_layers.py`, `tests/test_import_time.py` (a standalone script, outside the
 suite) and the `tests/*_fakes.py` helpers. `tests/compare_wan_animate2_attention.py` is a GPU
 measurement outside the suite.
 

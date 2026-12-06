@@ -14,7 +14,8 @@ jobs:
   tests:
     # The published ComfyUI Mac image (linux/arm64, torch on the CPU) is the job container: the ComfyUI, Python and
     # torch the pack is built on; its tag names the ComfyUI requires-comfyui names, and a tag with another ComfyUI
-    # changes both together. Its entrypoint does not run here.
+    # is a change of its own, made with every file that names that version (README.md's minimum among them). Its
+    # entrypoint does not run here.
     runs-on: ubuntu-24.04-arm
     container:
       image: beycanai/comfyui:mac-1.3.1-comfyui0.47.0-py3.14-torch2.15.0-cpu
@@ -22,7 +23,7 @@ jobs:
       COMFYUI_DIR: /opt/ComfyUI
     defaults:
       run:
-        shell: bash
+        shell: bash  # -eo pipefail: pytest's exit code survives the tee
         # ty resolves the pack's relative imports only in a folder whose name is a Python identifier
         # (pyproject.toml, [tool.ty.environment]).
         working-directory: bcvideonodes

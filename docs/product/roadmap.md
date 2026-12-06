@@ -5,8 +5,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Phase 0 — Foundation
 
 - [x] Governance in place: rules, docs tree, memory bank, skills
-- [x] The nodes released (v2.1.0), with their suite, the layer test, the import-time gate and
-      their CI (`.github/workflows/tests.yml` ↔ `AGENTS.md` §6)
+- [x] The nodes released (v2.1.0), with their suite, the layer test and the import-time gate
+- [x] Their CI (`.github/workflows/tests.yml` ↔ `AGENTS.md` §6)
 
 ## Phase 1 — The gate
 
@@ -21,10 +21,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 `alpha` holds nodes not tested yet, so it does not go into `main` as it is.
 
-- [ ] `alpha`'s updates outside those nodes (the registry icon among them) on the branch that
+- [x] `alpha`'s updates outside those nodes (the registry icon among them) on the branch that
       leaves `main`, with phases 0 and 1.
 - [ ] The release is not cut directly: the branch goes into `main` through a pull request that is
       reviewed first, and the changes ComfyUI-Manager's maintainer asked for are made.
+- [ ] `tests.yml` reaches `main` with that pull request, which runs it; then its `tests` check is
+      made required in `main`'s ruleset, and the workflow is run once by hand on `main`
+      (`workflow_dispatch` needs the workflow on the default branch).
 - [ ] The nodes run end to end on a GPU with real models (Definition of Done, Release).
 - [ ] The release; then `main` into `alpha`, so `alpha` fast-forwards again, and `alpha` brought
       to the same standards.
