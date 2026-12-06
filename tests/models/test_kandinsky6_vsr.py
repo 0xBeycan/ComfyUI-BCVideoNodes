@@ -25,7 +25,7 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("comfy.ops")
 
-from kandinsky_vsr_fakes import (DIT_TINY, KVAE_DECODER, KVAE_ENCODER, LU_TINY_X2, LU_TINY_X4, SAMPLING,  # noqa: E402
+from kandinsky_vsr_fakes import (DIT_TINY, KVAE_DECODER, KVAE_ENCODER, LU_TINY_X2, LU_TINY_X4, SAMPLING,
                                  SCALING_FACTOR, dit_metadata, kvsr, random_state, scheduler_config, transformer_config,
                                  vae_config)
 
@@ -404,7 +404,7 @@ def test_the_rope_positions_are_the_index_over_the_scale_factor(tiny_dit):
     t, h, w = 2, 3, 4
     ids = torch.stack(torch.meshgrid(torch.arange(t) / 1.0, torch.arange(h) / 2.0, torch.arange(w) / 2.0,
                                      indexing="ij"), dim=-1)
-    expected = EmbedND(dim=16, theta=10000.0, axes_dim=[4, 6, 6])(ids.reshape(1, -1, 3)).movedim(1, 2)
+    expected = EmbedND(dim=16, theta=10000, axes_dim=[4, 6, 6])(ids.reshape(1, -1, 3)).movedim(1, 2)
     assert torch.equal(tiny_dit.rope_encode_3d(t, h, w), expected)
 
 

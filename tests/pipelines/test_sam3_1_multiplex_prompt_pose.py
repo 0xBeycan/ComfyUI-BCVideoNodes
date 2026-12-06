@@ -20,12 +20,12 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
-from test_sam3_1_multiplex_ab import (PROBATION, SPECK, DefaultsTracker, FakeModel, FakeTracker,  # noqa: E402,F401
-                                      box, config, pointers, position, range_prep, reproduce, rig)
-from test_sam3_1_multiplex_ab import H as RIG_H  # noqa: E402
-from test_sam3_1_multiplex_ab import N as RIG_N  # noqa: E402
-from test_sam3_1_multiplex_ab import W as RIG_W  # noqa: E402
+from sam3_1_multiplex_fakes import sam3
+from test_sam3_1_multiplex_ab import (PROBATION, SPECK, DefaultsTracker, FakeModel, FakeTracker,
+                                      box, config, pointers, position, range_prep, reproduce)
+from test_sam3_1_multiplex_ab import H as RIG_H
+from test_sam3_1_multiplex_ab import N as RIG_N
+from test_sam3_1_multiplex_ab import W as RIG_W
 
 NOTHING = {"body": [], "hands": [], "rules": {}}    # a frame no draw rule leaves anything out of
 
@@ -570,35 +570,6 @@ def stand_in_refine(out, monkeypatch):
                 {"points": list(points)[:16], "stability": 0.99, "fallback": False})
 
     monkeypatch.setattr(sam3, "refine_with_points", refine)
-
-
-@pytest.fixture
-def pp_rig(rig, monkeypatch):
-    """segment_by_prompt_pose on test_sam3_1_multiplex_ab's stand-ins, the refine stood in for (the
-    person's box two rows taller) and, when `chosen` is given, the rule too. `make` builds the
-    tracker; prompt mode's track is run on one of its own first, as the baseline. `size` is the
-    (H, W) of the frames prompt_pose is given (the baseline stays on the rig's)."""
-    def run(cfg=None, chosen=None, metas=None, logits=None, make=None, size=(RIG_H, RIG_W), **rig_kwargs):
-        cfg = cfg or config()
-        tracker_kwargs = {k: rig_kwargs.pop(k) for k in ("ring", "speck", "scores", "empty") if k in rig_kwargs}
-        make = make or (lambda: FakeTracker(**tracker_kwargs))
-        out = Run()
-        out.prompt, out.prompt_log, out.prompt_result = rig(cfg, tracker=make(), **rig_kwargs)
-        out.tracker = tracker = make()
-        monkeypatch.setattr(sam3, "_multiplex_parts", lambda model: (None, None, tracker, Backbone()))
-        detect, out.detected = sam3.detect_person, []
-        monkeypatch.setattr(sam3, "detect_person", lambda *a: out.detected.append(a[2]) or detect(*a))
-        stand_in_refine(out, monkeypatch)
-        if chosen is not None:
-            monkeypatch.setattr(sam3, "refine_points", lambda *args: dict(chosen))
-        metas = metas or [meta({}, size[1], size[0])] * RIG_N
-        out.result = {}
-        out.masks = sam3.segment_by_prompt_pose(FakeModel(), object(), torch.zeros(RIG_N, *size, 3), "p", cfg,
-                                                metas, 0.5, [NOTHING] * RIG_N, result=out.result, logits=logits)
-        out.log = tracker.log
-        out.second = tracker.log[out.refines[0]["log"]:] if out.refines else []    # the second pass's calls
-        return out
-    return run
 
 
 def at_defaults(best=None, **tracker_kwargs):

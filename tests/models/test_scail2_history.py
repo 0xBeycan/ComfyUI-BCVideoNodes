@@ -15,8 +15,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import (SCAIL2, Calls, FakeModel, FakeWanSCAILToVideo, IndexVAE, PoseFollowingSampler, aligned,  # noqa: E402,F401
-                           node_module, run)
+from sampler_fakes import SCAIL2, Calls, FakeModel, FakeWanSCAILToVideo, IndexVAE, PoseFollowingSampler, run
 
 SIGMAS = 6  # run()'s steps: the model calls per chunk
 LATENT_FRAMES, LATENT_H, LATENT_W = 21, 8, 4  # an 81-frame chunk of run()'s 64 x 32 frames
@@ -164,8 +163,8 @@ def test_a_model_call_without_mask_channels_is_an_error(history):
 def test_previous_frames_without_a_noise_mask_are_an_error(history, monkeypatch):
     class NoNoiseMask(FakeWanSCAILToVideo):
         @classmethod
-        def EXECUTE_NORMALIZED(cls, **kwargs):
-            output = FakeWanSCAILToVideo.EXECUTE_NORMALIZED(**kwargs)
+        def EXECUTE_NORMALIZED(cls, *args, **kwargs):
+            output = FakeWanSCAILToVideo.EXECUTE_NORMALIZED(*args, **kwargs)
             output.args[2].pop("noise_mask", None)
             return output
 

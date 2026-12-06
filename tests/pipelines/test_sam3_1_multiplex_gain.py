@@ -17,11 +17,9 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
-from test_sam3_1_multiplex_ab import (H, N, W, FakeTracker, PointerTracker, box, config, reproduce,  # noqa: E402,F401
-                                      rig)
-from test_sam3_1_multiplex_prompt_pose import (meta, pp_rig, prompt_run, refined_box,  # noqa: E402,F401
-                                              right_hand, shown, tracked)
+from sam3_1_multiplex_fakes import sam3
+from test_sam3_1_multiplex_ab import H, N, W, FakeTracker, PointerTracker, box, config, reproduce
+from test_sam3_1_multiplex_prompt_pose import meta, prompt_run, refined_box, right_hand, shown, tracked
 
 
 # --- the rule on hand-written masks -------------------------------------------------------------
@@ -120,9 +118,9 @@ class RegainsTheArm(FakeTracker):
         self.gain = gain
 
     def track_step(self, frame_idx, is_init_cond_frame, current_vision_feats, current_vision_pos_embeds, feat_sizes,
-                   mask_inputs, output_dict, num_frames, **kwargs):
+                   mask_inputs, output_dict, num_frames, *args, **kwargs):
         out = super().track_step(frame_idx, is_init_cond_frame, current_vision_feats, current_vision_pos_embeds,
-                                 feat_sizes, mask_inputs, output_dict, num_frames, **kwargs)
+                                 feat_sizes, mask_inputs, output_dict, num_frames, *args, **kwargs)
         real = current_vision_feats[0]
         if frame_idx == real:
             arm = real >= self.gain

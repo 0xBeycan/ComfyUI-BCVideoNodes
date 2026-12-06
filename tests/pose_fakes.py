@@ -19,7 +19,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
 try:
-    import comfy.utils  # noqa: F401
+    import comfy.utils
 except ImportError:
     # only ProgressBar is used; the real one needs a running server to report to
     comfy = types.ModuleType("comfy")

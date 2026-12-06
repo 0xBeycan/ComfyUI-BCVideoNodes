@@ -7,7 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
 
-from video_input_fakes import video  # noqa: E402
+from video_input_fakes import video
 
 
 def comfy_utils():

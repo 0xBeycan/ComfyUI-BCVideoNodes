@@ -1,7 +1,7 @@
 """combine_guards: the one report of the whole preprocess from the metrics of both groups."""
 import json
 
-from .common import MASK_CHECKS, POSE_CHECKS, PREPROCESS_ROW, PreprocessRow
+from .common import MASK_CHECKS, POSE_CHECKS, PreprocessRow
 from .report import _finish
 from .timeline import PREPROCESS_PANELS
 
@@ -29,7 +29,14 @@ def combine_guards(pose_metrics, mask_metrics, stop_on_fail=True):
                 raise ValueError(f"frame {p['frame']}: the pose and the mask checks disagree on {key} "
                                  f"({p[key]} and {m[key]}); check the same clip with the same pose_data")
         merged = {**p, **m}
-        rows.append({key: merged[key] for key in PREPROCESS_ROW})
+        rows.append(PreprocessRow(
+            frame=merged["frame"], detected=merged["detected"], persons=merged["persons"], pose_conf=merged["pose_conf"],
+            drawn_keypoints=merged["drawn_keypoints"], drawn_limbs=merged["drawn_limbs"], mask_area=merged["mask_area"],
+            mask_to_box=merged["mask_to_box"], box_reliable=merged["box_reliable"],
+            mask_outside_box=merged["mask_outside_box"], attached_leak=merged["attached_leak"],
+            fragments=merged["fragments"], head_out=merged["head_out"], limbs_out=merged["limbs_out"],
+            box_iou_prev=merged["box_iou_prev"], mask_loss=merged["mask_loss"], torso_jump=merged["torso_jump"],
+            limb_spikes=merged["limb_spikes"]))
     order = POSE_CHECKS + MASK_CHECKS
     both = {**pose["flags"], **mask["flags"]}
     flags = {name: both[name] for name in sorted(both, key=lambda name: (both[name][0], order.index(name)))}

@@ -7,10 +7,10 @@ import pytest
 
 pytest.importorskip("torch")
 
-from bcvideonodes.models.common import registry  # noqa: E402
-from bcvideonodes.models.wan_animate.adapter import WanAnimateAdapter  # noqa: E402
-from bcvideonodes.models.wan_animate2.adapter import WanAnimate2Adapter  # noqa: E402
-from bcvideonodes.models.scail2.adapter import SCAIL2Adapter  # noqa: E402
+from bcvideonodes.models.common import registry
+from bcvideonodes.models.wan_animate.adapter import WanAnimateAdapter
+from bcvideonodes.models.wan_animate2.adapter import WanAnimate2Adapter
+from bcvideonodes.models.scail2.adapter import SCAIL2Adapter
 
 
 def test_animate_family_in_registration_order():

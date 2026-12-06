@@ -15,11 +15,11 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 animate2 = pytest.importorskip("comfy.ldm.wan.model_animate2")
 
-import comfy.ldm.modules.attention  # noqa: E402
-import comfy.model_patcher  # noqa: E402
-import comfy.ops  # noqa: E402
+import comfy.ldm.modules.attention
+import comfy.model_patcher
+import comfy.ops
 
-from sampler_fakes import LSEKernel, adapters, fused, sampling  # noqa: E402
+from sampler_fakes import LSEKernel, adapters, fused, sampling
 
 DIM, HEADS = 64, 4
 GH, GW = 2, 3
@@ -59,7 +59,7 @@ def options(frames, log_scale, counts):
     """transformer_options as core's forward_orig sets them for a gen block, with the override the
     sampler installs (the seed-frame bias over core's SDPA when log_scale is not 0) and an attn1 patch."""
     override = adapters.seed_frame_attention_bias(log_scale, sdpa, counts) if log_scale else sdpa
-    patch = lambda args: args["x"] + 0.1 * args["q"].flatten(2).mean(-1, keepdim=True)  # noqa: E731
+    patch = lambda args: args["x"] + 0.1 * args["q"].flatten(2).mean(-1, keepdim=True)
     return {"block_type": "double", "grid_sizes": (frames, GH, GW), "optimized_attention_override": override,
             "patches": {"attn1_patch": [patch]}}
 

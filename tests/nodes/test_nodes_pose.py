@@ -16,8 +16,8 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("folder_paths")
 
-from names import nodes  # noqa: E402
-from pose_fakes import FakeDetector, FakePose, frames, loader, pose  # noqa: E402
+from names import nodes
+from pose_fakes import FakeDetector, FakePose, frames, loader, pose
 
 EXPERIMENTAL = ("forearm_limit", "limb_dedup", "back_view_face")
 EXPERIMENTAL_TOOLTIP = ("Experimental: off by default; in a diffusion comparison it gave no clear gain and can "

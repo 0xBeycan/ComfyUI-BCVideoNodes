@@ -12,8 +12,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, FakeVAE, driving_videos, node_module, reference_mask, run  # noqa: E402,F401
-from test_long_video_scail2 import driving_mask  # noqa: E402
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, FakeVAE, driving_videos, reference_mask, run
+from test_long_video_scail2 import driving_mask
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
 # frames each chunk adds to run()'s 200-frame output at 81 frames per chunk: 81, then 81 - overlap

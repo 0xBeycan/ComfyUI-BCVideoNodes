@@ -682,9 +682,9 @@ def test_frame_count_mismatch_is_an_error():
 def test_foreign_pose_data_is_an_error():
     masks, _ = clip()
     with pytest.raises(ValueError, match="Pose Detection"):
-        guard.check_mask(masks, {"something": 1}, MASK)
+        guard.check_mask(masks, {"something": 1}, MASK)  # ty: ignore[invalid-argument-type, unknown-typed-dict-constructor-key]  another pack's POSEDATA on purpose: the test pins its run-time rejection
     with pytest.raises(ValueError, match="Pose Detection"):
-        guard.check_pose({"something": 1}, POSE)
+        guard.check_pose({"something": 1}, POSE)  # ty: ignore[invalid-argument-type, unknown-typed-dict-constructor-key]  another pack's POSEDATA on purpose: the test pins its run-time rejection
 
 
 def test_resized_mask_is_an_error():

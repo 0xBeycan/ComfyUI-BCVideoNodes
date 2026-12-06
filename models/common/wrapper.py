@@ -45,6 +45,11 @@ class NativeModel:
     def __call__(self, *args, **kwargs):
         return self.forward(*args, **kwargs)
 
+    def forward(self, *args, **kwargs):
+        """Each wrapper decodes its own model's output (models/common/interfaces.py)."""
+        raise NotImplementedError(f"{type(self).__name__} has no forward: a NativeModel wrapper defines how "
+                                  "its model's output is decoded")
+
     def run(self, x):
         x = torch.from_numpy(np.ascontiguousarray(x)).to(self.patcher.load_device, self.input_dtype)
         with torch.inference_mode():

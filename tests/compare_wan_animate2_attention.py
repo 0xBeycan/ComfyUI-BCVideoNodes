@@ -72,24 +72,27 @@ def fmt(m):
     return ["{:.6f}".format(m[0]), "{:.4f}".format(m[1]), "{:.6f}".format(m[2])]
 
 
-def time_ms(fn):
-    fn()
+def time_ms(fn, *tensors):
+    """fn(*tensors) per call, in ms. The tensors go in as arguments, not as names the closure reads from
+    its section: each section deletes them at its end to free the GPU, and ruff reads a closure over a
+    name deleted later in the scope as an undefined name, though every call comes before the del."""
+    fn(*tensors)
     torch.cuda.synchronize()
     start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
     start.record()
     for _ in range(ITERS):
-        fn()
+        fn(*tensors)
     end.record()
     torch.cuda.synchronize()
     return start.elapsed_time(end) / ITERS
 
 
-def peak_mb(fn):
-    """The VRAM `fn` adds at its peak over what is allocated before it, in MB."""
+def peak_mb(fn, *tensors):
+    """The VRAM fn(*tensors) adds at its peak over what is allocated before it, in MB."""
     torch.cuda.synchronize()
     base = torch.cuda.memory_allocated()
     torch.cuda.reset_peak_memory_stats()
-    fn()
+    fn(*tensors)
     torch.cuda.synchronize()
     return (torch.cuda.max_memory_allocated() - base) / 2**20
 
@@ -150,21 +153,21 @@ def biased_call_section(att, sa, actives, device, failures):
                 options = {"block_type": "double", "grid_sizes": (22, gh, gw)}
                 rows = []
 
-                def masked():
+                def masked(q, k, v):
                     mask = q.new_zeros(1, 1, 1, lk)
                     mask[..., hw:2 * hw] = LOG_SCALE
                     return core_attention.attention_pytorch(q, k, v, HEADS, mask=mask)
 
-                sdpa_m = metrics(masked(), ref)
-                sdpa_ms = time_ms(masked)
+                sdpa_m = metrics(masked(q, k, v), ref)
+                sdpa_ms = time_ms(masked, q, k, v)
                 rows.append(["masked SDPA (core)", *fmt(sdpa_m), "{:.2f}".format(sdpa_ms), "1.00x", ""])
                 counts = att.AttentionCounts()  # flash measured directly: the bias override does not try it
                 kernels = ((att.FLASH, att.flash_with_lse),)
-                call = lambda: att.biased_attention(q, k, v, hw, LOG_SCALE, kernels, counts,  # noqa: E731
-                                                    {"heads": HEADS, "transformer_options": options})
-                out = call()
+                call = lambda q, k, v: att.biased_attention(q, k, v, hw, LOG_SCALE, kernels, counts,
+                                                            {"heads": HEADS, "transformer_options": options})
+                out = call(q, k, v)
                 if counts.biased.get(att.FLASH):
-                    m, ms = metrics(out, ref), time_ms(call)
+                    m, ms = metrics(out, ref), time_ms(call, q, k, v)
                     rows.append(["flash LSE", *fmt(m), "{:.2f}".format(ms), "{:.2f}x".format(sdpa_ms / ms), ""])
                     flash_faster.append(ms < sdpa_ms)
                     if m[2] > 1.5 * sdpa_m[2]:
@@ -175,14 +178,14 @@ def biased_call_section(att, sa, actives, device, failures):
                     sage = sa.SageOverride(active, None, False, False)
                     counts = att.AttentionCounts()
                     override = att.seed_frame_attention_bias(LOG_SCALE, sage, counts)
-                    call = lambda: override(None, q, k, v, heads=HEADS, transformer_options=options)  # noqa: E731
-                    out = call()
+                    call = lambda q, k, v: override(None, q, k, v, heads=HEADS, transformer_options=options)
+                    out = call(q, k, v)
                     base = metrics(sa.attend(active, q, k, v, HEADS, False, False, None), reference(q, k, v))
                     if not counts.biased.get(att.SAGE):
                         rows.append(["sage LSE " + mode, "-", "-", "-", "-", "-", "refused: {}".format(att.refusals(counts.refused))])
                         failures.append("sage LSE refused {} {}".format(mode, size))
                         continue
-                    m, ms = metrics(out, ref), time_ms(call)
+                    m, ms = metrics(out, ref), time_ms(call, q, k, v)
                     rows.append(["sage LSE " + mode, *fmt(m), "{:.2f}".format(ms), "{:.2f}x".format(sdpa_ms / ms),
                                  "unbiased call: cos {:.6f} mean {:.6f}".format(base[0], base[2])])
                     if m[0] < 0.999 or m[2] > 1.5 * base[2]:
@@ -240,7 +243,7 @@ def fused_block_section(att, sa, actives, device, failures):
     import comfy.ldm.modules.attention as core_attention
 
     print("\n== 2. One block's generation self-attention: core's per-frame loop vs fused, fp16")
-    func = lambda q, k, v, heads, **kw: core_attention.attention_pytorch(q, k, v, heads, **kw)  # noqa: E731
+    func = lambda q, k, v, heads, **kw: core_attention.attention_pytorch(q, k, v, heads, **kw)
     for size, frames in (("720p", 22), ("720p", 14), ("480p", 22)):
         gh, gw = SIZES[size]
         hw = gh * gw
@@ -261,15 +264,16 @@ def fused_block_section(att, sa, actives, device, failures):
                 elif inner is not None:
                     override = inner
                 else:
-                    override = lambda f, *a, **kw: f(*a, **kw)  # noqa: E731
-                loop = lambda: core_loop(override, q, k, v, k_pose, v_pose, frames, hw, options, func)  # noqa: E731
-                core_out = loop()
-                core_m, core_ms, core_mb = metrics(core_out, ref), time_ms(loop), peak_mb(loop)
+                    override = lambda f, *a, **kw: f(*a, **kw)
+                loop = lambda q, k, v, k_pose, v_pose: core_loop(override, q, k, v, k_pose, v_pose, frames, hw, options, func)
+                core_out = loop(q, k, v, k_pose, v_pose)
+                core_m = metrics(core_out, ref)
+                core_ms, core_mb = time_ms(loop, q, k, v, k_pose, v_pose), peak_mb(loop, q, k, v, k_pose, v_pose)
                 out_buffer = torch.empty(1, s, HEADS * HEAD_DIM, device=device, dtype=q.dtype)
                 kernels = att.lse_kernels(inner)
-                fused = lambda: att.fused_gen_attention(q, k, v, k_pose, v_pose, frames, hw, log_scale, kernels, counts,  # noqa: E731
-                                                        options, out_buffer)
-                fused_out = fused()
+                fused = lambda q, k, v, k_pose, v_pose: att.fused_gen_attention(q, k, v, k_pose, v_pose, frames, hw, log_scale,
+                                                                                kernels, counts, options, out_buffer)
+                fused_out = fused(q, k, v, k_pose, v_pose)
                 label = "sage " + name if inner is not None else name
                 rows.append([label + " core loop", *fmt(core_m), "{:.1f}".format(core_ms), "", "{:.0f}".format(core_mb), ""])
                 if isinstance(fused_out, str):
@@ -277,7 +281,7 @@ def fused_block_section(att, sa, actives, device, failures):
                     failures.append("fused refused {} {} {}".format(label, size, frames))
                     continue
                 fused_m = metrics(fused_out, ref)
-                fused_ms, fused_mb = time_ms(fused), peak_mb(fused)
+                fused_ms, fused_mb = time_ms(fused, q, k, v, k_pose, v_pose), peak_mb(fused, q, k, v, k_pose, v_pose)
                 against_core = metrics(fused_out, core_out)[0]
                 rows.append([label + " fused", *fmt(fused_m), "{:.1f}".format(fused_ms), "{:.2f}x".format(core_ms / fused_ms),
                              "{:.0f}".format(fused_mb), "cos vs core loop {:.6f}; ran {}".format(against_core, att.by_path(counts.fused))])

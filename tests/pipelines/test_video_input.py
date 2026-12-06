@@ -10,7 +10,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("av")
 pytest.importorskip("comfy.utils")
 
-from video_input_fakes import (grey_clip, grey_index, levels, ramp_audio, record_reads, video, write_clip,  # noqa: E402
+from video_input_fakes import (grey_clip, grey_index, levels, ramp_audio, record_reads, video, write_clip,
                                yuv_frame)
 
 

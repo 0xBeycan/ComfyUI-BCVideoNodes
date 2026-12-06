@@ -13,15 +13,15 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
-from test_models_checkpoint import conv_cfg, tiny_vitpose  # noqa: E402
+from test_models_checkpoint import conv_cfg, tiny_vitpose
 
-from bcvideonodes.models.common import checkpoint  # noqa: E402
+from bcvideonodes.models.common import checkpoint
 
 
 def _comfy():
     try:
-        import comfy.model_management  # noqa: F401
-        import comfy.model_patcher  # noqa: F401
+        import comfy.model_management
+        import comfy.model_patcher  # noqa: F401  (imported only to find out whether ComfyUI loads, as is the line above)
     except Exception:
         pytest.skip("ComfyUI is not importable")
     from pose_fakes import wrappers

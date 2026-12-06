@@ -19,7 +19,7 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from bcvideonodes.pipelines.sam3_1_multiplex import pose, prompt, prompt_pose, refine  # noqa: E402
+from bcvideonodes.pipelines.sam3_1_multiplex import pose, prompt, prompt_pose, refine
 
 COUNTS = {
     "PromptCounts": (prompt, "segment_by_prompt",

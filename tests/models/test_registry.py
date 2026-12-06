@@ -9,13 +9,13 @@ import pytest
 
 pytest.importorskip("torch")
 
-from bcvideonodes.models.common import registry  # noqa: E402
-from bcvideonodes.models.sapiens2.net import Sapiens2PoseNet  # noqa: E402
-from bcvideonodes.models.sapiens2.wrapper import Sapiens2Pose  # noqa: E402
-from bcvideonodes.models.vitpose.net import ViTPoseNet  # noqa: E402
-from bcvideonodes.models.vitpose.wrapper import ViTPose  # noqa: E402
-from bcvideonodes.models.yolo.net import YOLOv10Net  # noqa: E402
-from bcvideonodes.models.yolo.wrapper import Yolo  # noqa: E402
+from bcvideonodes.models.common import registry
+from bcvideonodes.models.sapiens2.net import Sapiens2PoseNet
+from bcvideonodes.models.sapiens2.wrapper import Sapiens2Pose
+from bcvideonodes.models.vitpose.net import ViTPoseNet
+from bcvideonodes.models.vitpose.wrapper import ViTPose
+from bcvideonodes.models.yolo.net import YOLOv10Net
+from bcvideonodes.models.yolo.wrapper import Yolo
 
 
 def entries(family):

@@ -11,9 +11,10 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
-from pose_fakes import B, H, W, RecordingPose, ScriptedDetector, no_device, pose  # noqa: E402,F401
+from pose_fakes import B, H, W, RecordingPose, ScriptedDetector, pose
+from pose_fakes import no_device  # noqa: F401  (an autouse fixture: importing it turns it on in this module)
 
-from bcvideonodes.libs.pose_data import Detection, PoseData, PoseMeta  # noqa: E402
+from bcvideonodes.libs.pose_data import Detection, PoseData, PoseMeta
 
 def seeded_frames():
     return torch.from_numpy(np.random.default_rng(0).random((B, H, W, 3), dtype=np.float32))

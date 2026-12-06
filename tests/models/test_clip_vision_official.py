@@ -13,9 +13,9 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 clip_vision_module = pytest.importorskip("comfy.clip_vision")
 
-from comfy.ldm.modules.attention import optimized_attention_for_device  # noqa: E402
+from comfy.ldm.modules.attention import optimized_attention_for_device
 
-from scail2_fakes import scail2  # noqa: E402
+from scail2_fakes import scail2
 
 SIZE = 28
 CONFIG = {"hidden_size": 32, "image_size": SIZE, "intermediate_size": 64, "num_attention_heads": 2, "num_hidden_layers": 4,

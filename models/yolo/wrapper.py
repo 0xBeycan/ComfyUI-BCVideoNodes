@@ -56,9 +56,6 @@ class Yolo(NativeModel):
         if output.shape[-1] != 6 and output.shape[1] == 84:
             outputs = np.transpose(outputs)
 
-        # Get the number of rows in the outputs array
-        rows = outputs.shape[0]
-
         # Calculate the scaling factors for the bounding box coordinates
         x_factor = shape_raw[1] / self.input_width
         y_factor = shape_raw[0] / self.input_height
@@ -142,11 +139,6 @@ class Yolo(NativeModel):
         does not use (single_person is always True), so it changes nothing. person_count is ours:
         the boxes scoring at least 0.3, read by the detection step's log line, pose_data's
         detections[].persons and the pose guard's metrics (as data, not judged)."""
-        if isinstance(results, tuple):
-            det_results = results[0]
-        else:
-            det_results = results
-
         person_results = []
         person_count = 0
         if len(results):

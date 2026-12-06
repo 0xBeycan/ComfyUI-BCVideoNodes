@@ -71,16 +71,17 @@ def test_node_contract(node_id):
     display_name, animate_node, category = SAMPLERS[node_id]
     assert nodes.NODE_DISPLAY_NAME_MAPPINGS[node_id] == display_name
 
+    # the mapping holds every node class: an attribute not all of them have is read by name
     cls = nodes.NODE_CLASS_MAPPINGS[node_id]
     assert cls.__name__ == node_id
-    assert cls.ANIMATE_NODE == animate_node
+    assert getattr(cls, "ANIMATE_NODE") == animate_node
     assert cls.CATEGORY == category
     assert cls.DESCRIPTION
-    assert len(cls.RETURN_TYPES) == len(cls.RETURN_NAMES) == 3
+    assert len(cls.RETURN_TYPES) == len(getattr(cls, "RETURN_NAMES")) == 3
     assert callable(getattr(cls, cls.FUNCTION))
     assert inspect.ismethod(cls.INPUT_TYPES)
     # the node-specific inputs are widgets/links the core node also has
-    required, optional = cls._animate_inputs(16384)
+    required, optional = getattr(cls, "_animate_inputs")(16384)
     assert required
     assert not (set(required) & set(optional))
 
@@ -95,8 +96,8 @@ def test_preprocess_node_contract(node_id):
     assert cls.__name__ == node_id
     assert cls.CATEGORY == category
     assert cls.DESCRIPTION
-    assert cls.RETURN_NAMES == outputs
-    assert len(cls.RETURN_TYPES) == len(cls.RETURN_NAMES)
+    assert getattr(cls, "RETURN_NAMES") == outputs
+    assert len(cls.RETURN_TYPES) == len(getattr(cls, "RETURN_NAMES"))
     assert callable(getattr(cls, cls.FUNCTION))
     assert inspect.ismethod(cls.INPUT_TYPES)
 
@@ -111,7 +112,7 @@ def test_video_diffusion_node_contract(node_id):
     assert cls.__name__ == node_id
     assert cls.CATEGORY == category
     assert cls.DESCRIPTION
-    assert cls.RETURN_NAMES == outputs and cls.RETURN_TYPES == ("IMAGE",)
+    assert getattr(cls, "RETURN_NAMES") == outputs and cls.RETURN_TYPES == ("IMAGE",)
     assert not getattr(cls, "OUTPUT_NODE", False) and not getattr(cls, "HEAVY_OUTPUTS", ())
     assert callable(getattr(cls, cls.FUNCTION))
     assert inspect.ismethod(cls.INPUT_TYPES)
@@ -127,7 +128,7 @@ def test_video_output_node_contract(node_id):
     assert cls.__name__ == node_id
     assert cls.CATEGORY == category
     assert cls.DESCRIPTION
-    assert cls.RETURN_TYPES == outputs and cls.OUTPUT_NODE is True
+    assert cls.RETURN_TYPES == outputs and getattr(cls, "OUTPUT_NODE") is True
     assert callable(getattr(cls, cls.FUNCTION))
     assert inspect.ismethod(cls.INPUT_TYPES)
 

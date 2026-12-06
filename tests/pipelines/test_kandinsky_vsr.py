@@ -23,7 +23,7 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("comfy.ops")
 
-from kandinsky_vsr_fakes import TINY_BASES, kvsr, tiny_models  # noqa: E402
+from kandinsky_vsr_fakes import TINY_BASES, kvsr, tiny_models
 
 GIB = 1 << 30
 

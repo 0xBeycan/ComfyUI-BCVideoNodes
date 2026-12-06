@@ -1,12 +1,10 @@
 """The sampler test fakes: stand-ins for the core nodes the chunk loop calls (V3- and
-V1-shaped), the concat-mask references, and the `node_module` fixture, which stubs ComfyUI
-(comfy.*, nodes), binds the pack as `walong` and returns the `sampler` Names the test bodies
-read the sampler through (tests/names.py). torch is real, so the tensor plumbing is exercised.
+V1-shaped), the concat-mask references, and the `sampler` Names the test bodies read the sampler
+through (tests/names.py). The `node_module` fixture (tests/conftest.py) stubs ComfyUI (comfy.*,
+nodes) with these fakes and binds the pack as `walong`. torch is real, so the tensor plumbing is
+exercised.
 """
 
-import importlib
-import os
-import sys
 import types
 
 import pytest
@@ -14,8 +12,6 @@ import pytest
 from names import Names, Ref, refs, seams
 
 torch = pytest.importorskip("torch")
-
-PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 ANIMATE1 = "BCVWanAnimateLongVideoSampler"
 ANIMATE2 = "BCVWanAnimate2LongVideoSampler"
@@ -183,6 +179,8 @@ class FakeWanAnimateToVideo:
                            reference_image=None, clip_vision_output=None, face_video=None, pose_video=None, continue_motion=None,
                            background_video=None, character_mask=None):
         latent_length = ((length - 1) // 4) + 1
+        if reference_image is None:  # core: no reference is a black one
+            reference_image = torch.zeros((1, height, width, 3))
         trim_latent = vae.encode(reference_image[:length]).shape[2]
         ref_motion_latent_length = 0
         if continue_motion is not None:
@@ -511,70 +509,6 @@ def resolve_attr(obj, attr):
     return obj, name
 
 
-@pytest.fixture
-def node_module(monkeypatch):
-    comfy = types.ModuleType("comfy")
-    comfy_mm = types.ModuleType("comfy.model_management")
-    comfy_mm.throw_exception_if_processing_interrupted = lambda: None
-    comfy_mm.load_model_gpu = lambda patcher: None
-    comfy_mm.intermediate_device = lambda: torch.device("cpu")
-    comfy_clip_vision = types.ModuleType("comfy.clip_vision")
-    comfy_clip_vision.Output = FakeOutput
-    comfy_samplers = types.ModuleType("comfy.samplers")
-    comfy_samplers.SAMPLER_NAMES = ["euler", "lcm"]
-    comfy_samplers.SCHEDULER_NAMES = ["normal", "simple", "beta"]
-    comfy_utils = types.ModuleType("comfy.utils")
-    comfy_utils.ProgressBar = FakeProgressBar
-    comfy_utils.common_upscale = fake_common_upscale
-    comfy_utils.resolve_attr = resolve_attr
-    comfy_patcher_extension = types.ModuleType("comfy.patcher_extension")
-    comfy_patcher_extension.WrappersMP = types.SimpleNamespace(  # comfy/patcher_extension.py
-        APPLY_MODEL="apply_model", SAMPLER_SAMPLE="sampler_sample")
-    comfy.model_management = comfy_mm
-    comfy.clip_vision = comfy_clip_vision
-    comfy.patcher_extension = comfy_patcher_extension
-    comfy.samplers = comfy_samplers
-    comfy.utils = comfy_utils
-
-    core_nodes = types.ModuleType("nodes")
-    core_nodes.MAX_RESOLUTION = 16384
-    core_nodes.NODE_CLASS_MAPPINGS = {
-        "WanAnimateToVideo": FakeWanAnimateToVideo,
-        "WanAnimate2ToVideo": FakeWanAnimate2ToVideo,
-        "WanSCAILToVideo": FakeWanSCAILToVideo,
-        "SamplerCustom": FakeSamplerCustom,
-        "KSamplerSelect": FakeKSamplerSelect,
-        "BasicScheduler": FakeBasicScheduler,
-        "TrimVideoLatent": FakeTrimVideoLatent,
-        "ModelSamplingSD3": FakeModelSamplingSD3,
-        "VAEDecode": FakeVAEDecode,
-    }
-
-    for name, module in {
-        "comfy": comfy,
-        "comfy.model_management": comfy_mm,
-        "comfy.clip_vision": comfy_clip_vision,
-        "comfy.samplers": comfy_samplers,
-        "comfy.utils": comfy_utils,
-        "comfy.patcher_extension": comfy_patcher_extension,
-        "nodes": core_nodes,
-    }.items():
-        monkeypatch.setitem(sys.modules, name, module)
-
-    # load the package under a hyphen-free alias so relative imports resolve
-    package = types.ModuleType("walong")
-    package.__path__ = [PACKAGE_ROOT]
-    monkeypatch.setitem(sys.modules, "walong", package)
-    for stale in [name for name in sys.modules if name.startswith("walong.")]:
-        monkeypatch.delitem(sys.modules, stale, raising=False)
-    importlib.import_module("walong.nodes.sampler")
-
-    Calls.animate = []
-    Calls.sampler = []
-    FakeProgressBar.instances = []
-    return sampler
-
-
 # --- the frame-index model: output frame i shows driving frame i when the chunks are aligned ---
 
 class IndexVAE(FakeVAE):
@@ -614,13 +548,6 @@ class PoseFollowingSampler(FakeSamplerCustom):
         return FakeNodeOutput(out, dict(out))
 
 
-@pytest.fixture
-def aligned(node_module, monkeypatch):
-    """The sampler Names, with PoseFollowingSampler as SamplerCustom."""
-    monkeypatch.setitem(sys.modules["nodes"].NODE_CLASS_MAPPINGS, "SamplerCustom", PoseFollowingSampler)
-    return node_module
-
-
 def pose_conditioned(core):
     """`core` that also puts the pose window it reads (`length` frames from the moved-back
     offset), VAE-encoded behind the reference latent it trims, into the conditioning as
@@ -642,15 +569,6 @@ def pose_conditioned(core):
             return type(output)(positive, negative, latent, trim_latent, trim_image, offset)
 
     return PoseConditioned
-
-
-@pytest.fixture
-def animate_aligned(aligned, monkeypatch):
-    """`aligned`, with both Animate fakes pose-conditioned."""
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
-    monkeypatch.setitem(mappings, "WanAnimateToVideo", pose_conditioned(FakeWanAnimateToVideo))
-    monkeypatch.setitem(mappings, "WanAnimate2ToVideo", pose_conditioned(FakeWanAnimate2ToVideo))
-    return aligned
 
 
 def official_padding(length, target_len):
@@ -703,13 +621,14 @@ def reference_mask(replacement_mode=False, frames=1):
 
 
 def run(module, pose_frames, node=ANIMATE2, total_frames=0, frames_per_chunk=81, seed=7, seed_mode="increment", **overrides):
+    pose_video = torch.arange(pose_frames, dtype=torch.float32).view(-1, 1, 1, 1).expand(-1, 64, 32, 3).contiguous()
     kwargs = dict(
         model=FakeModel(),
         positive=[["pos", {}]],
         negative=[["neg", {}]],
         vae=FakeVAE(),
         reference_image=torch.zeros(1, 64, 32, 3),
-        pose_video=torch.arange(pose_frames, dtype=torch.float32).view(-1, 1, 1, 1).expand(-1, 64, 32, 3).contiguous(),
+        pose_video=pose_video,
         width=32,
         height=64,
         frames_per_chunk=frames_per_chunk,
@@ -731,7 +650,7 @@ def run(module, pose_frames, node=ANIMATE2, total_frames=0, frames_per_chunk=81,
         # the colored driving mask: the frame index as well, so its seek is visible; in replacement
         # mode one higher, so its first frame is white, the background that mode renders it on
         replacement_mode = overrides.get("replacement_mode", False)
-        kwargs["pose_video_mask"] = kwargs["pose_video"].clone() + (1.0 if replacement_mode else 0.0)
+        kwargs["pose_video_mask"] = pose_video.clone() + (1.0 if replacement_mode else 0.0)
         kwargs["reference_image_mask"] = reference_mask(replacement_mode)
     kwargs.update(overrides)
     return getattr(module, node)().generate(**kwargs)

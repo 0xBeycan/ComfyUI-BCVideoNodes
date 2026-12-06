@@ -16,8 +16,8 @@ av = pytest.importorskip("av")
 folder_paths = pytest.importorskip("folder_paths")
 cli_args = pytest.importorskip("comfy.cli_args")
 
-from names import spec  # noqa: E402
-from video_output_fakes import clip, decode, eight_bit, keyframes, stored, tone, video  # noqa: E402
+from names import spec
+from video_output_fakes import clip, decode, eight_bit, keyframes, stored, tone, video
 
 REQUIRED = ["images", "fps", "filename_prefix", "codec", "crf", "preset", "pix_fmt", "save_output", "save_metadata"]
 

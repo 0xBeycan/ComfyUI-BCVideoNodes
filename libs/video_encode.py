@@ -24,13 +24,50 @@ PyAV is imported inside the functions that use it.
 
 import math
 from fractions import Fraction
+from typing import TypedDict
 
 X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"]
+
+
+class Range(TypedDict):           # the crf widget
+    default: int
+    min: int
+    max: int
+
+
+class Choice(TypedDict):          # a combo widget
+    values: list[str]
+    default: str
+
+
+class Preset(Choice):
+    option: str
+
+
+class _CodecSpecBase(TypedDict):
+    encoder: str
+    extension: str
+    audio: str
+    crf: Range
+    preset: Preset
+    pix_fmt: Choice
+    options: dict[str, str]
+
+
+class CodecSpec(_CodecSpecBase, total=False):   # one row of CODECS; only some codecs set a tag
+    tag: str
+
+
+class Lossless(TypedDict):
+    codec: str
+    pix_fmt: str
+    options: dict[str, str]
+
 
 # codec -> the encoder, the container, the audio encoder, the values of the crf, preset and pix_fmt
 # widgets (preset "option" is the encoder option the preset widget sets), and fixed encoder options.
 # The codec names are stored in saved workflows: add codecs, never rename or remove one.
-CODECS = {
+CODECS: dict[str, CodecSpec] = {
     "h264-mp4": {
         "encoder": "libx264", "extension": "mp4", "audio": "aac",
         "crf": {"default": 19, "min": 0, "max": 51},
@@ -66,8 +103,8 @@ CODECS = {
 # and 3% larger, 5 30% slower; the good deadline is 4-5x slower for a 4% smaller file). crf (its
 # value is moot under lossless) keeps libvpx in constant-quality mode: without it FFmpeg's default
 # is constrained quality under a 256 kbit/s cap, and the realtime encoder drops frames to meet it.
-LOSSLESS = {"codec": "vp9-webm", "pix_fmt": "gbrp",
-            "options": {"lossless": "1", "crf": "0", "deadline": "realtime", "cpu-used": "7"}}
+LOSSLESS: Lossless = {"codec": "vp9-webm", "pix_fmt": "gbrp",
+                      "options": {"lossless": "1", "crf": "0", "deadline": "realtime", "cpu-used": "7"}}
 WIDGETS = ("crf", "preset", "pix_fmt")  # the widgets whose values depend on the codec
 AUDIO_BIT_RATE = {"aac": 96000, "libopus": 64000}  # bits per second per channel
 SVT_LOG_LEVEL = "2"  # SVT-AV1 prints its info banner on every encode; 2 keeps warnings and errors
@@ -184,7 +221,6 @@ class _FrameConverter:
 
     def _ten_bit(self):
         import av
-        import numpy as np
         import torch
 
         rgb, luma, difference = self.rgb.clamp_(0.0, 1.0), self.luma, self.difference

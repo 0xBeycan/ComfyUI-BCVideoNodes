@@ -11,7 +11,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import ANIMATE2, FakeCLIPVision, FakeModel, LSEKernel, node_module  # noqa: E402,F401
+from sampler_fakes import ANIMATE2, FakeCLIPVision, FakeModel, LSEKernel
 
 FRAMES, GH, GW = 4, 3, 2
 HW, TOKENS = GH * GW, FRAMES * GH * GW
@@ -70,15 +70,18 @@ def masks(node_module, monkeypatch):
     seen = []
     attention = types.ModuleType("comfy.ldm.modules.attention")
 
-    def attention_pytorch(q, k, v, heads, mask=None, **kwargs):
+    def attention_pytorch(q, k, v, heads, mask, **kwargs):
         seen.append(mask.clone())
         return sdpa(q, k, v, heads, mask)
 
     attention.attention_pytorch = attention_pytorch
-    ldm = types.ModuleType("comfy.ldm"); modules = types.ModuleType("comfy.ldm.modules")
+    ldm = types.ModuleType("comfy.ldm")
+    modules = types.ModuleType("comfy.ldm.modules")
     for name, module in {"comfy.ldm": ldm, "comfy.ldm.modules": modules, "comfy.ldm.modules.attention": attention}.items():
         monkeypatch.setitem(sys.modules, name, module)
-    sys.modules["comfy"].ldm = ldm; ldm.modules = modules; modules.attention = attention
+    sys.modules["comfy"].ldm = ldm
+    ldm.modules = modules
+    modules.attention = attention
     return seen
 
 

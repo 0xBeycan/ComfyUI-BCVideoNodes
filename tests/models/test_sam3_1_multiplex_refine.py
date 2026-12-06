@@ -18,7 +18,7 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
+from sam3_1_multiplex_fakes import sam3
 
 C, SIDE, LOW = 8, 4, 16          # channels and side of the low-res features, side of the decoder's masks
 CPU = torch.device("cpu")

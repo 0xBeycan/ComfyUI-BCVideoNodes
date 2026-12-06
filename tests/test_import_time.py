@@ -203,6 +203,8 @@ def bind_package(execute_init):
         spec = importlib.util.spec_from_file_location(
             PKG_NAME, os.path.join(PKG_DIR, "__init__.py"), submodule_search_locations=[PKG_DIR]
         )
+        if spec is None or spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
+            raise ImportError(f"cannot load {PKG_DIR}/__init__.py")
         module = importlib.util.module_from_spec(spec)
         sys.modules[PKG_NAME] = module
         spec.loader.exec_module(module)
@@ -247,9 +249,9 @@ def probe_comfyui_free(name):
 def probe_exception_set(exception):
     before = set(sys.modules)
     if exception == "E1":
-        import folder_paths  # noqa: F401
+        import folder_paths  # noqa: F401  (imported only for the modules it loads, which heavy_since measures)
     else:
-        from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores  # noqa: F401
+        from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores  # noqa: F401  (imported only for the modules it loads, which heavy_since measures)
     return heavy_since(before)
 
 

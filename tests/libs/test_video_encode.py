@@ -5,7 +5,6 @@ colours following the tags, the audio cut to the video), the lossless RGB file h
 the metadata, and the errors. Small synthetic clips.
 """
 import json
-import os
 import re
 from fractions import Fraction
 
@@ -15,7 +14,7 @@ torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
 av = pytest.importorskip("av")
 
-from video_output_fakes import clip, decode, eight_bit, keyframes, patch_interiors, smooth, stored, tone, video  # noqa: E402
+from video_output_fakes import clip, decode, eight_bit, keyframes, patch_interiors, smooth, stored, tone, video
 
 FPS = 30000 / 1001
 BT709 = 1  # AVCOL_SPC_BT709, AVCOL_PRI_BT709 and AVCOL_TRC_BT709 are all 1
@@ -234,7 +233,7 @@ def test_ten_bit_is_the_bt709_formula_on_the_float_frames():
     assert (yuv.format.name, int(yuv.colorspace), int(yuv.color_range)) == ("yuv420p10le", 1, 1)
     planes = [np.frombuffer(p, dtype=np.uint16).reshape(p.height, -1)[:, :p.width].astype(np.float64) for p in yuv.planes]
     luma, cb, cr = (c.numpy() for c in bt709(frame.double()))
-    block = lambda c: c.reshape(2, 2, 128, 2).mean((1, 3))  # noqa: E731
+    block = lambda c: c.reshape(2, 2, 128, 2).mean((1, 3))
     assert np.abs(planes[0] - (64 + 876 * luma)).max() <= 0.5 + 1e-4
     assert np.abs(planes[1] - (512 + 896 * block(cb))).max() <= 0.5 + 1e-4
     assert np.abs(planes[2] - (512 + 896 * block(cr))).max() <= 0.5 + 1e-4

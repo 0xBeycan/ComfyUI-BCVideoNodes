@@ -8,8 +8,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from bcvideonodes.libs.video import TAIL_PADDING, hold_last, ping_pong  # noqa: E402
-from sampler_fakes import held_last, official_padding  # noqa: E402
+from bcvideonodes.libs.video import TAIL_PADDING, hold_last, ping_pong
+from sampler_fakes import held_last, official_padding
 
 
 def index_video(length, dtype=torch.float32):

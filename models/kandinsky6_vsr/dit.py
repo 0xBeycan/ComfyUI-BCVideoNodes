@@ -158,7 +158,7 @@ class Kandinsky6SRDiT(nn.Module):
             for _ in range(config["num_visual_blocks"]))
         self.out_layer = OutLayer(model_dim, time_dim, self.out_visual_dim * self.n_grid, self.patch_size,
                                   operation_settings=operation_settings)
-        self.rope_embedder_3d = EmbedND(dim=head_dim, theta=10000.0, axes_dim=list(axes_dims))
+        self.rope_embedder_3d = EmbedND(dim=head_dim, theta=10000, axes_dim=list(axes_dims))
 
     def rope_encode_3d(self, t, h, w, device=None, fractal=False):
         """RoPE of the token grid, positions index / rope_scale_factor per axis, in float32 (in the

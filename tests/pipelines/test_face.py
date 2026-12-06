@@ -8,7 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
-from bcvideonodes.pipelines import face  # noqa: E402
+from bcvideonodes.pipelines import face
 
 B, H, W = 4, 200, 160
 
@@ -106,7 +106,9 @@ def test_an_empty_crop_on_a_tiny_frame_fails_in_cv2():
     kp = np.zeros((69, 3))
     kp[:, 0], kp[:, 1], kp[:, 2] = 10.0 + np.linspace(-0.1, 0.1, 69), 0.5, 0.9
     with pytest.raises(cv2.error):
-        face.crop_faces(torch.rand(1, 2, 2, 3), {"pose_metas_original": [{"width": 2, "height": 2, "keypoints_face": kp}]})
+        face.crop_faces(torch.rand(1, 2, 2, 3), {"pose_metas_original": [
+            {"width": 2, "height": 2, "keypoints_body": np.zeros((20, 3)), "keypoints_left_hand": np.zeros((21, 3)),
+             "keypoints_right_hand": np.zeros((21, 3)), "keypoints_face": kp}]})
 
 
 def test_supplied_face_boxes_ignore_the_padding_and_say_so(caplog):

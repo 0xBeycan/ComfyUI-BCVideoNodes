@@ -7,8 +7,8 @@ import pytest
 
 folder_paths = pytest.importorskip("folder_paths")
 
-from kandinsky_vsr_fakes import kvsr  # noqa: E402
-from names import spec  # noqa: E402
+from kandinsky_vsr_fakes import kvsr
+from names import spec
 
 KEY = "BCVKandinskyVideoUpscale"
 

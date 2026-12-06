@@ -6,8 +6,6 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import node_module  # noqa: E402,F401
-
 
 def test_wan_beta_sigmas_match_diffusers(node_module):
     pytest.importorskip("scipy")

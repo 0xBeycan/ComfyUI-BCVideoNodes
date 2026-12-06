@@ -237,7 +237,7 @@ def detect_with(detector, pose_models, keypoints, images, bboxes=None, config=No
         kp2ds = keypoints(images_np, boxes, lambda done: pbar.update_absolute(B + done))
     pose_metas = load_pose_metas_from_kp2ds_seq(kp2ds, width=W, height=H)
 
-    pose_data = {
+    pose_data: PoseData = {
         "pose_metas": [AAPoseMeta.from_humanapi_meta(meta) for meta in pose_metas],
         "pose_metas_original": pose_metas,
         "detections": [

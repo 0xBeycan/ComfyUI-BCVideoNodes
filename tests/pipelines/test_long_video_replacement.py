@@ -18,8 +18,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import ANIMATE1, Calls, node_module, run  # noqa: E402,F401
-from video_input_fakes import levels  # noqa: E402
+from sampler_fakes import ANIMATE1, Calls, run
+from video_input_fakes import levels
 
 FRAMES = 240
 VIDEOS = ("pose_video", "face_video", "background_video", "character_mask")

@@ -1,7 +1,9 @@
 """The mask checks: the per-frame measurements of the mask against the pose it belongs to (or
 alone, without pose_data), the flags they raise, and check_mask."""
+from collections.abc import Sequence
 from dataclasses import asdict
 from functools import reduce
+from typing import Optional
 
 import numpy as np
 
@@ -52,7 +54,7 @@ class _Booleans:
         return frame[box] if box else frame
 
 
-def _mask_inputs(mask, pose_data: PoseData, final=False):
+def _mask_inputs(mask, pose_data: Optional[PoseData], final=False):
     """The mask as [frames, height, width] booleans (_Booleans) and the pose it is checked against
     (None, None without pose_data), checked against each other; `final` says it is the final mask."""
     if mask.dim() == 2:
@@ -65,7 +67,7 @@ def _mask_inputs(mask, pose_data: PoseData, final=False):
     return (masks, *pose_of(masks, pose_data, hint))
 
 
-def pose_of(masks, pose_data: PoseData, hint):
+def pose_of(masks, pose_data: Optional[PoseData], hint):
     """The per-frame keypoints and detections of `pose_data` (None, None without it), checked
     against the [N, H, W] masks they judge; `hint` says what to connect when the sizes differ."""
     if pose_data is None:
@@ -623,8 +625,8 @@ def keypoints_out(seen, shape, poses, areas, pose_metas: list[PoseMeta], draw_th
 
 # --- the measurements, the flags, check_mask ----------------------------------------------------
 
-def mask_frame_metrics(masks, pose_metas: list[PoseMeta], detections: list[Detection], draw_threshold, read,
-                       final=False, read_keypoints=None, loss_without_pose=True, grow=GROW,
+def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: Optional[list[Detection]],
+                       draw_threshold, read, final=False, read_keypoints=None, loss_without_pose=True, grow=GROW,
                        block_size=BLOCK_SIZE) -> list[MaskRow]:
     """One dict of raw mask measurements per frame (keys MASK_ROW); thresholds are applied
     afterwards. `masks` is [N, H, W] booleans, or reads as them (lost_regions), on the frames the
@@ -636,7 +638,8 @@ def mask_frame_metrics(masks, pose_metas: list[PoseMeta], detections: list[Detec
     count as the mask too: a drawn keypoint SCAIL-2's latent grid reads as her is inside the mask.
     With `loss_without_pose` False, mask_loss is not measured without a pose (None)."""
     N, H, W = masks.shape
-    posed = pose_metas is not None
+    assert (pose_metas is None) == (detections is None)  # pose_of gives both or neither
+    posed = pose_metas is not None and detections is not None
     areas = np.array([np.count_nonzero(masks[f]) for f in range(N)], dtype=np.int64)
     pad = final_pad(grow, block_size) if final else 0
 
@@ -657,12 +660,10 @@ def mask_frame_metrics(masks, pose_metas: list[PoseMeta], detections: list[Detec
             alone[f] = mask_regions(masks[f], whole[f] if posed else None, pad)
         return alone[f]
 
-    rows = []
+    rows: list[MaskRow] = []
     for i in range(N):
         mask = masks[i]
         area = int(areas[i])
-        m = {"frame": i, "mask_area": area / (H * W), "mask_to_box": None, "box_reliable": False,
-             "mask_outside_box": None, "attached_leak": None}
         near = [j for j in range(max(0, i - LEAK_WINDOW), min(N, i + LEAK_WINDOW + 1)) if j != i]
         for f in [f for f in alone if f < i - LEAK_WINDOW]:
             del alone[f]
@@ -672,10 +673,11 @@ def mask_frame_metrics(masks, pose_metas: list[PoseMeta], detections: list[Detec
         person, fragments = regions(i) if area else (mask, [])
         if any(f < FRAGMENT_FRACTION for f in fragments):
             person, fragments = mask_regions(mask, whole[i] if posed else None, pad, [regions(j)[0] for j in near])
-        m["fragments"] = fragments
-        if not posed:
-            m.update({"head_out": [], "limbs_out": [], "box_iou_prev": None})
-        else:
+        # the pose-based measurements as they stay without a pose
+        m: MaskRow = {"frame": i, "mask_area": area / (H * W), "mask_to_box": None, "box_reliable": False,
+                      "mask_outside_box": None, "attached_leak": None, "fragments": fragments, "head_out": [],
+                      "limbs_out": [], "box_iou_prev": None, "mask_loss": loss[i]}
+        if posed:
             det, meta = detections[i], pose_metas[i]
             bw, bh, _, kps, drawn, _ = poses[i]
             m["mask_to_box"] = area / (bw * bh)
@@ -700,12 +702,11 @@ def mask_frame_metrics(masks, pose_metas: list[PoseMeta], detections: list[Detec
             m["head_out"] = heads[i]
             m["limbs_out"] = limbs[i]
             m["box_iou_prev"] = _box_iou_prev(detections, i)
-        m["mask_loss"] = loss[i]
         rows.append(m)
     return rows
 
 
-def mask_flags(rows: list[MaskRow], t, checks=MASK_CHECKS):
+def mask_flags(rows: Sequence[MaskRow], t, checks=MASK_CHECKS):
     """The mask checks the caller runs (`checks`): check name -> frames it fired on, in the order
     the checks first fired. A check whose measurement is None on a frame (no pose_data, no
     neighbour) does not run there. A frame whose mask is empty is mask_empty's (a fail where the
@@ -740,7 +741,7 @@ def mask_flags(rows: list[MaskRow], t, checks=MASK_CHECKS):
     return flags
 
 
-def check_mask(mask, pose_data: PoseData = None, config=None, enabled=True, stop_on_fail=True, final=False,
+def check_mask(mask, pose_data: Optional[PoseData] = None, config=None, enabled=True, stop_on_fail=True, final=False,
                reference=None, reference_config=None, grow=GROW, block_size=BLOCK_SIZE):
     """The mask checks on `mask` [frames, H, W] (or one [H, W] frame) against the keypoints and
     boxes in `pose_data`, which must be of the same frames at the same size. Without pose_data

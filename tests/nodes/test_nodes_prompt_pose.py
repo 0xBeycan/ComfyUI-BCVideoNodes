@@ -15,7 +15,7 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("folder_paths")
 
-from names import spec  # noqa: E402
+from names import spec
 
 
 def test_the_video_track_mode_gains_prompt_pose_and_stays_prompt_by_default():

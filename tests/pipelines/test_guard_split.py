@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from bcvideonodes.libs.pose_data import PoseData
 from bcvideonodes.pipelines import guard
 from guard_fakes import MASK, POSE, H, W, clip, origin
 
@@ -114,8 +115,9 @@ def test_combine_needs_one_of_each_group_of_the_same_clip():
     _, _, mask_metrics, _ = guard.check_mask(masks, pose_data, MASK, stop_on_fail=False)
     with pytest.raises(ValueError, match="check_pose and check_mask"):
         guard.combine_guards(mask_metrics, pose_metrics)
-    short = {"pose_metas_original": pose_data["pose_metas_original"][:5], "detections": pose_data["detections"][:5],
-             "pose_config": pose_data["pose_config"], "draw_threshold": pose_data["draw_threshold"]}
+    short: PoseData = {"pose_metas_original": pose_data["pose_metas_original"][:5],
+                       "detections": pose_data["detections"][:5],
+                       "pose_config": pose_data["pose_config"], "draw_threshold": pose_data["draw_threshold"]}
     _, _, short_metrics, _ = guard.check_pose(short, POSE, stop_on_fail=False)
     with pytest.raises(ValueError, match="same clip"):
         guard.combine_guards(short_metrics, mask_metrics)

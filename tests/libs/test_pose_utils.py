@@ -1,5 +1,6 @@
 """The vendored pose primitives: `crop` rounds its corners half to even, as Python's round does,
-`load_pose_metas_from_kp2ds_seq` leaves its input alone, and the drawing's draw_head off and
+and leaves the crop of a box off the frame black with a warning; drawing a meta without body or
+hand keypoints names what is missing; `load_pose_metas_from_kp2ds_seq` leaves its input alone, and the drawing's draw_head off and
 draw_body off hide their parts at every draw threshold, 0 included, and at any threshold above 0
 draw what Wan's rule (the hidden confidences set to 0) draws.
 
@@ -13,7 +14,7 @@ import pytest
 pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
-from bcvideonodes.libs.pose_utils import human_visualization, pose2d_utils  # noqa: E402
+from bcvideonodes.libs.pose_utils import human_visualization, pose2d_utils
 
 RESOLUTIONS = {"vitpose": (256, 192)}
 H, W = 160, 120
@@ -36,6 +37,27 @@ def test_crop_rounds_its_corners_half_to_even(model):
         _, _, old, _ = pose2d_utils.crop(image, np.array(center), one_to_one, resolution)
         corners.append(tuple(tuple(int(v) for v in axis) for axis in old))
     assert corners == [expected for _, expected in HALF_CENTERS[model]]
+
+
+# A 75 x 100 box centred 40 px right of the frame, and one far off it: both miss the frame.
+@pytest.mark.parametrize("center", [(W + 40.0, H / 2), (W + 500.0, H + 500.0)])
+def test_crop_of_a_box_off_the_frame_stays_black_and_says_so(center, caplog):
+    image = np.ones((H, W, 3), dtype=np.float32)
+    crop, _, _, _ = pose2d_utils.crop(image, np.array(center), np.array([0.5, 0.5]), RESOLUTIONS["vitpose"])
+    assert not crop.any()
+    assert "lies wholly off the frame" in caplog.text and "Check the supplied bboxes" in caplog.text
+
+
+def test_crop_of_a_box_inside_the_frame_says_nothing(caplog):
+    image = np.ones((H, W, 3), dtype=np.float32)
+    crop, _, _, _ = pose2d_utils.crop(image, np.array([W / 2, H / 2]), np.array([0.5, 0.5]), RESOLUTIONS["vitpose"])
+    assert crop.any() and caplog.text == ""
+
+
+def test_drawing_a_meta_without_body_or_hand_keypoints_names_what_is_missing():
+    canvas = np.zeros((H, W, 3), dtype=np.uint8)
+    with pytest.raises(ValueError, match="no body or hand keypoints"):
+        human_visualization.draw_aapose_by_meta_new(canvas, pose2d_utils.AAPoseMeta())
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
