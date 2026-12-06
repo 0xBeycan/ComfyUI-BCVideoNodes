@@ -7,7 +7,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, node_module  # noqa: E402,F401
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2
 
 
 # widget order the released 0.1.0 node had: saved workflows store widget

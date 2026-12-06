@@ -13,8 +13,8 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
-from pose_fakes import (B, DETECTOR_ROWS, H, W, FakeDetector, FakePose, RecordingPose,  # noqa: E402,F401
-                        ScriptedDetector, frames, no_device, pose)
+from pose_fakes import B, DETECTOR_ROWS, H, W, FakeDetector, FakePose, RecordingPose, ScriptedDetector, frames, pose
+from pose_fakes import no_device  # noqa: F401  (an autouse fixture: importing it turns it on in this module)
 
 
 class NoDetector:

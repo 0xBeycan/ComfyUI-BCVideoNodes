@@ -9,7 +9,7 @@ import pytest
 np = pytest.importorskip("numpy")
 av = pytest.importorskip("av")
 
-from video_input_fakes import grey_clip, grey_index, ramp_audio, video, write_clip, yuv_frame  # noqa: E402
+from video_input_fakes import grey_clip, grey_index, ramp_audio, video, write_clip, yuv_frame
 
 # --- frame selection ----------------------------------------------------------------------------
 # Output frame m is the first source frame at or after m / force_fps.

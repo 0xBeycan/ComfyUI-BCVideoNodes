@@ -5,7 +5,7 @@ description = "Video and audio nodes for ComfyUI: load, prepare, generate, check
 authors = [{ name = "0xBeycan" }]
 license = { text = "MIT" }
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 
 # torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and av (PyAV) come from the ComfyUI
 # runtime (its own requirements.txt); pinning them here would risk conflicting with ComfyUI's versions.
@@ -14,7 +14,7 @@ dependencies = ["opencv-python"]
 
 [project.optional-dependencies]
 # offline model conversion and upload (scripts/), and the tests
-dev = ["pytest>=7.0", "onnx", "huggingface_hub", "transformers>=5.16"]
+dev = ["pytest>=9.0", "pytest-testmon", "onnx", "huggingface_hub", "transformers>=5.16"]
 # the voice nodes' optional engines, each imported only by the node that needs it (docs/voice.md)
 voice = ["faiss-cpu", "pyworld", "praat-parselmouth", "demucs", "scikit-learn"]
 
@@ -23,8 +23,53 @@ Homepage = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
 Repository = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
 "Bug Tracker" = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes/issues"
 
+# Lint: ComfyUI's own rule selection (its pyproject.toml at the target version), so the pack reads like the code it
+# runs in, plus RUF100: a noqa that suppresses nothing fails the gate. The version is pinned: a ruff minor release can
+# change what a rule set reports.
+[tool.ruff]
+required-version = "==0.17.6"
+
+[tool.ruff.lint]
+select = ["N805", "S307", "S102", "E", "T", "W", "F", "RUF100"]
+ignore = ["E501", "E722", "E731", "E712", "E402", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test scripts and the offline scripts report to the console.
+"tests/**" = ["T201"]
+"scripts/**" = ["T201"]
+
+# Typecheck: ty takes the Python version from requires-python (3.10, the floor ComfyUI supports); a second pass at
+# 3.14 catches what newer Pythons deprecate. ComfyUI loads the repo folder as a package and the pack's modules import
+# each other relatively, so ty resolves them only when the folder's name is a Python identifier and its parent is the
+# import root: the check runs on a checkout or mount named `bcvideonodes` (docs/development.md).
+[tool.ty.environment]
+root = [".."]
+
+# Optional packages, imported inside the function that uses them (README.md, Install).
+[tool.ty.analysis]
+allowed-unresolved-imports = ["sageattention"]
+
+# A `ty: ignore` that suppresses nothing fails the gate.
+[tool.ty.rules]
+unused-ignore-comment = "error"
+
+# The tests build ComfyUI stand-ins as plain modules and functions and set their attributes at run time, which ty
+# cannot follow.
+[[tool.ty.overrides]]
+include = ["tests"]
+
+[tool.ty.overrides.rules]
+missing-attribute = "ignore"
+
+# Tests: the repo root is pytest's rootdir, so pytest-testmon, which traces only files under the rootdir, sees the
+# pack's modules and not only tests/. tests/conftest.py keeps pytest from importing the root __init__.py as a package.
+[tool.pytest]
+testpaths = ["tests"]
+
 # ComfyUI Registry metadata (https://docs.comfy.org/registry/overview).
 [tool.comfy]
 PublisherId = "beycanai"
 DisplayName = "ComfyUI-BCVideoNodes"
+# The ComfyUI version the pack is built and tested on (the CI image); nothing older is promised.
+requires-comfyui = ">=0.47.0"
 Icon = "https://raw.githubusercontent.com/0xBeycan/ComfyUI-BCVideoNodes/main/icon.png"

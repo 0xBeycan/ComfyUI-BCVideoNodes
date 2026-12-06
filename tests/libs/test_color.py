@@ -6,7 +6,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from bcvideonodes.libs.color import (RATIO_LIMITS, apply_transfer, feather, lab_to_srgb,  # noqa: E402
+from bcvideonodes.libs.color import (RATIO_LIMITS, apply_transfer, feather, lab_to_srgb,
                                      lab_transfer, srgb_to_lab)
 
 

@@ -11,9 +11,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision,  # noqa: E402,F401
+from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision,
                            FakeModel, FakeNodeOutput, FakeProgressBar, FakeWanAnimate2ToVideo, core_concat_mask, fake_common_upscale,
-                           node_module, official_clip_pixels, reference_concat_mask, run)
+                           official_clip_pixels, reference_concat_mask, run)
 
 
 # --- shared behaviour, both nodes ---
@@ -201,8 +201,8 @@ class KeepsFiveFrames(FakeWanAnimate2ToVideo):
     CONTINUE_MOTION_FRAMES = 1
 
     @classmethod
-    def EXECUTE_NORMALIZED(cls, **kwargs):
-        return _KeepsFive.EXECUTE_NORMALIZED(**kwargs)
+    def EXECUTE_NORMALIZED(cls, *args, **kwargs):
+        return _KeepsFive.EXECUTE_NORMALIZED(*args, **kwargs)
 
 
 def test_animate2_is_seeded_with_the_frames_its_constant_names(node_module, monkeypatch, caplog):
@@ -218,8 +218,8 @@ class TrimsFive(FakeWanAnimate2ToVideo):
     """Trims 5 decoded frames back off a chained chunk, whatever it was seeded with."""
 
     @classmethod
-    def EXECUTE_NORMALIZED(cls, **kwargs):
-        positive, negative, latent, trim_latent, trim_image, offset = super().EXECUTE_NORMALIZED(**kwargs).args
+    def EXECUTE_NORMALIZED(cls, *args, **kwargs):
+        positive, negative, latent, trim_latent, trim_image, offset = super().EXECUTE_NORMALIZED(*args, **kwargs).args
         return FakeNodeOutput(positive, negative, latent, trim_latent, 5 if trim_image else 0, offset)
 
 

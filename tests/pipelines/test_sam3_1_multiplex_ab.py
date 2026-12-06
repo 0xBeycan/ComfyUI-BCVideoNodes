@@ -20,7 +20,7 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
+from sam3_1_multiplex_fakes import sam3
 
 N, H, W, LOW = 40, 32, 32, 16
 SPECK = (slice(14, 16), slice(0, 2))             # low-res pixels of FakeTracker's speck, clear of the person's ring
@@ -133,42 +133,6 @@ def default_detections(real):
         y, x = position(real)
         dets.append((box(y, x, hole=(y + 5, x + 1)), 0.85))
     return dets
-
-
-@pytest.fixture
-def rig(monkeypatch):
-    """Patches the model-facing calls; returns run(config, detections=..., **tracker_kwargs).
-    `tracker` replaces the FakeTracker, `prep` the frame preparation (by default the frame is
-    its index), `core_mux` keeps core's MultiplexState, and `logits` is segment_by_prompt's."""
-    core_multiplex_state = sam3.MultiplexState
-
-    def run(config=None, detections=default_detections, multi=0, tracker=None, prep=None, core_mux=False, logits=None,
-            **tracker_kwargs):
-        tracker = tracker or FakeTracker(**tracker_kwargs)
-
-        def detect(detector, backbone, trunk_out, embedding, text_mask, config):
-            found = detections(trunk_out)
-            if not found:
-                return torch.zeros(0, LOW, LOW), torch.zeros(0)
-            return torch.stack([m for m, _ in found]), torch.tensor([s for _, s in found])
-
-        monkeypatch.setattr(sam3.mm, "load_model_gpu", lambda model: None)
-        monkeypatch.setattr(sam3.mm, "get_torch_device", lambda: torch.device("cpu"))
-        monkeypatch.setattr(sam3, "_multiplex_parts", lambda model: (None, None, tracker, None))
-        monkeypatch.setattr(sam3, "encode_prompt", lambda *a: (None, None))
-        monkeypatch.setattr(sam3, "detect_person", detect)
-        monkeypatch.setattr(sam3, "_prep_frame", prep or (lambda frames, idx, device, dtype, size: idx.start))
-        monkeypatch.setattr(sam3, "MultiplexState", core_multiplex_state if core_mux else (lambda *a: object()))
-        images = torch.zeros(N, H, W, 3)
-        config = config or sam3.SAM3Config(**EARLIER)
-        result = {}
-        if multi:
-            masks = sam3.segment_by_prompt_multi(FakeModel(), object(), images, "p", config, multi, -1, result=result)
-        else:
-            masks = sam3.segment_by_prompt(FakeModel(), object(), images, "p", config, result=result, logits=logits)
-        run.tracker = tracker
-        return masks, tracker.log, result
-    return run
 
 
 def probation_detections(real):
@@ -755,6 +719,8 @@ class PointerTracker(FakeTracker):
         out = super().track_step(frame_idx, is_init_cond_frame, current_vision_feats, current_vision_pos_embeds,
                                  feat_sizes, mask_inputs, output_dict, num_frames, propagation_high_res,
                                  multiplex_state, run_mem_encoder)
+        if multiplex_state is None:
+            raise ValueError("PointerTracker.track_step got no multiplex_state: the pointer is demuxed and muxed by it")
         tokens, _ = self.sam_mask_decoder(current_vision_feats[0])
         M, T = ScriptedDecoder.num_multiplex, ScriptedDecoder.num_mask_output_per_object
         token_0 = multiplex_state.demux(tokens[:, 2 * M:2 * M + M * T].view(1, M, T, -1))[:, 0]

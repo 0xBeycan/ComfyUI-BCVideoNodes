@@ -84,7 +84,6 @@ class OnnxGraph:
     def __init__(self, path):
         model = onnx.load(path, load_external_data=False)
         base_dir = os.path.dirname(os.path.abspath(path))
-        self.path = path
         self.tensors = {}
         for t in model.graph.initializer:
             arr = _read_tensor(t, base_dir)
@@ -563,7 +562,7 @@ def _conv_added(walk, src, other):
 
 
 def _psa(walk, src):
-    cv1, p1, x, sizes, (a, b) = _cv1_split(walk, src)
+    cv1, p1, _, sizes, (a, b) = _cv1_split(walk, src)
     params = _nest("cv1", p1)
 
     qkv, pq, y = conv(walk, b, None)
@@ -710,10 +709,6 @@ def _detect(walk, levels):
 
     cfg = {"box": box, "cls": cls, "reg_max": reg_max, "num_classes": num_classes, "max_det": max_det}
     return cfg, params, out, anchors, stride_const, anchors_total
-
-
-def _level_sizes(input_size, strides):
-    return [(input_size[0] // s, input_size[1] // s) for s in strides]
 
 
 def extract_yolov10(graph):

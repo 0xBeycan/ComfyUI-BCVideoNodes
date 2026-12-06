@@ -23,13 +23,7 @@ import logging
 import os
 import sys
 import uuid
-
-# ComfyUI started as `main.py --cpu`, as ComfyUI-BCNodes' runtime tests start it: on a machine
-# without a GPU, comfy.model_management does not import otherwise
-sys.argv = [sys.argv[0], "--cpu"]
-import comfy.options  # noqa: E402
-
-comfy.options.enable_args_parsing()
+from typing import Any
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.dirname(TESTS)
@@ -152,7 +146,7 @@ class Harness:
     async def submit(self, ex, prompt, via_server=True, edit_after=None):
         """POST /prompt's path: the on_prompt handlers (unless `via_server` is False), then
         `edit_after` (a change to the prompt after them), validate, execute. -> the facts."""
-        json_data = {"prompt": copy.deepcopy(prompt), "client_id": "test"}
+        json_data: dict[str, Any] = {"prompt": copy.deepcopy(prompt), "client_id": "test"}  # a POST /prompt body
         if via_server:
             json_data = self.server.trigger_on_prompt(json_data)
         if edit_after:
@@ -193,6 +187,10 @@ async def main():
         import av  # noqa: F401  (first, as ComfyUI imports it; see tests/conftest.py)
     except ImportError:
         pass
+    # ComfyUI parses its command line before anything imports comfy.model_management, which picks its device
+    # then; the tests run on the CPU (--cpu), and a torch built without CUDA has no other device.
+    from comfy.cli_args import args
+    args.cpu = True
     import execution
     import nodes
     import server
@@ -203,13 +201,15 @@ async def main():
     # the pack loaded as ComfyUI loads a custom node: its root __init__ registers the stamp
     spec = importlib.util.spec_from_file_location("bcvideonodes", os.path.join(PACK, "__init__.py"),
                                                   submodule_search_locations=[PACK])
+    if spec is None or spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
+        raise ImportError(f"cannot load {PACK}/__init__.py")
     package = importlib.util.module_from_spec(spec)
     sys.modules["bcvideonodes"] = package
     spec.loader.exec_module(package)
     sys.path.insert(0, TESTS)
     from unused_outputs_fakes import unused
 
-    nodes.NODE_CLASS_MAPPINGS.update({"MaskSource": MaskSource, "Shape": Shape, COLORED: package.NODE_CLASS_MAPPINGS[COLORED]})
+    nodes.NODE_CLASS_MAPPINGS.update({"MaskSource": MaskSource, "Shape": Shape, COLORED: package.NODE_CLASS_MAPPINGS[COLORED]})  # ty: ignore[no-matching-overload]  ComfyUI leaves NODE_CLASS_MAPPINGS unannotated, so ty types it by its literal's core classes; ComfyUI's own load_custom_node adds every custom node class to it
     h = Harness(instance, execution, unused)
     facts = {"handlers_loaded": names(instance.on_prompt_handlers),
              # ComfyUI-BCNodes' full clear calls these (nodes/full_clear.py)

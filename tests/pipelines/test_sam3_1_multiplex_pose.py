@@ -13,7 +13,7 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from sam3_1_multiplex_fakes import C, kps20, sam3  # noqa: E402
+from sam3_1_multiplex_fakes import C, kps20, sam3
 
 
 # --- point sampling ------------------------------------------------------------------------

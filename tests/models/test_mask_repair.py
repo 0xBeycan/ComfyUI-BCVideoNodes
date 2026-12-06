@@ -6,7 +6,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import core_concat_mask, node_module, reference_concat_mask  # noqa: E402,F401
+from sampler_fakes import core_concat_mask, reference_concat_mask
 
 
 @pytest.mark.parametrize("seed_frames", [0, 1, 5])

@@ -106,6 +106,11 @@ class _ConfigNode:
     CATEGORY = PREPROCESS
 
     @classmethod
+    def _config_class(cls) -> type:
+        """The config dataclass; each node names its own, imported on first use (the lazy rule)."""
+        raise NotImplementedError(f"{cls.__name__} names no config dataclass: define its _config_class")
+
+    @classmethod
     def INPUT_TYPES(cls):
         return {"required": config_inputs(cls._config_class())}
 

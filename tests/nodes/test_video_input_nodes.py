@@ -14,7 +14,7 @@ torch = pytest.importorskip("torch")
 folder_paths = pytest.importorskip("folder_paths")
 pytest.importorskip("av")
 
-from video_input_fakes import grey_clip, ramp_audio, video  # noqa: E402
+from video_input_fakes import grey_clip, ramp_audio, video
 
 
 @pytest.fixture

@@ -32,12 +32,12 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 folder_paths = pytest.importorskip("folder_paths")
 
-from names import nodes  # noqa: E402
-from pose_fakes import frames  # noqa: E402
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
-from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, node_module  # noqa: E402,F401
-from test_nodes_wiring import fake_models, same  # noqa: E402,F401
-from unused_outputs_fakes import NODE, graph, hidden, sampler_loop, unused  # noqa: E402
+from names import nodes
+from pose_fakes import frames
+from sam3_1_multiplex_fakes import sam3
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2
+from test_nodes_wiring import same
+from unused_outputs_fakes import NODE, graph, hidden, sampler_loop, unused
 
 # node key -> its heavy outputs; every other node of the pack declares none
 HEAVY = {

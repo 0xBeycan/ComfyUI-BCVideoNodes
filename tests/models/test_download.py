@@ -14,7 +14,7 @@ import pytest
 
 pytest.importorskip("folder_paths")
 
-from bcvideonodes.models.common import download as dl  # noqa: E402
+from bcvideonodes.models.common import download as dl
 
 BODY = bytes(range(256)) * (3 << 12)   # 3 MiB, position-dependent so a misplaced resume shows
 
@@ -42,7 +42,7 @@ def serve(cut=None, ranges=True, full_on=None):
             self.wfile.write(BODY[start:] if whole or cut is None else BODY[start:start + cut])
             self.close_connection = True
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
@@ -126,7 +126,7 @@ def test_a_refused_request_is_not_retried_and_leaves_no_model(tmp_path):
         def do_GET(self):
             self.send_error(404)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     server = http.server.HTTPServer(("127.0.0.1", 0), Missing)

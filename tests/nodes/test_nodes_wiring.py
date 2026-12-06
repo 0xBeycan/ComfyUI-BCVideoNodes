@@ -20,14 +20,14 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("folder_paths")
 
-from names import nodes, spec  # noqa: E402
-from bcvideonodes.pipelines import guard  # noqa: E402
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
+from names import nodes, spec
+from bcvideonodes.pipelines import guard
+from sam3_1_multiplex_fakes import sam3
 
-from guard_fakes import MASK as MASK_THRESHOLDS  # noqa: E402
-from guard_fakes import POSE as POSE_THRESHOLDS  # noqa: E402
-from guard_fakes import clip, final, grown_and_blockified, origin, painted, place_keypoints  # noqa: E402
-from pose_fakes import FakeDetector, FakePose, frames, loader, pose  # noqa: E402
+from guard_fakes import MASK as MASK_THRESHOLDS
+from guard_fakes import POSE as POSE_THRESHOLDS
+from guard_fakes import clip, final, grown_and_blockified, origin, painted, place_keypoints
+from pose_fakes import frames, pose
 
 
 PREPROCESS_NODES = ["BCVPoseDetection", "BCVPoseConfig", "BCVSAM3VideoTrack", "BCVSAM3Config", "BCVFaceCrop",
@@ -181,6 +181,7 @@ def test_the_guard_wrapper_is_the_two_guards_combined(mask_guard):
             guard.combine_guards(pose_metrics, mask_metrics)
         assert str(wrapped) == str(chained.value)
         return
+    assert not isinstance(wrapped, guard.GuardFailed), f"the wrapper stopped with mask_guard off: {wrapped}"
     report, metrics, timeline = guard.combine_guards(pose_metrics, mask_metrics)
     assert wrapped[0] is masks and wrapped[1] is pose_data
     assert wrapped[2] == report and wrapped[3] == metrics and torch.equal(wrapped[4], timeline)
@@ -200,16 +201,6 @@ class FakeSAM3:
                  mode=sam3.MODE_PROMPT, prompt=sam3.PROMPT, max_objects=1, object_index=-1, config=None):
         self.calls.append({"mode": mode, "prompt": prompt, "pose_data": pose_data is not None, "config": config})
         return (images[..., 0] > 0.5).float() + (0.0 if pose_data is None else 0.25)
-
-
-@pytest.fixture
-def fake_models(monkeypatch):
-    monkeypatch.setattr(pose, "_to_device", lambda *models: None)
-    monkeypatch.setattr(loader, "load_pose_models", lambda detector=True: (FakeDetector() if detector else None, FakePose()))
-    fake = FakeSAM3()
-    monkeypatch.setattr(sam3, "track", fake)
-    monkeypatch.setattr(sam3, "load_sam3", lambda *args: ("model", "clip"))
-    return fake
 
 
 def same(a, b):

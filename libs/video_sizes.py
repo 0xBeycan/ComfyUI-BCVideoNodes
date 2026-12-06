@@ -1,12 +1,13 @@
 """The sizes the video nodes work to: the model table Load Video loads to, and the ladder Conform
 Video fits to. Sizes are [width, height], portrait; a landscape frame gets them swapped."""
 import math
+from typing import TypedDict
 
 PORTRAIT, LANDSCAPE, AUTO = "portrait", "landscape", "auto"
 ORIENTATIONS = [AUTO, LANDSCAPE, PORTRAIT]
 
 # the platform ladder Conform Video fits to (9:16, landscape 16:9)
-CONFORM_SIZES = {"480p": [480, 854], "720p": [720, 1280], "1080p": [1080, 1920]}
+CONFORM_SIZES: dict[str, list[int]] = {"480p": [480, 854], "720p": [720, 1280], "1080p": [1080, 1920]}
 
 # the model entry that is no model: no frame rule, no grid
 NO_MODEL = "None"
@@ -15,6 +16,13 @@ NO_MODEL = "None"
 # orientation's crop, then the model's grid); its size in the table is None
 SOURCE = "source"
 
+
+class Model(TypedDict):           # one row of MODELS
+    frames: int
+    grid: int
+    sizes: dict[str, list[int] | None]
+
+
 # model -> its frame rule (counts of the form frames * n + 1), its grid (the side lengths its core
 # node takes are multiples of it) and its resolution labels (the short edge) with their sizes.
 # Wan: a /16 grid (VAE /8 x patch 2x2; core's WanAnimateToVideo and WanAnimate2ToVideo take width
@@ -22,7 +30,7 @@ SOURCE = "source"
 # grid; core's WanSCAILToVideo takes steps of 32); 512p and 704p are the authors' sizes. None: no
 # model, so no frame rule (frames * n + 1 with frames 1 is any count) and no grid, Conform Video's
 # ladder. A new model adds a row.
-MODELS = {
+MODELS: dict[str, Model] = {
     "Wan": {"frames": 4, "grid": 16, "sizes": {"480p": [480, 832], "720p": [720, 1280], SOURCE: None}},
     "SCAIL": {"frames": 4, "grid": 32, "sizes": {"512p": [512, 896], "704p": [704, 1280], SOURCE: None}},
     NO_MODEL: {"frames": 1, "grid": 1, "sizes": {**CONFORM_SIZES, SOURCE: None}},
@@ -43,7 +51,8 @@ def model_size(model, resolution):
     if resolution not in sizes:
         raise ValueError(f"resolution {resolution!r} does not belong to model {model}; "
                          f"pick one of {', '.join(sizes)}.")
-    return None if sizes[resolution] is None else list(sizes[resolution])
+    size = sizes[resolution]
+    return None if size is None else list(size)
 
 
 def orientation_of(width, height):

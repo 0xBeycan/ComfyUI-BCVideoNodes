@@ -18,7 +18,7 @@ class FrameCountChanged(Exception):
 
 def _video_stream(container, path):
     """The first video stream of `container` that is not a cover picture."""
-    import av
+    import av.stream
 
     for stream in container.streams.video:
         if not stream.disposition & av.stream.Disposition.attached_pic:

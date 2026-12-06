@@ -13,23 +13,16 @@ Needs onnx (a conversion-time dependency, not a runtime one); skipped without it
 
     python -m pytest tests/models/test_models_extract.py
 """
-import os
-import sys
-
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
 onnx = pytest.importorskip("onnx")
-from onnx import TensorProto, helper, numpy_helper  # noqa: E402
-from onnx.reference import ReferenceEvaluator  # noqa: E402
+from onnx import TensorProto, helper, numpy_helper
+from onnx.reference import ReferenceEvaluator
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
-
-import onnx_extract  # noqa: E402
-
-from bcvideonodes.models.common import checkpoint  # noqa: E402
+from bcvideonodes.models.common import checkpoint
+from bcvideonodes.scripts import onnx_extract
 
 
 
@@ -262,7 +255,7 @@ def test_yolov10_structure_is_read_from_the_graph(yolo_graph):
 
 
 def test_yolov10_anchors_are_the_exported_constants(yolo_graph):
-    import convert_models
+    from bcvideonodes.scripts import convert_models
 
     extracted = onnx_extract.extract_yolov10(yolo_graph)
     convert_models.check_anchors(native("yolov10", extracted), extracted[2])
@@ -291,7 +284,7 @@ def test_a_rewired_yolov10_is_refused(tmp_path):
 def test_yolov10_with_moved_anchors_is_refused(tmp_path):
     """The module computes the anchor grid itself, so an export whose constant is anything
     else must not convert."""
-    import convert_models
+    from bcvideonodes.scripts import convert_models
 
     model = mini_yolov10()
     sub = next(n for n in model.graph.node if n.op_type == "Sub")

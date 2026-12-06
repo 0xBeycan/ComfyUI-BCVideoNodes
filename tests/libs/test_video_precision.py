@@ -11,7 +11,7 @@ import pytest
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
 
-from video_input_fakes import levels, video  # noqa: E402
+from video_input_fakes import levels, video
 
 
 def stored(dtype):

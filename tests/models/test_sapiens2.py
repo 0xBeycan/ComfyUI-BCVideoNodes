@@ -22,8 +22,8 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("comfy.ops")
 
-from quant_fakes import int8_convrot  # noqa: E402
-from sapiens2_fakes import TINY, sapiens2  # noqa: E402
+from quant_fakes import int8_convrot
+from sapiens2_fakes import TINY, sapiens2
 
 CPU = torch.device("cpu")
 
@@ -38,17 +38,20 @@ def _have(module):
 needs_transformers = pytest.mark.skipif(not _have("transformers.models.sapiens2"),
                                         reason="transformers with Sapiens2 (>= 5.16) is not installed")
 
-# the transformers config of the same tiny module as TINY
-HF_TINY = dict(hidden_size=64, num_hidden_layers=4, num_attention_heads=4, num_key_value_heads_per_layer=[4, 2, 2, 4],
-               intermediate_size=128, num_register_tokens=2, image_size=[64, 48], patch_size=16, num_labels=5,
-               head_config={"upsample_out_channels": [32, 16], "upsample_kernel_sizes": [4, 4],
-                            "conv_out_channels": [16], "conv_kernel_sizes": [1]})
-
 
 def _hf_model(seed=0):
     from transformers import Sapiens2Config, Sapiens2ForPoseEstimation
     torch.manual_seed(seed)
-    model = Sapiens2ForPoseEstimation(Sapiens2Config(**HF_TINY)).eval()
+    # the transformers config of the same tiny module as TINY
+    config = Sapiens2Config(hidden_size=64, num_hidden_layers=4, num_attention_heads=4,
+                            num_key_value_heads_per_layer=[4, 2, 2, 4], intermediate_size=128, num_register_tokens=2,
+                            image_size=[64, 48], patch_size=16,
+                            head_config={"upsample_out_channels": [32, 16], "upsample_kernel_sizes": [4, 4],
+                                         "conv_out_channels": [16], "conv_kernel_sizes": [1]})
+    # the property, not a constructor argument: the constructor's typed signature has no num_labels (its
+    # wrapper takes it untyped and sets this same property), and the config comes out identical
+    config.num_labels = 5
+    model = Sapiens2ForPoseEstimation(config).eval()
     with torch.no_grad():  # random everything, so a wrongly mapped norm, scale or bias shows
         for p in model.parameters():
             p.copy_(torch.randn_like(p) * 0.2 + (1.0 if p.ndim == 1 and p.shape[0] in (16, 64) else 0.0))

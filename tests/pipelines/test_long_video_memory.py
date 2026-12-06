@@ -16,8 +16,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import (ANIMATE1, ANIMATE2, SCAIL2, Calls, FakeNodeOutput, FakeSamplerCustom, FakeVAEDecode,  # noqa: E402,F401
-                           IndexVAE, aligned, animate_aligned, node_module, run)
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, FakeNodeOutput, FakeSamplerCustom, FakeVAEDecode, IndexVAE, run
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
 CORE_NODE = {ANIMATE1: "WanAnimateToVideo", ANIMATE2: "WanAnimate2ToVideo", SCAIL2: "WanSCAILToVideo"}
@@ -127,9 +126,9 @@ def test_what_the_core_call_leaves_in_a_reference_cycle_is_collected_before_samp
 
     class Sampler(FakeSamplerCustom):
         @classmethod
-        def EXECUTE_NORMALIZED(cls, **kwargs):
+        def EXECUTE_NORMALIZED(cls, *args, **kwargs):
             at_sampling.append([ref() is None for ref in features])
-            return super().EXECUTE_NORMALIZED(**kwargs)
+            return super().EXECUTE_NORMALIZED(*args, **kwargs)
 
     monkeypatch.setitem(mappings, CORE_NODE[node], type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
     monkeypatch.setitem(mappings, "SamplerCustom", Sampler)

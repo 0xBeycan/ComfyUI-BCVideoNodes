@@ -19,9 +19,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import (ANIMATE1, ANIMATE2, SCAIL2, Calls, IndexVAE, aligned, animate_aligned,  # noqa: E402,F401
-                           driving_videos, node_module, reference_mask, run)
-from video_input_fakes import levels  # noqa: E402
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, Calls, IndexVAE, driving_videos, reference_mask, run
+from video_input_fakes import levels
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
 CORE_NODE = {ANIMATE1: "WanAnimateToVideo", ANIMATE2: "WanAnimate2ToVideo", SCAIL2: "WanSCAILToVideo"}

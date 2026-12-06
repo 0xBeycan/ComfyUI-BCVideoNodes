@@ -28,7 +28,7 @@ def frame_ranges(frames):
     """[1, 2, 3, 7, 9, 10] -> '1-3, 7, 9-10'"""
     out, start, prev = [], None, None
     for f in frames:
-        if start is None:
+        if prev is None:
             start = prev = f
         elif f == prev + 1:
             prev = f

@@ -175,7 +175,6 @@ _OFFICIAL_DROPPED = re.compile(r"^backbone\.rope_embed\.periods$")
 
 def hf_from_official(state):
     """transformers-named state dict from an official-layout sapiens2 pose state dict (the HF repos' file)."""
-    import torch
     out, unknown = {}, []
     for key, value in state.items():
         if _OFFICIAL_DROPPED.fullmatch(key):

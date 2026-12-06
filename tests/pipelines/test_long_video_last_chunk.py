@@ -3,7 +3,7 @@ frames still needed, full runs it at frames_per_chunk with the driving inputs he
 with a last chunk of at least 29 frames; either way the output is exactly total_frames.
 
 ComfyUI itself is stubbed (comfy.*, nodes); torch is real. For the end-to-end alignment the
-`aligned` fixture and IndexVAE (sampler_fakes) stand in for the model; the Animate fakes are
+`aligned` fixture (conftest) and IndexVAE (sampler_fakes) stand in for the model; the Animate fakes are
 wrapped so they hand the pose window they read to the sampler as SCAIL-2's does. With run()'s
 frame-index pose video, output frame i must then show driving frame i. Skipped when torch is not
 installed.
@@ -13,8 +13,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import (ANIMATE1, ANIMATE2, SCAIL2, Calls, IndexVAE, aligned, animate_aligned,  # noqa: E402,F401
-                           driving_videos, node_module, run)
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, Calls, IndexVAE, driving_videos, run
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
 POLICIES = ["fit", "full", "min29"]

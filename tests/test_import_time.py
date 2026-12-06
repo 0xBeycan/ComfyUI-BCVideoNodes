@@ -335,6 +335,8 @@ def bind_package(execute_init):
         spec = importlib.util.spec_from_file_location(
             PKG_NAME, os.path.join(PKG_DIR, "__init__.py"), submodule_search_locations=[PKG_DIR]
         )
+        if spec is None or spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
+            raise ImportError(f"cannot load {PKG_DIR}/__init__.py")
         module = importlib.util.module_from_spec(spec)
         sys.modules[PKG_NAME] = module
         spec.loader.exec_module(module)
@@ -379,9 +381,9 @@ def probe_comfyui_free(name):
 def probe_exception_set(exception):
     before = set(sys.modules)
     if exception == "E1":
-        import folder_paths  # noqa: F401
+        import folder_paths  # noqa: F401  (imported only for the modules it loads, which heavy_since measures)
     else:
-        from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores  # noqa: F401
+        from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores  # noqa: F401  (imported only for the modules it loads, which heavy_since measures)
     return heavy_since(before)
 
 
@@ -396,13 +398,13 @@ def run_probe(cwd, probe, *args, env=None):
     `cwd` as its working directory (and `env` as its environment, when given); returns what it
     returned."""
     code = (
-        "import importlib.util, json, sys\n"
-        # ComfyUI as `main.py --cpu`: without a GPU, comfy.model_management does not import otherwise
-        "if importlib.util.find_spec('comfy') is not None:\n"
-        "    sys.argv = ['comfy', '--cpu']\n"
-        "    import comfy.options\n"
-        "    comfy.options.enable_args_parsing()\n"
+        "import importlib.util, json\n"
         "import torch, numpy\n"
+        # ComfyUI parses its command line (comfy.cli_args) long before custom nodes load; the probes run on the CPU
+        # (--cpu), as a torch built without CUDA needs. Check 4's subprocesses have no ComfyUI to set it in.
+        "if importlib.util.find_spec('comfy') is not None:\n"
+        "    from comfy.cli_args import args\n"
+        "    args.cpu = True\n"
         f"spec = importlib.util.spec_from_file_location('bcv_import_gate', {json.dumps(os.path.abspath(__file__))})\n"
         "gate = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(gate)\n"

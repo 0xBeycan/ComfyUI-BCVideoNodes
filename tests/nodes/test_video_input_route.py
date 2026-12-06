@@ -31,7 +31,7 @@ av = pytest.importorskip("av")
 test_utils = pytest.importorskip("aiohttp.test_utils")
 web = pytest.importorskip("aiohttp.web")
 
-from video_input_fakes import grey_clip, ramp_audio, video  # noqa: E402
+from video_input_fakes import grey_clip, ramp_audio, video
 
 WIDGETS = {"model": "Wan", "resolution": "480p", "orientation": "auto", "force_fps": "", "start_frame": 1,
            "frame_count": "", "precision": "fp32"}

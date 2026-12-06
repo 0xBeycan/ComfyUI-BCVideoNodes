@@ -14,9 +14,9 @@ git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes
 pip install -r ComfyUI-BCVideoNodes/requirements.txt
 ```
 
-Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.44.0 or later: the
-samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM
-nodes core's SAM 3.1 Multiplex tracker.
+Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.47.0 or later, the
+version the pack is built and tested on; the samplers run core's `WanAnimateToVideo`,
+`WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM nodes core's SAM 3.1 Multiplex tracker.
 
 Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
 repositories (each a copy of its source): the preprocess, Kandinsky Video Upscale, speech, ASR, voice
@@ -38,13 +38,6 @@ the pack imports none of them until a voice node runs. The voice conversion and 
 nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
 `pyworld`, `praat-parselmouth`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
 [Voice conversion and separation](docs/voice.md)).
-
-The tests and the offline conversion and upload scripts also need these
-([Development](docs/development.md)):
-
-```
-pip install pytest onnx huggingface_hub "transformers>=5.16"
-```
 
 ## Documentation
 
@@ -87,22 +80,21 @@ pip install pytest onnx huggingface_hub "transformers>=5.16"
   and the models you load yourself.
 - [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Development](docs/development.md): the tests, the import-time gate and the offline scripts.
+- [Roadmap](docs/product/roadmap.md): what comes next, multi-person, and what is not planned.
+- [Development](docs/development.md): what the tests and the offline scripts need.
 
-## Roadmap
+## Contributing
 
-- **SCAIL-2 pose-driven mode: not planned.** The pack runs SCAIL-2's end-to-end
-  mode: the raw driving video is the pose input. The pose-driven mode drives the
-  model with a rendered 3D skeleton instead.
-  [zai-org/SCAIL-Pose](https://github.com/zai-org/SCAIL-Pose/tree/519c7f54cb972e7f92684213b7ef6c3e05a8f3b2)
-  marks end-to-end "(Recommended)", "More accurate and easier than pose-driven
-  for most cases", and keeps pose-driven for extremely challenging inputs. It
-  would be added only if a need for it appears.
-- **Multi-person** (all nodes): multi-person pose and mask are on the roadmap, to be
-  implemented and tested later. This includes multi-speaker S2V: one speaker mask per
-  person on the Wan S2V Long Video Sampler, the spatial mask from the SAM 3.1 Multiplex
-  track node, the timing from the speech lines' speakers. Today everything is optimised
-  for one person; future multi-person changes will take effect in multi-person mode only.
+**Humans & agents start here**, in this order:
+
+1. **[`AGENTS.md`](./AGENTS.md)** — the project's rules, the stack, the repo map and the commands
+2. [`docs/memory/context.md`](./docs/memory/context.md) — current working state
+3. [`docs/memory/progress.md`](./docs/memory/progress.md) — what's done / what's next
+
+Everything else is read when a task needs it: [`docs/README.md`](./docs/README.md) maps it.
+
+Project structure: `nodes/` (the ComfyUI surface) → `pipelines/` → `models/` → `libs/`, imports
+one way; `web/js/` the frontend; `scripts/` offline; `tests/`. The full map: `AGENTS.md` §5.
 
 ## Licences
 

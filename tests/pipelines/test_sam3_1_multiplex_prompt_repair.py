@@ -19,14 +19,14 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
-from test_sam3_1_multiplex_ab import FakeModel, FakeTracker, box, config, position, reproduce, rig  # noqa: E402,F401
-from test_sam3_1_multiplex_ab import H as RIG_H  # noqa: E402
-from test_sam3_1_multiplex_ab import N as RIG_N  # noqa: E402
-from test_sam3_1_multiplex_ab import W as RIG_W  # noqa: E402
-from test_sam3_1_multiplex_prompt_pose import (BIG, LOSES, Backbone, Run, at_defaults, pp_rig,  # noqa: E402,F401
-                                               prompt_run, refined_box, stand_in_refine)
-from test_sam3_1_multiplex_prompt_pose import first_pass as track_spy  # noqa: E402
+from sam3_1_multiplex_fakes import sam3
+from test_sam3_1_multiplex_ab import FakeModel, FakeTracker, box, config, position, reproduce
+from test_sam3_1_multiplex_ab import H as RIG_H
+from test_sam3_1_multiplex_ab import N as RIG_N
+from test_sam3_1_multiplex_ab import W as RIG_W
+from test_sam3_1_multiplex_prompt_pose import (BIG, LOSES, Backbone, Run, at_defaults, prompt_run, refined_box,
+                                               stand_in_refine)
+from test_sam3_1_multiplex_prompt_pose import first_pass as track_spy
 
 
 # --- the rule for a part lost for good, on hand-written masks ---------------------------------------
@@ -219,9 +219,9 @@ class LosesForGood(FakeTracker):
     lost_from, kept, dropped = 30, 4, ()
 
     def track_step(self, frame_idx, is_init_cond_frame, current_vision_feats, current_vision_pos_embeds, feat_sizes,
-                   mask_inputs, output_dict, num_frames, **kwargs):
+                   mask_inputs, output_dict, num_frames, *args, **kwargs):
         out = super().track_step(frame_idx, is_init_cond_frame, current_vision_feats, current_vision_pos_embeds,
-                                 feat_sizes, mask_inputs, output_dict, num_frames, **kwargs)
+                                 feat_sizes, mask_inputs, output_dict, num_frames, *args, **kwargs)
         real = current_vision_feats[0]
         reseeded = (self.lost_from - 1) in output_dict["cond_frame_outputs"]
         if frame_idx == real and (real in self.dropped or (real >= self.lost_from and not reseeded)):
@@ -241,9 +241,9 @@ class DropsAndLoses(LosesForGood):
     dropped = (LOSES,)
 
     def track_step(self, frame_idx, is_init_cond_frame, current_vision_feats, current_vision_pos_embeds, feat_sizes,
-                   mask_inputs, output_dict, num_frames, **kwargs):
+                   mask_inputs, output_dict, num_frames, *args, **kwargs):
         out = super().track_step(frame_idx, is_init_cond_frame, current_vision_feats, current_vision_pos_embeds,
-                                 feat_sizes, mask_inputs, output_dict, num_frames, **kwargs)
+                                 feat_sizes, mask_inputs, output_dict, num_frames, *args, **kwargs)
         if current_vision_feats[0] == 33 and (self.lost_from - 1) in output_dict["cond_frame_outputs"]:
             _, x = position(33)
             out["pred_masks"][0, 0, :, x + self.kept:] = -10.0

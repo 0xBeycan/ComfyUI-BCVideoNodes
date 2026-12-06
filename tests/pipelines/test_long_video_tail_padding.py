@@ -21,8 +21,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import (ANIMATE1, ANIMATE2, EXTENDED, SCAIL2, Calls, IndexVAE, aligned, animate_aligned,  # noqa: E402,F401
-                           driving_videos, node_module, run)
+from sampler_fakes import ANIMATE1, ANIMATE2, EXTENDED, SCAIL2, Calls, IndexVAE, driving_videos, run
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
 OPTIONS = ["last_frame", "ping_pong"]

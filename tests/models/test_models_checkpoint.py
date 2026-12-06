@@ -13,9 +13,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("safetensors")
-from safetensors.torch import load_file, save_file  # noqa: E402
+from safetensors.torch import load_file, save_file
 
-from bcvideonodes.models.common import checkpoint  # noqa: E402
+from bcvideonodes.models.common import checkpoint
 
 
 def conv_cfg(cin, cout, kernel, stride=1, padding=0, groups=1, act=None):

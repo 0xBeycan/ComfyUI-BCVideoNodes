@@ -12,7 +12,7 @@ import torch
 from ..libs import log, resize, video_decode
 from ..libs import video_sizes as sizes
 from ..libs.video import FP16, FP32, precision_dtype, requantized
-from ..libs.video_info import VideoInfo
+from ..libs.video_info import VideoInfo, VideoInfoWithoutAudio
 
 
 def parse_force_fps(value):
@@ -123,12 +123,13 @@ def video_info(model, resolution, planned, frames):
     source = planned["source"]
     loaded_fps = loaded_rate(planned["rate"], source)
     frame_time = 1 / loaded_fps
-    return VideoInfo(model=model, resolution=resolution, orientation=planned["orientation"],
-                     source_fps=source["fps"], source_frame_count=source["frames"],
-                     source_duration=source["frames"] / source["fps"],
-                     source_width=source["width"], source_height=source["height"],
-                     loaded_fps=loaded_fps, loaded_frame_count=frames, loaded_duration=frames * frame_time,
-                     loaded_width=planned["width"], loaded_height=planned["height"])
+    return VideoInfoWithoutAudio(model=model, resolution=resolution, orientation=planned["orientation"],
+                                 source_fps=source["fps"], source_frame_count=source["frames"],
+                                 source_duration=source["frames"] / source["fps"],
+                                 source_width=source["width"], source_height=source["height"],
+                                 loaded_fps=loaded_fps, loaded_frame_count=frames,
+                                 loaded_duration=frames * frame_time,
+                                 loaded_width=planned["width"], loaded_height=planned["height"])
 
 
 def load_video(path, model, resolution, orientation, force_fps, start_frame, frame_count, precision=FP16):
@@ -207,7 +208,7 @@ class LoadPreview(TypedDict):
     frame_count, so it comes with frame_count's own errors too) and the error the loader raises,
     word for word (None when it loads)."""
     source: Optional[dict]
-    info: Optional[VideoInfo]
+    info: Optional[VideoInfoWithoutAudio]
     available: Optional[int]
     frame_range: Optional[FrameRange]
     error: Optional[str]

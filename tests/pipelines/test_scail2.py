@@ -15,7 +15,7 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from scail2_fakes import scail2  # noqa: E402
+from scail2_fakes import scail2
 
 # channels of core's 7-colour extraction, per 4-frame group: white, red, green, blue, yellow, magenta, cyan
 WHITE_CHANNEL, BLUE_CHANNEL = 0, 3
@@ -165,8 +165,8 @@ def test_black_background_in_replacement_mode_is_an_error():
 
 # --- the one-frame SAM 3.1 Multiplex track ---------------------------------------------------
 
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
-from test_sam3_1_multiplex_ab import LOW, FakeModel, FakeSam3, FakeTracker, person_detection  # noqa: E402
+from sam3_1_multiplex_fakes import sam3
+from test_sam3_1_multiplex_ab import LOW, FakeModel, FakeSam3, FakeTracker, person_detection
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])

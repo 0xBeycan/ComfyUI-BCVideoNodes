@@ -1,7 +1,7 @@
 """The SCAIL-2 Long Video Sampler's chunk loop against the fake WanSCAILToVideo.
 
 ComfyUI itself is stubbed (comfy.*, nodes); torch is real. For the end-to-end alignment the
-`aligned` fixture and IndexVAE (sampler_fakes) stand in for the model: with run()'s frame-index
+`aligned` fixture (conftest) and IndexVAE (sampler_fakes) stand in for the model: with run()'s frame-index
 pose video, output frame i must then show driving frame i. Skipped when torch is not installed.
 """
 
@@ -13,8 +13,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from sampler_fakes import (CLIP_MEAN, CLIP_STD, SCAIL2, Calls, FakeCLIPVision, FakeModel, IndexVAE, aligned,  # noqa: E402,F401
-                           fake_common_upscale, node_module, official_clip_pixels, reference_mask, run)
+from sampler_fakes import (CLIP_MEAN, CLIP_STD, SCAIL2, Calls, FakeCLIPVision, FakeModel, IndexVAE,
+                           fake_common_upscale, official_clip_pixels, reference_mask, run)
 
 
 def chunks_for(total):

@@ -18,12 +18,12 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("folder_paths")
 
-from names import nodes  # noqa: E402
-from pose_fakes import FakePose, loader, pose  # noqa: E402
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
-from sampler_fakes import SCAIL2, node_module  # noqa: E402,F401
-from scail2_fakes import scail2  # noqa: E402
-from test_nodes_wiring import fake_models, same  # noqa: E402,F401
+from names import nodes
+from pose_fakes import FakePose, loader, pose
+from sam3_1_multiplex_fakes import sam3
+from sampler_fakes import SCAIL2
+from scail2_fakes import scail2
+from test_nodes_wiring import same
 
 # the template's BasicScheduler("simple", 6) on the model's own shift 8 (report: its scheduler
 # bypasses ModelSamplingSD3(5))

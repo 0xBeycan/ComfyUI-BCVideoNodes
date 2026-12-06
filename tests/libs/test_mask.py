@@ -13,8 +13,8 @@ pytest.importorskip("cv2")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from guard_fakes import final, grown_and_blockified, painted  # noqa: E402
-from sam3_1_multiplex_fakes import C, sam3  # noqa: E402
+from guard_fakes import final, grown_and_blockified, painted
+from sam3_1_multiplex_fakes import C, sam3
 
 
 # --- hole capping --------------------------------------------------------------------------

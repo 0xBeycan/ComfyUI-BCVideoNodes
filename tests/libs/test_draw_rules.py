@@ -8,7 +8,7 @@ written out in pixels:
 import numpy as np
 import pytest
 
-from pose_fakes import rules  # noqa: E402
+from pose_fakes import rules
 
 W, H = 200, 400
 # (elbow, wrist) of each arm in the AAPose layout

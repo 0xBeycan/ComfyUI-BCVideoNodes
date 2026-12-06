@@ -5,7 +5,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from video_output_fakes import video  # noqa: E402
+from video_output_fakes import video
 
 
 def solid(frames, height, width, value):

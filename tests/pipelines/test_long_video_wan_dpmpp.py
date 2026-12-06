@@ -14,7 +14,7 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("comfy_extras.nodes_custom_sampler")
 
-from sampler_fakes import FakeSamplerCustom, node_module, run  # noqa: E402,F401
+from sampler_fakes import FakeSamplerCustom, run
 
 
 class RecordingSamplerCustom(FakeSamplerCustom):

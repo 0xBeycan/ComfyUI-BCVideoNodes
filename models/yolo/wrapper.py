@@ -34,7 +34,7 @@ class Yolo(NativeModel):
         self.strict = strict
         self.sorted_func = sorted_func
 
-    def postprocess(self, output, shape_raw, cat_id=[1]):
+    def postprocess(self, output, shape_raw):
         """
         Performs post-processing on the model's output to extract bounding boxes, scores, and class IDs.
 
@@ -56,17 +56,9 @@ class Yolo(NativeModel):
         if output.shape[-1] != 6 and output.shape[1] == 84:
             outputs = np.transpose(outputs)
 
-        # Get the number of rows in the outputs array
-        rows = outputs.shape[0]
-
         # Calculate the scaling factors for the bounding box coordinates
         x_factor = shape_raw[1] / self.input_width
         y_factor = shape_raw[0] / self.input_height
-
-        # Lists to store the bounding boxes, scores, and class IDs of the detections
-        boxes = []
-        scores = []
-        class_ids = []
 
         if outputs.shape[-1] == 6:
             max_scores = outputs[:, 4]
@@ -142,11 +134,6 @@ class Yolo(NativeModel):
         does not use (single_person is always True), so it changes nothing. person_count is ours:
         the boxes scoring at least 0.3, read by the detection step's log line, pose_data's
         detections[].persons and the pose guard's metrics (as data, not judged)."""
-        if isinstance(results, tuple):
-            det_results = results[0]
-        else:
-            det_results = results
-
         person_results = []
         person_count = 0
         if len(results):
@@ -223,7 +210,7 @@ class Yolo(NativeModel):
 
 
     def postprocess_threading(self, outputs, shape_raw, person_results, i, single_person=True, **kwargs):
-        result = self.postprocess(outputs[i], shape_raw[i], cat_id=self.cat_id)
+        result = self.postprocess(outputs[i], shape_raw[i])
         result = self.process_results(result, shape_raw[i], cat_id=self.cat_id, single_person=single_person)
         if result is not None and len(result) != 0:
             person_results[i] = result

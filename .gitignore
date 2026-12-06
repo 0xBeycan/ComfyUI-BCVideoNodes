@@ -1,9 +1,17 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+# pytest-testmon's data when TESTMON_DATAFILE does not send it elsewhere
+.testmondata*
 .venv/
 venv/
 *.egg-info/
 .DS_Store
 
 test-videos
+
+# secrets (the upload script's token)
+.env
+.env.*
+# an agent tool's personal settings (.claude/settings.local.json)
+**/*.local.json

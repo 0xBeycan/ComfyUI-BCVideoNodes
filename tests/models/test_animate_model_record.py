@@ -23,11 +23,11 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.cli_args")
 
-import comfy.model_management  # noqa: E402
-import comfy.model_patcher  # noqa: E402
+import comfy.model_management
+import comfy.model_patcher
 
-from sampler_fakes import ANIMATE2, SCAIL2, adapters  # noqa: E402
-from while_sampling_fakes import sampling  # noqa: E402
+from sampler_fakes import ANIMATE2, SCAIL2, adapters
+from while_sampling_fakes import sampling
 
 CPU = torch.device("cpu")
 

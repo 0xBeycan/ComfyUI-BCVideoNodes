@@ -15,12 +15,12 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 pytest.importorskip("folder_paths")
 
-from names import nodes, spec  # noqa: E402
-from pose_fakes import H, W, FakeDetector, FakePose, frames, loader, pose  # noqa: E402
-from sam3_1_multiplex_fakes import sam3  # noqa: E402
-from sapiens2_fakes import FakeSapiens2, sapiens2  # noqa: E402
-from scail2_fakes import scail2  # noqa: E402
-from test_nodes_wiring import fake_models, same  # noqa: E402,F401
+from names import nodes, spec
+from pose_fakes import H, W, FakeDetector, FakePose, frames, loader, pose
+from sam3_1_multiplex_fakes import sam3
+from sapiens2_fakes import FakeSapiens2, sapiens2
+from scail2_fakes import scail2
+from test_nodes_wiring import same
 
 MODELS = ["5b int8 convrot", "5b bf16", "1b int8 convrot", "1b bf16", "0.8b int8 convrot", "0.8b bf16",
           "0.4b int8 convrot", "0.4b bf16"]

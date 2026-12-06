@@ -200,7 +200,7 @@ neither: it looked better in testing. All are a click apart.
 | `pose_strength`             | FLOAT, default 1.0  | Passed to `WanAnimate2ToVideo`.                                       |
 | `pose_start_percent`, `pose_end_percent` | FLOAT, 0.0 / 1.0 | Sampling window for the pose branch. start > end is an error. |
 | `attn_log_scale`            | FLOAT, default -1.3 | The official `log_scale`: a logit bias on every generation self-attention's keys of latent frame 1, the seed frame. -1.3 is the distilled checkpoint's config (`infer/wan_animate_2_distillation.yaml`); set 0.0 for the base checkpoint. Core has no equivalent; 0.0 is core's behaviour. |
-| `positive_pose`             | CONDITIONING (optional) | Prompt for the pose branch (motion, not character). Defaults to `positive`. The official pipeline never sends it empty; its default is `人物动作的参考视频`. |
+| `positive_pose`             | CONDITIONING (optional) | Prompt for the pose branch (motion, not character). Defaults to `positive`. The official pipeline never sends it empty; its default is `人物动作的参考视频` ("a reference video of the character's motion"). |
 | `fused_self_attention`      | BOOLEAN (optional, the last widget), default False | Off: core's generation self-attention, one call per latent frame. On: the same attention as two calls combined by their log-sum-exp (below). For A/B runs. |
 
 The overlap is the core node's `CONTINUE_MOTION_FRAMES` (1 in current core),

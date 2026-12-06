@@ -297,6 +297,7 @@ def generate(
         logging.info("%s %s done: %d new frames, %d/%d total", log_prefix, sampler.label, added, min(produced, total), total)
         progress.update(1)
 
+    assert output is not None  # plan_chunks gives at least one chunk (or raises), and every chunk sets output
     plan_text = format_plan(lengths, produced, total, f"pose {pose_frames}", f"overlap {overlap}")
     if lengths != plan:
         logging.info("%s ran: %s", log_prefix, plan_text)

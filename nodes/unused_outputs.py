@@ -1,10 +1,16 @@
 """Unused heavy outputs return empty: a whole-clip IMAGE or MASK that no node consumes is not kept
 in ComfyUI's output cache until the prompt ends.
 
-A node lists such outputs in HEAVY_OUTPUTS (names from its RETURN_NAMES), takes the hidden
+A heavy output is a whole-clip IMAGE or MASK the node makes, among two or more outputs or on an
+output node. Not heavy: a pass-through (the input tensor itself), a one- or two-frame output, and
+the output of a single-output node that is not an output node (it runs only when that output is
+linked).
+
+A node lists its heavy outputs in HEAVY_OUTPUTS (names from its RETURN_NAMES), takes the hidden
 LINK_INPUTS, reads `heavy_wanted` and returns through `drop_unwanted`: an unlinked heavy output
 leaves as a 0-frame tensor of the same dtype and trailing shape. Where the output is a step of its
-own that the node's other outputs do not depend on, the node does not compute it at all (`wants`).
+own that the node's other outputs do not depend on, the node does not compute it at all (`wants`);
+where another output needs the step, its output is dropped once nothing reads it any more.
 
 The link state must be part of the node's cache key, or connecting the output later would hit the
 cache entry holding the empty tensor. ComfyUI builds that key from the node's own inputs and its
@@ -26,7 +32,7 @@ and an input the node does not declare is never passed to it.
   counted.
 
 A wrapper node passes its own wanted set to the nodes it calls (`wanted=`): its outputs carry the
-names of theirs.
+names of theirs. It asks for none of an inner output it discards (`wanted=set()`).
 """
 from ..libs import log
 from ..libs.server import prompt_server

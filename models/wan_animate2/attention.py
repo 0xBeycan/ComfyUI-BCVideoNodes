@@ -147,12 +147,13 @@ def combine(parts, out, hw):
             top = taken[0][1]
             for _, lse in taken[1:]:
                 top = torch.maximum(top, lse)
-            total = weights = None
-            for part, lse in taken:
-                weight = torch.exp(lse - top).transpose(1, 2).unsqueeze(-1)  # (B, tokens, H, 1)
-                term = part.float() * weight
-                total = term if total is None else total.add_(term)
-                weights = weight if weights is None else weights + weight
+            part, lse = taken[0]
+            weights = torch.exp(lse - top).transpose(1, 2).unsqueeze(-1)  # (B, tokens, H, 1)
+            total = part.float() * weights
+            for part, lse in taken[1:]:
+                weight = torch.exp(lse - top).transpose(1, 2).unsqueeze(-1)
+                total.add_(part.float() * weight)
+                weights = weights + weight
             out[:, a:z] = total.div_(weights).reshape(batch, z - a, channels)
     return out
 
@@ -194,7 +195,6 @@ def seed_frame_attention_bias(log_scale, inner=None, counts=None):
             return inner(func, q, k, v, **kwargs)
         return func(q, k, v, **kwargs)
 
-    override.counts = counts
     return override
 
 
