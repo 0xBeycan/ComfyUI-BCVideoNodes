@@ -176,6 +176,37 @@ def test_size_smoothing_keeps_the_centre_and_flattens_a_size_pulse():
     assert abs(side(smoothed[0]) - side(raw[0])) <= 2
 
 
+def test_size_smoothing_of_a_face_that_keeps_its_size_is_its_raw_box():
+    # the geometric mean of equal sizes is that size, so every box comes back as it was; through exp
+    # and log it lands a float error either side, and v2.1.0 truncated 26.999... to 26 on some frames
+    for width, height in ((160, 200), (640, 480), (513, 777)):
+        for spread in np.linspace(0.01, 0.2, 20):
+            for cx in (0.2, 0.5, 0.8):
+                pd = moving_pose_data([spread] * 7, centres=[(cx, 0.4)] * 7, width=width, height=height)
+                raw = face.face_bboxes_from_pose(pd, width, height, smoothing="off")
+                assert face.face_bboxes_from_pose(pd, width, height, smoothing="size") == raw, (width, height, spread, cx)
+
+
+def test_size_smoothing_of_a_face_that_changes_size_is_v2_1_0_s():
+    # v2.1.0's boxes (git show v2.1.0:pipelines/face.py): no smoothed coordinate of these clips lies
+    # within 0.008 of a whole pixel, so the CPU does not decide them
+    cases = [
+        (moving_pose_data([0.05, 0.08, 0.04, 0.09, 0.05, 0.06, 0.07]),
+         [(69, 45, 90, 72), (68, 45, 90, 72), (68, 45, 90, 72), (69, 44, 90, 72), (69, 45, 90, 72), (68, 44, 90, 72),
+          (68, 44, 90, 72)]),
+        (moving_pose_data([0.05] * 6 + [0.07] + [0.05] * 6),
+         [(70, 47, 89, 70)] * 6 + [(69, 46, 89, 70)] + [(70, 47, 89, 70)] * 6),
+        (moving_pose_data([0.05, 0.06, 0.07, 0.06, 0.05],
+                          [(0.3, 0.3), (0.35, 0.32), (0.4, 0.34), (0.45, 0.36), (0.5, 0.38)]),
+         [(37, 46, 58, 71), (45, 49, 65, 75), (53, 53, 73, 79), (61, 57, 81, 83), (69, 62, 90, 87)]),
+    ]
+    skipped = moving_pose_data([0.05, 0.07, 0.06, 0.08, 0.05])
+    skipped["pose_metas_original"][2]["keypoints_face"][:, :2] = np.nan
+    cases.append((skipped, [(69, 45, 90, 72), (68, 44, 90, 72), (75, 95, 84, 104), (68, 44, 90, 73), (68, 45, 91, 72)]))
+    for pd, expected in cases:
+        assert face.face_bboxes_from_pose(pd, W, H, smoothing="size") == expected
+
+
 def test_size_smoothing_on_a_clip_shorter_than_its_kernel():
     pd = moving_pose_data([0.05, 0.07])
     assert len(face.face_bboxes_from_pose(pd, W, H, smoothing="size")) == 2
