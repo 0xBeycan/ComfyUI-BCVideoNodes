@@ -327,8 +327,11 @@ def models():
     def tiny_qwen3():
         """A Transformers 5 model of the default RoPE built from its config (Speech QA's Qwen3-ASR is one): its
         weight initialisation takes the registry's "default" over the model's own."""
+        # the base in rope_parameters, the constructor's typed argument: a rope_theta argument, which its signature
+        # does not name, ends up in the same dict, and the config comes out identical
         return Qwen3Model(Qwen3Config(vocab_size=16, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
-                                      num_attention_heads=2, num_key_value_heads=1, head_dim=8, rope_theta=1000.0))
+                                      num_attention_heads=2, num_key_value_heads=1, head_dim=8,
+                                      rope_parameters={"rope_theta": 1000.0, "rope_type": "default"}))
 
     return types.SimpleNamespace(MimiConfig=MimiConfig, MimiRotaryEmbedding=MimiRotaryEmbedding, tiny_qwen3=tiny_qwen3)
 

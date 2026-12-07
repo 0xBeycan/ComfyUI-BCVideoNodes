@@ -18,8 +18,7 @@ import pytest
 torch = pytest.importorskip("torch")
 web = pytest.importorskip("aiohttp.web")
 
-from timeline_fakes import FakeClip, encode, folders, png, speech, text_encoder_file, timeline, widget  # noqa: E402,F401
-from wan_fakes import core  # noqa: E402,F401
+from timeline_fakes import FakeClip, png, speech, text_encoder_file, timeline, widget
 
 pytestmark = pytest.mark.usefixtures("encode")
 

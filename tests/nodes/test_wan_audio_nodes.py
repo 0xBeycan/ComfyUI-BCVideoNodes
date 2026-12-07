@@ -14,9 +14,9 @@ cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 folder_paths = pytest.importorskip("folder_paths")
 
-from names import nodes, spec  # noqa: E402
-from s2v_fakes import s2v, tiny_s2v, write_files  # noqa: E402
-from while_sampling_fakes import while_sampling  # noqa: E402
+from names import nodes, spec
+from s2v_fakes import s2v, tiny_s2v, write_files
+from while_sampling_fakes import while_sampling
 
 REMOVED = ("BCVWanAudioConditioning", "BCVWanSegmentPlanner", "BCVHuMoConditioning")
 

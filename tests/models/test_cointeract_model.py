@@ -12,9 +12,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from cointeract_fakes import checkpoint, ci, has_moe  # noqa: E402
-from s2v_fakes import comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
-from while_sampling_fakes import sampling, while_sampling  # noqa: E402
+from cointeract_fakes import checkpoint, ci, has_moe
+from s2v_fakes import cpu_options, s2v, tiny_s2v, write_files
+from while_sampling_fakes import sampling, while_sampling
 
 T, H, W = 3, 8, 8  # the latent the forward tests sample: latents, height, width (FramePack's 4x needs 8)
 SEQ = T * (H // 2) * (W // 2)  # its target tokens

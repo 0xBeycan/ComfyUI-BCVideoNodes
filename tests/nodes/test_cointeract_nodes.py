@@ -14,12 +14,12 @@ torch = pytest.importorskip("torch")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from av_fakes import av  # noqa: E402
-from cointeract_fakes import checkpoint, ci, has_moe, s2v_model, stubs  # noqa: E402,F401
-from names import nodes, spec  # noqa: E402
-from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, s2v, tiny_s2v  # noqa: E402,F401
-from wan_fakes import core, wan  # noqa: E402,F401
-from while_sampling_fakes import while_sampling  # noqa: E402
+from av_fakes import av
+from cointeract_fakes import checkpoint, ci, has_moe
+from names import nodes, spec
+from s2v_fakes import FrameVAE, TimeEncoder, s2v, tiny_s2v
+from wan_fakes import wan
+from while_sampling_fakes import while_sampling
 
 SIZE = 64
 CONFIG = ["lora_strength", "routing_sigma", "product_scale", "chunk_latents", "audio_offset_frames"]

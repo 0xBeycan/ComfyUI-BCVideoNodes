@@ -18,9 +18,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from timeline_fakes import (FakeClip, encode, folders, note, png, positive_with, server, speech,  # noqa: E402,F401
-                            text_encoder_file, timeline, widget)
-from wan_fakes import core  # noqa: E402,F401
+from timeline_fakes import FakeClip, note, png, positive_with, speech, text_encoder_file, timeline, widget
 
 
 # --- the keyframes ---------------------------------------------------------------------------------------

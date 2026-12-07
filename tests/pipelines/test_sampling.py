@@ -8,7 +8,7 @@ import types
 
 import pytest
 
-from wan_fakes import FakeSamplerCustom, core, wan  # noqa: F401  (core is a fixture)
+from wan_fakes import FakeSamplerCustom, wan
 
 torch = pytest.importorskip("torch")
 
@@ -243,11 +243,13 @@ def flow_unipc(denoiser, x, sigmas):
         return h_phi_1, B_h, torch.stack(b)
 
     num_steps = len(sigmas) - 1
-    model_outputs, lower_order_nums, last_sample, this_order = [None, None], 0, None, None
+    # model_outputs: the last two x0 predictions, the official's list without the empty (None) slots it never reads
+    model_outputs, lower_order_nums, last_sample, this_order = [], 0, None, None
     for step_index in range(num_steps):
         sigma = sigmas[step_index]
         x0 = x - sigma * ((x - denoiser(x, sigma.reshape(1))) / sigma)  # convert_model_output
         if step_index > 0 and last_sample is not None:  # the corrector, UniC
+            assert this_order is not None  # set with last_sample, at the end of the step before
             m0 = model_outputs[-1]
             alpha_t, sigma_t = alpha_sigma(sigmas[step_index])
             sigma_s0 = sigmas[step_index - 1]
@@ -264,7 +266,7 @@ def flow_unipc(denoiser, x, sigmas):
             x_t_ = sigma_t / sigma_s0 * last_sample - alpha_t * h_phi_1 * m0
             corr_res = sum(rho * d1 for rho, d1 in zip(rhos_c[:-1], D1s))
             x = x_t_ - alpha_t * B_h * (corr_res + rhos_c[-1] * (x0 - m0))
-        model_outputs = [model_outputs[1], x0]
+        model_outputs = [*model_outputs[-1:], x0]
         this_order = min(min(2, num_steps - step_index), lower_order_nums + 1)
         last_sample = x
         # the predictor, UniP

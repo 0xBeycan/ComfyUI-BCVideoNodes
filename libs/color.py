@@ -7,9 +7,12 @@ colour mapping for example-based colour transfer"), which maps the RGB mean and 
 set of frames onto another's. Frames are IMAGE batches [frames, height, width, 3] in 0..1, regions
 [frames, height, width] weights in 0..1."""
 
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .video import requantized
+
+if TYPE_CHECKING:
+    import torch
 
 # linear sRGB -> CIE XYZ (IEC 61966-2-1) and the D65 white point
 RGB_TO_XYZ = ((0.4124564, 0.3575761, 0.1804375),
@@ -30,9 +33,9 @@ class LabTransfer(NamedTuple):
     """Maps a Lab colour ``lab`` to ``(lab - source_mean) * ratio + target_mean``: the source's
     per-channel mean and std onto the target's. Each field is a [3] tensor (L, a, b)."""
 
-    source_mean: object
-    target_mean: object
-    ratio: object  # target std / source std, clamped to RATIO_LIMITS
+    source_mean: "torch.Tensor"
+    target_mean: "torch.Tensor"
+    ratio: "torch.Tensor"  # target std / source std, clamped to RATIO_LIMITS
 
     def map(self, rgb):
         """sRGB [..., 3] (float32) as the transfer maps it, clipped to 0..1."""
@@ -44,9 +47,9 @@ class LinearTransfer(NamedTuple):
     """Maps an RGB colour ``x`` to ``matrix @ (x - source_mean) + target_mean``: the Monge-Kantorovich
     linear transfer (mkl_transfer). source_mean and target_mean are [3] tensors, matrix [3, 3]."""
 
-    source_mean: object
-    target_mean: object
-    matrix: object
+    source_mean: "torch.Tensor"
+    target_mean: "torch.Tensor"
+    matrix: "torch.Tensor"
 
     def map(self, rgb):
         """sRGB [..., 3] (float32) as the transfer maps it."""

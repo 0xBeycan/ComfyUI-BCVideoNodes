@@ -1,9 +1,14 @@
-"""The fixtures more than one SAM 3.1 Multiplex test module uses: `rig`, on the stand-ins of
-test_sam3_1_multiplex_ab.py, and `pp_rig`, prompt_pose on it with the refine of
-test_sam3_1_multiplex_prompt_pose.py. Here, beside those modules, rather than in tests/conftest.py, from
-which they are not importable. Like tests/conftest.py, pytest only at module level: the stand-ins are
+"""The fixtures more than one pipeline test module uses. The SAM 3.1 Multiplex ones: `rig`, on the
+stand-ins of test_sam3_1_multiplex_ab.py, and `pp_rig`, prompt_pose on it with the refine of
+test_sam3_1_multiplex_prompt_pose.py; here, beside those modules, rather than in tests/conftest.py, from
+which they are not importable. The samplers' Prompt Timeline ones, `timeline_calls` and `server`, and
+Stand-In's `stand_in_files`, on the fakes of tests/timeline_fakes.py and tests/stand_in_fakes.py. Like
+tests/conftest.py, the standard library and pytest only at module level: the stand-ins and fakes are
 imported inside the fixtures.
 """
+import sys
+import types
+
 import pytest
 
 
@@ -82,3 +87,61 @@ def pp_rig(rig, monkeypatch):
         out.second = tracker.log[out.refines[0]["log"]:] if out.refines else []    # the second pass's calls
         return out
     return run
+
+
+@pytest.fixture
+def timeline_calls(monkeypatch, core):
+    """Every model a sampler patches with Prompt Relay, [(the model, its PromptRelay)] (a ModelPatcher patched
+    for real, a stand-in model tagged ("relay", model)), and every chunk's segments, recorded into the core
+    stubs' calls as ("at_chunk", {"first": its global latent, "latents", "bounds"}) at the moment they are set."""
+    from timeline_fakes import timeline
+
+    patched = []
+    apply = timeline.apply
+
+    def recorded_apply(model, prompt_relay):
+        patched.append((model, prompt_relay))
+        return apply(model, prompt_relay) if hasattr(model, "clone") else ("relay", model)
+
+    at_chunk = timeline.TimelineRun.at_chunk
+
+    def recorded_at_chunk(self, first_latent, latents, label):
+        at_chunk(self, first_latent, latents, label)
+        if self.relay is not None:
+            core.calls.append(("at_chunk", {"first": first_latent, "latents": latents, "bounds": list(self.relay.bounds)}))
+
+    monkeypatch.setattr(timeline, "apply", recorded_apply)
+    monkeypatch.setattr(timeline.TimelineRun, "at_chunk", recorded_at_chunk)
+    return patched
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """ComfyUI's PromptServer stand-in in sys.modules: `sent` holds every send_sync's (event, data)."""
+    instance = types.SimpleNamespace(sent=[])
+    instance.send_sync = lambda event, data, sid=None: instance.sent.append((event, data))
+    monkeypatch.setitem(sys.modules, "server", types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=instance)))
+    return instance
+
+
+@pytest.fixture
+def stand_in_files(tmp_path, monkeypatch):
+    """The official weights of the two experts as plain checkpoints of different LoRAs (seed 1: HIGH,
+    seed 2: LOW), returned by a mocked models/common/download.model_path, which records what it was
+    asked for (nothing is downloaded): {"calls": [(folder, filename, url)], file name: its blocks}."""
+    torch = pytest.importorskip("torch")
+    from stand_in_fakes import lora_blocks, stand_in, state_dict
+
+    files = {"calls": []}
+    paths = {}
+    for filename, seed in ((stand_in.HIGH, 1), (stand_in.LOW, 2)):
+        files[filename] = lora_blocks(seed=seed)
+        paths[filename] = str(tmp_path / filename)
+        torch.save(state_dict(files[filename]), paths[filename])
+
+    def model_path(folder, filename, url):
+        files["calls"].append((folder, filename, url))
+        return paths[filename]
+
+    monkeypatch.setattr(stand_in, "model_path", model_path)
+    return files

@@ -23,12 +23,11 @@ torch = pytest.importorskip("torch")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from av_fakes import av  # noqa: E402
-from cointeract_fakes import checkpoint, ci, has_moe, s2v_model, stubs  # noqa: E402,F401
-from s2v_fakes import FrameVAE, TimeEncoder, comfy_cpu, s2v, tiny_s2v  # noqa: E402,F401
-from timeline_fakes import chunk_bounds, note, server, timeline, timeline_calls  # noqa: E402,F401  (fixtures)
-from wan_fakes import core  # noqa: E402,F401
-from while_sampling_fakes import while_sampling  # noqa: E402
+from av_fakes import av
+from cointeract_fakes import checkpoint, ci, has_moe
+from s2v_fakes import FrameVAE, TimeEncoder, s2v, tiny_s2v
+from timeline_fakes import chunk_bounds, note, timeline
+from while_sampling_fakes import while_sampling
 
 SIZE = 64
 RATE = 16000

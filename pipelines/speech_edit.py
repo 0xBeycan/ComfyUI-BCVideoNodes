@@ -95,16 +95,16 @@ def target_texts(text, lines, positions):
     """A paralinguistic edit's new texts, {position: text}, from `text`: one `line_id: text` per line,
     for exactly the selected lines (`positions`)."""
     rows = {}
-    for number, raw in enumerate(text.splitlines(), start=1):
+    for row_number, raw in enumerate(text.splitlines(), start=1):
         row = raw.strip()
         if not row:
             continue
         match = _TARGET_ROW.match(row)
         if not match:
-            raise ValueError(f"target_text line {number}: a line is `line_id: new text with its [tags]`, got {row!r}.")
+            raise ValueError(f"target_text line {row_number}: a line is `line_id: new text with its [tags]`, got {row!r}.")
         line_id = int(match.group(1))
         if line_id in rows:
-            raise ValueError(f"target_text line {number}: line {line_id} is given twice.")
+            raise ValueError(f"target_text line {row_number}: line {line_id} is given twice.")
         rows[line_id] = match.group(2).strip()
     chosen = {lines[position]["line_id"]: position for position in positions}
     missing, extra = sorted(set(chosen) - set(rows)), sorted(set(rows) - set(chosen))

@@ -19,9 +19,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from cointeract_fakes import checkpoint, ci  # noqa: E402
-from s2v_fakes import comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
-from while_sampling_fakes import sampling, while_sampling  # noqa: E402
+from cointeract_fakes import checkpoint, ci
+from s2v_fakes import cpu_options, s2v, tiny_s2v, write_files
+from while_sampling_fakes import sampling, while_sampling
 
 T, H, W = 3, 8, 8  # the latent the forward tests sample: latents, height, width (FramePack's 4x needs 8)
 
@@ -960,7 +960,7 @@ def bernini_v2v_apg(x0_cond, x0_uncond, scale, eta, norm_threshold):
         diff_norm = diff.norm(p=2, dim=[-1, -2, -4], keepdim=True)
         diff = diff * torch.minimum(ones, norm_threshold / diff_norm)
     v0, v1 = diff.double(), x0_cond.double()
-    v1 = F.normalize(v1, dim=[-1, -2, -4])
+    v1 = F.normalize(v1, dim=[-1, -2, -4])  # ty: ignore[invalid-argument-type]  normalize annotates dim int, but its docstring takes "int or tuple of ints" and its body passes dim to Tensor.norm, which reduces over the list
     v0_parallel = (v0 * v1).sum(dim=[-1, -2, -4], keepdim=True) * v1
     v0_orthogonal = v0 - v0_parallel
     return x0_uncond + scale * (v0_orthogonal.to(diff.dtype) + eta * v0_parallel.to(diff.dtype))

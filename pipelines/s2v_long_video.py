@@ -105,8 +105,10 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, frames,
         if index == 0:
             motion = clip["motion"]
         elif official:
+            assert images is not None  # chunk 0 allocated it
             motion = vae.encode(motion_frames(images[:chunk["start_frame"]], clip["width"], clip["height"], clip["start_reference"]))
         else:
+            assert latent is not None  # chunk 0 allocated it
             motion = latent[:, :, :start][:, :, -MOTION_LATENTS:]
         chunk_positive, chunk_negative, empty = chunk_conditioning(clip, index, positive, negative, vae, motion)
         # the VAE encodes of the pose slice and the motion buffer leave their features in a reference cycle: collected
@@ -144,6 +146,7 @@ def generate(node_name, high, low, split, positive, negative, vae, clip, frames,
     timeline.send([chunk["start_frame"] for chunk in chunks[1:]])
     if official:
         return images
+    assert latent is not None  # the plan has at least one chunk, and chunk 0 allocated it
     images = decode_chunk(vae, first_prefix, latent[:, :, :latents], frame_count(latents))[:frames]
     logging.info("%s decoded the clip's %d latents (of %d sampled) in one pass, its %d frames kept", log_prefix, latents,
                  latent.shape[2], images.shape[0])

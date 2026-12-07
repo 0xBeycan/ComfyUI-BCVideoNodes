@@ -7,6 +7,7 @@ downloaded into models/rvc_base from its copy in beycanai/tts-models' rvc_base/.
 Precision: fp16 on a CUDA device ComfyUI runs fp16 on, as upstream's GPU configs; float32
 elsewhere."""
 import os
+from typing import Optional, TypedDict
 
 import torch
 
@@ -29,9 +30,17 @@ INDEX_EXTENSION = ".index"
 # an RVC retrieval index (convert with an index, training); numpy and packaging come with ComfyUI
 FAISS_INSTALL = "pip install --no-deps faiss-cpu==1.15.1"
 
+
+class _Loaded(TypedDict):
+    voices: dict[tuple, tuple]
+    indexes: dict[str, tuple]
+    hubert: Optional[tuple]
+    rmvpe: Optional[tuple]
+
+
 # (voice path, index path) -> (their files' stamps, Voice); index path -> (its file's stamp, faiss index, its
 # vectors), shared by the voices that use it; "hubert" and "rmvpe": the shared models, None until loaded
-_loaded = {"voices": {}, "indexes": {}, "hubert": None, "rmvpe": None}
+_loaded: _Loaded = {"voices": {}, "indexes": {}, "hubert": None, "rmvpe": None}
 
 
 class Voice:

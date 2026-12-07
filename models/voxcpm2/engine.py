@@ -82,12 +82,15 @@ def _compile_without_cuda_graphs(vox):
     """VoxCPM2Model.optimize and VoxCPM's warm-up (voxcpm 2.0.3), compiled without CUDA graphs: "reduce-overhead"
     is the default mode with CUDA graphs on."""
     model = vox.tts_model
-    options = {"triton.cudagraphs": False}
-    model.base_lm.forward_step = torch.compile(model.base_lm.forward_step, fullgraph=True, options=options)
-    model.residual_lm.forward_step = torch.compile(model.residual_lm.forward_step, fullgraph=True, options=options)
+
+    def compiled(fn):
+        return torch.compile(fn, fullgraph=True, options={"triton.cudagraphs": False})
+
+    model.base_lm.forward_step = compiled(model.base_lm.forward_step)
+    model.residual_lm.forward_step = compiled(model.residual_lm.forward_step)
     model._feat_encoder_raw = model.feat_encoder  # the prefill encodes with the uncompiled one, as optimize sets it
-    model.feat_encoder = torch.compile(model.feat_encoder, fullgraph=True, options=options)
-    model.feat_decoder.estimator = torch.compile(model.feat_decoder.estimator, fullgraph=True, options=options)
+    model.feat_encoder = compiled(model.feat_encoder)
+    model.feat_decoder.estimator = compiled(model.feat_decoder.estimator)
     log.info("VoxCPM2: ComfyUI's allocator is cudaMallocAsync, so optimize compiles without CUDA graphs; warming up")
     model.generate(target_text="Hello, this is the first test sentence.", max_len=10)
 

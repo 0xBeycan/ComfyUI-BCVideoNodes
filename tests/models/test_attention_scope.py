@@ -7,8 +7,8 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from stand_in_fakes import LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, relay, relayed, run, stand_in, tiny_wan  # noqa: E402
-from while_sampling_fakes import while_sampling  # noqa: E402
+from stand_in_fakes import LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, relay, relayed, run, stand_in, tiny_wan
+from while_sampling_fakes import while_sampling
 
 
 def test_an_object_patch_made_before_runs_inside_with_the_override():
@@ -35,7 +35,7 @@ def test_the_override_reaches_only_the_patched_modules_calls():
     calls = []
 
     def forward_of_module(x, transformer_options={}):
-        override = transformer_options.get(stand_in.OVERRIDE)
+        override = transformer_options[stand_in.OVERRIDE]
         return override(lambda q, k, v, **kwargs: calls.append("core") or q, x, x, x, transformer_options=transformer_options)
 
     def override_for(*args, **kwargs):

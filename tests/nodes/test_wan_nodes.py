@@ -8,7 +8,7 @@ import types
 
 import pytest
 
-from wan_fakes import PixelVAE, core, load_latent, wan  # noqa: F401  (core is a fixture)
+from wan_fakes import PixelVAE, load_latent, wan
 
 torch = pytest.importorskip("torch")
 folder_paths = pytest.importorskip("folder_paths")

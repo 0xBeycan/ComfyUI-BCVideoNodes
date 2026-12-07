@@ -14,7 +14,7 @@ the role its trunk takes (an I2V trunk's start frame, a 16-channel trunk's refer
 other keyframe on an I2V trunk (refused on a 16-channel one), reads its pod experiments from its
 bcv_ab switches (nodes/ab.py), and with Bernini Config connected hands core's Bernini Conditioning
 (stubbed here) the sampler's size and the plan's frames, each chunk then reading its window of the
-source video. Core's sampling nodes are stubbed (tests/wan_fakes.py `core`: the stand-in SamplerCustom
+source video. Core's sampling nodes are stubbed (tests/conftest.py `core`: the stand-in SamplerCustom
 adds its seed and the latent's index / 100, so each chunk's latents carry both; the stand-in VAEDecode
 gives a latent's value to the frames it decodes to); the model is the tiny S2V model of
 tests/s2v_fakes.py loaded through core.
@@ -26,13 +26,13 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from av_fakes import av  # noqa: E402
-from names import nodes, spec  # noqa: E402
-from s2v_fakes import FrameVAE, TimeEncoder, TinyWanVAE, comfy_cpu, cpu_options, s2v, tiny_s2v, write_files  # noqa: E402,F401
-from sampler_fakes import EXTENDED  # noqa: E402
-from timeline_fakes import chunk_bounds, note, server, timeline, timeline_calls  # noqa: E402,F401  (fixtures)
-from wan_fakes import core, wan  # noqa: E402,F401
-from while_sampling_fakes import while_sampling  # noqa: E402
+from av_fakes import av
+from names import nodes, spec
+from s2v_fakes import FrameVAE, TimeEncoder, TinyWanVAE, cpu_options, s2v, tiny_s2v, write_files
+from sampler_fakes import EXTENDED
+from timeline_fakes import chunk_bounds, note, timeline
+from wan_fakes import wan
+from while_sampling_fakes import while_sampling
 
 SIZE = 64
 
@@ -521,6 +521,7 @@ def test_bernini_config_wires_the_redub_into_the_sampler(stubs, model):
 
     def bernini(positive, negative, vae, width, height, length, batch_size, source_video=None, reference_video=None,
                 reference_images=None, ref_max_size=848):
+        assert source_video is not None, "Bernini Config's source did not reach Bernini Conditioning"
         context = [vae.encode(source_video[:length])] + [vae.encode(img) for img in (reference_images or {}).values()]
         made.append(context)
         return ([[t, dict(o, context_latents=context)] for t, o in positive],

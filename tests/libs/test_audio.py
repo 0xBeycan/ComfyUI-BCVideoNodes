@@ -8,7 +8,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from av_fakes import av  # noqa: E402
+from av_fakes import av
 
 
 def tone(seconds, rate, channels=2, batch=1):

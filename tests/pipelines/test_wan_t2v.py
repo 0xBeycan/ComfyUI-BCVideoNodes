@@ -5,9 +5,9 @@ is connected, each expert with its own official file (the download mocked), on t
 Prompt Timeline's blocks on both experts."""
 import pytest
 
-from stand_in_fakes import same_blocks, stand_in, stand_in_files, tiny_wan  # noqa: F401  (stand_in_files is a fixture)
-from timeline_fakes import chunk_bounds, note, positive_with, server, timeline, timeline_calls  # noqa: F401  (fixtures)
-from wan_fakes import PixelVAE, core, wan  # noqa: F401  (core is a fixture)
+from stand_in_fakes import same_blocks, stand_in, tiny_wan
+from timeline_fakes import chunk_bounds, note, positive_with, timeline
+from wan_fakes import PixelVAE, wan
 
 torch = pytest.importorskip("torch")
 

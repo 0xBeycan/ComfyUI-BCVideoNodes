@@ -64,7 +64,7 @@ class DecoderBlock(torch.nn.Module):
 class Decoder(torch.nn.Module):
     def __init__(self, latent_dim=LATENT_DIM, channels=DECODER_DIM, rates=DECODER_RATES):
         super().__init__()
-        layers = [torch.nn.Conv1d(latent_dim, channels, kernel_size=7, padding=3)]
+        layers: list[torch.nn.Module] = [torch.nn.Conv1d(latent_dim, channels, kernel_size=7, padding=3)]
         for i, stride in enumerate(rates):
             layers.append(DecoderBlock(channels // 2 ** i, channels // 2 ** (i + 1), stride))
         out_dim = channels // 2 ** len(rates)

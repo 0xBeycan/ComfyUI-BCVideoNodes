@@ -26,7 +26,7 @@ def test_scales_hand_values():
 def test_slaney_bank_is_cores(rate, n_fft, mels):
     import comfy.audio
 
-    core = comfy.audio.MelScale(mels, rate, 0.0, None, n_fft // 2 + 1).fb.numpy().T
+    core = comfy.audio.MelScale(mels, rate, 0.0, None, n_fft // 2 + 1).get_buffer("fb").numpy().T
     ours = voice.mel_filters(rate, n_fft, mels)
     assert ours.shape == (mels, n_fft // 2 + 1) and ours.dtype == np.float32
     np.testing.assert_allclose(ours, core, rtol=1e-4, atol=1e-7)

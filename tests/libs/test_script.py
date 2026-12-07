@@ -92,7 +92,7 @@ def test_bad_routes_raise(text, match):
 
 def test_the_most_specific_rule_wins():
     rules = tts.parse_routes("*|* = 4\n*|tr = 3\nA|* = 2\nA|zh-TW = 1")
-    line = lambda speaker, lang: {"line_id": 0, "speaker": speaker, "lang": lang}  # noqa: E731
+    line = lambda speaker, lang: {"line_id": 0, "speaker": speaker, "lang": lang}
     assert tts.route(line("A", "zh-TW"), rules) == 1
     assert tts.route(line("A", "tr"), rules) == 2  # speaker beats language
     assert tts.route(line("B", "tr"), rules) == 3

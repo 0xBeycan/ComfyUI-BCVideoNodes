@@ -176,7 +176,12 @@ def test_final_layer_is_unmodulated_as_the_reference_leaves_it():
             scale = scale.unsqueeze(1) if scale is not None and scale.ndim == 2 else None
         if scale is None and shift is None:
             return x
-        return x * (1 + scale) + shift
+        elif scale is None:  # the two one-sided cases in the other order, which ty can follow; the same results
+            return x + shift
+        elif shift is None:
+            return x * (1 + scale)
+        else:
+            return x * (1 + scale) + shift
 
     layer = v2a.FinalLayer(256, 128, torch.nn)
     x, per_token = torch.randn(2, 5, 256), torch.randn(2, 5, 256)

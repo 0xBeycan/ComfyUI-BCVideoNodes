@@ -9,8 +9,9 @@ import pytest
 torch = pytest.importorskip("torch")
 cv2 = pytest.importorskip("cv2")
 
-from pose_fakes import FakeDetector, FakePose, loader, no_device  # noqa: E402,F401
-from stand_in_fakes import stand_in  # noqa: E402
+from pose_fakes import FakeDetector, FakePose, loader
+from pose_fakes import no_device  # noqa: F401  (an autouse fixture: importing it turns it on in this module)
+from stand_in_fakes import stand_in
 
 
 def official_pad_to_square(img, pad=1.0):

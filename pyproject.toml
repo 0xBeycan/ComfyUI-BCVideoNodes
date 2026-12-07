@@ -45,9 +45,17 @@ ignore = ["E501", "E722", "E731", "E712", "E402", "E741"]
 [tool.ty.environment]
 root = [".."]
 
-# Optional packages, imported inside the function that uses them (README.md, Install).
+# Optional packages, imported inside the function that uses them (README.md, Install); `name.**` also covers the
+# package's submodules.
 [tool.ty.analysis]
-allowed-unresolved-imports = ["sageattention"]
+allowed-unresolved-imports = [
+    "sageattention",
+    # the speech nodes' engines (docs/speech-nodes.md, Installing the engines; docs/audio-mix-and-qa.md)
+    "cosyvoice.**", "onnxruntime", "hyperpyyaml", "g2pw", "qwen_tts.**", "faster_qwen3_tts", "voxcpm.**", "soundfile",
+    "silero_vad", "pyloudnorm",
+    # the voice conversion and separation nodes' engines (the `voice` extra above)
+    "faiss", "pyworld", "parselmouth", "demucs.**", "sklearn.**",
+]
 
 # A `ty: ignore` that suppresses nothing fails the gate.
 [tool.ty.rules]

@@ -8,8 +8,8 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from stand_in_fakes import lora_blocks, same_blocks, stand_in, stand_in_files, state_dict, tiny_wan  # noqa: E402,F401  (a fixture)
-from while_sampling_fakes import while_sampling  # noqa: E402
+from stand_in_fakes import lora_blocks, same_blocks, stand_in, state_dict, tiny_wan
+from while_sampling_fakes import while_sampling
 
 
 class FakeVAE:

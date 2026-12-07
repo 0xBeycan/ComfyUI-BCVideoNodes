@@ -117,7 +117,7 @@ class ResidualCouplingBlock(nn.Module):
 
     def remove_weight_norm(self):
         for i in range(self.n_flows):
-            self.flows[i * 2].remove_weight_norm()
+            self.flows[i * 2].remove_weight_norm()  # ty: ignore[not-callable]  a ModuleList item's attributes are typed Tensor | Module; flows[2i] is the ResidualCouplingLayer __init__ appends
 
 
 class PosteriorEncoder(nn.Module):
@@ -220,6 +220,7 @@ class Generator(torch.nn.Module):
                     xs = self.resblocks[i * self.num_kernels + j](x)
                 else:
                     xs += self.resblocks[i * self.num_kernels + j](x)
+            assert xs is not None  # num_kernels >= 1: a voice's config lists its resblock kernel sizes
             x = xs / self.num_kernels
         x = F.leaky_relu(x)
         x = self.conv_post(x)
@@ -368,6 +369,7 @@ class GeneratorNSF(torch.nn.Module):
                         xs = self.resblocks[i * self.num_kernels + j](x)
                     else:
                         xs += self.resblocks[i * self.num_kernels + j](x)
+                assert xs is not None  # num_kernels >= 1: a voice's config lists its resblock kernel sizes
                 x = xs / self.num_kernels
         x = F.leaky_relu(x)
         x = self.conv_post(x)

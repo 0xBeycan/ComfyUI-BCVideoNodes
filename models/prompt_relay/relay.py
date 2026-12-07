@@ -43,7 +43,7 @@ def token_spans(global_prompt, prompts, tokens):
     full = tokens(full_prompt(global_prompt, prompts))
     ids = [token for _, token in full]
     spans = []
-    start = None
+    start = 0  # set by the first pass (the global prompt's end) before any pass reads it
     for index in range(len(prompts) + 1):
         prefix = tokens(full_prompt(global_prompt, prompts[:index]))
         end = len(prefix)

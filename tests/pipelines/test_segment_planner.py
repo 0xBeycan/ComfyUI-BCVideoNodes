@@ -14,8 +14,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from av_fakes import av  # noqa: E402
-from s2v_fakes import s2v as planner  # noqa: E402
+from av_fakes import av
+from s2v_fakes import s2v as planner
 
 
 def speech(seconds, *spans, rate=16000):

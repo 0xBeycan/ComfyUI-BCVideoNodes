@@ -223,6 +223,7 @@ class ResidualCouplingLayer(nn.Module):
         )
         self.post = nn.Conv1d(hidden_channels, self.half_channels * (2 - mean_only), 1)
         self.post.weight.data.zero_()
+        assert self.post.bias is not None  # nn.Conv1d's default bias=True
         self.post.bias.data.zero_()
 
     def forward(self, x, x_mask, g=None, reverse=False):

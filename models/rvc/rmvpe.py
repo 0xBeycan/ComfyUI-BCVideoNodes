@@ -201,6 +201,10 @@ class E2E(nn.Module):
 class MelSpectrogram(torch.nn.Module):
     """RMVPE's input: the natural-log mel magnitude of 16 kHz audio (centred frames)."""
 
+    # the buffers __init__ registers
+    mel_basis: torch.Tensor
+    hann_window: torch.Tensor
+
     def __init__(self, n_mel_channels=N_MELS, sampling_rate=SAMPLE_RATE, win_length=N_FFT, hop_length=HOP,
                  mel_fmin=MEL_FMIN, mel_fmax=MEL_FMAX, clamp=1e-5):
         super().__init__()

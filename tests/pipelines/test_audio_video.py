@@ -27,10 +27,10 @@ torch = pytest.importorskip("torch")
 cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
-from av_fakes import av  # noqa: E402
-from s2v_fakes import FrameVAE, TimeEncoder, TinyWanVAE, s2v  # noqa: E402
-from sampler_fakes import EXTENDED  # noqa: E402
-from wan_fakes import core, wan  # noqa: E402,F401
+from av_fakes import av
+from s2v_fakes import FrameVAE, TimeEncoder, TinyWanVAE, s2v
+from sampler_fakes import EXTENDED
+from wan_fakes import wan
 
 
 def clock(gen=16.0, multiplier=2, out=30.0, retime="interpolate"):

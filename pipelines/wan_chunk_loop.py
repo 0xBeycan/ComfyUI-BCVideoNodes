@@ -394,6 +394,7 @@ def _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, t
                 end = end_latent(vae, anchor_image, lock.image, chunk.length, end_frames, width, height, kernel)
                 gc.collect()
             else:
+                assert alone is not None  # end_lock standalone: the lock's image was encoded alone above
                 end, end_frames = alone[1], STANDALONE_FRAMES
             chunk_positive, chunk_negative, latent = svi_pro(positive, negative, anchor, previous, motion_latents,
                                                              chunk.length, end, end_frames)
@@ -417,6 +418,7 @@ def _svi_pro_chain(log_prefix, sample, positive, negative, vae, width, height, t
             pieces.append((index, sampled))
         del sampled, new
         if alone is not None and keyframe_anchor == KEYFRAME:
+            assert lock is not None  # alone is the lock's image, encoded alone
             anchor_image, anchor = alone  # every later chunk is anchored on this keyframe
             logging.info("%s keyframe_anchor keyframe (pod experiment): the chunks after %s are anchored on it", log_prefix,
                          lock.name)
@@ -498,7 +500,7 @@ def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, 
         comfy.model_management.throw_exception_if_processing_interrupted()
         last = index == len(chunks) - 1
         trim = overlap if seed is not None else 0
-        start = seed if trim else start_image[:1]
+        start = start_image[:1] if seed is None else seed
         # a lock's image over the chunk's last frames: its own, and on the video's end the hold past it
         lock = locks_at[chunk.end] if chunk.locked else None
         end = None if lock is None else lock.image[:1].expand(held_frames(lock.frame, total), -1, -1, -1)
@@ -507,13 +509,13 @@ def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, 
         gc.collect()  # the Wan VAE encoder's features may sit in a reference cycle
         kind = "I2V, {} frames at frame {}, {} given at the start{}".format(
             chunk.length, chunk.start, start.shape[0], "" if lock is None else ", {} over the last {}".format(
-                lock.name, end.shape[0]))
+                lock.name, held_frames(lock.frame, total)))
         sampled = sample(index, chunks, kind, chunk_positive, chunk_negative, latent)
         del chunk_positive, chunk_negative, latent
         first, stop = spans[index]
         images = decoded(vae, sampled, stop - chunk.start)
         del sampled
-        if color_anchor_strength > 0 and trim and not chunk.locked:
+        if color_anchor_strength > 0 and seed is not None and not chunk.locked:
             # one Lab transform from the chunk's regenerated seed frames onto the frames it was seeded
             # with, applied to the whole chunk before it is trimmed and carried (not to a locked chunk:
             # it ends on its image)
@@ -529,8 +531,11 @@ def _standard_chain(log_prefix, sample, positive, negative, vae, width, height, 
             # the next chunk's seed: the video's frames at its start, in this chunk's or (when this chunk
             # adds fewer) partly in this chunk's own seed
             offset = chunks[index + 1].start - chunk.start
-            seed = images[offset:offset + overlap].to("cpu", copy=True) if offset >= trim else \
-                torch.cat((seed[offset:], images[trim:offset + overlap].cpu()))
+            if offset >= trim:
+                seed = images[offset:offset + overlap].to("cpu", copy=True)
+            else:
+                assert seed is not None  # offset < trim: this chunk was seeded
+                seed = torch.cat((seed[offset:], images[trim:offset + overlap].cpu()))
         del images
         progress.update(1)
     return output

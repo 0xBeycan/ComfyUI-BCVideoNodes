@@ -167,13 +167,13 @@ def on_gpu(waveform):
 
     class OnGpu(torch.Tensor):
         @classmethod
-        def __torch_function__(cls, func, types_, args=(), kwargs=None):
+        def __torch_function__(cls, func, types, args: tuple = (), kwargs=None):
             name = getattr(func, "__name__", "")
             if name == "cpu":
                 with torch._C.DisableTorchFunctionSubclass():
                     return args[0].as_subclass(torch.Tensor)
             if name in ("__getitem__", "__get__", "size", "dim"):
-                return super().__torch_function__(func, types_, args, kwargs)
+                return super().__torch_function__(func, types, args, kwargs)
             raise RuntimeError(f"{name} on the GPU waveform: the pack computes with it before moving it to the CPU "
                                f"(torch: expected all tensors to be on the same device)")
 
@@ -191,8 +191,8 @@ def fake_audio_vae():
 
     vae = AudioVAE.__new__(AudioVAE)
     torch.nn.Module.__init__(vae)
-    vae.autoencoder = types.SimpleNamespace(sampling_rate=16000, mel_hop_length=160, mel_bins=64,
+    vae.autoencoder = types.SimpleNamespace(sampling_rate=16000, mel_hop_length=160, mel_bins=64,  # ty: ignore[invalid-assignment]  a stand-in on purpose: the length rules read only these settings; the real autoencoder needs its weights
                                             causality_axis=CausalityAxis.HEIGHT,
                                             decoder=types.SimpleNamespace(out_ch=2, z_channels=8))
-    vae.vocoder = types.SimpleNamespace(output_sample_rate=48000)
+    vae.vocoder = types.SimpleNamespace(output_sample_rate=48000)  # ty: ignore[invalid-assignment]  a stand-in on purpose: output_sample_rate reads only this; the real vocoder needs its weights
     return types.SimpleNamespace(first_stage_model=vae)

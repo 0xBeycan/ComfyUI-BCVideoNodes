@@ -23,10 +23,11 @@ the clip's end; a lock on the clip's last latent (a keyframe on the timeline's e
 there, last_chunk not used.
 """
 import math
+from collections.abc import Sequence
 
 from ..libs import log
 from ..libs.av_timing import av_plan, frames_to_cover, latent_count
-from ..libs.chunking import FIT, FULL, LAST_CHUNK, MIN_LAST_CHUNK, MIN29, format_plan, lock_notes
+from ..libs.chunking import FIT, FULL, LAST_CHUNK, MIN_LAST_CHUNK, MIN29, Lock, format_plan, lock_notes
 
 # last_chunk min29: the last chunk at least the latents of 29 frames (8)
 MIN_LAST_LATENTS = latent_count(MIN_LAST_CHUNK)
@@ -84,7 +85,7 @@ def _seamed(counts, start, stop, lines, fps, max_chunk_latents, min_chunk_latent
     return start
 
 
-def plan_segments(seconds, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk=FIT, locks=()):
+def plan_segments(seconds, lines, clock, max_chunk_latents, min_chunk_latents, last_chunk=FIT, locks: Sequence[Lock] = ()):
     """The AV plan (libs/av_types.AvPlan) of a clip `seconds` long of a speech with the timed `lines` on
     `clock`: chunks of at most `max_chunk_latents` latents, a seam moved down to `min_chunk_latents`
     to reach a pause, the chunks covering the clip's latents (clip_latents), the last one as

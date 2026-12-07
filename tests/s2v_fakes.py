@@ -4,10 +4,8 @@ the S2V chunk loop and their nodes. Also the tiny synthetic Wan S2V model the mo
 classes: core's WanModel_S2V at width 128 with 2 blocks and random weights, written as the files
 the loader reads (a trunk, the S2V module, a full S2V file), and a CPU-only loading context; the
 stand-in audio encoder and VAEs (TimeEncoder, FrameVAE) and core's own Wan VAE network at width 8
-(TinyWanVAE). Standard library only at module level, but pytest."""
+(TinyWanVAE). Standard library only at module level."""
 import os
-
-import pytest
 
 from names import Names, Ref, refs, seams
 
@@ -80,14 +78,6 @@ def write_files(folder, state_dict, prefix="", metadata=None, extra_trunk=None):
     save_file(trunk, paths["trunk"], metadata=metadata)
     save_file({key: value for key, value in state_dict.items() if is_module_key(key)}, paths["module"])
     return paths
-
-
-@pytest.fixture
-def comfy_cpu():
-    """ComfyUI importable, xformers off (as the other core-backed tests set it)."""
-    cli_args = pytest.importorskip("comfy.cli_args")
-    cli_args.args.disable_xformers = True
-    return cli_args
 
 
 def wav2vec_frames(samples):

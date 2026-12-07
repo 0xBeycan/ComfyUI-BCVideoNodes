@@ -162,6 +162,7 @@ class MultiHeadAttention(nn.Module):
         return torch.matmul(x, y.unsqueeze(0).transpose(-2, -1))
 
     def _get_relative_embeddings(self, relative_embeddings, length):
+        assert self.window_size is not None  # attention() calls it only under its window_size check
         # Pad first before slice to avoid using cond ops.
         pad_length = max(length - (self.window_size + 1), 0)
         slice_start_position = max((self.window_size + 1) - length, 0)

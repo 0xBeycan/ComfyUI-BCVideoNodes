@@ -12,9 +12,10 @@ PyAV is imported first when it is installed, as ComfyUI does (its nodes.py impor
 imports av, before any custom node): an opencv-python that bundles its own FFmpeg and x265, loaded
 before PyAV, makes PyAV's x265 crash the process at its slow presets.
 
-The sampler fixtures, which test modules all over tests/ use, live here, where pytest finds them
-without an import; each imports its fakes inside its body, so the torch-free tests above still load
-this file. A fixture the modules of one directory share is in that directory's conftest.py.
+The fixtures test modules all over tests/ use (the sampler's, the stubbed core nodes, the tiny S2V
+model, ComfyUI's folders) live here, where pytest finds them without an import; each imports its
+fakes inside its body, so the torch-free tests above still load this file. A fixture the modules of
+one directory share is in that directory's conftest.py.
 """
 import importlib.util
 import os
@@ -155,3 +156,86 @@ def animate_aligned(aligned, monkeypatch):
     monkeypatch.setitem(mappings, "WanAnimateToVideo", pose_conditioned(FakeWanAnimateToVideo))
     monkeypatch.setitem(mappings, "WanAnimate2ToVideo", pose_conditioned(FakeWanAnimate2ToVideo))
     return aligned
+
+
+@pytest.fixture
+def core(monkeypatch):
+    """A Recorder of the stubbed core nodes (tests/wan_fakes.py): ComfyUI's `nodes` module replaced by one
+    holding them. Under `python -m pytest` the repo root is on sys.path and `nodes` would be the pack's own."""
+    from wan_fakes import FakeSamplerCustom, Recorder, lightx2v_sigmas, model_sampling_sd3, recording_node, vae_decode
+
+    recorder = Recorder()
+    stub = types.ModuleType("nodes")
+    stub.MAX_RESOLUTION = 16384
+    stub.NODE_CLASS_MAPPINGS = {
+        "SamplerCustom": recording_node("SamplerCustom", recorder, FakeSamplerCustom.run),
+        "KSamplerSelect": recording_node("KSamplerSelect", recorder, lambda sampler_name: (("sampler", sampler_name),)),
+        "ModelSamplingSD3": recording_node("ModelSamplingSD3", recorder, model_sampling_sd3),
+        "BasicScheduler": recording_node("BasicScheduler", recorder,
+                                         lambda model, scheduler, steps, denoise: (lightx2v_sigmas(),)),
+        "VAEDecode": recording_node("VAEDecode", recorder, vae_decode),
+    }
+    monkeypatch.setitem(sys.modules, "nodes", stub)
+    recorder.mappings = stub.NODE_CLASS_MAPPINGS
+    recorder.node = lambda node_id, run: recording_node(node_id, recorder, run)
+    return recorder
+
+
+@pytest.fixture
+def comfy_cpu():
+    """ComfyUI importable, xformers off (as the other core-backed tests set it)."""
+    cli_args = pytest.importorskip("comfy.cli_args")
+    cli_args.args.disable_xformers = True
+    return cli_args
+
+
+@pytest.fixture
+def s2v_model(comfy_cpu, tmp_path):
+    """The tiny Wan S2V model of tests/s2v_fakes.py, loaded by the pack's S2V loader on the CPU in float32."""
+    import torch
+    from s2v_fakes import cpu_options, s2v, tiny_s2v, write_files
+
+    paths = write_files(str(tmp_path), tiny_s2v())
+    return s2v.load_s2v_model(paths["full"], None, dict(cpu_options(), dtype=torch.float32), disable_dynamic=True)
+
+
+@pytest.fixture
+def stubs(core):
+    """The `core` stubs, for the CoInteract chunk loop, with SamplerCustom: the empty latent plus its seed,
+    latent t plus t / 100 (each chunk's latents carry its seed and their order); VAEDecode: 4T - 3 frames,
+    frame 0 latent 0's value, frames 4g-3..4g latent g's."""
+    import torch
+
+    def sample(model, add_noise, noise_seed, cfg, positive, negative, sampler, sigmas, latent_image):
+        samples = latent_image["samples"].clone()
+        samples += noise_seed + torch.arange(samples.shape[2]).reshape(1, 1, -1, 1, 1) / 100
+        out = dict(latent_image, samples=samples)
+        return out, dict(out)
+
+    def decode(vae, samples):
+        latent = samples["samples"]
+        values = latent[0, 0, :, 0, 0]
+        per_frame = torch.cat([values[:1], values[1:].repeat_interleave(4)])
+        return (per_frame.reshape(-1, 1, 1, 1).expand(-1, latent.shape[3] * 8, latent.shape[4] * 8, 3).clone(),)
+
+    core.mappings["SamplerCustom"] = core.node("SamplerCustom", sample)
+    core.mappings["VAEDecode"] = core.node("VAEDecode", decode)
+    return core
+
+
+@pytest.fixture
+def folders(tmp_path, monkeypatch):
+    """ComfyUI's input, output and temp folders moved into tmp_path (tmp_path / "input", ...)."""
+    import folder_paths
+
+    for name in ("input", "output", "temp"):
+        (tmp_path / name).mkdir()
+        monkeypatch.setattr(folder_paths, f"{name}_directory", str(tmp_path / name))
+    return tmp_path
+
+
+@pytest.fixture
+def encode(core):
+    """Core CLIPTextEncode stubbed among the `core` stubs: the text it encoded, as an entry's tensor."""
+    core.mappings["CLIPTextEncode"] = core.node("CLIPTextEncode", lambda clip, text: ([[text, {"pooled_output": None}]],))
+    return core

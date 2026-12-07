@@ -1,10 +1,9 @@
 """The `ci` Names the CoInteract test bodies read pack names through (tests/names.py): the CoInteract
 model package, the CoInteract pipeline and its nodes. Also a synthetic CoInteract checkpoint for the
 tiny Wan S2V model of tests/s2v_fakes.py (width 128, 2 blocks): the official layout (no prefix, the
-FFN's LoRA under `ffn.ffn_base.N`, the MoE per block, the HOI branch), rank 4, random values; that
-model loaded (s2v_model); core's SamplerCustom and VAEDecode stubbed for the chunk loop (stubs).
-Standard library only at module level, but pytest."""
-import pytest
+FFN's LoRA under `ffn.ffn_base.N`, the MoE per block, the HOI branch), rank 4, random values. The
+fixtures of tests/conftest.py load that model (s2v_model) and stub core's SamplerCustom and VAEDecode
+for the chunk loop (stubs). Standard library only at module level."""
 from names import Names, Ref, Seam, refs, seams
 
 ci = Names("ci", {
@@ -81,39 +80,3 @@ def has_moe(patcher):
     import comfy.patcher_extension
 
     return bool(patcher.get_wrappers(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, ci.KEY))
-
-
-@pytest.fixture
-def s2v_model(comfy_cpu, tmp_path):
-    """The tiny Wan S2V model of tests/s2v_fakes.py, loaded by the pack's S2V loader on the CPU in float32
-    (its test module imports comfy_cpu)."""
-    import torch
-    from s2v_fakes import cpu_options, s2v, tiny_s2v, write_files
-
-    paths = write_files(str(tmp_path), tiny_s2v())
-    return s2v.load_s2v_model(paths["full"], None, dict(cpu_options(), dtype=torch.float32), disable_dynamic=True)
-
-
-@pytest.fixture
-def stubs(core):
-    """The core stubs of tests/wan_fakes.py (its test module imports core) with SamplerCustom: the empty
-    latent plus its seed, latent t plus t / 100 (each chunk's latents carry its seed and their order);
-    VAEDecode: 4T - 3 frames, frame 0 latent 0's value, frames 4g-3..4g latent g's."""
-    import torch
-
-    def sample(model, add_noise, noise_seed, cfg, positive, negative, sampler, sigmas, latent_image):
-        samples = latent_image["samples"].clone()
-        samples += noise_seed + torch.arange(samples.shape[2]).reshape(1, 1, -1, 1, 1) / 100
-        out = dict(latent_image, samples=samples)
-        return out, dict(out)
-
-    def decode(vae, samples):
-        latent = samples["samples"]
-        values = latent[0, 0, :, 0, 0]
-        per_frame = torch.cat([values[:1], values[1:].repeat_interleave(4)])
-        return (per_frame.reshape(-1, 1, 1, 1).expand(-1, latent.shape[3] * 8, latent.shape[4] * 8, 3).clone(),)
-
-    core.mappings["SamplerCustom"] = core.node("SamplerCustom", sample)
-    core.mappings["VAEDecode"] = core.node("VAEDecode", decode)
-    return core
-

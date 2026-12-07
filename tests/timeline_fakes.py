@@ -1,17 +1,14 @@
 """The `timeline` Names the Prompt Timeline test bodies read pack names through (tests/names.py), and what
-its tests share: the widget's JSON (widget), ComfyUI's input, output and temp folders in a test's tmp dir
-(`folders`) and a small PNG written there (png), a speech (speech), a CLIP whose tokenizer gives one token a
-word (FakeClip) with core's CLIPTextEncode stubbed (`encode`), a positive carrying a note (positive_with), the `timeline_calls`
-fixture (every Prompt Relay a sampler puts on a model, and every chunk's segments recorded in the core
-stubs' call list, so their order against the sampling calls shows), the `server` fixture (a
-PromptServer stand-in that records what is sent) and a tiny umt5-like text encoder file (a sentencepiece
-model trained on a few sentences, written as a text encoder carries its tokenizer). Standard library only
-at module level, but pytest."""
+its tests share: the widget's JSON (widget), a small PNG (png), a speech (speech), a CLIP whose tokenizer
+gives one token a word (FakeClip), a positive carrying a note (positive_with), each chunk's segments read off
+the core stubs' call list (chunk_bounds) and a tiny umt5-like text encoder file (a sentencepiece model
+trained on a few sentences, written as a text encoder carries its tokenizer). Their fixtures live in the
+conftest.py files: tests/conftest.py's `folders` (ComfyUI's input, output and temp folders in a test's tmp
+dir) and `encode` (core's CLIPTextEncode stubbed); tests/pipelines/conftest.py's `timeline_calls` (every
+Prompt Relay a sampler puts on a model, and every chunk's segments recorded in the core stubs' call list, so
+their order against the sampling calls shows) and `server` (a PromptServer stand-in that records what is
+sent). Standard library only at module level."""
 import json
-import sys
-import types
-
-import pytest
 
 from names import Names, refs, seams
 
@@ -43,17 +40,6 @@ def widget(*blocks, keyframes=()):
     enabled) each."""
     return json.dumps({"version": 1, "blocks": [{"end": end, "text": text} for end, text in blocks],
                        "keyframes": [{"image": image, "time": time, "enabled": enabled} for image, time, enabled in keyframes]})
-
-
-@pytest.fixture
-def folders(tmp_path, monkeypatch):
-    """ComfyUI's input, output and temp folders moved into tmp_path (tmp_path / "input", ...)."""
-    import folder_paths
-
-    for name in ("input", "output", "temp"):
-        (tmp_path / name).mkdir()
-        monkeypatch.setattr(folder_paths, f"{name}_directory", str(tmp_path / name))
-    return tmp_path
 
 
 def png(path, pixels, mode="RGB"):
@@ -88,13 +74,6 @@ class FakeClip:
         return {name: [batch] * self.batches for name in self.encoders}
 
 
-@pytest.fixture
-def encode(core):
-    """Core CLIPTextEncode stubbed: the text it encoded, as an entry's tensor."""
-    core.mappings["CLIPTextEncode"] = core.node("CLIPTextEncode", lambda clip, text: ([[text, {"pooled_output": None}]],))
-    return core
-
-
 def note(*blocks, node_id="7", epsilon=0.001):
     """A note of `blocks` ((start, end, [span, ...]) each), its duration the last block's end."""
     return {"node_id": node_id, "duration": blocks[-1][1] if blocks else 0.0, "epsilon": epsilon,
@@ -104,30 +83,6 @@ def note(*blocks, node_id="7", epsilon=0.001):
 def positive_with(the_note, tensor="pos"):
     """A one-entry positive whose entry carries `the_note`."""
     return [[tensor, {timeline.NOTE: the_note}]]
-
-
-@pytest.fixture
-def timeline_calls(monkeypatch, core):
-    """Every model a sampler patches with Prompt Relay, [(the model, its PromptRelay)] (a ModelPatcher patched
-    for real, a stand-in model tagged ("relay", model)), and every chunk's segments, recorded into the core
-    stubs' calls as ("at_chunk", {"first": its global latent, "latents", "bounds"}) at the moment they are set."""
-    patched = []
-    apply = timeline.apply
-
-    def recorded_apply(model, prompt_relay):
-        patched.append((model, prompt_relay))
-        return apply(model, prompt_relay) if hasattr(model, "clone") else ("relay", model)
-
-    at_chunk = timeline.TimelineRun.at_chunk
-
-    def recorded_at_chunk(self, first_latent, latents, label):
-        at_chunk(self, first_latent, latents, label)
-        if self.relay is not None:
-            core.calls.append(("at_chunk", {"first": first_latent, "latents": latents, "bounds": list(self.relay.bounds)}))
-
-    monkeypatch.setattr(timeline, "apply", recorded_apply)
-    monkeypatch.setattr(timeline.TimelineRun, "at_chunk", recorded_at_chunk)
-    return patched
 
 
 def chunk_bounds(core):
@@ -140,15 +95,6 @@ def chunk_bounds(core):
         elif name == "SamplerCustom" and out:
             out[-1] = (out[-1][0], out[-1][1] + 1)
     return out
-
-
-@pytest.fixture
-def server(monkeypatch):
-    """ComfyUI's PromptServer stand-in in sys.modules: `sent` holds every send_sync's (event, data)."""
-    instance = types.SimpleNamespace(sent=[])
-    instance.send_sync = lambda event, data, sid=None: instance.sent.append((event, data))
-    monkeypatch.setitem(sys.modules, "server", types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=instance)))
-    return instance
 
 
 SENTENCES = ["a red car drives to the left", "the car stops at the light", "a woman walks in and sits down"]

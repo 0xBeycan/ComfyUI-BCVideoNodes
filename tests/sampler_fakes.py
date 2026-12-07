@@ -5,8 +5,6 @@ nodes) with these fakes and binds the pack as `walong`. torch is real, so the te
 exercised.
 """
 
-import types
-
 import pytest
 
 from names import Names, Ref, refs, seams

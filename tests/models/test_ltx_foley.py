@@ -31,8 +31,11 @@ def test_core_guidance_is_the_multimodal_guider(monkeypatch, audio_cfg, stg, mod
     import comfy.model_patcher
     import comfy.samplers
 
-    module = torch.nn.Module()
-    module.model_sampling = types.SimpleNamespace(percent_to_sigma=lambda percent: 1.0 - percent)
+    class Diffusion(torch.nn.Module):
+        # declared on the class: torch types an attribute set on a module from outside as Tensor | Module
+        model_sampling = types.SimpleNamespace(percent_to_sigma=lambda percent: 1.0 - percent)
+
+    module = Diffusion()
     model = comfy.model_patcher.ModelPatcher(module, load_device=torch.device("cpu"), offload_device=torch.device("cpu"))
     video_numel, audio_numel = 12, 8
     generator = torch.Generator().manual_seed(0)

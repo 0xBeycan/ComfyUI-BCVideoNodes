@@ -295,7 +295,7 @@ def test_held_lets_the_patcher_set_device_on_a_transformers_model():
 
     model = ReadOnlyDevice()
     with pytest.raises(AttributeError):
-        model.device = torch.device("cpu")  # what ModelPatcher.load does to the module it manages
+        model.device = torch.device("cpu")  # ty: ignore[invalid-assignment]  on purpose, as ModelPatcher.load does to the module it manages: the test pins the AttributeError
     held = audio.managed("repo/x", model).patcher.model
     held.device = torch.device("cpu")
     assert held.model is model and list(held.parameters()) == [model.weight]

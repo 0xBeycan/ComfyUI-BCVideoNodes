@@ -10,7 +10,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from stand_in_fakes import (DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, run, same_blocks, stand_in,  # noqa: E402
+from stand_in_fakes import (DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, lora_blocks, run, same_blocks, stand_in,
                             state_dict, tiny_wan)
 
 HEAD_DIM = DIM // HEADS
@@ -52,7 +52,7 @@ def official_rope(x, freqs, heads=HEADS):
 
 
 def test_reference_positions_are_the_official_layout():
-    f, h, w, h_ip, w_ip = 3, 4, 5, 2, 3
+    h, w, h_ip, w_ip = 4, 5, 2, 3
     extent = stand_in.video_extent(2 * h, 2 * w, (1, 2, 2))
     ids = stand_in.reference_positions(extent, h_ip, w_ip).view(h_ip, w_ip, 3)
     table = torch.arange(-1, 64).float()  # the official table's positions; index i is position i - 1
@@ -126,7 +126,7 @@ def official_forward(model, x, timestep, context, latent, blocks, strength):
         k = torch.cat([attn.norm_k(attn.k(x_v)), attn.norm_k(attn.k(x_r) + lora(x_r, weights["k"]))], dim=1)
         v = torch.cat([attn.v(x_v), attn.v(x_r) + lora(x_r, weights["v"])], dim=1)
         q, k = official_rope(q, freqs), official_rope(k, freqs)
-        heads = lambda t: t.view(batch, t.shape[1], HEADS, -1).transpose(1, 2)  # noqa: E731
+        heads = lambda t: t.view(batch, t.shape[1], HEADS, -1).transpose(1, 2)
         out = torch.nn.functional.scaled_dot_product_attention(heads(q), heads(k), heads(v), attn_mask=allowed)
         out = attn.o(out.transpose(1, 2).reshape(batch, -1, model.dim))
         video = video + m[2] * out[:, :length]

@@ -211,7 +211,7 @@ def test_bopomofo_rare_annotates_as_the_script_does(fake):
     fake.readings = {"鱻": "ㄒㄧㄢ1", "行": "ㄏㄤ2", "長": "ㄓㄤ3", "好": "ㄏㄠ4", "天": "ㄊㄧㄢ1"}
     voice = tts.make_voice("breezyvoice", configs(reference_text="銀行很長"), tts_fakes.reference())
     tables = tts.frontend.read_word_tables(str(fake.checkout / "utils" / "word_utils.py"))
-    converter = lambda text: [[fake.readings.get(c) for c in text]]  # noqa: E731
+    converter = lambda text: [[fake.readings.get(c) for c in text]]
     frontend, utils = frontend_and_utils(fake)
     assert voice["prompt"]["prompt_text"] == original_get_bopomofo_rare(
         original_text_normalize_new(frontend, utils, "銀行很長"), converter, Counter(tables.frequency),
@@ -267,7 +267,7 @@ def test_annotate_rare_matches_the_original(text):
         {"好": 90000, "長": 50000, "行": 5000, "天": 80000, "鱻": 3, "[": 10**6, ":": 10**6, "]": 10**6},
         {"好": ["ㄏㄠ3", "ㄏㄠ4"], "長": ["ㄔㄤ2", "ㄓㄤ3"], "行": ["ㄒㄧㄥ2", "ㄏㄤ2"]}, {"長"})
     readings = {"鱻": "ㄒㄧㄢ1", "行": "ㄏㄤ2", "長": "ㄓㄤ3", "好": "ㄏㄠ4"}
-    converter = lambda t: [[readings.get(c) for c in t]]  # noqa: E731
+    converter = lambda t: [[readings.get(c) for c in t]]
     assert tts.frontend.annotate_rare(text, converter, tables) == original_get_bopomofo_rare(
         text, converter, Counter(tables.frequency), defaultdict(list, tables.readings), tables.always)
 

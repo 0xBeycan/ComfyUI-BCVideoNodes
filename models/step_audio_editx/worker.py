@@ -115,9 +115,9 @@ def _refuse_cut_output(llm, max_model_len):
 
 def _load(request):
     """StepAudioTTS on the local folders of `request`, as tts_infer.py's load_model builds it."""
-    from model_loader import ModelSource
-    from tokenizer import StepAudioTokenizer
-    from tts import StepAudioTTS
+    from model_loader import ModelSource  # ty: ignore[import-not-found]  the Step-Audio-EditX checkout's module, on sys.path only in the worker process (main puts --repo first)
+    from tokenizer import StepAudioTokenizer  # ty: ignore[import-not-found]  the Step-Audio-EditX checkout's module, on sys.path only in the worker process (main puts --repo first)
+    from tts import StepAudioTTS  # ty: ignore[import-not-found]  the Step-Audio-EditX checkout's module, on sys.path only in the worker process (main puts --repo first)
 
     options = request["options"]
     tokenizer = StepAudioTokenizer(request["tokenizer_dir"], model_source=ModelSource.LOCAL)

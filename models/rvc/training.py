@@ -12,15 +12,64 @@ file a checkpoint is saved as (train/process_ckpt.py savee), and the index size
 (train/train_index.py)."""
 import math
 import os
+from typing import TypedDict
 
 import numpy as np
 import torch
 
 from ...libs.mel import mel_filters
 
+
+class TrainConfig(TypedDict):     # a config's "train"
+    log_interval: int
+    seed: int
+    learning_rate: float
+    betas: list[float]
+    eps: float
+    lr_decay: float
+    segment_size: int
+    c_mel: float
+    c_kl: float
+
+
+class DataConfig(TypedDict):      # a config's "data"
+    sampling_rate: int
+    filter_length: int
+    hop_length: int
+    win_length: int
+    n_mel_channels: int
+    mel_fmin: float
+    mel_fmax: float | None
+
+
+class ModelConfig(TypedDict):     # a config's "model": the synthesizer's arguments and the discriminator's
+    inter_channels: int
+    hidden_channels: int
+    filter_channels: int
+    n_heads: int
+    n_layers: int
+    kernel_size: int
+    p_dropout: float
+    resblock: str
+    resblock_kernel_sizes: list[int]
+    resblock_dilation_sizes: list[list[int]]
+    upsample_rates: list[int]
+    upsample_initial_channel: int
+    upsample_kernel_sizes: list[int]
+    use_spectral_norm: bool
+    gin_channels: int
+    spk_embed_dim: int
+
+
+class Config(TypedDict):          # one row of CONFIGS, an upstream configs/<version>/<rate>.json
+    train: TrainConfig
+    data: DataConfig
+    model: ModelConfig
+
+
 # the model rate tags and their configs; "train" keeps upstream's values, the training node's
 # widgets override epochs and batch size
-CONFIGS = {
+CONFIGS: dict[str, Config] = {
     "32k": {
         "train": {"log_interval": 200, "seed": 1234, "learning_rate": 1e-4, "betas": [0.8, 0.99], "eps": 1e-9,
                   "lr_decay": 0.999875, "segment_size": 12800, "c_mel": 45, "c_kl": 1.0},

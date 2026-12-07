@@ -150,29 +150,29 @@ def _film_frames(model, ends, wanted, rows, columns, write):
     its output and pads it again with zeros; its features are extracted once, when a deeper midpoint
     needs them. Writes the `wanted` [(output index, position)] frames."""
     known = {Fraction(0): ends[0], Fraction(1): ends[1]}
+    for index, position in wanted:
+        write([index], _film_frame(model, known, position, False, rows, columns)[0])
 
-    def frame(position, features):
-        if position not in known:
-            step = Fraction(1, position.denominator)
-            (img0, features0), (img1, features1) = frame(position - step, True), frame(position + step, True)
-            mid = model(img0, img1, timestep=0.5, cache={"img0": features0, "img1": features1})
-            mid[:, :, :rows.start] = 0
-            mid[:, :, rows.stop:] = 0
-            mid[:, :, :, :columns.start] = 0
-            mid[:, :, :, columns.stop:] = 0
-            known[position] = [mid, None]
-        entry = known[position]
-        if features and entry[1] is None:
-            entry[1] = model.extract_features(entry[0])
-        return entry
 
-    try:
-        for index, position in wanted:
-            write([index], frame(position, False)[0])
-    finally:
-        # frame calls itself, so its cell holds it: a reference cycle that would keep the model, the
-        # pair's frames and their feature pyramids on the device until Python's collector runs
-        del frame
+def _film_frame(model, known, position, features, rows, columns):
+    """The [frame, features] at `position` (_film_frames), made from its neighbours' and kept in `known`;
+    its features extracted when `features` asks for them. A module function, not a closure in
+    _film_frames: a closure that calls itself is held by its own cell, a reference cycle that would keep
+    the model, the pair's frames and their feature pyramids on the device until Python's collector runs."""
+    if position not in known:
+        step = Fraction(1, position.denominator)
+        (img0, features0), (img1, features1) = (_film_frame(model, known, position - step, True, rows, columns),
+                                                _film_frame(model, known, position + step, True, rows, columns))
+        mid = model(img0, img1, timestep=0.5, cache={"img0": features0, "img1": features1})
+        mid[:, :, :rows.start] = 0
+        mid[:, :, rows.stop:] = 0
+        mid[:, :, :, :columns.start] = 0
+        mid[:, :, :, columns.stop:] = 0
+        known[position] = [mid, None]
+    entry = known[position]
+    if features and entry[1] is None:
+        entry[1] = model.extract_features(entry[0])
+    return entry
 
 
 def _interpolate_pairs(interp_model, images, pairs, result, recursive=False):

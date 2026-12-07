@@ -113,6 +113,7 @@ def pitch_hz(audio, frames, method, rmvpe_model=None):
     """f0 in Hz of 16 kHz `audio` (float64 numpy), `frames` values at 10 ms, 0 where unvoiced.
     rmvpe_model: (network, mel extractor, device, dtype) for "rmvpe"."""
     if method == "rmvpe":
+        assert rmvpe_model is not None  # the callers load RMVPE for the rmvpe method (loader.prepare)
         network, mel, device, dtype = rmvpe_model
         # float32 before the move, as upstream's rmvpe does: MPS has no float64
         f0 = rmvpe.infer_from_audio(network, mel, torch.from_numpy(audio).float().to(device), dtype)
@@ -214,7 +215,7 @@ def _synthesize(voice, hubert, segment, pitch, pitchf, sid, settings):
     feats = F.interpolate(feats.permute(0, 2, 1), scale_factor=2).permute(0, 2, 1)
     p_len = min(segment.shape[0] // WINDOW, feats.shape[1])
     feats = feats[:, :p_len]
-    if protect:
+    if feats0 is not None:
         feats0 = F.interpolate(feats0.permute(0, 2, 1), scale_factor=2).permute(0, 2, 1)[:, :p_len]
     lengths = torch.tensor([p_len], device=device).long()
     with torch.no_grad():

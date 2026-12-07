@@ -24,13 +24,13 @@ torch = pytest.importorskip("torch")
 cli_args = pytest.importorskip("comfy.cli_args")
 pytest.importorskip("comfy.ldm.wan.model")
 
-import comfy.model_management  # noqa: E402
-import comfy.utils  # noqa: E402
+import comfy.model_management
+import comfy.utils
 
-from cointeract_fakes import checkpoint, ci  # noqa: E402
-from s2v_fakes import cpu_options, s2v, tiny_s2v, write_files  # noqa: E402
-from stand_in_fakes import lora_blocks, relay, stand_in, tiny_wan  # noqa: E402
-from while_sampling_fakes import sampling, while_sampling  # noqa: E402
+from cointeract_fakes import checkpoint, ci
+from s2v_fakes import cpu_options, s2v, tiny_s2v, write_files
+from stand_in_fakes import lora_blocks, relay, stand_in, tiny_wan
+from while_sampling_fakes import sampling, while_sampling
 
 
 @pytest.fixture(scope="module")

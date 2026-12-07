@@ -100,6 +100,7 @@ class Session:
         `timeout_s` seconds or exits (the worker is gone)."""
         self.next_id += 1
         line = json.dumps({"id": self.next_id, "op": op, **fields}) + "\n"
+        assert self.process is not None and self.process.stdin is not None  # start() opened it with a stdin pipe
         try:
             self.process.stdin.write(line.encode("utf-8"))
             self.process.stdin.flush()
@@ -138,6 +139,7 @@ class Session:
         self._close()
 
     def _signal(self, sig):
+        assert self.process is not None  # stop() and kill() return first when the worker never started
         try:
             if os.name == "posix":
                 os.killpg(self.process.pid, sig)
@@ -151,6 +153,8 @@ class Session:
         readers at their end), kills what is left of its process group (vLLM's engine process can
         outlive a worker that crashed or was killed, holding its VRAM, and its stderr open), and waits
         for the log reader to have read the worker's last lines."""
+        # start() opened the worker with a stdin pipe and started the log reader
+        assert self.process is not None and self.process.stdin is not None and self.log_reader is not None
         try:
             self.process.stdin.close()
         except OSError:
@@ -163,12 +167,14 @@ class Session:
         self.log_reader.join(timeout=TERMINATE_TIMEOUT_S)
 
     def _read_replies(self):
+        assert self.process is not None and self.process.stdout is not None  # start() opened it with a stdout pipe
         with self.process.stdout as stream:
             for raw in iter(stream.readline, b""):
                 self.replies.put(raw.decode("utf-8", errors="replace").strip())
         self.replies.put(_EOF)
 
     def _read_log(self):
+        assert self.process is not None and self.process.stderr is not None  # start() opened it with a stderr pipe
         with self.process.stderr as stream:
             for raw in iter(stream.readline, b""):
                 line = raw.decode("utf-8", errors="replace").rstrip()
@@ -196,6 +202,7 @@ class Session:
 
     def _exited(self, op):
         """The error of a worker that exited during `op`, once its last output is read."""
+        assert self.process is not None  # only a started worker can exit
         try:
             code = self.process.wait(timeout=TERMINATE_TIMEOUT_S)
         except subprocess.TimeoutExpired:  # it closed its stdout but did not exit

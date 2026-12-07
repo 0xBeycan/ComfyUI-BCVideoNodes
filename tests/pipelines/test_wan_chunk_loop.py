@@ -18,11 +18,12 @@ seeds and the colour anchor; a Prompt Timeline's blocks at each chunk's place. A
 the frame-placement faithful PixelVAE decodes them. Two VAE facts the loop relies on are checked on
 core's own WanVAE with tiny random weights."""
 import logging
+from typing import Any
 
 import pytest
 
-from timeline_fakes import chunk_bounds, note, positive_with, server, timeline, timeline_calls  # noqa: F401  (fixtures)
-from wan_fakes import PixelVAE, core, load_latent, wan  # noqa: F401  (core is a fixture)
+from timeline_fakes import chunk_bounds, note, positive_with, timeline
+from wan_fakes import PixelVAE, load_latent, wan
 
 torch = pytest.importorskip("torch")
 folder_paths = pytest.importorskip("folder_paths")
@@ -68,6 +69,7 @@ def outputs(frames=41, conditioning="svi_pro", continue_motion=None, seed=7, see
             color_anchor_strength=0.0, start=True, ending=None, vae=None, **overrides):
     """(images, frame_count, chunk_plan) of a run. Its keyframes (the keyframes override, else the start image at 0 s
     unless `start` is False) and the keyframe `ending` (an image) on the video's end frame."""
+    kwargs: dict[str, Any]  # wan.generate's keyword arguments, each of its own type
     kwargs = dict(node_name="Test", high_model="high", low_model="low", positive=[["pos", {}]], negative=[["neg", {}]],
                   vae=vae or PixelVAE(), clock=clock(), width=WIDTH, height=HEIGHT, duration=frames / 16,
                   conditioning=conditioning, frames_per_chunk=LENGTH,

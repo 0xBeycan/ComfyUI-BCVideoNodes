@@ -44,8 +44,7 @@ jobs:
             echo "the image's copy moved to $COMFYUI_DIR/custom_nodes.baked"
           fi
           ln -s "$PWD" "$dest"
-          uv pip install -r requirements.txt pytest==9.2.0 onnx==1.23.2 huggingface_hub "transformers>=5.16" \
-            faiss-cpu pyworld praat-parselmouth demucs scikit-learn
+          uv pip install -r requirements.txt pytest==9.2.0 onnx==1.23.2 huggingface_hub "transformers>=5.16"
 
       # Each gate runs even when an earlier one failed, so one run reports all of them.
       - name: ruff

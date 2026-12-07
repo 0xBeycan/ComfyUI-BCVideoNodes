@@ -11,12 +11,22 @@ rotary embedding (rotary-embedding-torch, MIT, default "lang" frequencies, inter
 libs/mel.py; attention always runs through scaled_dot_product_attention; the training loss, the
 linear-attention, PoPE and checkpointing options are left out; the inverse STFT returns the input's
 length."""
+from typing import TypedDict
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.nn import Module, ModuleList
 
 from ...libs.mel import mel_filters
+
+
+class StftKwargs(TypedDict):
+    """The keyword arguments the model passes both torch.stft and torch.istft."""
+    n_fft: int
+    hop_length: int
+    win_length: int
+    normalized: bool
 
 
 class RMSNorm(Module):
@@ -107,7 +117,7 @@ class Transformer(Module):
         self.norm = RMSNorm(dim) if norm_output else nn.Identity()
 
     def forward(self, x):
-        for attn, ff in self.layers:
+        for attn, ff in self.layers:  # ty: ignore[not-iterable]  a ModuleList item is typed Module; each layer is the ModuleList [attention, feed-forward] __init__ builds
             x = attn(x) + x
             x = ff(x) + x
         return self.norm(x)
@@ -153,6 +163,10 @@ class MelBandRoformer(Module):
     """[batch, channels, samples] mix -> [batch, channels, samples] estimated stem (num_stems 1), or
     [batch, stems, channels, samples]."""
 
+    # buffers __init__ registers, declared as tensors: Module types an attribute it does not define Tensor | Module
+    freq_indices: torch.Tensor
+    num_bands_per_freq: torch.Tensor
+
     def __init__(self, dim, *, depth, stereo=False, num_stems=1, time_transformer_depth=2, freq_transformer_depth=2,
                  num_bands=60, dim_head=64, heads=8, attn_dropout=0.1, ff_dropout=0.1, dim_freqs_in=1025,
                  sample_rate=44100, stft_n_fft=2048, stft_hop_length=512, stft_win_length=2048,
@@ -175,8 +189,8 @@ class MelBandRoformer(Module):
         ])
 
         self.stft_win_length = stft_win_length
-        self.stft_kwargs = dict(n_fft=stft_n_fft, hop_length=stft_hop_length, win_length=stft_win_length,
-                                normalized=stft_normalized)
+        self.stft_kwargs = StftKwargs(n_fft=stft_n_fft, hop_length=stft_hop_length, win_length=stft_win_length,
+                                      normalized=stft_normalized)
         freqs = stft_n_fft // 2 + 1
 
         # the mel filter bank, binary, as in section 2 of the paper; the first and the last frequency
@@ -230,7 +244,7 @@ class MelBandRoformer(Module):
         x = self.band_split(x)  # [b, t, bands, d]
 
         # axial attention: over time per band, then over the bands per frame
-        for time_transformer, freq_transformer in self.layers:
+        for time_transformer, freq_transformer in self.layers:  # ty: ignore[not-iterable]  a ModuleList item is typed Module; each layer is the ModuleList [time, frequency transformer] __init__ builds
             bands = x.shape[2]
             x = x.permute(0, 2, 1, 3).reshape(batch * bands, frames, -1)
             x = time_transformer(x)

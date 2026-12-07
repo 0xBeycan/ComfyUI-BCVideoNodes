@@ -18,7 +18,7 @@ torch = pytest.importorskip("torch")
 av = pytest.importorskip("av")
 folder_paths = pytest.importorskip("folder_paths")
 
-from speech_io_fakes import RATE, SAMPLES, lines_of, on_grid, speech, speech_io, write_plain_flac  # noqa: E402
+from speech_io_fakes import RATE, SAMPLES, lines_of, on_grid, speech, speech_io, write_plain_flac
 
 
 @pytest.fixture

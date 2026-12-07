@@ -14,7 +14,7 @@ av = pytest.importorskip("av")
 folder_paths = pytest.importorskip("folder_paths")
 cli_args = pytest.importorskip("comfy.cli_args")
 
-from speech_io_fakes import speech, speech_io, write_plain_flac  # noqa: E402
+from speech_io_fakes import speech, speech_io, write_plain_flac
 
 
 @pytest.fixture

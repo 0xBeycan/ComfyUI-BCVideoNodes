@@ -85,8 +85,8 @@ def install(monkeypatch, tmp_path):
     import torch
 
     # ComfyUI's model management, and the transformers it imports, see the real libraries
-    import comfy.model_management  # noqa: F401
-    import comfy.model_patcher  # noqa: F401
+    import comfy.model_management
+    import comfy.model_patcher  # noqa: F401  (both imported only to load them before the fakes; ruff reports the last `comfy` binding)
     import folder_paths
 
     # speakers: the CustomVoice models' talker_config.spk_id, as get_supported_speakers lists them
@@ -143,16 +143,12 @@ def install(monkeypatch, tmp_path):
 
     # --- model weights ----------------------------------------------------------------------------
     class Weights(torch.nn.Module):
-        """A model's weights: one tiny layer; load_state_dict records what it got."""
+        """A model's weights: one tiny layer."""
 
         def __init__(self, name):
             super().__init__()
             self.name = name
             self.layer = torch.nn.Linear(2, 2, bias=False)
-
-        def load_state_dict(self, state, strict=True):
-            record(f"{self.name}.load_state_dict", keys=sorted(state), strict=strict)
-            return types.SimpleNamespace(missing_keys=["layer.weight"], unexpected_keys=sorted(state))
 
     # --- Qwen3-TTS (qwen_tts.Qwen3TTSModel) and faster-qwen3-tts ---------------------------------------
     class Codec(torch.nn.Module):
@@ -166,14 +162,9 @@ def install(monkeypatch, tmp_path):
             self.layer = torch.nn.Linear(2, 2, bias=False)
             self.speech_tokenizer = types.SimpleNamespace(model=Codec())
 
-    class Qwen3TTSModel:
-        def __init__(self, path, kwargs):
-            self.path, self.kwargs, self.model = path, kwargs, Talker()
-
-        @classmethod
-        def from_pretrained(cls, pretrained_model_name_or_path, **kwargs):
-            record("Qwen3TTSModel.from_pretrained", path=pretrained_model_name_or_path, **kwargs)
-            return cls(pretrained_model_name_or_path, kwargs)
+    class Speaks:
+        """The calls both runtimes answer, qwen_tts.Qwen3TTSModel's: faster-qwen3-tts's FasterQwen3TTS wraps a
+        Qwen3TTSModel (its `model`) rather than subclassing it, and its from_pretrained takes other arguments."""
 
         def get_supported_speakers(self):
             return sorted(fake.speakers)
@@ -204,6 +195,15 @@ def install(monkeypatch, tmp_path):
             return self._speak("generate_custom_voice", text, speaker=speaker, language=language, instruct=instruct,
                                **kwargs)
 
+    class Qwen3TTSModel(Speaks):
+        def __init__(self, path, kwargs):
+            self.path, self.kwargs, self.model = path, kwargs, Talker()
+
+        @classmethod
+        def from_pretrained(cls, pretrained_model_name_or_path, **kwargs):
+            record("Qwen3TTSModel.from_pretrained", path=pretrained_model_name_or_path, **kwargs)
+            return cls(pretrained_model_name_or_path, kwargs)
+
     class StaticCache:
         """transformers' StaticCache as the talker graph fills it: get_seq_length is the tokens cached."""
 
@@ -213,10 +213,9 @@ def install(monkeypatch, tmp_path):
         def get_seq_length(self, layer_idx=0):
             return torch.tensor(self.length)
 
-    class FasterQwen3TTS(Qwen3TTSModel):
+    class FasterQwen3TTS(Speaks):
         def __init__(self, path, kwargs, max_seq_len):
-            super().__init__(path, kwargs)
-            self.model = Qwen3TTSModel(path, kwargs)
+            self.path, self.kwargs, self.model = path, kwargs, Qwen3TTSModel(path, kwargs)
             self.talker_graph = types.SimpleNamespace(max_seq_len=max_seq_len, static_cache=StaticCache())
 
         @classmethod

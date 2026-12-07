@@ -346,7 +346,7 @@ def wan_tokenizer():
     for name in folder_paths.get_filename_list("text_encoders"):
         if not name.endswith(".safetensors"):
             continue
-        path = folder_paths.get_full_path("text_encoders", name)
+        path = folder_paths.get_full_path_or_raise("text_encoders", name)
         changed = os.path.getmtime(path)
         if _TOKENIZERS.get(path, (None,))[0] != changed:
             _TOKENIZERS[path] = (changed, _file_tokenizer(path))

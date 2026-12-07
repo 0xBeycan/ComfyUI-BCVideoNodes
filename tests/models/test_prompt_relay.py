@@ -5,15 +5,15 @@ and the patch on core's Wan trunks at toy size (T2V, S2V, HuMo): the cond rows o
 cross-attention masked over the sampled latent's frames, the uncond rows and every other attention
 call untouched."""
 import math
+from typing import Any
 
 import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("comfy.ldm.wan.model")
 
-from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, relay, relayed, run, tiny_wan  # noqa: E402
-from wan_fakes import core  # noqa: E402,F401
-from while_sampling_fakes import while_sampling  # noqa: E402
+from stand_in_fakes import DIM, HEADS, LAYERS, TEXT, TEXT_DIM, forward, relay, relayed, run, tiny_wan
+from while_sampling_fakes import while_sampling
 
 FORK_SIGMA = float(torch.tensor(0.1448, dtype=torch.float16))  # the fork stores its sigma as float16
 
@@ -160,7 +160,7 @@ def masked_cross_attention(attn, x, context, cost):
     """The text cross-attention with the cost subtracted from its logits (the reference's
     chunked_softmax_attention)."""
     batch = x.shape[0]
-    heads = lambda t: t.view(batch, t.shape[1], HEADS, -1).transpose(1, 2)  # noqa: E731
+    heads = lambda t: t.view(batch, t.shape[1], HEADS, -1).transpose(1, 2)
     q, k, v = heads(attn.norm_q(attn.q(x))), heads(attn.norm_k(attn.k(context))), heads(attn.v(context))
     logits = q @ k.transpose(-2, -1) / math.sqrt(q.shape[-1]) - cost
     out = torch.softmax(logits, dim=-1) @ v
@@ -243,7 +243,7 @@ def test_the_latent_grid_is_core_s_patchified_grid():
     assert relay.latent_grid(torch.zeros(1, 16, 9, 5, 7), torch.zeros(1, 16, 2, 5, 7), (1, 2, 2)) == (11, 3, 4)
 
 
-TRUNKS = {
+TRUNKS: dict[str, dict[str, Any]] = {  # tiny_wan's keyword arguments per trunk
     # core's T2V trunk, which publishes its grid_sizes; S2V and HuMo, which keep theirs, and whose
     # blocks call the cross-attention with no context_img_len (S2V) or None (HuMo)
     "t2v": {},

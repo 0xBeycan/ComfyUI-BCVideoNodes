@@ -187,7 +187,7 @@ def make_script():
 
 @pytest.fixture
 def engines(monkeypatch):
-    fakes = {name: FakeEngine(name, HEARD) for name in audio.ENGINES}
+    fakes: dict[str, FakeEngine | list[str]] = {name: FakeEngine(name, HEARD) for name in audio.ENGINES}
     loads = []
 
     def load_engine(name):

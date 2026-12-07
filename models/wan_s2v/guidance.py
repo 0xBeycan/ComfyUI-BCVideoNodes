@@ -36,7 +36,7 @@ def apg(cond, uncond, scale, eta=APG_ETA, norm_threshold=APG_NORM_THRESHOLD):
     if norm_threshold > 0:
         norm = diff.norm(p=2, dim=_FRAME_DIMS, keepdim=True)
         diff = diff * torch.minimum(torch.ones_like(norm), norm_threshold / norm)
-    unit = torch.nn.functional.normalize(cond.double(), dim=_FRAME_DIMS)
+    unit = torch.nn.functional.normalize(cond.double(), dim=_FRAME_DIMS)  # ty: ignore[invalid-argument-type]  normalize annotates dim int, but its docstring takes "int or tuple of ints" and its body passes dim to Tensor.norm, which reduces over the tuple
     parallel = (diff.double() * unit).sum(dim=_FRAME_DIMS, keepdim=True) * unit
     orthogonal = diff.double() - parallel
     return uncond + scale * (orthogonal.to(diff.dtype) + eta * parallel.to(diff.dtype))

@@ -112,6 +112,7 @@ class Qwen3Asr(AsrEngine):
         if not todo:
             return
         self.load_aligner()
+        assert self.aligner is not None and self.aligner_processor is not None  # load_aligner builds both
         model = self.aligner.load()
         for batch in _batches(todo):
             inputs, word_lists = self.aligner_processor.prepare_forced_aligner_inputs(

@@ -223,6 +223,11 @@ def test_the_processes_the_worker_started_die_with_it(step):
             os.kill(child, 0)
         except ProcessLookupError:
             break
+        # a dead child no init has reaped yet (a container whose first process does not reap orphans, as CI's)
+        # is a zombie: it holds no memory, and os.kill still finds it
+        stat = f"/proc/{child}/stat"
+        if os.path.exists(stat) and open(stat).read().rsplit(")", 1)[1].split()[0] == "Z":
+            break
         time.sleep(0.05)
     else:
         os.kill(child, 9)

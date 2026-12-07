@@ -50,6 +50,7 @@ Every patched function resolves the module it runs on at call time (from the mod
 core hands it), never at patch time: core may apply the patches to a reloaded copy of the model.
 """
 import threading
+from collections.abc import Callable
 
 import numpy as np
 
@@ -273,7 +274,7 @@ def s2v_patched(patcher, framepack_rope=None, timestep_layout=None, audio_prefix
     if not isinstance(patcher.model, comfy.model_base.WAN22_S2V):
         raise ValueError(f"The model is {type(patcher.model).__name__}, not a Wan S2V model: load it with Wan S2V Model Loader "
                          "(a trunk and the S2V module, or a full S2V file).")
-    replaced = {}  # set while the patcher samples, over what it carries; None takes one off (core's own)
+    replaced: dict[str, Callable | None] = {}  # set while the patcher samples, over what it carries; None takes one off (core's own)
     if not is_patched(patcher):
         if patcher.model.model_config.unet_config.get("in_dim", 16) > 16:
             patcher.add_object_patch(IMAGE_TO_VIDEO, True)

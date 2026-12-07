@@ -1,16 +1,13 @@
 """The `wan` Names the Wan video path's test bodies read pack names through (tests/names.py): the
 shared sampling stack, the Wan conditioning, the Wan I2V chunk loop and the T2V clip, the chunk plan,
-the frame retiming and the colour match, and their nodes. Also the `core` fixture: ComfyUI's `nodes` module stubbed with recording
-stand-ins for the core nodes the pack calls (comfy.* stays ComfyUI's own), a frame-placement
-faithful VAE, core's own WAN21.concat_cond to compare conditionings as the model reads them, and
-core's own Load Latent (load_latent) to read a saved latent back as ComfyUI does.
-Standard library only at module level, but pytest."""
+the frame retiming and the colour match, and their nodes. Also the recording stand-ins for the core
+nodes the pack calls, which the `core` fixture (tests/conftest.py) puts in ComfyUI's `nodes` module
+(comfy.* stays ComfyUI's own), a frame-placement faithful VAE, core's own WAN21.concat_cond to
+compare conditionings as the model reads them, and core's own Load Latent (load_latent) to read a
+saved latent back as ComfyUI does. Standard library only at module level."""
 import functools
 import os
-import sys
 import types
-
-import pytest
 
 from names import Names, Ref, Seam, refs
 
@@ -59,8 +56,9 @@ class Recorder:
         return [kwargs for name, kwargs in self.calls if name == node_id]
 
 
-def _node(node_id, recorder, run):
-    """A V1-shaped core node `node_id` that records its keyword arguments and returns run(**kwargs)."""
+def recording_node(node_id, recorder, run):
+    """A V1-shaped core node `node_id` that records its keyword arguments into `recorder` and returns
+    run(**kwargs)."""
 
     def call(self, **kwargs):
         recorder.calls.append((node_id, kwargs))
@@ -137,29 +135,9 @@ def concat_cond(positive, frames_shape):
         diffusion_model=types.SimpleNamespace(patch_embedding=types.SimpleNamespace(weight=torch.zeros(1, 36, 1, 2, 2))),
         latent_format=latent_format, process_latent_in=latent_format.process_in, image_to_video=False)
     values = positive[0][1]
-    return comfy.model_base.WAN21.concat_cond(model, noise=torch.zeros(frames_shape), device="cpu",
+    return comfy.model_base.WAN21.concat_cond(model, noise=torch.zeros(frames_shape), device="cpu",  # ty: ignore[invalid-argument-type]  core's own method on a stand-in self on purpose: concat_cond reads only these four attributes; a real WAN21 needs a whole diffusion model
                                               concat_latent_image=values["concat_latent_image"].clone(),
                                               concat_mask=values.get("concat_mask"))
-
-
-@pytest.fixture
-def core(monkeypatch):
-    """A Recorder of the stubbed core nodes: ComfyUI's `nodes` module replaced by one holding them.
-    Under `python -m pytest` the repo root is on sys.path and `nodes` would be the pack's own."""
-    recorder = Recorder()
-    stub = types.ModuleType("nodes")
-    stub.MAX_RESOLUTION = 16384
-    stub.NODE_CLASS_MAPPINGS = {
-        "SamplerCustom": _node("SamplerCustom", recorder, FakeSamplerCustom.run),
-        "KSamplerSelect": _node("KSamplerSelect", recorder, lambda sampler_name: (("sampler", sampler_name),)),
-        "ModelSamplingSD3": _node("ModelSamplingSD3", recorder, model_sampling_sd3),
-        "BasicScheduler": _node("BasicScheduler", recorder, lambda model, scheduler, steps, denoise: (lightx2v_sigmas(),)),
-        "VAEDecode": _node("VAEDecode", recorder, vae_decode),
-    }
-    monkeypatch.setitem(sys.modules, "nodes", stub)
-    recorder.mappings = stub.NODE_CLASS_MAPPINGS
-    recorder.node = lambda node_id, run: _node(node_id, recorder, run)
-    return recorder
 
 
 def model_sampling_sd3(model, shift):
@@ -189,6 +167,8 @@ def _core_nodes():
 
     path = os.path.join(os.path.dirname(os.path.dirname(comfy.utils.__file__)), "nodes.py")
     spec = importlib.util.spec_from_file_location("comfyui_core_nodes", path)
+    if spec is None or spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
+        raise ImportError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

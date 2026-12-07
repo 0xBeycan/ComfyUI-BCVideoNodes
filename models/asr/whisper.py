@@ -50,7 +50,7 @@ class WhisperAsr(AsrEngine):
         out = []
         for clip, lang in zip(clips, languages):
             generate = {"task": "transcribe", **({"language": primary(lang)} if primary(lang) else {})}
-            result = pipe(clip, return_timestamps="word" if word_timestamps else True, generate_kwargs=generate)
+            result: dict = pipe(clip, return_timestamps="word" if word_timestamps else True, generate_kwargs=generate)  # ty: ignore[invalid-assignment]  transformers annotates the pipeline's __call__ as list[dict] for every input; one clip gives one dict (its docstring's Return, Pipeline.__call__'s ChunkPipeline branch)
             words = None
             if word_timestamps:
                 duration = len(clip) / self.processor.feature_extractor.sampling_rate
