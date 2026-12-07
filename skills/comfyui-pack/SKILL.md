@@ -1,6 +1,6 @@
 ---
 name: comfyui-pack
-description: This pack's own rules for its code and tests, on top of clean-code and write-tests - the node surface saved workflows rely on, the layers and imports, ComfyUI's own way, the frontend and its types, models, precision, speed and memory, a bug found in ComfyUI, tests on the real ComfyUI. Use whenever writing or changing the pack's Python, TypeScript or tests, or a node's interface.
+description: This pack's own rules for its code and tests, on top of clean-code and write-tests - the node surface saved workflows rely on, the layers and imports, ComfyUI's own way, models, precision, speed and memory, tests on the real ComfyUI; the web extensions and a bug found in ComfyUI in its references. Use whenever writing or changing the pack's Python, TypeScript or tests, or a node's interface.
 ---
 
 # ComfyUI pack
@@ -71,29 +71,8 @@ laid out: `docs/process/conventions.md`.
   resolves it; a batch whose every frame needs its own result goes through ComfyUI's list
   mechanism (`OUTPUT_IS_LIST`); a node writes only into ComfyUI's output folder; a node's widgets
   work together (sizes, rounding, divisibility).
-- Frontend: the public API where the frontend offers one. A call the frontend deprecates with a
-  one-to-one replacement moves to it; one it deprecates with none stays, with its reason on the
-  line, until the frontend offers one; nothing is rewritten to fit the new API. Every extension
-  works in both renderers (classic canvas and Vue nodes). Accepted when the real UI test, in the
-  real ComfyUI, passes in both renderers with no warning or error from the pack's frames
-  (`alwaysRepeatWarnings`), from the document's opening to its end; the only warnings it accepts
-  are the deprecations of those kept calls, each matched to the reason on its line. No stand-in of
-  the frontend or of ComfyUI. The reason is written after `deprecated-kept:` (`tests/ui/fixtures.ts`).
-- Types: every line of the pack's TypeScript (the web extensions, the UI tests, the configs) is
-  typed, and the typecheck (`strict`), oxlint (type-aware, `--deny-warnings`) and oxfmt (`--check`)
-  report nothing. No `any`, written or inferred; no `@ts-ignore` or `@ts-expect-error`; no cast
-  (`as`) or non-null `!` in place of a check the code does not make. A value whose shape is known
-  only at run time (a route's JSON, a saved workflow's values) is `unknown` and narrowed by a check.
-  The frontend's types, the page's globals in the UI tests included, come from the published
-  `@comfyorg/comfyui-frontend-types`, at the newest version not above the frontend the CI image
-  runs (`comfyui-frontend-package` in its ComfyUI's `requirements.txt`). What that package lacks
-  is filled on top of it, never beside it, in one declaration file (`src/comfy.d.ts`): the
-  frontend's module paths the extensions import (`scripts/app.js` and the like), the packages it
-  imports that are not on npm, a member a pack uses that its version does not have yet, a member
-  the source keeps private. Each fill is the signature from the frontend's source at the CI
-  image's version (not its comments), with the source file and the reason it is there; a fill the
-  package comes to cover is removed when its version moves (`docs/architecture/stack.md`,
-  Frontend types).
+- The web extensions and the UI tests (`src/`, `web/js/`, `tests/ui/`): `references/frontend.md`
+  (the frontend's public API, both renderers, no warning from the pack's frames, the types).
 - A MODEL the pack samples with is cloned once below the model ComfyUI keeps alive and patched in
   place, never a clone of a clone; a method is replaced only while the clone samples
   (`models/common/animate.py`).
@@ -112,25 +91,9 @@ laid out: `docs/process/conventions.md`.
   in our style (preallocated outputs, no list -> stack/cat, no clones of read-only inputs, no
   leaks), takes the logic only (no import of, dependency on or reference to the original) and
   never reproduces its bugs.
-- A bug found in ComfyUI or its frontend gets a cheap check first, in the clones under
-  `../upstream/` (`origin` the fork, `upstream` Comfy-Org; `git fetch upstream` first), never in a
-  new clone: `git log -L` on the lines that cause it shows the commit and pull request that wrote
-  them (on purpose or not), and one `gh pr list --search` on that file shows a fix already open or
-  merged. If it is a bug, the user is told in one message and the pack fixes it for itself. The
-  pack's fix turns itself off when ComfyUI has the upstream fix: it checks for the fix itself (the
-  behaviour the fix changes), so the same work never runs twice and nobody has to track it; it may
-  be deleted later, when that code is touched anyway.
-- The upstream pull request is planned with the fix but opened last: its branch waits in the clone
-  until the pack's release that carries the fix is out, and the pull request links that release
-  (the same fix, already shipped in the pack). The two checks above run again just before it is
-  opened. The branch starts from `upstream/master` (`upstream/main` for the frontend) and is pushed
-  to the fork; the fork's default branch stays as it is. It follows the rules that repo's review
-  bot enforces: its AGENTS.md, the guides its `.coderabbit.yaml` names for the touched files, and
-  its pull request template. Its commits carry no AI co-author trailer and do not mention AI. A
-  first pull request from the fork runs no CI until a maintainer approves it, and waiting runs fail
-  after 30 days, so the pull request asks the maintainer of the touched code to approve them. A
-  security vulnerability goes the way the repo's security policy says, not into a public pull
-  request.
+- A bug found in ComfyUI or its frontend: the pack fixes it for itself, and the user is told in one
+  message and asked whether to report it upstream; nothing is done on GitHub unless the user asks
+  (`references/upstream.md`).
 - Precision is decided per tensor, by measurement, never globally. A half-precision clip is read a
   frame or a window at a time through `libs/video.requantized` (or HalfFrames), never widened
   whole; no float16 arithmetic on the CPU (`libs/video.py`).

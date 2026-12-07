@@ -1,7 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // skills/comfyui-pack, Types: no `any`, written or inferred (the no-unsafe rules read the types: --type-aware), no
-  // @ts-ignore / @ts-expect-error, no non-null `!`. web/js is the build of src/, checked by building it again.
+  // skills/comfyui-pack/references/frontend.md, Types: no `any`, written or inferred (the no-unsafe rules read
+  // the types: --type-aware), no @ts-ignore / @ts-expect-error, no non-null `!`. web/js is the build of src/,
+  // checked by building it again.
   "plugins": ["typescript", "oxc"],
   "ignorePatterns": ["node_modules", "web/js"],
   "rules": {
