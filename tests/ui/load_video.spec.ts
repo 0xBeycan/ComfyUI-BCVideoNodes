@@ -188,6 +188,25 @@ test("a file the browser cannot play says so", async ({ comfy }) => {
 	await waitForDrawn(comfy, /^the browser cannot play this file$/, since);
 });
 
+test("after another file is picked, an empty force_fps and frame_count show what they stand for", async ({ comfy }) => {
+	await recordText(comfy);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	await waitForDrawn(comfy, LABEL, since);
+	for (const [file, label, frames] of [
+		[CLIPS.h264Audio, LABEL, "25"],
+		[CLIPS.h264Short, SHORT_LABEL, "13"],
+	] as const) {
+		await test.step(`${file}: force_fps 25, frame_count ${frames}`, async () => {
+			since = await pageTime(comfy);
+			await pick(comfy, id, "video", file);
+			await waitForDrawn(comfy, label, since);
+			await expect.poll(() => shownText(comfy, id, "force_fps")).toEqual({ text: "25", placeholder: true });
+			await expect.poll(() => shownText(comfy, id, "frame_count")).toEqual({ text: frames, placeholder: true });
+		});
+	}
+});
+
 test("a workflow opened is not modified by the plan answer, which sets the slider", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);

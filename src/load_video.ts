@@ -264,7 +264,10 @@ function chooseFile(node: LoadVideoNode) {
 // An empty force_fps or frame_count shows, greyed, what empty stands for. The text sits in the
 // widget's options.placeholder, never in its value, which stays "" (that is what the prompt and
 // the saved workflow get). The Vue-nodes renderer binds a widget's options to its <input>, so it
-// shows the text as the input's own placeholder. On the classic canvas a text widget draws
+// shows the text as the input's own placeholder; it reads the options from the widget store, which
+// only the widget's options setter updates (frontend 1.59.15
+// src/lib/litegraph/src/widgets/BaseWidget.ts, set options), so a new text is set as new options
+// through it, never written into them. On the classic canvas a text widget draws
 // `_displayValue` in `text_color`: while the value is empty, those give the placeholder in the
 // theme's disabled text colour, so the frontend's own layout places and cuts it like a value.
 
@@ -295,7 +298,7 @@ function installPlaceholder(w: (Widget & { disabledTextColor?: string }) | undef
 
 function setPlaceholder(w: Widget | undefined, text: string | number | null | undefined) {
 	const placeholder = text == null ? undefined : String(text);
-	if (w?.options && w.options.placeholder !== placeholder) w.options.placeholder = placeholder;
+	if (w?.options && w.options.placeholder !== placeholder) w.options = { ...w.options, placeholder };
 }
 
 // ---- frame_count and seconds ---------------------------------------------------------------
