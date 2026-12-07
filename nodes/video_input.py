@@ -111,17 +111,12 @@ class BCVLoadVideo:
 
         return os.path.getmtime(folder_paths.get_annotated_filepath(video))
 
+    # video alone: ComfyUI reports what this returns on every input it takes, and checks the inputs it
+    # does not take against their lists. A resolution of another model stops the run (video_input.plan).
     @classmethod
-    def VALIDATE_INPUTS(cls, video=None, model=None, resolution=None):
-        from ..libs import video_sizes as sizes
-
+    def VALIDATE_INPUTS(cls, video=None):
         if video is not None and (missing := _missing_file(video, "video", "video")):
             return missing
-        if model is not None and resolution is not None:
-            try:
-                sizes.model_size(model, resolution)
-            except ValueError as error:
-                return str(error)
         return True
 
 

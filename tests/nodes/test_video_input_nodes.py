@@ -1,12 +1,13 @@
 """The video input nodes' ComfyUI surface: Load Video's widgets as the contract fixes them (order,
 defaults, the resolution sizes for the frontend, no core video upload, precision then seconds the
-last widgets, fp16 by default), seconds ignored by the loader, its validation of a
-resolution of another model, its file of the output or temp folder the value names (a video
-dragged from the queue) and never one outside it, Get Video Info's outputs in video_info's order
-(Load Video's audio itself first), Load Reference
+last widgets, fp16 by default), seconds ignored by the loader, ComfyUI's validation of its values
+(each error on the input at fault; a resolution of another model stops the run), its file of the
+output or temp folder the value names (a video dragged from the queue) and never one outside it,
+Get Video Info's outputs in video_info's order (Load Video's audio itself first), Load Reference
 Image's preview payload, Conform Video. ComfyUI's input, output and temp folders are a test's tmp
 dirs."""
 import os
+import re
 
 import pytest
 
@@ -24,6 +25,39 @@ def folders(tmp_path, monkeypatch):
         (tmp_path / name).mkdir()
         monkeypatch.setattr(folder_paths, f"{name}_directory", str(tmp_path / name))
     return tmp_path
+
+
+@pytest.fixture
+def validate(monkeypatch):
+    """ComfyUI's own validation of one node's values, execution.validate_inputs: validate(node, inputs)
+    -> its errors, as (the input each is reported on, its details). ComfyUI's nodes.py is bound as
+    `nodes` while execution is first imported: under python -m pytest the pack's nodes/ hides it."""
+    import asyncio
+    import importlib.util
+    import sys
+
+    if "execution" not in sys.modules:
+        path = os.path.join(os.path.dirname(folder_paths.__file__), "nodes.py")
+        spec = importlib.util.spec_from_file_location("nodes", path)
+        if spec is None or spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
+            raise ImportError(f"cannot load {path}")
+        core = importlib.util.module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, "nodes", core)
+        spec.loader.exec_module(core)
+    import execution
+
+    def errors(node, inputs):
+        monkeypatch.setitem(execution.nodes.NODE_CLASS_MAPPINGS, "node", node)
+        prompt = {"1": {"class_type": "node", "inputs": dict(inputs)}}
+        _, found, _ = asyncio.run(execution.validate_inputs("prompt", prompt, "1", {}))
+        return [(error["extra_info"].get("input_name"), error["details"]) for error in found]
+
+    return errors
+
+
+# Load Video's widget values, as a prompt sends them
+LOAD_VIDEO = {"video": "clip.mkv", "model": "Wan", "resolution": "720p", "orientation": "auto", "force_fps": "",
+              "start_frame": 1, "frame_count": ""}
 
 
 def test_load_video_widgets(folders):
@@ -69,18 +103,29 @@ def test_load_video_ignores_seconds(folders, seconds):
         assert loaded[0].shape[0] == frames and torch.equal(loaded[0], expected[0]) and loaded[2] == expected[2]
 
 
-def test_load_video_validation(folders):
+def test_load_video_validation_reports_each_error_on_its_input(folders, validate):
+    # ComfyUI reports what VALIDATE_INPUTS returns on every input it takes: it takes video alone,
+    # and model and resolution get ComfyUI's own check against their lists
     grey_clip(folders / "input" / "clip.mkv", 3)
-    validate = video.BCVLoadVideo.VALIDATE_INPUTS
-    assert validate(video="clip.mkv", model="Wan", resolution="720p") is True
-    assert validate(video="clip.mkv", model="Wan", resolution="512p") == (
-        "resolution '512p' does not belong to model Wan; pick one of 480p, 720p, source.")
-    assert validate(video="clip.mkv", model="None", resolution="1080p") is True
-    assert validate(video="clip.mkv", model="SCAIL", resolution="source") is True
-    assert validate(video="clip.mkv", model="Wan", resolution="1080p") == (
-        "resolution '1080p' does not belong to model Wan; pick one of 480p, 720p, source.")
-    assert validate(video="gone.mp4", model="SCAIL", resolution="704p") == "Invalid video file: gone.mp4"
-    assert validate(video="clip.mkv") is True  # model and resolution linked: checked when it runs
+    load = video.BCVLoadVideo
+    assert validate(load, LOAD_VIDEO) == []
+    assert validate(load, LOAD_VIDEO | {"model": "None", "resolution": "1080p"}) == []
+    assert validate(load, LOAD_VIDEO | {"model": "SCAIL", "resolution": "source"}) == []
+    assert validate(load, LOAD_VIDEO | {"video": "gone.mp4"}) == [("video", "video - Invalid video file: gone.mp4")]
+    assert [name for name, _ in validate(load, LOAD_VIDEO | {"resolution": "999p"})] == ["resolution"]
+    assert [name for name, _ in validate(load, LOAD_VIDEO | {"model": "Hunyuan"})] == ["model"]
+
+
+@pytest.mark.parametrize("model, resolution, labels", [
+    ("Wan", "512p", "480p, 720p, source"), ("Wan", "1080p", "480p, 720p, source"), ("SCAIL", "720p", "512p, 704p, source")])
+def test_a_resolution_of_another_model_stops_the_run(folders, validate, model, resolution, labels):
+    # only an API prompt or an edited workflow sends one (the node offers the model's labels): it
+    # passes validation, and the loader stops before reading the file
+    grey_clip(folders / "input" / "clip.mkv", 3)
+    assert validate(video.BCVLoadVideo, LOAD_VIDEO | {"model": model, "resolution": resolution}) == []
+    message = f"resolution '{resolution}' does not belong to model {model}; pick one of {labels}."
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        video.BCVLoadVideo().load("clip.mkv", model, resolution, "auto", "", 1, "")
 
 
 def test_load_video_loads_from_the_input_folder(folders):
