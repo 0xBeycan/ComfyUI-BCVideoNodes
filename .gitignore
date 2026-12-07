@@ -3,8 +3,6 @@ __pycache__/
 .pytest_cache/
 # the tests' outputs: pytest's cache, pytest-testmon's data, Playwright's results
 tests/results/
-# uv audit's lockfile: made afresh on every run, never kept
-uv.lock
 .venv/
 venv/
 *.egg-info/

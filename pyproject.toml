@@ -6,7 +6,7 @@ authors = [{ name = "0xBeycan" }]
 license = { text = "MIT" }
 readme = "README.md"
 # 3.11, not ComfyUI's 3.10: Pillow dropped 3.10 at 13.0.0, and the 12.x a 3.10 install gets has known
-# vulnerabilities fixed only in 13.0.0 (uv audit, tests.yml).
+# vulnerabilities fixed only in 13.0.0 (uv audit on uv.lock, tests.yml).
 requires-python = ">=3.11"
 
 # torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and av (PyAV) come from the ComfyUI

@@ -57,11 +57,14 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uvx ruff@0.17.6 check
 
-      # pyproject.toml's dependencies resolved afresh (--upgrade) for every Python and platform requires-python allows;
-      # a known vulnerability fails. uv's audit is a preview feature: the flag names it.
-      - name: uv audit (the runtime dependencies)
+      # Known vulnerabilities (OSV): uv.lock's packages for each platform the pack runs on; --locked fails when uv.lock
+      # is not in step with pyproject.toml. uv's audit is a preview feature, named so.
+      - name: Audit (Python)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: uv audit --preview-features audit-command --upgrade
+        run: |
+          for platform in linux macos windows; do
+            uv audit --locked --preview-features audit-command --python-platform "$platform"
+          done
 
       - name: ty (Python 3.11, the floor)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

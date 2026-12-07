@@ -14,6 +14,8 @@
 - A warning fails its test (`pyproject.toml`); the one kept is core's own deprecated call. The
   strict run's findings fixed: the download closes the server answers it does not use, the tests
   close their servers and files.
+- The dependency audit is uv's on the committed `uv.lock`, for each platform, beside pnpm's;
+  `requires-python` is `>=3.11` (`pyproject.toml` says why), ty's floor pass with it.
 - The guard row tuples moved into the tests (`tests/guard_fakes.py`). Test outputs go to
   `tests/results/`. AGENTS.md Tests, §5 and §6, the Definition of Done's Release item (no GPU run
   before every release), CI's unit and execution steps, the docs, and the README's link to

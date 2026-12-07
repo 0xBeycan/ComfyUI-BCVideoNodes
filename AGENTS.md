@@ -308,7 +308,8 @@ both together.
 |---|---|
 | `python -m pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"` | install |
 | `ruff check` | lint (the version `pyproject.toml` pins) |
-| `uv audit --preview-features audit-command --upgrade` | the runtime dependencies (`pyproject.toml`), resolved afresh for every Python and platform `requires-python` allows, against the known vulnerabilities; a finding fails |
+| `uv lock` | `uv.lock` (committed) in step with `pyproject.toml`'s dependencies, after a change to them |
+| `uv audit --locked --preview-features audit-command --python-platform <linux, macos, windows>` | `uv.lock`'s packages, for each platform, against the known vulnerabilities (OSV); a finding fails, and so does a `uv.lock` out of step |
 | `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.11` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
 | `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit --testmon` | unit — affected: the tests a change can affect (per change) |
 | `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — full: every test passes, 0 skipped (not per change; when: below) |
@@ -324,7 +325,8 @@ both together.
 
 A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
 the execution files of the nodes the change touches, by name (testmon cannot see the server
-process), plus the import-time gate when an import changes; a web change runs the pnpm typecheck, lint, format and
+process), plus the import-time gate when an import changes, plus the lockfile's audit when it
+changes `uv.lock` or `pnpm-lock.yaml`; a web change runs the pnpm typecheck, lint, format and
 build, and the UI specs of the extensions it touches (every spec for `player`, which the others
 import). A docs-only change runs nothing. The full suites run in CI
 (`tests.yml`: a pull request to `main`, or on demand), so when `alpha` goes into `main` and before
