@@ -20,6 +20,8 @@ export default defineConfig<Options>({
 		url: `http://127.0.0.1:${port}/system_stats`,
 		timeout: 240_000,
 		reuseExistingServer: false,
+		// SIGTERM, not a kill: tests/ui/server.ts stops ComfyUI and removes its temporary base directory.
+		gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },
 		stdout: "ignore",
 		stderr: "pipe",
 	},

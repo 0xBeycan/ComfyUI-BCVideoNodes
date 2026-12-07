@@ -312,14 +312,14 @@ export class Comfy {
 		);
 	}
 
-	// Clicks the entry whose text contains `text`, in the last opened menu that has one.
-	async clickMenu(text: string) {
+	// Clicks the entry whose text contains `text` (or is `text`, when exact), in the last opened menu that has one.
+	async clickMenu(text: string, exact = false) {
 		await this.waitForMenuEntry(text);
 		const menus = await this.menus();
 		const entry = [...menus]
 			.reverse()
 			.flat()
-			.find((e) => !e.title && e.text.includes(text));
+			.find((e) => !e.title && (exact ? e.text === text : e.text.includes(text)));
 		if (!entry) throw new Error(`no menu entry "${text}" in ${JSON.stringify(menus.map((m) => m.map((e) => e.text)))}`);
 		await this.page.mouse.move(entry.x, entry.y);
 		await this.page.waitForTimeout(150);
@@ -338,7 +338,7 @@ export class Comfy {
 		const rect = await this.widgetRect(id, name);
 		await this.click({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
 		if (this.renderer === "classic") {
-			await this.clickMenu(value);
+			await this.clickMenu(value, true);
 			return;
 		}
 		await this.page.getByRole("option", { name: value, exact: true }).click();
