@@ -1,18 +1,27 @@
 """nodes/full_clear.py: the hook ComfyUI-BCNodes' full clear calls, in the server's
 bc_full_clear_hooks list (the locked contract: a list on PromptServer.instance, created by whichever
-pack registers first, of zero-argument callables returning {model name: bytes})."""
+pack registers first, of zero-argument callables returning {model name: bytes}), on ComfyUI's own
+PromptServer (comfy_runtime's). How the root __init__ registers it as ComfyUI loads the pack runs on
+the real server (tests/execution)."""
 import types
 
 import pytest
+import torch
 
 from full_clear_fakes import full_clear
 
-torch = pytest.importorskip("torch")
+
+@pytest.fixture
+def server(comfy_runtime, monkeypatch):
+    """ComfyUI's PromptServer instance with no hook list, as before the first pack registers; the
+    test's list is gone after it."""
+    instance = comfy_runtime.server
+    monkeypatch.setattr(instance, full_clear.FULL_CLEAR_HOOKS, None, raising=False)
+    monkeypatch.delattr(instance, full_clear.FULL_CLEAR_HOOKS)
+    return instance
 
 
-def test_registers_once_creating_the_list_when_first(monkeypatch):
-    server = types.SimpleNamespace()
-    monkeypatch.setattr(full_clear, "prompt_server", lambda: server)
+def test_registers_once_creating_the_list_when_first(server):
     hook = full_clear.register_full_clear_hook()
     assert full_clear.FULL_CLEAR_HOOKS == "bc_full_clear_hooks"
     assert server.bc_full_clear_hooks == [hook] and hook is full_clear.drop_cached_models
@@ -20,12 +29,11 @@ def test_registers_once_creating_the_list_when_first(monkeypatch):
     assert server.bc_full_clear_hooks == [hook]  # idempotent
 
 
-def test_joins_the_list_another_pack_created(monkeypatch):
+def test_joins_the_list_another_pack_created(server, monkeypatch):
     def theirs():
         return {}
 
-    server = types.SimpleNamespace(bc_full_clear_hooks=[theirs])
-    monkeypatch.setattr(full_clear, "prompt_server", lambda: server)
+    monkeypatch.setattr(server, "bc_full_clear_hooks", [theirs], raising=False)
     full_clear.register_full_clear_hook()
     assert server.bc_full_clear_hooks == [theirs, full_clear.drop_cached_models]
 

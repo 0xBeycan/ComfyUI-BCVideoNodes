@@ -2,19 +2,14 @@
 counter), output vs temp, the workflow in the file, the ui payload the player reads; the
 comparer's clip, A | B in one file cut to the shorter clip, the smaller side letterboxed, the audio
 cut to the clip: by default VP9 lossless in RGB holding the frames' 8-bit pixels exactly, with
-quality fast H.264 as the BCNodes node wrote it. ComfyUI's folders are pointed at tmp_path.
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_video_output.py
-"""
+quality fast H.264 as the BCNodes node wrote it. ComfyUI's folders are a test's tmp dir (comfy_folders)."""
 import inspect
 import json
 
+import comfy.cli_args as cli_args
+import folder_paths
 import pytest
-
-torch = pytest.importorskip("torch")
-av = pytest.importorskip("av")
-folder_paths = pytest.importorskip("folder_paths")
-cli_args = pytest.importorskip("comfy.cli_args")
+import torch
 
 from names import spec
 from video_output_fakes import clip, decode, eight_bit, keyframes, stored, tone, video
@@ -23,14 +18,10 @@ REQUIRED = ["images", "fps", "filename_prefix", "codec", "crf", "preset", "pix_f
 
 
 @pytest.fixture
-def folders(tmp_path, monkeypatch):
-    output, temp = tmp_path / "output", tmp_path / "temp"
-    output.mkdir()
-    temp.mkdir()
-    monkeypatch.setattr(folder_paths, "get_output_directory", lambda: str(output))
-    monkeypatch.setattr(folder_paths, "get_temp_directory", lambda: str(temp))
+def folders(comfy_folders, monkeypatch):
+    """ComfyUI's output and temp folders, the workflow written into a file unless a test turns it off."""
     monkeypatch.setattr(cli_args.args, "disable_metadata", False)
-    return output, temp
+    return comfy_folders / "output", comfy_folders / "temp"
 
 
 def save(**values):

@@ -1,24 +1,13 @@
 """Kandinsky Video Upscale's surface (nodes/kandinsky_vsr.py): its inputs in order with their defaults and
 choices, the default model files offered before they are downloaded, and its one call of the pipeline.
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_kandinsky_vsr_node.py
-"""
-import pytest
-
-folder_paths = pytest.importorskip("folder_paths")
-
+ComfyUI's model folders are a test's tmp dir (comfy_folders)."""
 from kandinsky_vsr_fakes import kvsr
 from names import spec
 
 KEY = "BCVKandinskyVideoUpscale"
 
 
-@pytest.fixture
-def empty_folders(monkeypatch):
-    monkeypatch.setattr(folder_paths, "get_filename_list", lambda folder: [])
-
-
-def test_the_inputs_in_order_with_their_defaults(empty_folders):
+def test_the_inputs_in_order_with_their_defaults(comfy_folders):
     required = spec(KEY)["required"]
     assert list(required) == ["images", "model", "vae", "scale", "seed", "tiles_batch_size", "overlap",
                               "target_resolution", "use_nabla", "chunk_frames", "chunk_overlap", "decode_segment",
@@ -43,9 +32,10 @@ def test_the_inputs_in_order_with_their_defaults(empty_folders):
     assert all(options[1].get("tooltip") for options in required.values())
 
 
-def test_the_model_choices_list_the_folders_files(monkeypatch):
-    monkeypatch.setattr(folder_paths, "get_filename_list",
-                        lambda folder: {"diffusion_models": ["wan.safetensors"], "vae": ["wan_vae.safetensors"]}[folder])
+def test_the_model_choices_list_the_folders_files(comfy_folders):
+    for folder, name in (("diffusion_models", "wan.safetensors"), ("vae", "wan_vae.safetensors")):
+        (comfy_folders / "models" / folder).mkdir(parents=True)
+        (comfy_folders / "models" / folder / name).write_bytes(b"")
     required = spec(KEY)["required"]
     assert required["model"][0] == sorted(["wan.safetensors", kvsr.DEFAULT_DIT])
     assert required["vae"][0] == sorted(["wan_vae.safetensors", kvsr.DEFAULT_VAE])

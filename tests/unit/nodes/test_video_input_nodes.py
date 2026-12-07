@@ -5,51 +5,26 @@ last widgets, fp16 by default), seconds ignored by the loader, ComfyUI's validat
 output or temp folder the value names (a video dragged from the queue) and never one outside it,
 Get Video Info's outputs in video_info's order (Load Video's audio itself first), Load Reference
 Image's preview payload, Conform Video. ComfyUI's input, output and temp folders are a test's tmp
-dirs."""
+dir (comfy_folders)."""
 import os
 import re
 
 import pytest
-
-torch = pytest.importorskip("torch")
-folder_paths = pytest.importorskip("folder_paths")
-pytest.importorskip("av")
+import torch
 
 from video_input_fakes import grey_clip, ramp_audio, video
 
 
 @pytest.fixture
-def folders(tmp_path, monkeypatch):
-    """ComfyUI's input, output and temp folders moved into tmp_path."""
-    for name in ("input", "output", "temp"):
-        (tmp_path / name).mkdir()
-        monkeypatch.setattr(folder_paths, f"{name}_directory", str(tmp_path / name))
-    return tmp_path
-
-
-@pytest.fixture
-def validate(monkeypatch):
-    """ComfyUI's own validation of one node's values, execution.validate_inputs: validate(node, inputs)
-    -> its errors, as (the input each is reported on, its details). ComfyUI's nodes.py is bound as
-    `nodes` while execution is first imported: under python -m pytest the pack's nodes/ hides it."""
-    import asyncio
-    import importlib.util
-    import sys
-
-    if "execution" not in sys.modules:
-        path = os.path.join(os.path.dirname(folder_paths.__file__), "nodes.py")
-        spec = importlib.util.spec_from_file_location("nodes", path)
-        if spec is None or spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
-            raise ImportError(f"cannot load {path}")
-        core = importlib.util.module_from_spec(spec)
-        monkeypatch.setitem(sys.modules, "nodes", core)
-        spec.loader.exec_module(core)
+def validate(comfy_runtime):
+    """ComfyUI's own validation of one node's values, execution.validate_inputs, with the pack's nodes in ComfyUI's
+    registry (comfy_runtime): validate(node, inputs) -> its errors, as (the input each is reported on, its
+    details)."""
     import execution
 
     def errors(node, inputs):
-        monkeypatch.setitem(execution.nodes.NODE_CLASS_MAPPINGS, "node", node)
-        prompt = {"1": {"class_type": "node", "inputs": dict(inputs)}}
-        _, found, _ = asyncio.run(execution.validate_inputs("prompt", prompt, "1", {}))
+        prompt = {"1": {"class_type": node.__name__, "inputs": dict(inputs)}}
+        _, found, _ = comfy_runtime.loop.run_until_complete(execution.validate_inputs("prompt", prompt, "1", {}))
         return [(error["extra_info"].get("input_name"), error["details"]) for error in found]
 
     return errors
@@ -60,9 +35,9 @@ LOAD_VIDEO = {"video": "clip.mkv", "model": "Wan", "resolution": "720p", "orient
               "start_frame": 1, "frame_count": ""}
 
 
-def test_load_video_widgets(folders):
-    grey_clip(folders / "input" / "clip.mkv", 3)
-    (folders / "input" / "notes.txt").write_text("not a video")
+def test_load_video_widgets(comfy_folders):
+    grey_clip(comfy_folders / "input" / "clip.mkv", 3)
+    (comfy_folders / "input" / "notes.txt").write_text("not a video")
     required = video.BCVLoadVideo.INPUT_TYPES()["required"]
     assert list(required) == ["video", "model", "resolution", "orientation", "force_fps", "start_frame", "frame_count"]
     files, options = required["video"]
@@ -94,19 +69,19 @@ def test_load_video_widgets(folders):
 
 
 @pytest.mark.parametrize("seconds", [0.0, 0.1, 1.5, 86400.0])
-def test_load_video_ignores_seconds(folders, seconds):
+def test_load_video_ignores_seconds(comfy_folders, seconds):
     # frame_count alone says what loads: a seconds value that disagrees with it changes nothing
-    grey_clip(folders / "input" / "clip.mkv", 13)
+    grey_clip(comfy_folders / "input" / "clip.mkv", 13)
     for frame_count, frames in (("", 13), ("5", 5)):
         expected = video.BCVLoadVideo().load("clip.mkv", "Wan", "480p", "auto", "", 1, frame_count, "fp32")
         loaded = video.BCVLoadVideo().load("clip.mkv", "Wan", "480p", "auto", "", 1, frame_count, "fp32", seconds)
         assert loaded[0].shape[0] == frames and torch.equal(loaded[0], expected[0]) and loaded[2] == expected[2]
 
 
-def test_load_video_validation_reports_each_error_on_its_input(folders, validate):
+def test_load_video_validation_reports_each_error_on_its_input(comfy_folders, validate):
     # ComfyUI reports what VALIDATE_INPUTS returns on every input it takes: it takes video alone,
     # and model and resolution get ComfyUI's own check against their lists
-    grey_clip(folders / "input" / "clip.mkv", 3)
+    grey_clip(comfy_folders / "input" / "clip.mkv", 3)
     load = video.BCVLoadVideo
     assert validate(load, LOAD_VIDEO) == []
     assert validate(load, LOAD_VIDEO | {"model": "None", "resolution": "1080p"}) == []
@@ -118,18 +93,18 @@ def test_load_video_validation_reports_each_error_on_its_input(folders, validate
 
 @pytest.mark.parametrize("model, resolution, labels", [
     ("Wan", "512p", "480p, 720p, source"), ("Wan", "1080p", "480p, 720p, source"), ("SCAIL", "720p", "512p, 704p, source")])
-def test_a_resolution_of_another_model_stops_the_run(folders, validate, model, resolution, labels):
+def test_a_resolution_of_another_model_stops_the_run(comfy_folders, validate, model, resolution, labels):
     # only an API prompt or an edited workflow sends one (the node offers the model's labels): it
     # passes validation, and the loader stops before reading the file
-    grey_clip(folders / "input" / "clip.mkv", 3)
+    grey_clip(comfy_folders / "input" / "clip.mkv", 3)
     assert validate(video.BCVLoadVideo, LOAD_VIDEO | {"model": model, "resolution": resolution}) == []
     message = f"resolution '{resolution}' does not belong to model {model}; pick one of {labels}."
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         video.BCVLoadVideo().load("clip.mkv", model, resolution, "auto", "", 1, "")
 
 
-def test_load_video_loads_from_the_input_folder(folders):
-    grey_clip(folders / "input" / "clip.mkv", 9)
+def test_load_video_loads_from_the_input_folder(comfy_folders):
+    grey_clip(comfy_folders / "input" / "clip.mkv", 9)
     images, audio, info = video.BCVLoadVideo().load("clip.mkv", "SCAIL", "512p", "auto", "", 1, "")
     assert images.shape == (9, 512, 896, 3) and audio is None and info["resolution"] == "512p"
     images, _, info = video.BCVLoadVideo().load("clip.mkv", "None", "source", "auto", "", 1, "8", "fp32")
@@ -140,10 +115,10 @@ def test_load_video_loads_from_the_input_folder(folders):
 
 
 @pytest.mark.parametrize("folder", ["output", "temp"])
-def test_load_video_loads_a_file_of_the_folder_its_value_names(folders, folder):
+def test_load_video_loads_a_file_of_the_folder_its_value_names(comfy_folders, folder):
     # the value a video dragged from the queue gets: core's annotated file path, as Load Image takes it
-    grey_clip(folders / "input" / "clip.mkv", 5)
-    path = grey_clip(folders / folder / "clip.mkv", 9)
+    grey_clip(comfy_folders / "input" / "clip.mkv", 5)
+    path = grey_clip(comfy_folders / folder / "clip.mkv", 9)
     name = f"clip.mkv [{folder}]"
     assert video.BCVLoadVideo.VALIDATE_INPUTS(video=name) is True
     assert video.BCVLoadVideo.IS_CHANGED(name) == os.path.getmtime(path)
@@ -152,10 +127,10 @@ def test_load_video_loads_a_file_of_the_folder_its_value_names(folders, folder):
 
 
 @pytest.mark.parametrize("name", ["../outside.mkv [output]", "{root}/outside.mkv [temp]", "link.mkv [output]"])
-def test_load_video_never_leaves_the_folder_its_value_names(folders, name):
-    grey_clip(folders / "outside.mkv", 5)
-    os.symlink(folders / "outside.mkv", folders / "output" / "link.mkv")
-    name = name.format(root=folders)
+def test_load_video_never_leaves_the_folder_its_value_names(comfy_folders, name):
+    grey_clip(comfy_folders / "outside.mkv", 5)
+    os.symlink(comfy_folders / "outside.mkv", comfy_folders / "output" / "link.mkv")
+    name = name.format(root=comfy_folders)
     assert video.BCVLoadVideo.VALIDATE_INPUTS(video=name) == f"Invalid video file: {name}"
     with pytest.raises(ValueError, match=f"^Invalid video file: {re.escape(name)}$"):
         video.BCVLoadVideo().load(name, "Wan", "480p", "auto", "", 1, "")
@@ -175,7 +150,7 @@ def test_get_video_info_outputs_every_field_in_order():
     assert out == tuple(info.values()) and out[0] is audio  # Load Video's audio itself, first
 
 
-def test_a_typed_force_fps_is_the_rate_save_video_writes(folders):
+def test_a_typed_force_fps_is_the_rate_save_video_writes(comfy_folders):
     # Load Video -> Get Video Info's loaded_fps -> Save Video: the file's rate is force_fps as typed,
     # and with force_fps empty the video's own
     from fractions import Fraction
@@ -183,25 +158,25 @@ def test_a_typed_force_fps_is_the_rate_save_video_writes(folders):
     from video_output_fakes import decode
     from video_output_fakes import video as output
 
-    grey_clip(folders / "input" / "clip.mkv", 9, Fraction(30000, 1001))
+    grey_clip(comfy_folders / "input" / "clip.mkv", 9, Fraction(30000, 1001))
     for force, rate in (("30", Fraction(30)), ("", Fraction(30000, 1001))):
         images, _, info = video.BCVLoadVideo().load("clip.mkv", "None", "source", "auto", force, 1, "", "fp32")
         fps = video.BCVGetVideoInfo().get(info)[list(info).index("loaded_fps")]
         saved = output.BCVSaveVideo().save(images, fps, "clip", "h264-mp4", 19, "medium", "yuv420p", True, False)
-        assert decode(str(folders / "output" / saved["ui"][output.UI_KEY][0]["filename"]))["rate"] == rate
+        assert decode(str(comfy_folders / "output" / saved["ui"][output.UI_KEY][0]["filename"]))["rate"] == rate
 
 
-def test_get_video_info_hands_on_load_videos_audio(folders):
+def test_get_video_info_hands_on_load_videos_audio(comfy_folders):
     # the audio Save Video and the Video Comparer can take from Get Video Info instead of Load Video
-    grey_clip(folders / "input" / "clip.mkv", 9, audio=ramp_audio(0.3))
+    grey_clip(comfy_folders / "input" / "clip.mkv", 9, audio=ramp_audio(0.3))
     _, audio, info = video.BCVLoadVideo().load("clip.mkv", "Wan", "480p", "auto", "", 1, "")
     assert audio is not None and video.BCVGetVideoInfo().get(info)[0] is audio
 
 
-def test_load_reference_image_fits_and_previews(folders):
+def test_load_reference_image_fits_and_previews(comfy_folders):
     from PIL import Image
 
-    Image.new("RGBA", (30, 40), (255, 0, 0, 128)).save(folders / "input" / "ref.png")
+    Image.new("RGBA", (30, 40), (255, 0, 0, 128)).save(comfy_folders / "input" / "ref.png")
     required = video.BCVLoadReferenceImage.INPUT_TYPES()["required"]
     assert list(required) == ["image", "video_info"] and required["image"][1]["image_upload"] is True
     assert required["image"][0] == ["ref.png"]
@@ -214,13 +189,13 @@ def test_load_reference_image_fits_and_previews(folders):
     assert torch.allclose(source_mask, torch.full((1, 40, 30), 1 - 128 / 255))
     assert video.BCVLoadReferenceImage.RETURN_NAMES == ("resized_image", "resized_mask", "source_image", "source_mask")
     (preview,) = out["ui"]["images"]
-    assert preview["type"] == "temp" and (folders / "temp" / preview["subfolder"] / preview["filename"]).is_file()
+    assert preview["type"] == "temp" and (comfy_folders / "temp" / preview["subfolder"] / preview["filename"]).is_file()
     assert video.BCVLoadReferenceImage.VALIDATE_INPUTS(image="gone.png") == "Invalid image file: gone.png"
 
 
-def test_no_file_chosen_is_an_error_that_says_so(folders):
+def test_no_file_chosen_is_an_error_that_says_so(comfy_folders):
     # "" (an API prompt) names the input folder itself, a folder name a folder: neither is a file
-    (folders / "input" / "sub").mkdir()
+    (comfy_folders / "input" / "sub").mkdir()
     no_video = "No video file is chosen: choose one in video's list or upload one."
     no_image = "No image file is chosen: choose one in image's list or upload one."
     assert video.BCVLoadVideo.VALIDATE_INPUTS(video="") == no_video
@@ -240,10 +215,10 @@ def test_no_file_chosen_is_an_error_that_says_so(folders):
 
 
 @pytest.mark.parametrize("name", ["sub", "gone.mkv"])
-def test_a_linked_name_that_is_not_a_file_stops_the_loader_with_the_error_naming_it(folders, name):
+def test_a_linked_name_that_is_not_a_file_stops_the_loader_with_the_error_naming_it(comfy_folders, name):
     # a linked input validates as None (ComfyUI's execution.get_input_data), so its value is first
     # checked where the loader opens it
-    (folders / "input" / "sub").mkdir()
+    (comfy_folders / "input" / "sub").mkdir()
     with pytest.raises(ValueError, match=f"^Invalid video file: {name}$"):
         video.BCVLoadVideo().load(name, "Wan", "480p", "auto", "", 1, "")
     with pytest.raises(ValueError, match=f"^Invalid image file: {name}$"):

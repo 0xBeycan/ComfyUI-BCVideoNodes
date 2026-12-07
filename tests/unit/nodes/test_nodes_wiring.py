@@ -1,24 +1,17 @@
 """The preprocess nodes' wiring: every widget reaches the function, the config nodes follow
 their dataclasses, the guards return what the pipelines/guard package returns, and each
 WanAnimate wrapper computes exactly what its individual nodes compute when chained. Fake models,
-synthetic frames. Two of the modules the nodes load import ComfyUI at their top
-(models/common/download.py and pipelines/sam3_1_multiplex/track.py), so this runs where ComfyUI
-is importable (with the ComfyUI root on PYTHONPATH) and is skipped elsewhere:
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_nodes_wiring.py
-"""
+synthetic frames."""
 import dataclasses
 import inspect
 import json
 
+import comfy.cli_args as cli_args
+import numpy as np
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("folder_paths")
 
 from names import nodes, spec
 from bcvideonodes.pipelines import guard
@@ -382,7 +375,7 @@ def test_the_guard_nodes_input_types_import_no_sam_tracker():
     import subprocess
     import sys
 
-    pack = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    pack = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     code = (
         "import importlib.util, os, sys\n"
         f"spec = importlib.util.spec_from_file_location('bcv_fresh', {os.path.join(pack, '__init__.py')!r}, "
