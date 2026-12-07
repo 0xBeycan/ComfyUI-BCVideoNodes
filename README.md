@@ -9,16 +9,18 @@ For image work, see the sibling pack [ComfyUI-BCNodes](https://github.com/0xBeyc
 
 ## Install
 
-```
-cd ComfyUI/custom_nodes
-git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes
-uv pip install --python /path/to/comfyui/python -r ComfyUI-BCVideoNodes/requirements.txt
-```
+- **ComfyUI-Manager**: search for *ComfyUI-BCVideoNodes* and install, then restart ComfyUI.
+- **Comfy Registry**: `comfy node install comfyui-bcvideonodes`.
+- **git**: in `ComfyUI/custom_nodes/`, `git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes`, then install its
+  requirements into the Python ComfyUI runs on and restart ComfyUI:
+  `uv pip install --python /path/to/comfyui/python -r ComfyUI-BCVideoNodes/requirements.txt`
+  (`--python`: ComfyUI's venv `python`, or the portable build's `python_embeded/python.exe`; left out
+  with ComfyUI's venv active).
 
-`--python` is the Python ComfyUI runs on (its venv's `python`, or the portable build's
-`python_embeded/python.exe`); with ComfyUI's venv active it can be left out. Then restart ComfyUI.
-Needs ComfyUI 0.47.0 or later (the version the pack is built and tested on) on Python 3.11 or later; the samplers run core's `WanAnimateToVideo`,
-`WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM nodes core's SAM 3.1 Multiplex tracker.
+Needs ComfyUI 0.47.0 or later on Python 3.11 or later.
+
+The samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the
+SAM nodes core's SAM 3.1 Multiplex tracker.
 
 The preprocess nodes and Kandinsky Video Upscale download their models on first use. The
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
