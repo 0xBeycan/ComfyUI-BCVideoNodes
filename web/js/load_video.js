@@ -577,11 +577,24 @@ class SourceWidget extends PlayerWidget {
         const rect = this.fit(box);
         if (rect)
             return this.drawPicture(ctx, rect, box);
-        const error = this.current()?.error;
-        if (error)
-            return drawError(ctx, error, box);
+        const current = this.current();
+        if (current?.error)
+            return drawError(ctx, current.error, box);
         const empty = !widget(this.node, "video")?.value;
         drawMessage(ctx, this.player.failed ? "the browser cannot play this file" : empty ? "choose a video" : "loading…", box);
+        // what the browser cannot play, the loader loads: its label stays beside the message
+        if (this.player.failed && current?.info)
+            this.drawLabel(ctx, current.info, box);
+    }
+    // The size and frames the loader loads, at the top left of `box`: the size of `info`, the frames and rate of
+    // the answer to the current values only.
+    drawLabel(ctx, info, box) {
+        const current = this.current();
+        const size = `${info.loaded_width}x${info.loaded_height}`;
+        const label = current?.info
+            ? ` · ${current.info.loaded_frame_count} frames @ ${rate(current.info.loaded_fps)} fps`
+            : "";
+        drawTag(ctx, size + label, box[0] + 8, box[1] + 8, "left", box[2] - 16);
     }
     // The source in `rect`, then over `box` the loader's error, or the crop: what it cuts away dimmed,
     // what it keeps outlined, the size and frames it loads.
@@ -615,11 +628,7 @@ class SourceWidget extends PlayerWidget {
         ctx.strokeStyle = "rgba(255,255,255,.8)";
         ctx.lineWidth = 1;
         ctx.strokeRect(kx + 0.5, ky + 0.5, kw - 1, kh - 1);
-        const size = `${info.loaded_width}x${info.loaded_height}`;
-        const label = current?.info
-            ? ` · ${current.info.loaded_frame_count} frames @ ${rate(current.info.loaded_fps)} fps`
-            : "";
-        drawTag(ctx, size + label, box[0] + 8, box[1] + 8, "left", box[2] - 16);
+        this.drawLabel(ctx, info, box);
     }
 }
 app.registerExtension({

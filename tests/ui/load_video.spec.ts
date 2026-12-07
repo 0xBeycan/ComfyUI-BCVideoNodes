@@ -7,6 +7,7 @@ import { CLIP_COLORS, CLIPS } from "./pack.ts";
 import {
 	centre,
 	comboValues,
+	drawnSince,
 	expectColor,
 	expectNoTopRow,
 	pageTime,
@@ -236,4 +237,18 @@ test("a file with sound whose picture the browser cannot play says so", async ({
 	await pick(comfy, id, "video", CLIPS.hevcAudio);
 	await waitForDrawn(comfy, CANNOT_PLAY, since);
 	await expectNoTopRow(comfy, id, "preview");
+});
+
+test("a file the browser cannot play keeps its label beside the message", async ({ comfy }) => {
+	await recordText(comfy);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	await waitForDrawn(comfy, LABEL, since);
+	since = await pageTime(comfy);
+	await pick(comfy, id, "video", CLIPS.hevc);
+	await waitForDrawn(comfy, CANNOT_PLAY, since);
+	// the label drawn with the message, not the last file's drawn before it
+	const message = (await drawnSince(comfy, since)).find((d) => CANNOT_PLAY.test(d.text));
+	if (!message) throw new Error("the message is not drawn");
+	await waitForDrawn(comfy, LABEL, message.at);
 });

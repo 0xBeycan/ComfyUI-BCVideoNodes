@@ -186,10 +186,12 @@ the crop cuts away dimmed. The browser's frame at a tick can be one off the
 loader's. What the loader will load comes from the server, which answers from
 the loader's own code (a probe of the file, no full decode): the label shows
 the exact frame count, rate and size, and a value the loader would reject
-shows the loader's own error over the picture. An empty `force_fps` shows the
-source's frame rate greyed in the widget, an empty `frame_count` the frames
-from `start_frame` on at the kept rate (before the 4n+1 cut); the widget's
-value stays empty.
+shows the loader's own error over the picture. A file the browser cannot play
+(HEVC in Chromium, with or without sound) shows "the browser cannot play this
+file" with the label of what the loader will load. An empty `force_fps` shows
+the source's frame rate greyed in the widget, an empty `frame_count` the
+frames from `start_frame` on at the kept rate (before the 4n+1 cut); the
+widget's value stays empty.
 
 ## `BCVGetVideoInfo` — Get Video Info
 
