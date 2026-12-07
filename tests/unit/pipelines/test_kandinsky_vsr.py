@@ -125,8 +125,12 @@ def test_comfyui_attention_installs_nothing():
 
 def test_sage_without_the_package_says_how_to_install_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "sageattention", None)
-    with pytest.raises(RuntimeError, match="uv pip install sageattention"):
+    with pytest.raises(RuntimeError) as error:
         kvsr.attention_options("sage")
+    # the prebuilt wheels first, the build script when none fits; never a plain package install (1.x gives black images)
+    assert "https://huggingface.co/beycanai/sageattention-wheels" in str(error.value)
+    assert "tools/install_sageattention.sh" in str(error.value)
+    assert "pip install" not in str(error.value)
 
 
 def test_sage_runs_sageattn_on_the_heads_layout(monkeypatch):

@@ -88,8 +88,11 @@ the choice), 1 when none does. `4` gives the official decode exactly; `1` and `2
 
 `attention`: `comfyui` is core's attention as ComfyUI was launched (`--use-sage-attention`
 included); `sage` runs the SageAttention 2.2 kernel (`sageattention.sageattn`) on this model only,
-whatever ComfyUI was launched with. `sage` needs the `sageattention` package in the Python ComfyUI
-runs on and a CUDA GPU; without them the node stops with an error that says so. With `use_nabla` on,
+whatever ComfyUI was launched with. `sage` needs SageAttention 2.2 in the Python ComfyUI runs on and a
+CUDA GPU; without them the node stops with an error that says so. SageAttention comes as a prebuilt
+wheel from [beycanai/sageattention-wheels](https://huggingface.co/beycanai/sageattention-wheels)
+(ComfyUI-BCNodes installs it with the pack when one fits the platform, Python, torch and CUDA);
+when none fits, ComfyUI-BCNodes' `tools/install_sageattention.sh` builds it against ComfyUI's torch. With `use_nabla` on,
 NABLA takes the attention and `attention` is not used.
 
 Models: the SR DiT, the KVAE and the latent upscaler of the scale (x2 for 2x and 2.25x, x4 for 4x),

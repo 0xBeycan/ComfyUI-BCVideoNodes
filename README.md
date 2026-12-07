@@ -32,7 +32,8 @@ needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps load
 The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
 nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
 decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
-`sageattention` (optional; its default `comfyui` does not). The previews are plain JavaScript in
+SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/video-upscale.md)
+says where to get it). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build.
 
 ## Documentation
