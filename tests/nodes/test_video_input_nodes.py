@@ -230,6 +230,9 @@ def test_no_file_chosen_is_an_error_that_says_so(folders):
     # null, from a workflow saved before a file was chosen, reaches the loaders: a linked input
     # validates as None too
     assert video.BCVLoadVideo.VALIDATE_INPUTS(video=None) is True
+    # ComfyUI asks IS_CHANGED before the run: null gets no file's stamp, the loader then says what to do
+    assert video.BCVLoadVideo.IS_CHANGED(None) is None
+    assert video.BCVLoadReferenceImage.IS_CHANGED(None) is None
     with pytest.raises(ValueError, match=f"^{no_video}$"):
         video.BCVLoadVideo().load(None, "Wan", "480p", "auto", "", 1, "")
     with pytest.raises(ValueError, match=f"^{no_image}$"):

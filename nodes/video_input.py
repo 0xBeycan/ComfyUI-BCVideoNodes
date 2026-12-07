@@ -109,6 +109,8 @@ class BCVLoadVideo:
 
         import folder_paths
 
+        if video is None:  # no file chosen (_chosen_file): the run stops in load with the error naming video
+            return None
         return os.path.getmtime(folder_paths.get_annotated_filepath(video))
 
     # video alone: ComfyUI reports what this returns on every input it takes, and checks the inputs it
@@ -241,6 +243,8 @@ class BCVLoadReferenceImage:
 
         import folder_paths
 
+        if image is None:  # no file chosen (_chosen_file): the run stops in load with the error naming image
+            return None
         with open(folder_paths.get_annotated_filepath(image), "rb") as file:
             return hashlib.sha256(file.read()).hexdigest()
 
