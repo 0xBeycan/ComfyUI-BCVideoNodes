@@ -277,7 +277,7 @@ def test_the_final_mask_widgets_are_the_preprocess_s_on_both_guards():
 
 def test_the_guard_nodes_judge_the_final_their_widgets_give():
     # a 30 x 30 hole on her thigh on frame 20 that the default final fills; not grown and cut into
-    # 8 px blocks, the final loses it (tests/pipelines/test_guard.py)
+    # 8 px blocks, the final loses it (tests/unit/pipelines/test_guard.py)
     masks, pose_data = clip()
     x1, y1 = origin(20)
     masks[20, y1 + 150:y1 + 180, x1 + 50:x1 + 80] = 0

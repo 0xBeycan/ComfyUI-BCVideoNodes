@@ -5,7 +5,7 @@ Detailed companion to `AGENTS.md` section 4. Pin versions where they matter.
 | Layer | Choice | Version | SDK import module |
 | ----- | ------ | ------- | ----------------- |
 | Host | ComfyUI | 0.47.0 or later (`requires-comfyui`); CI runs the published Mac image of 0.47.0 | `comfy.*`, `folder_paths`, `nodes` where used, inside the function |
-| Python | CPython | development and CI on 3.14; `requires-python` `>=3.10`, ComfyUI's floor; ty checks 3.10 and 3.14 | — |
+| Python | CPython | development and CI on 3.14; `requires-python` `>=3.11` (`pyproject.toml` says why); ty checks 3.11 and 3.14 | — |
 | Runtime libraries | torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp, PyAV (`av`) | ComfyUI's: never pinned here, a pin would fight ComfyUI's own (`pyproject.toml`) | — |
 | Runtime dependency | `opencv-python` | unpinned (`requirements.txt`) | — |
 | Optional attention | SageAttention | — | `pipelines/kandinsky_vsr.py` |
@@ -13,7 +13,7 @@ Detailed companion to `AGENTS.md` section 4. Pin versions where they matter.
 | Frontend | TypeScript in `src/`, built into `web/js/` and served from `WEB_DIRECTORY` | ComfyUI's frontend | — |
 | Frontend types | `@comfyorg/comfyui-frontend-types`, filled in `src/comfy.d.ts` | the newest version not above the frontend the CI image runs (Frontend types, below) | — |
 | Gate | ruff, ty, pytest with pytest-testmon; for the TypeScript tsc (`strict`), oxlint (type-aware), oxfmt; Playwright on ComfyUI's real frontend for `web/js` (`tests/ui`) | ruff pinned in `pyproject.toml`; pytest and pytest-testmon in its `dev` extra; ty and pytest pinned in `tests.yml`; the TypeScript tools and Playwright in `package.json` / `pnpm-lock.yaml`; Node 26 | — |
-| Dependency audit | pip-audit on `requirements.txt` (resolved as a fresh install resolves it), `pnpm audit` on the lockfile | pip-audit pinned in `tests.yml`; pnpm's own | — |
+| Dependency audit | `uv audit` on `pyproject.toml`'s dependencies (resolved afresh for every Python and platform `requires-python` allows), `pnpm audit` on the lockfile | uv's own (the CI image's uv); pnpm's own | — |
 | Offline scripts and their tests | onnx, huggingface_hub, transformers `>=5.16` | [Development](../development.md) | `huggingface_hub`: `scripts/convert_sapiens2.py`, `scripts/upload_models.py` |
 | CI | GitHub Actions | `.github/workflows/tests.yml` (the gate on CPU, in `beycanai/comfyui:mac-1.3.1-comfyui0.47.0-py3.14-torch2.15.0-cpu` on an ARM runner), `publish.yml` (Comfy registry, on a release) | — |
 | Distribution | Comfy registry, `[tool.comfy]` in `pyproject.toml` | the version in `pyproject.toml` | — |

@@ -17,8 +17,7 @@ module name otherwise (`comfy.model_management`). A name missing from a table,
 or a `setattr` on a row that is not a `Seam`, raises AttributeError naming the table, so a seam
 nobody retargeted fails loudly instead of patching nothing.
 
-The cross-domain `nodes` table is here; each domain's tables are in its `*_fakes.py`. Standard
-library only at module level: tests/test_package.py runs with nothing but pytest installed.
+The cross-domain `nodes` table is here; each domain's tables are in its `*_fakes.py`.
 """
 import importlib
 import os

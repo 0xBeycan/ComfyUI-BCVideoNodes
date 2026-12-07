@@ -2,7 +2,7 @@
 every pose, guard, SAM 3.1 Multiplex and face function reads.
 
 Annotations only: at runtime pose_data is the plain dict it always was, and nothing converts it.
-tests/pipelines/test_pose_data.py holds these keys, in order, to the dicts the pipeline writes.
+tests/unit/pipelines/test_pose_data.py holds these keys, in order, to the dicts the pipeline writes.
 """
 from typing import TypedDict
 

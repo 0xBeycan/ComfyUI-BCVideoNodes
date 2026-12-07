@@ -10,9 +10,9 @@ and these:
 
 - `pytest` and `pytest-testmon`: the tests, and the ones a change affects.
 - `onnx`: `scripts/convert_models.py` (through `scripts/onnx_extract.py`) and its tests
-  (`tests/models/test_models_extract.py`).
+  (`tests/unit/models/test_models_extract.py`).
 - `transformers` 5.16 or later (with Sapiens2): the Sapiens2 parity and key-remap tests
-  (`tests/models/test_sapiens2.py`). ComfyUI's own requirement is lower.
+  (`tests/unit/models/test_sapiens2.py`). ComfyUI's own requirement is lower.
 - `huggingface_hub`: `scripts/convert_sapiens2.py` (it fetches the checkpoint) and
   `scripts/upload_models.py`.
 
@@ -28,10 +28,15 @@ and a ComfyUI to start (`COMFYUI_DIR`, default `/opt/ComfyUI`). How the frontend
 
 ## Tests
 
-A skip means ComfyUI or one of the packages above is not on the path. Each test file and helper
-says in its docstring what it covers: start from `tests/conftest.py` (how the tests bind the
-pack), `tests/test_layers.py`, `tests/test_import_time.py` (a standalone script, outside the
-suite) and the `tests/*_fakes.py` helpers. `tests/compare_wan_animate2_attention.py` is a GPU
+The unit tests (`tests/unit/`) run in the test's process against the real ComfyUI on
+`PYTHONPATH`; the execution tests (`tests/execution/`) start the real ComfyUI server
+(`COMFYUI_DIR`, default `/opt/ComfyUI`) with this checkout as its one pack and a test pack beside
+it, and need ComfyUI on `PYTHONPATH` too. A skip means one of the packages above is not installed;
+a warning fails the test that raised it (`pyproject.toml`). Each test file and helper says in its
+docstring what it covers: start from `tests/conftest.py` (how the tests bind the pack),
+`tests/unit/conftest.py`, `tests/execution/conftest.py`, `tests/unit/test_layers.py`,
+`tests/test_import_time.py` (a standalone script, outside the suite) and the `tests/*_fakes.py`
+helpers. The tests' outputs go to `tests/results/` (git-ignored). `tests/compare_wan_animate2_attention.py` is a GPU
 measurement outside the suite. The UI tests start from `tests/ui/fixtures.ts` (the page, in each
 renderer) and `tests/ui/server.ts` (their own ComfyUI, with this checkout as its one pack);
 `tests/ui/pack.ts` writes the synthetic clips they load.

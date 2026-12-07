@@ -30,7 +30,7 @@ PACK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 ALIAS = "bcvideonodes"
 LAYERS = ("nodes", "pipelines", "models", "libs")
 OWN = ("pipelines", "models", "libs", "preprocess", "chunk_planner")  # rule 3's names, `nodes` apart
-ALIASES = (ALIAS, "walong")  # the pack as tests/conftest.py and the sampler tests bind it
+ALIASES = (ALIAS,)  # the pack as tests/conftest.py binds it
 CORE_SITES = ("nodes/sampler.py", "models/common/core_nodes.py")
 ALLOWED = {
     "root": {"nodes"},

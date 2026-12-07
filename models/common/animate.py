@@ -27,7 +27,7 @@ def set_while_sampling(patched, objects):
     restore core does later sets the module's own bound method on it, so either way the module is
     left in a reference cycle. Once ComfyUI drops the model, the module outlives it with its
     weights, in VRAM or RAM, after ComfyUI's record of the loaded model is gone, until Python's
-    garbage collector runs (tests/models/test_animate_model_record.py)."""
+    garbage collector runs (tests/unit/models/test_animate_model_record.py)."""
     import comfy.patcher_extension
     import comfy.utils
 

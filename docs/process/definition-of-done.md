@@ -11,7 +11,7 @@ not a wish list.
       English.
 - [ ] **Contracts** — the TypedDict or topic-page section exists before the code that depends
       on it; no locked contract renamed or removed.
-- [ ] **Lint** (ruff) and **typecheck** (ty, 3.10 and 3.14) pass.
+- [ ] **Lint** (ruff) and **typecheck** (ty, 3.11 and 3.14) pass.
 - [ ] **Tests** — new/changed behaviour started from a failing test (both lanes); the tests the
       change affects pass (pytest-testmon), plus the import-time gate when an import changed
       (`AGENTS.md` §6); the full suite runs where `AGENTS.md` §6 says, not after every change.
@@ -21,6 +21,5 @@ not a wish list.
       pulls in and its licence.
 - [ ] **Docs/memory** — the node's section says what the code does; `docs/memory/progress.md`
       updated; ADR added if an alternative was rejected.
-- [ ] **Release** (only for a release) — the CPU tests do not reach the real models, CUDA, the
-      attention kernels or dynamic VRAM: the nodes run end to end on a GPU with real models first;
-      everything that names or describes the version is updated before it (`AGENTS.md` §3, Git).
+- [ ] **Release** (only for a release) — everything that names or describes the version is
+      updated before it (`AGENTS.md` §3, Git).

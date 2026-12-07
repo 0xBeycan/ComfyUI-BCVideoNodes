@@ -2,6 +2,28 @@
 
 > Newest entry on top. Each entry: what changed + the **Next step**.
 
+## 2026-12-07 — the Python tests on the real ComfyUI, in ComfyUI's layout
+
+- `tests/unit/` (the layer mirror) runs in process against the real ComfyUI under `--cpu`;
+  `tests/execution/` starts the real server with the pack as its one pack and a test pack
+  (`testing_nodes/bcvideonodes_testing`), as ComfyUI-BCNodes' harness. Every stand-in of a ComfyUI
+  module is gone, `test_comfyui_stand_ins.py` fails a new one; models are tiny real ones or
+  scripted. The sampler's chunk loop runs core's real nodes with scripted models; Load Video's plan
+  route and the link stamp's registration run over HTTP on the real server. Every baseline test id
+  kept (2101).
+- A warning fails its test (`pyproject.toml`); the one kept is core's own deprecated call. The
+  strict run's findings fixed: the download closes the server answers it does not use, the tests
+  close their servers and files.
+- The guard row tuples moved into the tests (`tests/guard_fakes.py`). Test outputs go to
+  `tests/results/`. AGENTS.md Tests, §5 and §6, the Definition of Done's Release item (no GPU run
+  before every release), CI's unit and execution steps, the docs, and the README's link to
+  ComfyUI-BCNodes follow ComfyUI-BCNodes' text.
+- Seen by the sampler port, for the maintainer: ComfyUI 0.47's `WAN21_SCAIL2` already keeps the
+  SCAIL-2 history frames clean and builds their mask, so `_with_history`
+  (`models/scail2/adapter.py`) gives core's values and its docstring is out of date.
+- **Next step:** the one-time GPU run of every node with ComfyUI-BCNodes (pod and price at the
+  maintainer's word), then the pull request into `main` and the release (roadmap, Phase 2).
+
 ## 2026-12-07 — the review of `main..standards`, its findings fixed, dependency audits
 
 - Load Video's upload error goes through `toast.error`, `add`'s one-to-one replacement; the

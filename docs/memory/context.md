@@ -8,7 +8,8 @@
   into `alpha` (`docs/product/roadmap.md`, Phase 2). On `standards` today: the web extensions in
   TypeScript (`src/`, built into `web/js`), their real UI tests in both renderers, the UI findings
   fixed, untrusted input, the review of `main..standards` with its findings fixed, dependency
-  audits in CI; `standards` has no remote yet.
+  audits in CI, the Python tests on the real ComfyUI (`tests/unit`, `tests/execution`); `standards`
+  has no remote yet.
 - **Active constraints:**
   - The external A/B test scripts that parse the log format (`docs/architecture/overview.md`
     §Contracts) live outside the repo and are not under git: back them up before editing them.

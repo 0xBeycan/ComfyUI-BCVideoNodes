@@ -3,7 +3,10 @@ as its one pack and the test pack beside it (testing_nodes/), prompts queued ove
 client does: the outputs and the prompt as the server ran it from /history, the nodes run, cached or failed from the
 websocket, the lines the server logged meanwhile.
 
-    COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution
+    PYTHONPATH="$COMFYUI_DIR" COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution
+
+ComfyUI is on PYTHONPATH for the tests that compute a reference with the pack's own code in this process (Load
+Video's plan route against its loader).
 
 COMFYUI_DIR defaults to /opt/ComfyUI. One server runs for the session, in its own base directory in a temporary
 folder (models, input, output, temp, user): a test puts the model files its prompt loads under

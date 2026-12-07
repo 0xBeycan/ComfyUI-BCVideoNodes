@@ -5,7 +5,9 @@ description = "Video nodes for ComfyUI: load, prepare, generate, check and save 
 authors = [{ name = "0xBeycan" }]
 license = { text = "MIT" }
 readme = "README.md"
-requires-python = ">=3.10"
+# 3.11, not ComfyUI's 3.10: Pillow dropped 3.10 at 13.0.0, and the 12.x a 3.10 install gets has known
+# vulnerabilities fixed only in 13.0.0 (uv audit, tests.yml).
+requires-python = ">=3.11"
 
 # torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and av (PyAV) come from the ComfyUI
 # runtime (its own requirements.txt); pinning them here would risk conflicting with ComfyUI's versions.
@@ -36,7 +38,7 @@ ignore = ["E501", "E722", "E731", "E712", "E402", "E741"]
 "tests/**" = ["T201"]
 "scripts/**" = ["T201"]
 
-# Typecheck: ty takes the Python version from requires-python (3.10, the floor ComfyUI supports); a second pass at
+# Typecheck: ty takes the Python version from requires-python (3.11, the pack's floor); a second pass at
 # 3.14 catches what newer Pythons deprecate. ComfyUI loads the repo folder as a package and the pack's modules import
 # each other relatively, so ty resolves them only when the folder's name is a Python identifier and its parent is the
 # import root: the check runs on a checkout or mount named `bcvideonodes` (docs/development.md).

@@ -88,7 +88,7 @@ changes no file.
   display name, category, `INPUT_TYPES` names, types, order, defaults and ranges, the existing
   outputs' `RETURN_TYPES` / `RETURN_NAMES` (a new output goes after the last one), `OUTPUT_NODE`,
   the `web/js` paths, the plan route, the codec names (add codecs, never rename or remove one).
-  `tests/test_package.py` and the gate's `NODE_KEYS` pin every key, its order, display name and
+  `tests/unit/test_package.py` and the gate's `NODE_KEYS` pin every key, its order, display name and
   category.
 - Also locked, because code outside the repo reads them: the contracts listed in
   `docs/architecture/overview.md` §Contracts (keys are added, never renamed).
@@ -117,9 +117,9 @@ changes no file.
   registry does not give (an unregistered model, a model's own constants); `scripts/` import only
   `models/` and `libs/`.
 - Imports between pack modules are relative; the only absolute `import nodes` are the
-  `CORE_SITES` of `tests/test_layers.py`, which mean ComfyUI core. Code outside the pack imports
+  `CORE_SITES` of `tests/unit/test_layers.py`, which mean ComfyUI core. Code outside the pack imports
   through the repo root bound as a package (`bcvideonodes`), never through `sys.path`.
-- Underscore names are package-private. `tests/test_layers.py` enforces the layer rule.
+- Underscore names are package-private. `tests/unit/test_layers.py` enforces the layer rule.
 - Module level imports only torch, numpy and the standard library; everything else (cv2, scipy,
   PIL, safetensors, torchvision, tqdm, `av`, `folder_paths`, `node_helpers`, `comfy_api`,
   `comfy.*`) is imported inside the function that uses it, and node modules import their pipeline
@@ -236,7 +236,17 @@ any custom-type input.
   behaviour change updates the tests that state the old behaviour, in the same commit.
 - Test bodies reach pack names through the `Names` tables (`tests/names.py`, `tests/*_fakes.py`):
   moving code changes table rows, never test bodies.
-- No test reads a real clip or needs a GPU, a real checkpoint or a download.
+- The tests follow ComfyUI's own layout. Unit tests (`tests/unit/`, mirroring the layers) run in
+  process against the real ComfyUI, imported as it runs under `--cpu`; no ComfyUI module is stood
+  in for. A test sets a condition by replacing one function with `monkeypatch` (the machine's
+  memory, a download's network fetch), never a module. Execution tests (`tests/execution/`) start
+  the real ComfyUI server on the CPU with the pack as its one pack, queue real prompts over its
+  HTTP API and read the outputs, the history and the log as a client does; test-only nodes come
+  from a test pack the server loads.
+- Unit and execution tests run on the CPU, locally and in CI. A model there is a tiny one built
+  in the test (the real architecture, random weights) or a scripted stand-in: no published model
+  file, no download, no GPU. A test that needs a real model or a GPU runs on a pod only when the
+  maintainer asks for it.
 
 ### Docs and licences
 
@@ -261,10 +271,10 @@ any custom-type input.
 | Layer | Choice | Notes |
 |---|---|---|
 | Host | ComfyUI 0.47.0 or later | `requires-comfyui` in `pyproject.toml`; the version CI's image runs |
-| Python | development on 3.14 | `requires-python` stays at ComfyUI's floor (`>=3.10`); ty checks 3.10 and 3.14 |
+| Python | development on 3.14 | `requires-python` `>=3.11` (`pyproject.toml` says why); ty checks 3.11 and 3.14 |
 | Dependencies | `opencv-python`; the rest from ComfyUI | `docs/architecture/stack.md` |
 | Frontend | TypeScript in `src/`, built into `web/js/` (committed), served by ComfyUI | the frontend's public API |
-| Gate | ruff, ty, pytest with pytest-testmon, pip-audit; tsc, oxlint, oxfmt, Playwright, pnpm audit | `docs/architecture/stack.md` |
+| Gate | ruff, ty, pytest with pytest-testmon, uv audit; tsc, oxlint, oxfmt, Playwright, pnpm audit | `docs/architecture/stack.md` |
 | Other versions | a contribution that adds support for them within these rules is accepted | |
 
 Detailed companion: `docs/architecture/stack.md`.
@@ -283,14 +293,14 @@ only when a top-level folder is added or removed.
 | `src/` | the web extensions' TypeScript and the frontend's types (`comfy.d.ts`), built into `web/js/` |
 | `web/` | the frontend (`web/js/`), served by ComfyUI |
 | `scripts/` | offline model conversion and upload |
-| `tests/` | the tests, mirroring the layers; the layer test and the import-time gate |
+| `tests/` | every test: `unit/` (by layer), `execution/` (the real server; `testing_nodes/`), `ui/` (Playwright), the import-time gate; their outputs in `tests/results/` (git-ignored) |
 | `docs/` | the node pages (listed in `README.md`), architecture, process, product, memory |
 | `skills/` | portable agent skills (`skills/README.md`) |
 
 ## 6. Commands
 
 Run with the Python ComfyUI runs on, from the repo root (what each part needs:
-`docs/development.md`). `.github/workflows/tests.yml` runs the lint, audit, typecheck, full-suite
+`docs/development.md`). `.github/workflows/tests.yml` runs the lint, audit, typecheck, unit, execution
 and import-time commands on each pull request to `main` and on demand; when a command changes, change
 both together.
 
@@ -298,12 +308,12 @@ both together.
 |---|---|
 | `python -m pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"` | install |
 | `ruff check` | lint (the version `pyproject.toml` pins) |
-| `uvx pip-audit@2.10.1 -r requirements.txt` | the runtime dependencies, resolved as a fresh install resolves them, against the known vulnerabilities; a finding fails |
-| `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.10` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
-| `PYTHONPATH="$COMFYUI_DIR" python -m pytest --testmon` | test — affected: the tests a change can affect (per change) |
-| `PYTHONPATH="$COMFYUI_DIR" python -m pytest` | test — full suite: every test passes, 0 skipped (not per change; when: below) |
+| `uv audit --preview-features audit-command --upgrade` | the runtime dependencies (`pyproject.toml`), resolved afresh for every Python and platform `requires-python` allows, against the known vulnerabilities; a finding fails |
+| `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.11` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit --testmon` | unit — affected: the tests a change can affect (per change) |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — full: every test passes, 0 skipped (not per change; when: below) |
+| `PYTHONPATH="$COMFYUI_DIR" COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution [file ...]` | execution: the real server, the prompts of the files named (all without a name); 0 skipped |
 | `PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py` | the import-time gate |
-| `python -m pytest tests/test_package.py tests/libs/test_chunking.py` | the part that runs without torch or ComfyUI |
 | `pnpm install`, `pnpm exec playwright install --with-deps chromium` | the web tooling the lockfile pins (pnpm 12, Node 26) |
 | `pnpm audit` | the lockfile's packages against the known vulnerabilities; a finding fails |
 | `pnpm typecheck` | tsc, `strict`, on `src/` and on the UI tests |
@@ -312,10 +322,11 @@ both together.
 | `pnpm build` | `src/` built into `web/js/`; the build is committed and CI fails when building it again changes `web/js/` |
 | `pnpm test:ui [file ...]` | web/js on ComfyUI's real frontend in Playwright's Chromium, both renderers; starts its own ComfyUI on port 8190 with this checkout as its one pack (`tests/ui/server.ts`) |
 
-A change runs lint, typecheck and the tests it can affect: the affected-test command, plus the
-import-time gate when an import changes; a web change runs the pnpm typecheck, lint, format and
+A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
+the execution files of the nodes the change touches, by name (testmon cannot see the server
+process), plus the import-time gate when an import changes; a web change runs the pnpm typecheck, lint, format and
 build, and the UI specs of the extensions it touches (every spec for `player`, which the others
-import). A docs-only change runs nothing. The full suite runs in CI
+import). A docs-only change runs nothing. The full suites run in CI
 (`tests.yml`: a pull request to `main`, or on demand), so when `alpha` goes into `main` and before
 a release, never after every change.
 

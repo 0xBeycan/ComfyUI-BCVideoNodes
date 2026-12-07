@@ -31,13 +31,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       findings fixed.
 - [x] Untrusted input (AGENTS.md): the rule ComfyUI-BCNodes follows, and every route, file access
       and download of the pack checked against it, the findings fixed with their tests.
-- [ ] The Python tests follow ComfyUI's own layout, and the stand-ins of ComfyUI
+- [x] The Python tests follow ComfyUI's own layout, and the stand-ins of ComfyUI
       (`tests/*_fakes.py`) go: on the CPU, in the container and in CI, unit tests and execution
       tests (the real ComfyUI server started, real prompts run, no real model inference); every
       test with a real model, small ones included, in the GPU run. AGENTS.md's Tests rule changes
       with it (the maintainer approves the new text). ComfyUI-BCNodes does the same.
-- [ ] The nodes run end to end on a GPU with real models, in one run with ComfyUI-BCNodes'
-      (Definition of Done, Release): the last step before the release.
+- [ ] The nodes run end to end on a GPU with real models, in one run with ComfyUI-BCNodes', once
+      for this update: the last step before the release.
 - [ ] The release is not cut directly: `main` takes `standards` through a pull request that is
       reviewed first, and the changes ComfyUI-Manager's maintainer asked for are made.
 - [ ] `tests.yml` reaches `main` with that pull request, which runs it; then its `tests` check is

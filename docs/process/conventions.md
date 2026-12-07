@@ -23,11 +23,11 @@
 2. Its class in `nodes/<domain>.py` (Node interface, below); the work in `pipelines/` or `libs/`,
    imported inside the method.
 3. Registered in the root `__init__.py` (`NODE_CLASS_MAPPINGS`, `NODE_DISPLAY_NAME_MAPPINGS`).
-4. Its key, display name and category in `tests/test_package.py` and the gate's `NODE_KEYS`
+4. Its key, display name and category in `tests/unit/test_package.py` and the gate's `NODE_KEYS`
    (`tests/test_import_time.py`).
 5. A heavy output (which ones are: `nodes/unused_outputs.py`) listed in its `HEAVY_OUTPUTS`.
 6. A preview, or a widget that follows another: `web/js/<node>.js`, on `web/js/player.js`.
-7. Its tests in `tests/nodes/`.
+7. Its tests in `tests/unit/nodes/`.
 
 ### Adding a model
 
@@ -42,7 +42,7 @@
    when it is converted (`scripts/`), its row in [Models](../models.md).
 4. Its modules in the gate's `CHECK3_MODULES` (`tests/test_import_time.py`, which fails on an
    unlisted one).
-5. Seeded tiny-config tests (`tests/models/`).
+5. Seeded tiny-config tests (`tests/unit/models/`).
 
 A new node, or a new choice in a widget, changes the node surface (`AGENTS.md` §3).
 
@@ -70,11 +70,12 @@ The rules are in `AGENTS.md` §3 (Test-first, Root cause, Tests); this is how th
   and full-suite commands live in `AGENTS.md` §6 (the full-suite one also in
   `.github/workflows/tests.yml`); what they need and cover: [Development](../development.md).
 - **Levels:**
-  - **Unit** — a module's logic on small CPU tensors, ComfyUI stubbed where it is not needed. The
-    bulk of the suite.
-  - **Integration** — a node through core's real classes on the CPU: ComfyUI's ModelPatcher and
-    LoadedModel, its PromptServer, validate_prompt and PromptExecutor in a process of their own.
-  - **Contract** — the node surface (`tests/test_package.py`), the layers (`tests/test_layers.py`),
+  - **Unit** (`tests/unit/`) — a module's logic on small CPU tensors against the real ComfyUI in
+    the test's process; a node through core's real classes (ModelPatcher, PromptServer,
+    validate_prompt, PromptExecutor). The bulk of the suite.
+  - **Execution** (`tests/execution/`) — the real ComfyUI server with the pack as its one pack,
+    prompts and routes over HTTP, read as a client reads them.
+  - **Contract** — the node surface (`tests/unit/test_package.py`), the layers (`tests/unit/test_layers.py`),
     the import time (`tests/test_import_time.py`), the TypedDicts against the dicts the code
     writes.
 - **Coverage is not measured:** the behaviour users rely on is covered, not a percentage.

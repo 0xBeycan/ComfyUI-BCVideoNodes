@@ -66,7 +66,7 @@ Kandinsky Video Upscale takes any clip.
 
 ## Single sources of truth
 
-- **The node keys, their order, display names and categories:** `tests/test_package.py` and the
+- **The node keys, their order, display names and categories:** `tests/unit/test_package.py` and the
   gate's `NODE_KEYS` (`tests/test_import_time.py`).
 - **Model sizes and frame rules:** `libs/video_sizes.MODELS`; the frontend gets them from the node
   definition (`bcv_sizes`), never a JS copy. The codec table likewise: `libs/video_encode.py`

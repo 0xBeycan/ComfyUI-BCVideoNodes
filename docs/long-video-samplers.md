@@ -176,7 +176,7 @@ seed rows and the seed latent is flagged "character unknown" over real
 pixels. The node builds the rows from the pixel mask the way the reference
 does (seed frames known, frame 0 repeated, frames past the mask unknown,
 core's `nearest-exact` as the filter) and writes them over core's;
-`tests/pipelines/test_long_video.py` checks the result against the reference
+`tests/unit/pipelines/test_long_video.py` checks the result against the reference
 construction. Without a character mask, or for a window the mask does not
 reach, core's rows are already right and nothing is touched.
 
@@ -321,7 +321,7 @@ distill LoRA they reproduce the sigmas the official ComfyUI SCAIL-2 templates
 sample with: the templates set `ModelSamplingSD3` to 5, but their
 `BasicScheduler` takes the model before that node, so their schedule runs at
 the model's default shift 8 (1, 0.9757, 0.9413, 0.8889, 0.8005, 0.616, 0).
-`tests/nodes/test_nodes_scail2.py` checks that list with ComfyUI's own
+`tests/unit/nodes/test_nodes_scail2.py` checks that list with ComfyUI's own
 scheduler. The other references are in the table below.
 
 | Input / widget              | Type                | Notes                                                                 |
