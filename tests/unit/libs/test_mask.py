@@ -1,16 +1,11 @@
 """The mask helpers of libs/mask.py - hole capping, island handling, the largest piece, the frames
 that hold a mask, and the final mask (grown and blockified) with the frames painted black under it -
-on synthetic masks. No model is loaded.
-
-libs/mask.py imports without ComfyUI, but this file imports comfy.cli_args first, so it runs
-where ComfyUI is importable (the pod, with the ComfyUI root on PYTHONPATH) and is skipped
-elsewhere."""
+on synthetic masks. No model is loaded."""
+import comfy.cli_args as cli_args
+import numpy as np
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from guard_fakes import final, grown_and_blockified, painted
