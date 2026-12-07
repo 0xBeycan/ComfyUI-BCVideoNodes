@@ -78,7 +78,9 @@ class SavedVideoWidget extends PlayerWidget {
         this.seen = out;
         const entries = out?.[UI_KEY];
         const info = Array.isArray(entries) ? entries[0] : undefined;
-        this.info = isSavedFile(info) ? info : null;
+        if (info !== undefined && !isSavedFile(info))
+            throw new Error(`Save Video: the output ${JSON.stringify(info)} is not a saved file`);
+        this.info = info ?? null;
         this.player.load(this.info ? viewUrl(this.info) : null);
     }
     controls() {

@@ -167,8 +167,8 @@ function valueText(value: unknown) {
 // ---- resolution by model -------------------------------------------------------------------
 
 // The labels of `model` that have a size (source has none).
-function sized(sizes: Sizes | undefined, model: TWidgetValue): TWidgetValue[] {
-	return Object.entries(sizes?.[valueText(model)] ?? {})
+function sized(sizes: Sizes, model: TWidgetValue): TWidgetValue[] {
+	return Object.entries(sizes[valueText(model)] ?? {})
 		.filter(([, size]) => size)
 		.map(([label]) => label);
 }
@@ -176,10 +176,10 @@ function sized(sizes: Sizes | undefined, model: TWidgetValue): TWidgetValue[] {
 // Narrows resolution to the model's labels. On a model change the label stays when the new model
 // has it (720p, source), else it keeps its place among the sized labels (480p <-> 512p, 720p <->
 // 704p, 1080p -> the largest); a loaded workflow keeps its value.
-function applyModel(node: LGraphNode, sizes: Sizes | undefined, previousModel?: TWidgetValue) {
+function applyModel(node: LGraphNode, sizes: Sizes, previousModel?: TWidgetValue) {
 	const model = widget(node, "model")?.value;
 	const resolution = widget(node, "resolution");
-	const labels: TWidgetValue[] = Object.keys(sizes?.[valueText(model)] ?? {});
+	const labels: TWidgetValue[] = Object.keys(sizes[valueText(model)] ?? {});
 	if (!resolution || !labels.length) return;
 	resolution.options = { ...resolution.options, values: labels }; // through the setter: the Vue renderer reads only that (setPlaceholder)
 	if (previousModel !== undefined && previousModel !== model && !labels.includes(resolution.value)) {
@@ -600,13 +600,13 @@ function drawError(ctx: CanvasRenderingContext2D, text: string, [bx, by, bw, bh]
 
 class SourceWidget extends PlayerWidget {
 	declare node: LoadVideoNode;
-	declare sizes: Sizes | undefined;
+	declare sizes: Sizes;
 	declare asked: string | null;
 	declare timer: number | undefined;
 	declare answer: Answer | null;
 	declare answered: string | null;
 
-	constructor(node: LoadVideoNode, sizes: Sizes | undefined) {
+	constructor(node: LoadVideoNode, sizes: Sizes) {
 		super(node, "preview");
 		this.sizes = sizes; // bcv_sizes: a null size is source, which cuts instead of resizing
 		this.asked = null; // the query of the widget values last asked about ("" without a file)
@@ -636,15 +636,18 @@ class SourceWidget extends PlayerWidget {
 	}
 
 	async ask(query: string) {
-		let answer: unknown = null;
+		let answer: Answer | null = null;
 		try {
 			const resp = await api.fetchApi(`${PLAN_ROUTE}?${query}`);
-			if (resp.ok) answer = await resp.json();
-			else console.warn(`[BCVideoNodes] Load Video: ${PLAN_ROUTE} answered ${resp.status}: ${await resp.text()}`);
+			const json: unknown = resp.ok ? await resp.json() : null;
+			if (!resp.ok)
+				console.warn(`[BCVideoNodes] Load Video: ${PLAN_ROUTE} answered ${resp.status}: ${await resp.text()}`);
+			else if (isAnswer(json)) answer = json;
+			else console.warn(`[BCVideoNodes] Load Video: ${PLAN_ROUTE} answered ${JSON.stringify(json)}, not a plan`);
 		} catch (e) {
 			console.warn(`[BCVideoNodes] Load Video: ${PLAN_ROUTE} failed:`, e);
 		}
-		if (query === this.asked) guard(() => this.apply(query, isAnswer(answer) ? answer : null)); // else a newer question is on its way
+		if (query === this.asked) guard(() => this.apply(query, answer)); // else a newer question is on its way
 	}
 
 	// Takes `answer` (to `query`): the playback range and sampling, the placeholders.
@@ -722,7 +725,7 @@ class SourceWidget extends PlayerWidget {
 		if (!info) return;
 		// dim what the crop cuts away, outline what it keeps
 		const asked = new URLSearchParams(this.answered ?? "");
-		const cut = this.sizes?.[String(asked.get("model"))]?.[String(asked.get("resolution"))] === null;
+		const cut = this.sizes[String(asked.get("model"))]?.[String(asked.get("resolution"))] === null;
 		const [cx, cy, cw, ch] = cut ? cutBox(sw, sh, info) : cropBox(sw, sh, info.loaded_width, info.loaded_height);
 		const s = rect[2] / sw;
 		const [kx, ky, kw, kh]: Rect = [rect[0] + cx * s, rect[1] + cy * s, cw * s, ch * s];
@@ -743,7 +746,9 @@ app.registerExtension({
 	beforeRegisterNodeDef(nodeType: { prototype: Hooks }, nodeData) {
 		if (nodeData?.name !== NODE) return;
 		const bcvSizes = nodeData.input?.required?.resolution?.[1]?.bcv_sizes;
-		const sizes = isSizes(bcvSizes) ? bcvSizes : undefined;
+		if (!isSizes(bcvSizes))
+			throw new Error("Load Video: resolution's bcv_sizes is not { model: { label: [width, height] | null } }");
+		const sizes = bcvSizes;
 
 		const onNodeCreated = nodeType.prototype.onNodeCreated;
 		nodeType.prototype.onNodeCreated = function (...args) {

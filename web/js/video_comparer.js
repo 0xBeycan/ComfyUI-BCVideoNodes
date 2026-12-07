@@ -48,7 +48,9 @@ class ComparerWidget extends PlayerWidget {
         this.seen = out;
         const entries = out?.[UI_KEY];
         const entry = Array.isArray(entries) ? entries[0] : undefined;
-        const info = isComparison(entry) ? entry : undefined;
+        if (entry !== undefined && !isComparison(entry))
+            throw new Error(`Video Comparer: the output ${JSON.stringify(entry)} is not a comparison`);
+        const info = entry;
         this.sides = info?.sides ?? [];
         this.audio = !!info?.audio;
         this.rate = info?.fps ?? null;

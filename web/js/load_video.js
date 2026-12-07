@@ -100,7 +100,7 @@ function valueText(value) {
 // ---- resolution by model -------------------------------------------------------------------
 // The labels of `model` that have a size (source has none).
 function sized(sizes, model) {
-    return Object.entries(sizes?.[valueText(model)] ?? {})
+    return Object.entries(sizes[valueText(model)] ?? {})
         .filter(([, size]) => size)
         .map(([label]) => label);
 }
@@ -110,7 +110,7 @@ function sized(sizes, model) {
 function applyModel(node, sizes, previousModel) {
     const model = widget(node, "model")?.value;
     const resolution = widget(node, "resolution");
-    const labels = Object.keys(sizes?.[valueText(model)] ?? {});
+    const labels = Object.keys(sizes[valueText(model)] ?? {});
     if (!resolution || !labels.length)
         return;
     resolution.options = { ...resolution.options, values: labels }; // through the setter: the Vue renderer reads only that (setPlaceholder)
@@ -539,17 +539,20 @@ class SourceWidget extends PlayerWidget {
     async ask(query) {
         let answer = null;
         try {
-            const resp = await api.fetchApi(`${PLAN_ROUTE}?${query}`);
-            if (resp.ok)
-                answer = await resp.json();
+            else if (isAnswer(json))
+                answer = json;
             else
+                console.warn(`[BCVideoNodes] Load Video: ${PLAN_ROUTE} answered ${JSON.stringify(json)}, not a plan`);
+            const resp = await api.fetchApi(`${PLAN_ROUTE}?${query}`);
+            const json = resp.ok ? await resp.json() : null;
+            if (!resp.ok)
                 console.warn(`[BCVideoNodes] Load Video: ${PLAN_ROUTE} answered ${resp.status}: ${await resp.text()}`);
         }
         catch (e) {
             console.warn(`[BCVideoNodes] Load Video: ${PLAN_ROUTE} failed:`, e);
         }
         if (query === this.asked)
-            guard(() => this.apply(query, isAnswer(answer) ? answer : null)); // else a newer question is on its way
+            guard(() => this.apply(query, answer)); // else a newer question is on its way
     }
     // Takes `answer` (to `query`): the playback range and sampling, the placeholders.
     apply(query, answer) {
@@ -621,7 +624,7 @@ class SourceWidget extends PlayerWidget {
             return;
         // dim what the crop cuts away, outline what it keeps
         const asked = new URLSearchParams(this.answered ?? "");
-        const cut = this.sizes?.[String(asked.get("model"))]?.[String(asked.get("resolution"))] === null;
+        const cut = this.sizes[String(asked.get("model"))]?.[String(asked.get("resolution"))] === null;
         const [cx, cy, cw, ch] = cut ? cutBox(sw, sh, info) : cropBox(sw, sh, info.loaded_width, info.loaded_height);
         const s = rect[2] / sw;
         const [kx, ky, kw, kh] = [rect[0] + cx * s, rect[1] + cy * s, cw * s, ch * s];
@@ -642,7 +645,9 @@ app.registerExtension({
         if (nodeData?.name !== NODE)
             return;
         const bcvSizes = nodeData.input?.required?.resolution?.[1]?.bcv_sizes;
-        const sizes = isSizes(bcvSizes) ? bcvSizes : undefined;
+        if (!isSizes(bcvSizes))
+            throw new Error("Load Video: resolution's bcv_sizes is not { model: { label: [width, height] | null } }");
+        const sizes = bcvSizes;
         const onNodeCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function (...args) {
             const r = onNodeCreated?.apply(this, args);
