@@ -1,7 +1,8 @@
 # Commands
 
 Run with the Python ComfyUI runs on, from the repo root. `.github/workflows/tests.yml` runs all of
-them on each pull request to `main` and on demand; when a command changes, change both together.
+them on each pull request to `main` and on demand (`only_web`: the web gates alone); when a command
+changes, change both together.
 
 ## What they need
 

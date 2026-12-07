@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      only_web:
+        description: The web gates alone (TypeScript, oxlint, oxfmt, the build check, the UI tests)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,33 +61,33 @@ jobs:
 
       # Each gate runs even when an earlier one failed, so one run reports all of them.
       - name: ruff
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: uvx ruff@0.17.6 check
 
       # Known vulnerabilities (OSV): uv.lock's packages for each platform the pack runs on; --locked fails when uv.lock
       # is not in step with pyproject.toml. uv's audit is a preview feature, named so.
       - name: Audit (Python)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: |
           for platform in linux macos windows; do
             uv audit --locked --preview-features audit-command --python-platform "$platform"
           done
 
       - name: ty (Python 3.11, the floor)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.11 --output-format concise
 
       - name: ty (Python 3.14)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.14 --output-format concise
 
       - name: Import time
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py
 
       # Every package a test needs is installed above, so a skipped test is a check that did not run: red here.
       - name: Unit tests and the layer rule
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: |
           PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit -q -rs | tee "$RUNNER_TEMP/unit.log"
           if grep '^SKIPPED' "$RUNNER_TEMP/unit.log"; then
@@ -91,7 +96,7 @@ jobs:
           fi
 
       - name: Execution tests (the real server)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: |
           PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/execution -q -rs | tee "$RUNNER_TEMP/execution.log"
           if grep '^SKIPPED' "$RUNNER_TEMP/execution.log"; then
