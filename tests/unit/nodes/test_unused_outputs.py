@@ -15,22 +15,22 @@
   rendered, the driving video not blacked out, the WanAnimate SAM track not run), and the
   WanAnimate raw mask, unlinked, is freed once the final mask is made.
 
-Fake models, synthetic frames; the full run is the same node call without a stamp. The runtime
-behaviour through ComfyUI's executor is in test_unused_outputs_runtime.py.
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_unused_outputs.py
+Fake models, synthetic frames; the full run is the same node call without a stamp. A server the pack
+registers on is ComfyUI's PromptServer instance, set on the real class. The runtime behaviour
+through ComfyUI's executor is in test_unused_outputs_runtime.py.
 """
 import logging
 import sys
 import types
 
+import comfy.cli_args as cli_args
+import cv2
+import folder_paths
 import pytest
+from server import PromptServer
+import torch
 
-torch = pytest.importorskip("torch")
-cv2 = pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-folder_paths = pytest.importorskip("folder_paths")
 
 from names import nodes
 from pose_fakes import frames
@@ -103,8 +103,7 @@ def test_the_heavy_outputs_and_their_hidden_inputs(input_folder):
         assert all(cls.RETURN_TYPES[cls.RETURN_NAMES.index(name)] in ("IMAGE", "MASK") for name in heavy), key
         # a node that runs only when one of its outputs is linked needs a second output to drop one
         assert len(cls.RETURN_NAMES) > 1 or getattr(cls, "OUTPUT_NODE", False), key
-        if not hasattr(cls, "ANIMATE_NODE"):  # the samplers' INPUT_TYPES read ComfyUI: below, under its stubs
-            assert cls.INPUT_TYPES()["hidden"] == unused.LINK_INPUTS, key
+        assert cls.INPUT_TYPES()["hidden"] == unused.LINK_INPUTS, key
 
 
 def test_the_guards_pass_their_masks_through():
@@ -228,12 +227,12 @@ def test_the_pack_is_named_by_its_folder(server, monkeypatch, caplog):
 
 
 def test_registration_reads_the_server_from_sys_modules(monkeypatch, caplog):
-    monkeypatch.delitem(sys.modules, "server", raising=False)
+    monkeypatch.delattr(PromptServer, "instance", raising=False)  # no server started
     caplog.set_level(logging.INFO, logger="BCVideoNodes")
     assert unused.register_link_stamp(nodes.NODE_CLASS_MAPPINGS) is None
     assert "no ComfyUI server" in caplog.text
     fake = FakeServer()
-    monkeypatch.setitem(sys.modules, "server", types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=fake)))
+    monkeypatch.setattr(PromptServer, "instance", fake, raising=False)
     handler = unused.register_link_stamp(nodes.NODE_CLASS_MAPPINGS)
     assert fake.on_prompt_handlers == [handler] and handler.bc_link_stamp is True
 
@@ -269,7 +268,7 @@ def test_the_startup_hook_is_registered_once_and_moves_them(monkeypatch):
 
     fake = FakeServer()
     hooks = len(fake.app.on_startup)  # aiohttp's own
-    monkeypatch.setitem(sys.modules, "server", types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=fake)))
+    monkeypatch.setattr(PromptServer, "instance", fake, raising=False)
     first = unused.register_link_stamp(nodes.NODE_CLASS_MAPPINGS)
     second = unused.register_link_stamp(nodes.NODE_CLASS_MAPPINGS)
     fake.add_on_prompt_handler(later_pack_handler)  # a pack loaded after this one
@@ -285,7 +284,7 @@ def test_on_a_started_server_they_move_at_once(monkeypatch):
     fake.on_prompt_handlers[:] = [bcnodes, later_pack_handler]
     fake.app.on_startup.freeze()
     hooks = list(fake.app.on_startup)
-    monkeypatch.setitem(sys.modules, "server", types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=fake)))
+    monkeypatch.setattr(PromptServer, "instance", fake, raising=False)
     handler = unused.register_link_stamp(nodes.NODE_CLASS_MAPPINGS)
     assert fake.on_prompt_handlers == [later_pack_handler, bcnodes, handler] and list(fake.app.on_startup) == hooks
 
