@@ -5,6 +5,8 @@ preprocess is built from small nodes that work in any video pipeline, and the sa
 fixed-size chunks into a video of the frame count you set. Every node is built to be fast and
 light on RAM and VRAM. What each node does is in the docs listed below.
 
+For image work, see the sibling pack [ComfyUI-BCNodes](https://github.com/0xBeycan/ComfyUI-BCNodes).
+
 ## Install
 
 ```
