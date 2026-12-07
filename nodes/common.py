@@ -43,12 +43,30 @@ def _input_files(kind):
     return sorted(folder_paths.filter_files_content_types(files, [kind]))
 
 
-def _missing_file(name, kind):
-    """None when the file `name` exists (in the input folder, or the folder its annotation names:
-    "name [output]", "name [temp]"), else the message ComfyUI shows."""
+def _missing_file(name, kind, input_name):
+    """None when `name` is a file (of the input folder, or of the folder its annotation names:
+    "name [output]", "name [temp]"), else the message ComfyUI shows; no name says that none is chosen
+    (`input_name`: the node's input). "" names the input folder itself, which exists."""
+    import os
+
     import folder_paths
 
-    return None if folder_paths.exists_annotated_filepath(name) else f"Invalid {kind} file: {name}"
+    if not name:
+        return f"No {kind} file is chosen: choose one in {input_name}'s list or upload one."
+    if folder_paths.exists_annotated_filepath(name) and os.path.isfile(folder_paths.get_annotated_filepath(name)):
+        return None
+    return f"Invalid {kind} file: {name}"
+
+
+def _chosen_file(name, kind, input_name):
+    """The path of the file a loader's file input `name` names (core's annotated file path). No name stops
+    with _missing_file's message: a workflow saved before a file was chosen sends null, which VALIDATE_INPUTS
+    lets through, because a linked input comes to it as None too."""
+    import folder_paths
+
+    if not name:
+        raise ValueError(_missing_file(name, kind, input_name))
+    return folder_paths.get_annotated_filepath(name)
 
 
 def _annotated_path(name):

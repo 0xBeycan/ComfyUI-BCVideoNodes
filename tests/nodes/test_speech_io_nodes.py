@@ -108,6 +108,21 @@ def test_a_recording_and_a_missing_file(folders):
     assert speech_io.BCVLoadSpeech.VALIDATE_INPUTS(speech_file="gone.flac") == "Invalid speech file: gone.flac"
 
 
+def test_no_speech_file_chosen_is_an_error_that_says_so(folders):
+    # "" (an API prompt) names the input folder itself, a folder name a folder: neither is a file
+    (folders["input"] / "sub").mkdir()
+    assert speech_io.BCVLoadSpeech.VALIDATE_INPUTS(speech_file="") == NO_SPEECH
+    assert speech_io.BCVLoadSpeech.VALIDATE_INPUTS(speech_file="sub") == "Invalid speech file: sub"
+    # null, from a workflow saved before a file was chosen, reaches the loader: a linked input
+    # validates as None too
+    assert speech_io.BCVLoadSpeech.VALIDATE_INPUTS(speech_file=None) is True
+    with pytest.raises(ValueError, match=f"^{NO_SPEECH}$"):
+        speech_io.BCVLoadSpeech().load(None)
+
+
+NO_SPEECH = "No speech file is chosen: choose one in speech_file's list or upload one."
+
+
 def test_speech_preview_writes_a_temp_speech_file(folders):
     original = speech()
     out = speech_io.BCVSpeechPreview().preview(original)

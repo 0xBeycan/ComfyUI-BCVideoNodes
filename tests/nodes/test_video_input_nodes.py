@@ -173,6 +173,24 @@ def test_load_reference_image_fits_and_previews(folders):
     assert video.BCVLoadReferenceImage.VALIDATE_INPUTS(image="gone.png") == "Invalid image file: gone.png"
 
 
+def test_no_file_chosen_is_an_error_that_says_so(folders):
+    # "" (an API prompt) names the input folder itself, a folder name a folder: neither is a file
+    (folders / "input" / "sub").mkdir()
+    no_video = "No video file is chosen: choose one in video's list or upload one."
+    no_image = "No image file is chosen: choose one in image's list or upload one."
+    assert video.BCVLoadVideo.VALIDATE_INPUTS(video="") == no_video
+    assert video.BCVLoadVideo.VALIDATE_INPUTS(video="sub") == "Invalid video file: sub"
+    assert video.BCVLoadReferenceImage.VALIDATE_INPUTS(image="") == no_image
+    assert video.BCVLoadReferenceImage.VALIDATE_INPUTS(image="sub") == "Invalid image file: sub"
+    # null, from a workflow saved before a file was chosen, reaches the loaders: a linked input
+    # validates as None too
+    assert video.BCVLoadVideo.VALIDATE_INPUTS(video=None) is True
+    with pytest.raises(ValueError, match=f"^{no_video}$"):
+        video.BCVLoadVideo().load(None, "Wan", "480p", "auto", "", 1, "")
+    with pytest.raises(ValueError, match=f"^{no_image}$"):
+        video.BCVLoadReferenceImage().load(None, {"loaded_width": 12, "loaded_height": 16})
+
+
 def test_conform_video_node():
     required = video.BCVConformVideo.INPUT_TYPES()["required"]
     assert list(required) == ["images", "fit", "method"]

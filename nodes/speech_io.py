@@ -3,7 +3,7 @@ web/js/speech_io.js: the waveform and the lines), saved as one FLAC file with it
 output/speech/, and loaded back from it (pipelines/speech_io.py)."""
 
 from ..libs.av_types import SPEECH_TYPE
-from .common import AUDIO, _file_changed, _input_files, _missing_file, _workflow_metadata
+from .common import AUDIO, _chosen_file, _file_changed, _input_files, _missing_file, _workflow_metadata
 
 UI_KEY = "bcv_speech"  # the ui payload the speech view reads (pipelines/speech_io.view_payload)
 PREVIEW_PREFIX = "bcv.speech"  # Speech Preview's files in the temp folder
@@ -88,11 +88,9 @@ class BCVLoadSpeech:
     DESCRIPTION = "Loads a speech file Save Speech wrote back into a BCV_SPEECH: its audio, sample for sample as saved, and its lines from the file's bcv_speech tag, on the same samples. speech carries both, audio is its AUDIO. Shows the speech in the node."
 
     def load(self, speech_file):
-        import folder_paths
-
         from ..pipelines import speech_io
 
-        speech = speech_io.read_speech(folder_paths.get_annotated_filepath(speech_file))
+        speech = speech_io.read_speech(_chosen_file(speech_file, "speech", "speech_file"))
         payload = speech_io.view_payload(speech, *_file_reference(speech_file))
         return {"ui": {UI_KEY: [payload]}, "result": (speech, speech["audio"])}
 
@@ -102,6 +100,6 @@ class BCVLoadSpeech:
 
     @classmethod
     def VALIDATE_INPUTS(cls, speech_file=None):
-        if speech_file is not None and (missing := _missing_file(speech_file, "speech")):
+        if speech_file is not None and (missing := _missing_file(speech_file, "speech", "speech_file")):
             return missing
         return True
