@@ -46,10 +46,11 @@ function applyCodec(node, table, reset) {
     const spec = codecSpec(table, widget(node, "codec")?.value);
     if (!spec)
         return;
+    // The options are set through the widget's options setter: the Vue renderer reads them from the widget store,
+    // which only that setter updates (frontend 1.59.15 src/lib/litegraph/src/widgets/BaseWidget.ts, set options).
     const crf = widget(node, "crf");
     if (crf) {
-        crf.options.min = spec.crf.min;
-        crf.options.max = spec.crf.max;
+        crf.options = { ...crf.options, min: spec.crf.min, max: spec.crf.max };
         if (reset)
             crf.value = spec.crf.default;
     }
@@ -57,7 +58,7 @@ function applyCodec(node, table, reset) {
         const w = widget(node, name);
         if (!w)
             continue;
-        w.options.values = [...spec[name].values];
+        w.options = { ...w.options, values: [...spec[name].values] };
         if (reset)
             w.value = spec[name].default;
     }

@@ -193,6 +193,32 @@ export function widgetValue(comfy: Comfy, id: NodeId, name: string): Promise<unk
 const vueInput = (comfy: Comfy, id: NodeId, name: string): Locator =>
 	comfy.page.locator(`[data-node-id="${id}"] [data-widget-name="${name}"] input`).first();
 
+// The span a number widget offers, as the renderer shows it: in Vue nodes its slider's or number field's
+// aria-valuemin and aria-valuemax, which the Vue renderer takes from its own copy of the widget's options; on the
+// node canvas the options the canvas draws from.
+export async function span(comfy: Comfy, id: NodeId, name: string): Promise<{ min: number; max: number }> {
+	if (comfy.renderer === "vue") {
+		const field = comfy.page
+			.locator(`[data-node-id="${id}"] [data-widget-name="${name}"]`)
+			.locator('[role="slider"], [role="spinbutton"]')
+			.first();
+		return {
+			min: Number(await field.getAttribute("aria-valuemin")),
+			max: Number(await field.getAttribute("aria-valuemax")),
+		};
+	}
+	return comfy.page.evaluate(
+		([id, name]) => {
+			const widget = window.app?.rootGraph.getNodeById(id)?.widgets?.find((w) => w.name === name);
+			if (!widget) throw new Error(`no widget ${name} on node ${id}`);
+			const { min, max } = widget.options;
+			if (typeof min !== "number" || typeof max !== "number") throw new Error(`widget ${name} has no span`);
+			return { min, max };
+		},
+		[id, name] as const,
+	);
+}
+
 // What a text or number widget shows: in Vue nodes its input's text and placeholder; on the node canvas the value
 // it draws, and whether that is the greyed placeholder (drawn in the theme's disabled text colour).
 export async function shownText(

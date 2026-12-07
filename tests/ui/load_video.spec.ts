@@ -18,6 +18,7 @@ import {
 	setWidget,
 	shownText,
 	slide,
+	span,
 	typeValue,
 	waitForDrawn,
 	widgetValue,
@@ -121,6 +122,12 @@ test("frame_count and the seconds slider follow each other", async ({ comfy }) =
 	await waitForDrawn(comfy, /^1280x720 · 25 frames @ 25 fps$/, since);
 	const frames = () => widgetValue(comfy, id, "frame_count");
 	const seconds = async () => Number(await widgetValue(comfy, id, "seconds"));
+	const expectSpan = async (min: number, max: number) => {
+		await expect
+			.poll(async () => (await span(comfy, id, "seconds")).max, { message: "the slider's end" })
+			.toBeCloseTo(max, 6);
+		expect((await span(comfy, id, "seconds")).min, "the slider's start").toBeCloseTo(min, 6);
+	};
 
 	await test.step("a typed count is set to the nearest 4n+1, a tie to the smaller, at most the clip's frames", async () => {
 		for (const [typed, set] of [
@@ -161,6 +168,22 @@ test("frame_count and the seconds slider follow each other", async ({ comfy }) =
 		expect(await seconds()).toBeCloseTo(13 / 25, 6);
 		await waitForDrawn(comfy, /^1280x720 · 13 frames @ 25 fps$/, since);
 		expect(await shownText(comfy, id, "frame_count")).toEqual({ text: "13", placeholder: false });
+		// 15 frames from frame 11, at most 13 by Wan's 4n+1
+		await expectSpan(1 / 25, 13 / 25);
+		await typeValue(comfy, id, "start_frame", "1");
+		await expectSpan(1 / 25, 25 / 25);
+	});
+
+	await test.step("the slider's span follows the model's rule while the count stays", async () => {
+		await pick(comfy, id, "model", "None");
+		await typeValue(comfy, id, "start_frame", "2");
+		await typeValue(comfy, id, "frame_count", "9");
+		// 24 frames from frame 2: every one under None, at most 21 under Wan
+		await expectSpan(1 / 25, 24 / 25);
+		await pick(comfy, id, "model", "Wan");
+		await expectSpan(1 / 25, 21 / 25);
+		expect(await frames()).toBe("9");
+		expect(await seconds()).toBeCloseTo(9 / 25, 6);
 		await typeValue(comfy, id, "start_frame", "1");
 	});
 

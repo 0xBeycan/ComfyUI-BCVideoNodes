@@ -113,7 +113,7 @@ function applyModel(node, sizes, previousModel) {
     const labels = Object.keys(sizes?.[valueText(model)] ?? {});
     if (!resolution || !labels.length)
         return;
-    resolution.options.values = labels;
+    resolution.options = { ...resolution.options, values: labels }; // through the setter: the Vue renderer reads only that (setPlaceholder)
     if (previousModel !== undefined && previousModel !== model && !labels.includes(resolution.value)) {
         const place = sized(sizes, previousModel).indexOf(resolution.value);
         const next = sized(sizes, model);
@@ -134,8 +134,10 @@ function select(node, value) {
     const video = widget(node, "video");
     if (!video || !Array.isArray(video.options.values))
         throw new Error("Load Video: the node has no video list");
-    if (!video.options.values.includes(value))
-        video.options.values.push(value);
+    const values = video.options.values;
+    // through the setter: the Vue renderer reads only that (setPlaceholder)
+    if (!values.includes(value))
+        video.options = { ...video.options, values: [...values, value] };
     video.value = value;
     video.callback?.(value);
     // the preview's repaint: the Vue renderer repaints a widget's own canvas only when asked, as it
@@ -404,8 +406,8 @@ class FrameSync {
         if (!range || !seconds)
             return;
         const count = typedCount(this.widget("frame_count")?.value);
-        seconds.options.min = countToSeconds(1, range);
-        seconds.options.max = countToSeconds(range.maximum, range);
+        // through the setter: the Vue renderer reads only that (setPlaceholder)
+        seconds.options = { ...seconds.options, min: countToSeconds(1, range), max: countToSeconds(range.maximum, range) };
         seconds.value = countToSeconds(count === null ? range.maximum : Math.min(count, range.maximum), range);
         this.node.bcvPlayer?.redraw();
     }

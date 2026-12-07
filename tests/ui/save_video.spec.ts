@@ -14,6 +14,7 @@ import {
 	playerArea,
 	recordText,
 	run,
+	span,
 	typeValue,
 	waitForDrawn,
 	widgetValue,
@@ -44,20 +45,30 @@ test("the codec narrows crf, preset and pix_fmt to its values and resets them to
 	expect(await values()).toEqual({ crf: 19, preset: "medium", pix_fmt: "yuv420p" });
 	expect(await comboValues(comfy, id, "pix_fmt")).toEqual(["yuv420p", "yuv420p10le", "yuv444p"]);
 
-	const codecs: [string, number, string, string[], string[]][] = [
-		["h265-mp4", 22, "medium", X264_PRESETS, ["yuv420p10le", "yuv420p"]],
-		["av1-webm", 23, "8", numbers(14), ["yuv420p10le", "yuv420p"]],
-		["vp9-webm", 20, "1", numbers(6), ["yuv420p"]],
-		["h264-mp4", 19, "medium", X264_PRESETS, ["yuv420p", "yuv420p10le", "yuv444p"]],
+	const crfSpan = () => span(comfy, id, "crf");
+	expect(await crfSpan()).toEqual({ min: 0, max: 51 });
+	const codecs: [string, number, { min: number; max: number }, string, string[], string[]][] = [
+		["h265-mp4", 22, { min: 0, max: 51 }, "medium", X264_PRESETS, ["yuv420p10le", "yuv420p"]],
+		["av1-webm", 23, { min: 1, max: 63 }, "8", numbers(14), ["yuv420p10le", "yuv420p"]],
+		["vp9-webm", 20, { min: 0, max: 63 }, "1", numbers(6), ["yuv420p"]],
+		["h264-mp4", 19, { min: 0, max: 51 }, "medium", X264_PRESETS, ["yuv420p", "yuv420p10le", "yuv444p"]],
 	];
-	for (const [codec, crf, preset, presets, pixFmts] of codecs) {
-		await test.step(`${codec}: crf ${crf}, preset ${preset}, pix_fmt ${pixFmts[0]}`, async () => {
+	for (const [codec, crf, crfRange, preset, presets, pixFmts] of codecs) {
+		await test.step(`${codec}: crf ${crf} of ${crfRange.min}-${crfRange.max}, preset ${preset}, pix_fmt ${pixFmts[0]}`, async () => {
 			await pick(comfy, id, "codec", codec);
 			expect(await values()).toEqual({ crf, preset, pix_fmt: pixFmts[0] });
+			await expect.poll(crfSpan).toEqual(crfRange);
 			expect(await comboValues(comfy, id, "preset")).toEqual(presets);
 			expect(await comboValues(comfy, id, "pix_fmt")).toEqual(pixFmts);
 		});
 	}
+
+	await test.step("crf already at the new codec's default takes the new codec's span", async () => {
+		await typeValue(comfy, id, "crf", "23");
+		await pick(comfy, id, "codec", "av1-webm");
+		expect(await widgetValue(comfy, id, "crf")).toBe(23);
+		await expect.poll(crfSpan).toEqual({ min: 1, max: 63 });
+	});
 
 	await test.step("a saved workflow loads with its own values, narrowed to its codec", async () => {
 		await pick(comfy, id, "codec", "h265-mp4");
