@@ -306,7 +306,7 @@ both together.
 
 | Command | What it does |
 |---|---|
-| `python -m pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"` | install |
+| `uv pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"` | install, into ComfyUI's environment |
 | `ruff check` | lint (the version `pyproject.toml` pins) |
 | `uv lock` | `uv.lock` (committed) in step with `pyproject.toml`'s dependencies, after a change to them |
 | `uv audit --locked --preview-features audit-command --python-platform <linux, macos, windows>` | `uv.lock`'s packages, for each platform, against the known vulnerabilities (OSV); a finding fails, and so does a `uv.lock` out of step |

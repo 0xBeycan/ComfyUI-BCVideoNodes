@@ -125,7 +125,7 @@ def test_comfyui_attention_installs_nothing():
 
 def test_sage_without_the_package_says_how_to_install_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "sageattention", None)
-    with pytest.raises(RuntimeError, match="pip install sageattention"):
+    with pytest.raises(RuntimeError, match="uv pip install sageattention"):
         kvsr.attention_options("sage")
 
 

@@ -178,7 +178,7 @@ def attention_options(attention):
         from sageattention import sageattn
     except ImportError as error:
         raise RuntimeError("attention sage needs the SageAttention 2.2 package: install it into the Python ComfyUI "
-                           "runs on (pip install sageattention, or a wheel built for your torch and CUDA), or set "
+                           "runs on (uv pip install sageattention, or a wheel built for your torch and CUDA), or set "
                            "attention to comfyui.") from error
 
     def override(func, q, k, v, heads, skip_reshape=False, **kwargs):
