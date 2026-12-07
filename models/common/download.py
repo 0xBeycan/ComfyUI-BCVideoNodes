@@ -10,15 +10,26 @@ import folder_paths
 
 from ...libs import log
 
-# The hosts the models are downloaded from (AGENTS.md, Untrusted input): a URL's parsed host is one of them or a
-# subdomain of one. The pack sends no token.
-HOSTS = ("huggingface.co",)
+# The hosts the models are downloaded from (AGENTS.md, Untrusted input): a URL's parsed host, and the host of every
+# redirect it follows, is one of them or a subdomain of one; huggingface.co redirects a file to its CDN on hf.co.
+# The pack sends no token.
+HOSTS = ("huggingface.co", "hf.co")
 
 
 def listed(url):
     """True when the host of `url` is one of HOSTS or a subdomain of one."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     return any(host == domain or host.endswith("." + domain) for domain in HOSTS)
+
+
+class _ListedRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to a listed host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not listed(newurl):
+            raise ValueError(f"{req.full_url} redirects to {newurl}, which is not on a host the pack downloads from "
+                             f"({', '.join(HOSTS)}).")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def repo_url(repo):
@@ -59,7 +70,7 @@ def _fetch(url, part, name):
     if have:
         headers["Range"] = f"bytes={have}-"
     request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.build_opener(_ListedRedirects).open(request, timeout=60) as response:
         length = int(response.headers.get("Content-Length") or 0)
         if have and response.status == 206:
             # "bytes <from>-<to>/<size>"; the size is the whole file's
@@ -105,6 +116,9 @@ def download(url, path):
                 os.remove(part)
             elif 400 <= e.code < 500 and e.code not in (408, 416, 429):
                 break  # a wrong URL or a refused request does not get better by retrying
+        except ValueError as e:
+            error = e
+            break  # a redirect off the listed hosts, or an answer that is not a download, is not retried
         except Exception as e:
             error = e
         if attempt < ATTEMPTS:

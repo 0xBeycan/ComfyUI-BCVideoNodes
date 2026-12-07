@@ -60,6 +60,8 @@ def no_wait(monkeypatch):
     ("https://huggingface.co/beycanai/utility-models/resolve/main/m.safetensors", True),
     ("https://cdn-lfs.huggingface.co/m.safetensors", True),
     ("https://HuggingFace.co/m.safetensors", True),
+    ("https://us.aws.cdn.hf.co/xet-bridge-us/m", True),  # where huggingface.co redirects a file to
+    ("https://hf.co.example.com/m.safetensors", False),
     ("https://huggingface.co.example.com/m.safetensors", False),  # the listed name as the start of another host
     ("https://xhuggingface.co/m.safetensors", False),  # as its end, without the dot
     ("https://example.com/huggingface.co/m.safetensors", False),  # in the path
@@ -74,6 +76,46 @@ def test_a_url_off_the_listed_hosts_is_refused_before_anything_is_fetched(tmp_pa
     with pytest.raises(ValueError, match="huggingface.co"):
         dl.download("https://huggingface.co.example.com/m.safetensors", str(tmp_path / "m.safetensors"))
     assert not any(tmp_path.iterdir())
+
+
+def redirect_to(location):
+    """A local server that answers every request with a 302 to `location`."""
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}/model.safetensors"
+
+
+def test_a_redirect_to_a_listed_host_is_followed(tmp_path):
+    server, url, _ = serve()
+    redirect, start = redirect_to(url)
+    try:
+        dl.download(start, str(tmp_path / "model.safetensors"))
+        assert (tmp_path / "model.safetensors").read_bytes() == BODY
+    finally:
+        server.shutdown()
+        redirect.shutdown()
+
+
+def test_a_redirect_off_the_listed_hosts_is_refused_and_not_followed(tmp_path):
+    server, url, connections = serve()
+    off = url.replace("127.0.0.1", "localhost")  # the same server under a host that is not listed
+    redirect, start = redirect_to(off)
+    try:
+        with pytest.raises(RuntimeError, match=f"redirects to {re.escape(off)}, which is not on a host"):
+            dl.download(start, str(tmp_path / "model.safetensors"))
+        assert connections == [] and not any(tmp_path.iterdir())
+    finally:
+        server.shutdown()
+        redirect.shutdown()
 
 
 def test_a_complete_download_is_kept(tmp_path):
