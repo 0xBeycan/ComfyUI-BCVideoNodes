@@ -24,7 +24,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] `alpha`'s updates outside those nodes (the registry icon among them) on the branch that
       leaves `main`, with phases 0 and 1.
 - [x] The working rules follow the user's own instructions (Genesis v0.17.0).
-- [~] That branch, `standards`, carries the release; `alpha`'s untested nodes stay on `alpha`. On
+- [x] That branch, `standards`, carries the release; `alpha`'s untested nodes stay on `alpha`. On
       it: the parts of `alpha`'s latest work that are `main`'s code (the frontend rule, Load Video's
       and Load Reference Image's file-name checks), the TypeScript toolchain (started from
       ComfyUI-BCNodes' set), a real UI test of every web extension in both renderers, and the UI

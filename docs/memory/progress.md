@@ -2,6 +2,28 @@
 
 > Newest entry on top. Each entry: what changed + the **Next step**.
 
+## 2026-12-07 — the web extensions in TypeScript, their real UI tests, the UI findings, untrusted input
+
+- `alpha`'s file-name checks and Load Video's validation error on its own input; the docs fixes
+  (what Chromium plays, the BCV search, Get Video Info's groups on the canvas only).
+- The toolchain from ComfyUI-BCNodes' shared start: TypeScript, type-aware oxlint, oxfmt, the
+  frontend's published types with `src/comfy.d.ts` on top (`docs/architecture/stack.md`, Frontend
+  types), Playwright; CI runs them (`tests.yml`). The shared fixture's exact combo pick and the
+  test server's clean-up came back from BCNodes.
+- A real UI test of every web extension in both renderers (`tests/ui`), green twice on the old
+  JS; then `src/*.ts` built into `web/js` with the same behaviour (the suite green on the build).
+- The UI findings fixed, each test first: the viewer is a modal dialog (undo and redo never reach
+  the graph); a plan answer's writes go into the change tracker's state (`alpha`'s aae1205); a file
+  with sound whose picture the browser cannot play fails, and keeps its label beside the message;
+  Vue nodes show force_fps's and frame_count's placeholders after a file change.
+- `AGENTS.md` Untrusted input (BCNodes' rule) and the sweep: Kandinsky's model names checked
+  against their list, downloads only from `models/common/download.py`'s `HOSTS`, Save Video's file
+  checked at the write; the rest already went through ComfyUI 0.47.0's own path checks.
+- **Next step:** two small follow-ups (`toast.add`, deprecated, to its one-to-one replacement if
+  the frontend has one; the hover branch of `installPlayer`'s onMouseEnter, which the frontend
+  never reaches, out as dead code), then review-own-diff over `main..standards`, the full gate, and
+  the roadmap's Phase 2 in order (the PR into `main` and every push at the maintainer's word).
+
 ## 2026-12-07 — `standards` carries the release; the frontend rule
 
 - `standards` goes into `main` through a pull request and `alpha` keeps its untested nodes, which
