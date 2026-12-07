@@ -1,13 +1,11 @@
 """The model registry (models/common/registry.py) and the pose families the model packages fill: the
 architecture, pose_estimator and person_detector names in registration order, the class and the
 file each one holds, and the names the loader reads them by. The animate family is
-tests/models/test_animate_registry.py.
+tests/unit/models/test_animate_registry.py.
 
-    python -m pytest tests/models/test_registry.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_registry.py
 """
 import pytest
-
-pytest.importorskip("torch")
 
 from bcvideonodes.models.common import registry
 from bcvideonodes.models.sapiens2.net import Sapiens2PoseNet
@@ -43,7 +41,6 @@ def test_the_person_detector_is_yolov10x():
 
 
 def test_the_loader_names_are_registered():
-    pytest.importorskip("folder_paths")  # the loader imports the download module (E1)
     from bcvideonodes.models.common import loader
 
     assert loader.DETECTOR in registry.names("person_detector")

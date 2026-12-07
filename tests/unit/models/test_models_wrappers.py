@@ -1,31 +1,17 @@
 """The runtime wrappers and the loader's cache.
 
-The wrappers need ComfyUI (model management) and are skipped where it is not importable; on a
-machine with ComfyUI run with it on the path:
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/models/test_models_wrappers.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_models_wrappers.py
 """
 import inspect
 
 import numpy as np
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-
+from pose_fakes import loader, wrappers
 from test_models_checkpoint import conv_cfg, tiny_vitpose
 
 from bcvideonodes.models.common import checkpoint
-
-
-def _comfy():
-    try:
-        import comfy.model_management
-        import comfy.model_patcher  # noqa: F401  (imported only to find out whether ComfyUI loads, as is the line above)
-    except Exception:
-        pytest.skip("ComfyUI is not importable")
-    from pose_fakes import wrappers
-    return wrappers
 
 
 def write(tmp_path, architecture, config, name="model.safetensors"):
@@ -39,7 +25,6 @@ def write(tmp_path, architecture, config, name="model.safetensors"):
 
 
 def test_a_wrapper_refuses_another_models_file(tmp_path):
-    wrappers = _comfy()
     with pytest.raises(ValueError, match="expected a yolov10 model file, found 'vitpose'"):
         wrappers.Yolo(write(tmp_path, "vitpose", tiny_vitpose()))
 
@@ -89,17 +74,13 @@ def mini_yolo():
     return {"input_size": [32, 32], "backbone": backbone, "features": [4, 6, 10], "neck": neck, "head": head}
 
 
-def test_yolo_refuses_a_detector_that_does_not_take_640(tmp_path, monkeypatch):
-    wrappers = _comfy()
-    import comfy.model_management as mm
-    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"))
+def test_yolo_refuses_a_detector_that_does_not_take_640(tmp_path):
     with pytest.raises(ValueError):
         wrappers.Yolo(write(tmp_path, "yolov10", mini_yolo()))
 
 
 def test_yolo_keeps_the_whole_frame_box_on_a_frame_without_a_person():
-    wrappers = _comfy()
-    yolo = object.__new__(wrappers.Yolo)
+    yolo =object.__new__(wrappers.Yolo)
     # the attributes Yolo.__init__ sets after loading the net: its defaults, and the 640 input
     for name, parameter in inspect.signature(wrappers.Yolo.__init__).parameters.items():
         if parameter.default is not inspect.Parameter.empty:
@@ -118,9 +99,6 @@ def test_yolo_keeps_the_whole_frame_box_on_a_frame_without_a_person():
 # -- the loader ------------------------------------------------------------------------------
 
 def test_the_loader_builds_a_model_file_once(monkeypatch):
-    _comfy()
-    from pose_fakes import loader
-
     class Model:
         def __init__(self, path):
             pass

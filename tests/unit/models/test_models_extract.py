@@ -11,12 +11,12 @@ is not the model is refused instead of half-matched.
 
 Needs onnx (a conversion-time dependency, not a runtime one); skipped without it.
 
-    python -m pytest tests/models/test_models_extract.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_models_extract.py
 """
 import numpy as np
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
 onnx = pytest.importorskip("onnx")
 from onnx import TensorProto, helper, numpy_helper
 from onnx.reference import ReferenceEvaluator

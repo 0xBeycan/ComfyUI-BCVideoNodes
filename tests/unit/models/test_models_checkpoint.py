@@ -5,14 +5,12 @@ not what the module expects refused with what was expected and what was found.
 A miniature ViTPose config stands in for the real models; nothing here needs a model file,
 onnx or a GPU.
 
-    python -m pytest tests/models/test_models_checkpoint.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_models_checkpoint.py
 """
 import json
 
 import pytest
-
-torch = pytest.importorskip("torch")
-pytest.importorskip("safetensors")
+import torch
 from safetensors.torch import load_file, save_file
 
 from bcvideonodes.models.common import checkpoint

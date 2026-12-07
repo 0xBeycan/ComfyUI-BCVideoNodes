@@ -1,18 +1,14 @@
 """The model download: a cut connection is resumed where it stopped, and when it cannot
-finish it fails loudly, never leaving a truncated model under the model's name.
+finish it fails loudly, never leaving a truncated model under the model's name. The model folders
+are ComfyUI's own (folder_paths) in a temporary folder; the network is a local server.
 
-Needs ComfyUI (folder_paths, comfy.utils) and is skipped where it is not importable; on a
-machine with ComfyUI run with it on the path:
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/models/test_download.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_download.py
 """
 import http.server
 import re
 import threading
 
 import pytest
-
-pytest.importorskip("folder_paths")
 
 from bcvideonodes.models.common import download as dl
 
@@ -204,13 +200,11 @@ def test_a_refused_request_is_not_retried_and_leaves_no_model(tmp_path):
         server.shutdown()
 
 
-def test_a_missing_file_is_fetched_from_its_repo(tmp_path, monkeypatch):
+def test_a_missing_file_is_fetched_from_its_repo(comfy_folders, monkeypatch):
     # the pack's repo by default; a model registered with its own repo (Sapiens2) from that one
     fetched = []
-    monkeypatch.setattr(dl.folder_paths, "get_full_path", lambda folder, filename: None)
-    monkeypatch.setattr(dl.folder_paths, "models_dir", str(tmp_path))
     monkeypatch.setattr(dl, "download", lambda url, path: fetched.append((url, path)))
-    folder = tmp_path / "detection"
+    folder = comfy_folders / "models" / "detection"
     assert dl.detection_model_path("a.safetensors") == str(folder / "a.safetensors")
     dl.detection_model_path("b.safetensors", "beycanai/sapiens2-convrot")
     assert fetched == [
@@ -219,15 +213,15 @@ def test_a_missing_file_is_fetched_from_its_repo(tmp_path, monkeypatch):
     ]
 
 
-def test_a_missing_file_of_any_model_folder_lands_in_that_folder(tmp_path, monkeypatch):
+def test_a_missing_file_of_any_model_folder_lands_in_that_folder(comfy_folders, monkeypatch):
     # a file ComfyUI lists is used as it is; a missing one is fetched into models/<folder>
     fetched = []
-    monkeypatch.setattr(dl.folder_paths, "get_full_path", lambda folder, filename: "/listed/" + filename
-                        if filename == "here.safetensors" else None)
-    monkeypatch.setattr(dl.folder_paths, "models_dir", str(tmp_path))
+    models = comfy_folders / "models"
+    (models / "vae").mkdir(parents=True)
+    (models / "vae" / "here.safetensors").write_bytes(b"")
     monkeypatch.setattr(dl, "download", lambda url, path: fetched.append((url, path)))
-    assert dl.model_path("vae", "here.safetensors", "https://x/here") == "/listed/here.safetensors"
+    assert dl.model_path("vae", "here.safetensors", "https://x/here") == str(models / "vae" / "here.safetensors")
     assert dl.model_path("latent_upscale_models", "lu.safetensors", "https://x/lu") == \
-        str(tmp_path / "latent_upscale_models" / "lu.safetensors")
-    assert (tmp_path / "latent_upscale_models").is_dir()
-    assert fetched == [("https://x/lu", str(tmp_path / "latent_upscale_models" / "lu.safetensors"))]
+        str(models / "latent_upscale_models" / "lu.safetensors")
+    assert (models / "latent_upscale_models").is_dir()
+    assert fetched == [("https://x/lu", str(models / "latent_upscale_models" / "lu.safetensors"))]

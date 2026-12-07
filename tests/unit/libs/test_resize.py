@@ -2,16 +2,12 @@
 against comfy.utils.lanczos and comfy.utils.common_upscale on the same crop, no resampling at the
 target size, the centred cut, the model table, the orientation rule and Conform Video's target
 table."""
+import comfy.utils
+import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-np = pytest.importorskip("numpy")
+import torch
 
 from video_input_fakes import video
-
-
-def comfy_utils():
-    return pytest.importorskip("comfy.utils")
 
 
 # --- boxes ----------------------------------------------------------------------------------------
@@ -43,7 +39,7 @@ def random_pixels(height, width, seed=0):
 def comfy_lanczos(pixels, width, height):
     """comfy.utils.lanczos of `pixels` as an IMAGE frame would reach it: uint8 / 255, [1, C, H, W]."""
     frame = torch.from_numpy(pixels.astype(np.float32) / 255.0).movedim(-1, 0)[None]
-    return comfy_utils().lanczos(frame, width, height)[0].movedim(0, -1)
+    return comfy.utils.lanczos(frame, width, height)[0].movedim(0, -1)
 
 
 def test_crop_then_lanczos_equals_comfy_lanczos_on_the_same_crop():
@@ -103,7 +99,7 @@ def test_the_other_methods_are_comfy_common_upscale(method):
     video.fit(frame, out, video.CROP, method)
     x, y, w, h = video.crop_box(30, 48, 12, 20)
     crop = frame[y:y + h, x:x + w].movedim(-1, 0)[None]
-    assert torch.equal(out, comfy_utils().common_upscale(crop, 12, 20, method, "disabled")[0].movedim(0, -1))
+    assert torch.equal(out, comfy.utils.common_upscale(crop, 12, 20, method, "disabled")[0].movedim(0, -1))
 
 
 def test_the_methods_are_common_upscales_lanczos_first():

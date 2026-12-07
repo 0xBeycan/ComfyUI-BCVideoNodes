@@ -1,9 +1,7 @@
 """libs/tensor_bytes.py: the bytes a model's weights hold, each storage once."""
-import pytest
+import torch
 
 from full_clear_fakes import full_clear
-
-torch = pytest.importorskip("torch")
 
 
 def test_module_bytes_counts_each_storage_once():

@@ -1,11 +1,6 @@
 """The animate family of the model registry: the Wan Animate and SCAIL-2 adapters, registered by their
 packages in models/__init__.py's order, each under the core node id it adapts (its ANIMATE_NODE).
-Skipped when torch is not installed (importing models/ imports the pose nets).
 """
-
-import pytest
-
-pytest.importorskip("torch")
 
 from bcvideonodes.models.common import registry
 from bcvideonodes.models.wan_animate.adapter import WanAnimateAdapter

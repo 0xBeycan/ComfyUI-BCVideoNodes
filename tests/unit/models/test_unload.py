@@ -4,11 +4,9 @@ reported, idempotent, and the next load builds it again."""
 import types
 import weakref
 
-import pytest
+import torch
 
 from full_clear_fakes import full_clear
-
-torch = pytest.importorskip("torch")
 
 
 def wrapper(n):

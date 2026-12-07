@@ -2,14 +2,13 @@
 level k / 255 and requantized gives back the float32 values a float32 load holds, exactly, for all
 256 levels (bfloat16 too), into a new tensor or a given one; a float32 tensor passes through
 untouched; HalfFrames reads a half clip as float32 numpy frames one at a time (a loop's frames one
-ahead, into two reused frames), and the clip stays as it is. Synthetic tensors, no ComfyUI.
+ahead, into two reused frames), and the clip stays as it is. Synthetic tensors.
 """
 import time
 
+import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-np = pytest.importorskip("numpy")
+import torch
 
 from video_input_fakes import levels, video
 

@@ -3,16 +3,16 @@ ViT-H architecture): its outputs are the ones core's CLIPVisionEncode gives wher
 preprocessings agree (an image already at CLIP's size, at 8-bit levels), and its
 penultimate_hidden_states, which core's Wan models read as clip_fea, are official's use_31_block
 (wan/modules/clip.py VisionTransformer.forward: every transformer block but the last), written
-out on core's modules. Runs where ComfyUI is importable (with the ComfyUI root on PYTHONPATH).
+out on core's modules.
 """
 
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-clip_vision_module = pytest.importorskip("comfy.clip_vision")
 
+import comfy.clip_vision as clip_vision_module
 from comfy.ldm.modules.attention import optimized_attention_for_device
 
 from scail2_fakes import scail2
@@ -25,13 +25,9 @@ CONFIG = {"hidden_size": 32, "image_size": SIZE, "intermediate_size": 64, "num_a
 
 @pytest.fixture(scope="module")
 def clip_vision():
-    # On the CPU wherever the suite runs: there core's path and ours give equal tensors; on a GPU
+    # On the CPU, where ComfyUI runs the unit tests (--cpu): there core's path and ours give equal tensors; on a GPU
     # they differ in the last bits (last_hidden_state from the fifth decimal on).
-    import comfy.model_management
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(comfy.model_management, "text_encoder_device", lambda: torch.device("cpu"))
-        model = clip_vision_module.ClipVisionModel(CONFIG)
+    model = clip_vision_module.ClipVisionModel(CONFIG)
     generator = torch.Generator().manual_seed(0)
     with torch.no_grad():
         for parameter in model.model.parameters():

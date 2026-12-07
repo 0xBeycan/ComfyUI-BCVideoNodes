@@ -4,15 +4,12 @@ hand keypoints names what is missing; `load_pose_metas_from_kp2ds_seq` leaves it
 draw_body off hide their parts at every draw threshold, 0 included, and at any threshold above 0
 draw what Wan's rule (the hidden confidences set to 0) draws.
 
-    python -m pytest tests/libs/test_pose_utils.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/libs/test_pose_utils.py
 """
 import copy
 
 import numpy as np
 import pytest
-
-pytest.importorskip("torch")
-pytest.importorskip("cv2")
 
 from bcvideonodes.libs.pose_utils import human_visualization, pose2d_utils
 
