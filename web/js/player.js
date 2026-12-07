@@ -1370,14 +1370,6 @@ export function installPlayer(nodeType, make, minSize = [320, 300]) {
             guard(() => w.move(event, pos));
         return r;
     };
-    const onMouseEnter = nodeType.prototype.onMouseEnter;
-    nodeType.prototype.onMouseEnter = function (event, pos, ...rest) {
-        const r = onMouseEnter?.apply(this, [event, pos, ...rest]);
-        const w = this.bcvPlayer;
-        if (w && pos)
-            guard(() => w.hover?.(w.inBox(pos) ? pos[0] : null));
-        return r;
-    };
     const onMouseLeave = nodeType.prototype.onMouseLeave;
     nodeType.prototype.onMouseLeave = function (...args) {
         const r = onMouseLeave?.apply(this, args);

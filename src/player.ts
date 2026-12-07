@@ -1,11 +1,4 @@
-import type {
-	CanvasPointerEvent,
-	IBaseWidget,
-	IWidgetOptions,
-	LGraphNode,
-	Point,
-	Size,
-} from "@comfyorg/comfyui-frontend-types";
+import type { IBaseWidget, IWidgetOptions, LGraphNode, Point, Size } from "@comfyorg/comfyui-frontend-types";
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 
@@ -1585,14 +1578,12 @@ class Viewer {
 // A node with a player (installPlayer): its widget in `bcvPlayer`.
 export type PlayerNode = LGraphNode & { bcvPlayer?: PlayerWidget };
 
-// The node hooks installPlayer chains, as it calls them: on a PlayerNode, the original's result returned. The
-// node canvas calls onMouseEnter with the event alone (LGraphCanvas); the hook passes on what it gets.
+// The node hooks installPlayer chains, as it calls them: on a PlayerNode, the original's result returned.
 type Chained<F> = F extends (...args: infer A) => unknown ? (this: PlayerNode, ...args: A) => unknown : never;
 type PlayerHooks = {
 	onNodeCreated?: Chained<LGraphNode["onNodeCreated"]>;
 	onMouseDown?: Chained<LGraphNode["onMouseDown"]>;
 	onMouseMove?: Chained<LGraphNode["onMouseMove"]>;
-	onMouseEnter?: (this: PlayerNode, event: CanvasPointerEvent, pos?: Point, ...rest: unknown[]) => unknown;
 	onMouseLeave?: Chained<LGraphNode["onMouseLeave"]>;
 	onExecuted?: Chained<LGraphNode["onExecuted"]>;
 	onRemoved?: Chained<LGraphNode["onRemoved"]>;
@@ -1628,14 +1619,6 @@ export function installPlayer(
 		const r = onMouseMove?.apply(this, [event, pos, ...rest]);
 		const w = this.bcvPlayer;
 		if (w) guard(() => w.move(event, pos));
-		return r;
-	};
-
-	const onMouseEnter = nodeType.prototype.onMouseEnter;
-	nodeType.prototype.onMouseEnter = function (event, pos, ...rest) {
-		const r = onMouseEnter?.apply(this, [event, pos, ...rest]);
-		const w = this.bcvPlayer;
-		if (w && pos) guard(() => w.hover?.(w.inBox(pos) ? pos[0] : null));
 		return r;
 	};
 
