@@ -38,9 +38,11 @@ jobs:
         with:
           node-version: 26.14.0
 
-      # The working copy takes the place of the copy the image bakes, and its requirements and the test dependencies
-      # (docs/process/commands.md) go into ComfyUI's venv under the image's torch constraint.
-      - name: Link the pack into ComfyUI; its requirements and the test dependencies
+      # The working copy takes the place of the copy the image bakes. The pack's dependencies and the test dependencies
+      # (the dev extra, docs/process/commands.md) go into ComfyUI's venv at the versions uv.lock pins, the ones the
+      # audit below checks (--locked fails when uv.lock is not in step with pyproject.toml), under the image's torch
+      # constraint.
+      - name: Link the pack into ComfyUI; its locked dependencies and the test dependencies
         id: setup
         run: |
           dest=$COMFYUI_DIR/custom_nodes/comfyui-bcvideonodes
@@ -50,7 +52,7 @@ jobs:
             echo "the image's copy moved to $COMFYUI_DIR/custom_nodes.baked"
           fi
           ln -s "$PWD" "$dest"
-          uv pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"
+          uv export --locked --no-emit-project --extra dev --quiet | uv pip install -r -
 
       # Each gate runs even when an earlier one failed, so one run reports all of them.
       - name: ruff

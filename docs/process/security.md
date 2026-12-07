@@ -44,8 +44,10 @@ any custom-type input.
 
 ## Dependencies & supply chain
 
-- **The lockfiles are committed** (`uv.lock`, `pnpm-lock.yaml`): the web
-  tooling installs from `pnpm-lock.yaml`, and the audits read both.
+- **The lockfiles are committed** (`uv.lock`, `pnpm-lock.yaml`): CI and
+  contributors install the Python dependencies from `uv.lock` and the web
+  tooling from `pnpm-lock.yaml`, and the audits read both, so the versions
+  tested are the ones audited.
 - **Pin / constrain versions;** review what a new dependency pulls in before
   adding it. Prefer fewer, well-maintained deps.
 - **Vulnerability audit** (the audit commands in `commands.md`) runs when a

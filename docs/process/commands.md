@@ -7,7 +7,9 @@ them on each pull request to `main` and on demand; when a command changes, chang
 
 The pack goes into a ComfyUI checkout's `custom_nodes/` ([Install](../../README.md#install)),
 or next to a ComfyUI checkout for the tests alone. The tests and the offline scripts run on
-ComfyUI's Python, with the pack's requirements installed and these:
+ComfyUI's Python, with the pack's requirements installed and these (the `dev` extra of
+`pyproject.toml`), all at the versions `uv.lock` pins, by the install command below as CI installs
+them:
 
 - `pytest` and `pytest-testmon`: the tests, and the unit tests a change affects.
 - `onnx`: `scripts/convert_models.py` (through `scripts/onnx_extract.py`) and its tests
@@ -31,7 +33,7 @@ ComfyUI's Python, with the pack's requirements installed and these:
 
 | Command | What it does |
 |---|---|
-| `uv pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"` | install, into ComfyUI's environment |
+| `uv export --locked --no-emit-project --extra dev --quiet \| uv pip install -r -` | install, into ComfyUI's environment: the dependencies and the test dependencies at the versions `uv.lock` pins, the ones CI tests and audits |
 | `ruff check` | lint (the version `pyproject.toml` pins) |
 | `uv lock` | `uv.lock` (committed) in step with `pyproject.toml`'s dependencies, after a change to them |
 | `uv audit --locked --preview-features audit-command --python-platform <linux, macos, windows>` | `uv.lock`'s packages, for each platform, against the known vulnerabilities (OSV); a finding fails, and so does a `uv.lock` out of step |
