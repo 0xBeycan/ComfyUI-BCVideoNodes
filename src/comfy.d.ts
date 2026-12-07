@@ -19,6 +19,12 @@ declare module "*/scripts/api.js" {
 	export const api: ComfyApi;
 }
 
+// The globals the frontend sets for extensions that the package declares only as optional members of Window.
+
+// src/composables/useGlobalLitegraph.ts: `window.LiteGraph = LiteGraph`, set before any extension loads, so an
+// extension's bare `LiteGraph` is always the instance (src/types/index.ts declares only `Window.LiteGraph?`).
+declare var LiteGraph: import("@comfyorg/comfyui-frontend-types").LiteGraphGlobal;
+
 // The packages the package imports that are not on npm (the frontend's own workspace packages), or whose published
 // version asks for peers the frontend does not use (account-core: firebase 11, zod 3).
 

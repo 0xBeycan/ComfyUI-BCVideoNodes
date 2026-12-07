@@ -1,0 +1,170 @@
+import type { IBaseWidget, LGraphNode } from "@comfyorg/comfyui-frontend-types";
+import { app } from "../../../scripts/app.js";
+import {
+	PlayerWidget,
+	drawMessage,
+	guard,
+	installPlayer,
+	isRecord,
+	isViewFile,
+	storedOutput,
+	viewUrl,
+	type Rect,
+	type ViewFile,
+} from "./player.js";
+
+// Save Video: the codec's widgets and the preview of the saved file.
+//
+// The values crf, preset and pix_fmt offer depend on the codec. The table lives in Python and
+// comes with the node definition (the codec input's "bcv_codecs"); changing the codec narrows the
+// three widgets to that codec's values and resets them to its defaults. A loaded workflow keeps
+// its saved values.
+//
+// The preview plays the file the last run saved (the node's "bcv_video" output).
+
+const NODE = "BCVSaveVideo";
+const UI_KEY = "bcv_video";
+
+// One codec's row of the table (libs/video_encode.py widget_values).
+type Choices = { values: string[]; default: string };
+type CodecSpec = { crf: { min: number; max: number; default: number }; preset: Choices; pix_fmt: Choices };
+
+// The saved file in the node's output (nodes/video_output.py _preview).
+type SavedFile = ViewFile & { fps?: number; audio?: boolean };
+
+// The node hooks and the widget callback chained here, typed as function properties rather than methods: each
+// original is read apart from its object and called on it with apply, which the lint (unbound-method) cannot see
+// for a method.
+type Hooks = { [K in "onNodeCreated" | "onConfigure"]?: LGraphNode[K] };
+type Widget = Omit<IBaseWidget, "callback"> & { callback?: IBaseWidget["callback"] };
+
+function widget(node: LGraphNode, name: string): Widget | undefined {
+	return node.widgets?.find((w) => w.name === name);
+}
+
+function isChoices(value: unknown): value is Choices {
+	return (
+		isRecord(value) &&
+		Array.isArray(value.values) &&
+		value.values.every((v) => typeof v === "string") &&
+		typeof value.default === "string"
+	);
+}
+
+// `codec`'s row of the table, which comes with the node definition, so its shape is checked; null when the
+// table has no row for it.
+function codecSpec(table: unknown, codec: unknown): CodecSpec | null {
+	const spec = isRecord(table) ? table[String(codec)] : undefined;
+	if (!spec) return null;
+	const crf = isRecord(spec) ? spec.crf : undefined;
+	if (
+		!isRecord(spec) ||
+		!isRecord(crf) ||
+		typeof crf.min !== "number" ||
+		typeof crf.max !== "number" ||
+		typeof crf.default !== "number" ||
+		!isChoices(spec.preset) ||
+		!isChoices(spec.pix_fmt)
+	)
+		throw new Error(`bcv_codecs: the ${String(codec)} row is not { crf: { min, max, default }, preset, pix_fmt }`);
+	return { crf: { min: crf.min, max: crf.max, default: crf.default }, preset: spec.preset, pix_fmt: spec.pix_fmt };
+}
+
+// The output's saved file, which comes from the server, so its shape is checked.
+function isSavedFile(value: unknown): value is SavedFile {
+	return (
+		isViewFile(value) &&
+		(value.fps === undefined || typeof value.fps === "number") &&
+		(value.audio === undefined || typeof value.audio === "boolean")
+	);
+}
+
+function applyCodec(node: LGraphNode, table: unknown, reset: boolean) {
+	const spec = codecSpec(table, widget(node, "codec")?.value);
+	if (!spec) return;
+	const crf = widget(node, "crf");
+	if (crf) {
+		crf.options.min = spec.crf.min;
+		crf.options.max = spec.crf.max;
+		if (reset) crf.value = spec.crf.default;
+	}
+	for (const name of ["preset", "pix_fmt"] satisfies (keyof CodecSpec)[]) {
+		const w = widget(node, name);
+		if (!w) continue;
+		w.options.values = [...spec[name].values];
+		if (reset) w.value = spec[name].default;
+	}
+	node.setDirtyCanvas?.(true, false);
+}
+
+class SavedVideoWidget extends PlayerWidget {
+	declare seen: ReturnType<typeof storedOutput>;
+	declare info: SavedFile | null;
+
+	constructor(node: LGraphNode) {
+		super(node, "preview");
+		this.seen = undefined; // the stored output the preview was built from
+		this.info = null;
+	}
+
+	// Follow the stored output: a new run, a tab switch, a history click, a fresh workflow.
+	sync() {
+		const out = storedOutput(this.node);
+		if (out === this.seen) return;
+		this.seen = out;
+		const entries = out?.[UI_KEY];
+		const info: unknown = Array.isArray(entries) ? entries[0] : undefined;
+		this.info = isSavedFile(info) ? info : null;
+		this.player.load(this.info ? viewUrl(this.info) : null);
+	}
+
+	controls() {
+		return { audio: !!this.info?.audio };
+	}
+
+	fps() {
+		return this.info?.fps ?? null;
+	}
+
+	paint(ctx: CanvasRenderingContext2D, box: Rect) {
+		const p = this.player;
+		const rect = this.fit(box);
+		if (rect) this.drawPicture(ctx, rect, box);
+		else if (p.failed) drawMessage(ctx, "the browser cannot play this file (it is saved)", box);
+		else drawMessage(ctx, p.pending() ? "loading…" : "run the workflow to see the video", box);
+	}
+}
+
+app.registerExtension({
+	name: "BCVideoNodes.SaveVideo",
+	beforeRegisterNodeDef(nodeType: { prototype: Hooks }, nodeData) {
+		if (nodeData?.name !== NODE) return;
+		const table = nodeData.input?.required?.codec?.[1]?.bcv_codecs;
+
+		installPlayer(nodeType, (node) => new SavedVideoWidget(node), [320, 480]);
+
+		const onNodeCreated = nodeType.prototype.onNodeCreated;
+		nodeType.prototype.onNodeCreated = function (...args) {
+			const r = onNodeCreated?.apply(this, args);
+			const codec = widget(this, "codec");
+			if (codec) {
+				const callback = codec.callback;
+				codec.callback = (...a) => {
+					const out = callback?.apply(codec, a);
+					guard(() => applyCodec(this, table, true));
+					return out;
+				};
+			}
+			guard(() => applyCodec(this, table, false));
+			return r;
+		};
+
+		// A loaded workflow: narrow the widgets to its codec, keeping its values.
+		const onConfigure = nodeType.prototype.onConfigure;
+		nodeType.prototype.onConfigure = function (...args) {
+			const r = onConfigure?.apply(this, args);
+			guard(() => applyCodec(this, table, false));
+			return r;
+		};
+	},
+});
