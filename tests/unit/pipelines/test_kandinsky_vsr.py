@@ -10,18 +10,17 @@ latent space equal to one window where the DiT treats every frame alike.
 The one-pass flow was checked bit-identical to the official ComfyUI node's (kandinskylab video-sr
 2c9f25d) on tiny random models; the official code is not in this repo.
 
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/pipelines/test_kandinsky_vsr.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_kandinsky_vsr.py
 """
 import itertools
 import sys
 import types
 
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("comfy.ops")
 
 from kandinsky_vsr_fakes import TINY_BASES, kvsr, tiny_models
 

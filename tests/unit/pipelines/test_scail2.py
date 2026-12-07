@@ -1,18 +1,16 @@
 """SCAIL-2's colored masks against core's own reading of them, the SAM 3.1 Multiplex track on
 the one-frame reference SCAIL-2 Preprocess hands it, and the face close-up of its face_crop (the
-crop's geometry on synthetic boxes, its resize, its mask). Core's comfy_extras/nodes_scail.py is
-imported, so this runs where ComfyUI is importable (with the ComfyUI root on PYTHONPATH):
+crop's geometry on synthetic boxes, its resize, its mask):
 
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/pipelines/test_scail2.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_scail2.py
 """
 import logging
 
+import comfy.cli_args as cli_args
+import numpy as np
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from scail2_fakes import scail2
@@ -30,7 +28,9 @@ def person(frames=5, height=64, width=32):
 
 
 def core():
-    return pytest.importorskip("comfy_extras.nodes_scail")
+    from comfy_extras import nodes_scail
+
+    return nodes_scail
 
 
 @pytest.mark.parametrize("replacement_mode", [False, True])

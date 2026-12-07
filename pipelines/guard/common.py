@@ -112,36 +112,14 @@ BOX_WINDOW = 4
 SPECK_FRACTION = 0.01     # detached pieces above this fraction of the main region are reported
 FRAGMENT_FRACTION = 0.05  # and above this one they count as a second object
 
-# The per-frame measurements of each group, and of both together in the order `metrics`
-# lists them. `frame` and `box_iou_prev` are in both: the mask checks need the box motion.
-# `detected` and `persons` are the detector's, kept as data: the guard does not judge it.
-# Without pose_data the mask row's pose-based measurements are None (lists empty).
-POSE_ROW = ("frame", "detected", "persons", "pose_conf", "drawn_keypoints", "drawn_limbs", "box_iou_prev", "torso_jump",
-            "limb_spikes")
-MASK_ROW = ("frame", "mask_area", "mask_to_box", "box_reliable", "mask_outside_box", "attached_leak", "fragments",
-            "head_out", "limbs_out", "box_iou_prev", "mask_loss")
-PREPROCESS_ROW = ("frame", "detected", "persons", "pose_conf", "drawn_keypoints", "drawn_limbs", "mask_area", "mask_to_box",
-                  "box_reliable", "mask_outside_box", "attached_leak", "fragments", "head_out", "limbs_out",
-                  "box_iou_prev", "mask_loss", "torso_jump", "limb_spikes")
-
-# The SCAIL-2 guard's per-frame measurements of the colored driving mask: its own, then the
-# mask row's (the pose-based ones None without pose_data).
-SCAIL2_ROW = ("frame", "mask_area", "fragments", "latent_kept", "mask_loss", "mask_to_box", "box_reliable",
-              "mask_outside_box", "attached_leak", "head_out", "limbs_out", "box_iou_prev")
-# and its one record of the reference mask; `cropped` is data: core center-crops the reference
-# to the generation's aspect ratio whatever the guard says
-SCAIL2_REFERENCE = ("mode", "area", "fragments", "cropped", "iou_first_frame", "scale_first_frame", "flags")
-# Each extra reference of the SCAIL-2 guard (scail2.extra_reference_records): the reference mask's
-# frames after the first, "extra_references" in its metrics
-SCAIL2_EXTRA_REFERENCE = ("index", "area", "fragments", "flags")
-# The Mask Guard's record of the character on a connected reference image (reference.mask_reference),
-# the "reference" of its metrics and of the WanAnimate Preprocess Guard's
-MASK_REFERENCE = ("area", "cropped", "iou_first_frame", "scale_first_frame", "flags")
-
-# The rows above as the dicts the checks build: the same keys in the same order, which is the
-# order the metrics JSON lists them in (tests/pipelines/test_guard_rows.py holds each to its tuple).
-# head_out names the head keypoints outside the mask, limbs_out the limbs wholly outside it
-# (mask.keypoints_out), mask_loss the largest share of her mask the model loses on the frame.
+# The per-frame measurements of each group, and of both together, as the dicts the checks build:
+# their keys in the order the metrics JSON lists them (tests/unit/pipelines/test_guard_rows.py
+# holds each to the key order the guard tests hold the JSON to). `frame` and `box_iou_prev` are in
+# both: the mask checks need the box motion. `detected` and `persons` are the detector's, kept as
+# data: the guard does not judge it. Without pose_data the mask row's pose-based measurements are
+# None (lists empty). head_out names the head keypoints outside the mask, limbs_out the limbs wholly
+# outside it (mask.keypoints_out), mask_loss the largest share of her mask the model loses on the
+# frame.
 class PoseRow(TypedDict):
     frame: int
     detected: bool
@@ -190,6 +168,8 @@ class PreprocessRow(TypedDict):
 
 
 class Scail2Row(TypedDict):
+    """The SCAIL-2 guard's per-frame measurements of the colored driving mask: its own, then the mask
+    row's (the pose-based ones None without pose_data)."""
     frame: int
     mask_area: float
     fragments: list[float]
@@ -205,7 +185,8 @@ class Scail2Row(TypedDict):
 
 
 class Scail2Reference(TypedDict):
-    """The SCAIL-2 guard's measurements of the reference mask (one record per run)."""
+    """The SCAIL-2 guard's measurements of the reference mask (one record per run). `cropped` is data:
+    core center-crops the reference to the generation's aspect ratio whatever the guard says."""
     mode: Optional[str]
     area: float
     fragments: list[float]
@@ -216,7 +197,9 @@ class Scail2Reference(TypedDict):
 
 
 class Scail2ExtraReference(TypedDict):
-    """The SCAIL-2 guard's measurements of one extra reference mask (one record per extra frame)."""
+    """The SCAIL-2 guard's measurements of one extra reference mask (one record per extra frame, the
+    reference mask's frames after the first: scail2.extra_reference_records), "extra_references" in its
+    metrics."""
     index: int
     area: float
     fragments: list[float]
@@ -224,7 +207,9 @@ class Scail2ExtraReference(TypedDict):
 
 
 class MaskReference(TypedDict):
-    """The Mask Guard's measurements of the character on the reference image (one record per run)."""
+    """The Mask Guard's measurements of the character on a connected reference image (one record per
+    run: reference.mask_reference), the "reference" of its metrics and of the WanAnimate Preprocess
+    Guard's."""
     area: float
     cropped: float
     iou_first_frame: Optional[float]

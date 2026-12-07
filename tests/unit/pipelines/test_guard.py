@@ -1,10 +1,10 @@
 """The guard on synthetic clips: a clean clip passes, each injected fault fires its own check
 on the injected frames only. The tests run both groups, then `combine_guards`, on the raw mask;
 the WanAnimate Preprocess Guard does the same on the final mask (`final_record` measures a mask
-as the final); tests/pipelines/test_guard_split.py runs each group alone.
-Runs without ComfyUI or any model:
+as the final); tests/unit/pipelines/test_guard_split.py runs each group alone.
+No model is loaded:
 
-    python -m pytest tests/pipelines/test_guard.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_guard.py
 """
 import dataclasses
 import json
@@ -14,8 +14,8 @@ import pytest
 import torch
 
 from bcvideonodes.pipelines import guard
-from guard_fakes import (DRAW_THRESHOLD, LEGS, MASK, N, POSE, H, W, arm, clip, drop_keypoints, final, hand, origin,
-                         place_keypoints)
+from guard_fakes import (DRAW_THRESHOLD, LEGS, MASK, N, POSE, PREPROCESS_ROW, H, W, arm, clip, drop_keypoints, final,
+                         hand, origin, place_keypoints)
 
 
 def move_keypoint(pose_data, i, index, dx=0.0, dy=0.0):
@@ -670,7 +670,7 @@ def test_combined_rows_hold_every_measurement_in_one_order():
     assert list(record) == ["thresholds", "enabled", "flags", "frames"]
     assert list(record["thresholds"]) == ["draw_threshold", "max_torso_jump", "max_limb_spike", "min_mask_to_box",
                                           "max_mask_outside_box", "max_attached_leak", "head_out_eyes_ears"]
-    assert all(tuple(row) == guard.PREPROCESS_ROW for row in record["frames"])
+    assert all(tuple(row) == PREPROCESS_ROW for row in record["frames"])
 
 
 def test_frame_count_mismatch_is_an_error():

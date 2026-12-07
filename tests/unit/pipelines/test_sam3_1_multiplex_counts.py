@@ -3,20 +3,14 @@ in order, are the labels its function writes into `counts` - the keys of the dic
 from, then every `counts["..."]` it stores, in the order they first appear, after those of a
 helper it hands `counts` to - and those are the literal lists below. A label added to the code without its key, or a key reordered, fails here.
 
-The four modules import without ComfyUI, but this file imports comfy.cli_args first, so it runs
-where ComfyUI is importable:
-
-    python -m pytest tests/pipelines/test_sam3_1_multiplex_counts.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_sam3_1_multiplex_counts.py
 """
 import ast
 import inspect
 
+import comfy.cli_args as cli_args
 import pytest
 
-pytest.importorskip("numpy")
-pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from bcvideonodes.pipelines.sam3_1_multiplex import pose, prompt, prompt_pose, refine

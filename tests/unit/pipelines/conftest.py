@@ -1,10 +1,10 @@
 """The fixtures more than one SAM 3.1 Multiplex test module uses: `rig`, on the stand-ins of
 test_sam3_1_multiplex_ab.py, and `pp_rig`, prompt_pose on it with the refine of
-test_sam3_1_multiplex_prompt_pose.py. Here, beside those modules, rather than in tests/conftest.py, from
-which they are not importable. Like tests/conftest.py, pytest only at module level: the stand-ins are
-imported inside the fixtures.
+test_sam3_1_multiplex_prompt_pose.py. Here, beside those modules, rather than in tests/unit/conftest.py, from
+which they are not importable; the stand-ins are imported inside the fixtures.
 """
 import pytest
+import torch
 
 
 @pytest.fixture
@@ -12,7 +12,6 @@ def rig(monkeypatch):
     """Patches the model-facing calls; returns run(config, detections=..., **tracker_kwargs).
     `tracker` replaces the FakeTracker, `prep` the frame preparation (by default the frame is
     its index), `core_mux` keeps core's MultiplexState, and `logits` is segment_by_prompt's."""
-    torch = pytest.importorskip("torch")
     from sam3_1_multiplex_fakes import sam3
     from test_sam3_1_multiplex_ab import EARLIER, LOW, H, N, W, FakeModel, FakeTracker, default_detections
 
@@ -53,7 +52,6 @@ def pp_rig(rig, monkeypatch):
     person's box two rows taller) and, when `chosen` is given, the rule too. `make` builds the
     tracker; prompt mode's track is run on one of its own first, as the baseline. `size` is the
     (H, W) of the frames prompt_pose is given (the baseline stays on the rig's)."""
-    torch = pytest.importorskip("torch")
     from sam3_1_multiplex_fakes import sam3
     from test_sam3_1_multiplex_ab import FakeModel, FakeTracker, config
     from test_sam3_1_multiplex_ab import H as RIG_H

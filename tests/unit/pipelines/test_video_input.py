@@ -3,12 +3,9 @@
 video_info, every error, precision fp16: the float32 frames kept exactly), the load again when
 the decoder disagrees with the container's count, Load Reference Image and Conform Video (a
 float16 clip resized from its float32 levels, a frame at a time)."""
+import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-np = pytest.importorskip("numpy")
-pytest.importorskip("av")
-pytest.importorskip("comfy.utils")
+import torch
 
 from video_input_fakes import (grey_clip, grey_index, levels, ramp_audio, record_reads, video, write_clip,
                                yuv_frame)

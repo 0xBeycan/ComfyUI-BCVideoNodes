@@ -1,17 +1,10 @@
 """SAM 3.1 Multiplex's config: the measured defaults, the mode-tagged tooltips and ranges, and the
-A/B switches' values. No model is loaded.
-
-The config module imports without ComfyUI, but this file imports comfy.cli_args first, so it runs
-where ComfyUI is importable (the pod, with the ComfyUI root on PYTHONPATH) and is skipped
-elsewhere."""
+A/B switches' values. No model is loaded."""
 import dataclasses
 
+import comfy.cli_args as cli_args
 import pytest
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import sam3

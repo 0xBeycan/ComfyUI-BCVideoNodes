@@ -7,16 +7,13 @@ test_sam3_1_multiplex_prompt_pose): the frames tracked again after a part lost f
 refined frame, both repairs on one clip, the track's tensor itself where nothing is found, the logits
 record, and prompt_pose, which runs the track alone. No model is loaded.
 
-Needs ComfyUI importable (the ComfyUI root on PYTHONPATH), like the other SAM 3.1 Multiplex tests:
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/pipelines/test_sam3_1_multiplex_prompt_repair.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_sam3_1_multiplex_prompt_repair.py
 """
+import comfy.cli_args as cli_args
+import numpy as np
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import sam3
