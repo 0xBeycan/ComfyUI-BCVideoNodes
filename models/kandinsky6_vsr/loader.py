@@ -80,8 +80,8 @@ def choices(folder, default):
 
 def _path(folder, name):
     """The full path of `name` in the model folder `folder`, a DOWNLOADS file downloaded when missing. Any other name
-    is one of the folder's list: a value over a link or in an API prompt reaches here unchecked (AGENTS.md,
-    Untrusted input)."""
+    is one of the folder's list: a value over a link or in an API prompt reaches here unchecked
+    (docs/process/security.md, Untrusted input)."""
     import folder_paths
 
     if (folder, name) in DOWNLOADS:

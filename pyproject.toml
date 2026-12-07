@@ -41,7 +41,7 @@ ignore = ["E501", "E722", "E731", "E712", "E402", "E741"]
 # Typecheck: ty takes the Python version from requires-python (3.11, the pack's floor); a second pass at
 # 3.14 catches what newer Pythons deprecate. ComfyUI loads the repo folder as a package and the pack's modules import
 # each other relatively, so ty resolves them only when the folder's name is a Python identifier and its parent is the
-# import root: the check runs on a checkout or mount named `bcvideonodes` (docs/development.md).
+# import root: the check runs on a checkout or mount named `bcvideonodes` (docs/process/commands.md).
 [tool.ty.environment]
 root = [".."]
 

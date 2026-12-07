@@ -10,8 +10,9 @@ import folder_paths
 
 from ...libs import log
 
-# The hosts the models are downloaded from (AGENTS.md, Untrusted input): a URL's parsed host, and the host of every
-# redirect it follows, is one of them or a subdomain of one; huggingface.co redirects a file to its CDN on hf.co.
+# The hosts the models are downloaded from (docs/process/security.md, Untrusted input): a URL's parsed host, and the
+# host of every redirect it follows, is one of them or a subdomain of one; huggingface.co redirects a file to its CDN
+# on hf.co.
 # The pack sends no token.
 HOSTS = ("huggingface.co", "hf.co")
 

@@ -509,7 +509,8 @@ def test_the_default_files_are_downloaded_from_the_repo_and_others_are_looked_up
 
 def test_a_name_not_in_the_folders_list_is_refused_even_when_a_file_answers_it(comfy_folders):
     # ComfyUI checks a dropdown value against its list only when it is typed in: over a link or in an API prompt any
-    # string reaches the loader, and core's get_full_path answers any file of the folder (AGENTS.md, Untrusted input)
+    # string reaches the loader, and core's get_full_path answers any file of the folder
+    # (docs/process/security.md, Untrusted input)
     import folder_paths
 
     folder = comfy_folders / "models" / "diffusion_models"

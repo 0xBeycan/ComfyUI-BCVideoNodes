@@ -1,7 +1,7 @@
 name: Tests
 
-# AGENTS.md §6's commands, Python and web (lint, typecheck, format, build, import-time, the full suite, the UI
-# tests), on a pull request to main.
+# docs/process/commands.md's commands, Python and web (lint, typecheck, format, build, import-time, the full suite,
+# the UI tests), on a pull request to main.
 # A release is cut from main and does not run them again: its commit was tested here.
 on:
   pull_request:
@@ -39,7 +39,7 @@ jobs:
           node-version: 26.14.0
 
       # The working copy takes the place of the copy the image bakes, and its requirements and the test dependencies
-      # (docs/development.md) go into ComfyUI's venv under the image's torch constraint.
+      # (docs/process/commands.md) go into ComfyUI's venv under the image's torch constraint.
       - name: Link the pack into ComfyUI; its requirements and the test dependencies
         id: setup
         run: |

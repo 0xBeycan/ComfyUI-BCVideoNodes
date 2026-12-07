@@ -58,21 +58,21 @@ says where to get it). The previews are plain JavaScript in
   and the models you load yourself.
 - [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Roadmap](docs/product/roadmap.md): what comes next, multi-person, and what is not planned.
-- [Development](docs/development.md): what the tests and the offline scripts need.
+- [Roadmap](docs/product/roadmap.md): what comes next, multi-person among it.
 
 ## Contributing
 
-**Humans & agents start here**, in this order:
+**Humans & agents start here.**
 
-1. **[`AGENTS.md`](./AGENTS.md)** — the project's rules, the stack, the repo map and the commands
-2. [`docs/memory/context.md`](./docs/memory/context.md) — current working state
-3. [`docs/memory/progress.md`](./docs/memory/progress.md) — what's done / what's next
+1. **[`AGENTS.md`](./AGENTS.md)** — the project's rules.
 
-Everything else is read when a task needs it: [`docs/README.md`](./docs/README.md) maps it.
+Everything else is read when a task needs it: [`docs/README.md`](./docs/README.md) maps it, the
+repo map included (the commands and what the tests and the offline scripts need:
+[`docs/process/commands.md`](./docs/process/commands.md); the plan:
+[`docs/product/roadmap.md`](./docs/product/roadmap.md); the recent work: `git log`). Pull requests
+go to `alpha`.
 
-Project structure: `nodes/` (the ComfyUI surface) → `pipelines/` → `models/` → `libs/`, imports
-one way; `web/js/` the frontend; `scripts/` offline; `tests/`. The full map: `AGENTS.md` §5.
+The project's rules live in `AGENTS.md` — nothing is duplicated here, on purpose.
 
 ## Licences
 

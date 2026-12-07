@@ -1,8 +1,10 @@
 # Conventions
 
+How things are done in this pack. Code-shape rules live in `skills/clean-code` and the pack's own in
+`skills/comfyui-pack`, testing rules in `skills/write-tests`, security rules in `security.md`.
+
 ## Naming & structure
 
-- Small, single-responsibility files. No god classes.
 - Node keys start with `BCV`; a node's category comes from `nodes/common.py`. A node and its code
   are named after the model they run; in identifiers a version's dot is an underscore (SAM 3.1
   Multiplex: `sam3_1_multiplex`, `SAM3_1_MULTIPLEX_*`, `SAM3_1Multiplex*`).
@@ -14,19 +16,20 @@
 | an nn.Module, its wrapper, its pre/post-processing | `models/<name>/` |
 | model-independent code | `libs/` |
 | a config dataclass | next to its pipeline; the node generates its widgets from it (`libs/config_widgets.py`) |
-| a node's frontend: its preview, widgets that follow another widget | `web/js/<node>.js`, on `web/js/player.js` |
+| a node's frontend: its preview, widgets that follow another widget | `src/<node>.ts`, on `src/player.ts`, built into `web/js/` |
 | a node's documentation | its section on its topic page `docs/guide/<topic>.md`, under `` `BCVKey` — Display Name ``: what it does, its inputs and widgets with their defaults, its outputs; a new page gets one line in `README.md`'s Documentation list, which lists no nodes |
 
 ### Adding a node
 
-1. Its section on its topic page, approved first (`AGENTS.md` §3, The node surface).
+1. Its section on its topic page, approved first (`skills/comfyui-pack`, The node surface).
 2. Its class in `nodes/<domain>.py` (Node interface, below); the work in `pipelines/` or `libs/`,
    imported inside the method.
 3. Registered in the root `__init__.py` (`NODE_CLASS_MAPPINGS`, `NODE_DISPLAY_NAME_MAPPINGS`).
 4. Its key, display name and category in `tests/unit/test_package.py` and the gate's `NODE_KEYS`
    (`tests/test_import_time.py`).
 5. A heavy output (which ones are: `nodes/unused_outputs.py`) listed in its `HEAVY_OUTPUTS`.
-6. A preview, or a widget that follows another: `web/js/<node>.js`, on `web/js/player.js`.
+6. A preview, or a widget that follows another: `src/<node>.ts`, on `src/player.ts`, built into
+   `web/js/`.
 7. Its tests in `tests/unit/nodes/`.
 
 ### Adding a model
@@ -37,14 +40,21 @@
    after all its imports, and the package added to the import list of `models/__init__.py`.
    Outside the registry: a loader of its own, whose `unload()` the full-clear hook calls
    (`nodes/full_clear.py`).
-3. Its file: where it is downloaded from, when it is (`AGENTS.md` §3, Code;
-   `models/common/download.py`), the script that makes it
-   when it is converted (`scripts/`), its row in [Models](../guide/models.md).
+3. Its file. A model only the pack's nodes load (their own loader, no core loader node in
+   between) downloads itself on first use into its ComfyUI model folder
+   (`models/common/download.py`), from a beycanai Hugging Face repository, never from upstream: a
+   file published upstream is copied there (or its conversion uploaded) and the URL points there.
+   A widget that picks the file lists its default before the first download
+   (`models/kandinsky6_vsr/loader.choices`). A model loaded with core's loader nodes (diffusion
+   models, VAEs, text encoders, CLIP vision, LoRAs) is never downloaded;
+   [Models](../guide/models.md#models-you-load-yourself) names where to get it. The script that
+   makes the file when it is converted (`scripts/`), and its row in [Models](../guide/models.md).
 4. Its modules in the gate's `CHECK3_MODULES` (`tests/test_import_time.py`, which fails on an
    unlisted one).
 5. Seeded tiny-config tests (`tests/unit/models/`).
 
-A new node, or a new choice in a widget, changes the node surface (`AGENTS.md` §3).
+A new node, or a new choice in a widget, changes the node surface (`skills/comfyui-pack`, The node
+surface).
 
 ## Node interface
 
@@ -64,26 +74,50 @@ How anyone (agent or human) understands what the running node did and why it fai
 
 ## Testing
 
-The rules are in `AGENTS.md` §3 (Test-first, Root cause, Tests); this is how the suite is built.
+The rules are in `skills/write-tests` and `skills/comfyui-pack` (Tests); this is how the suite is
+built.
 
-- **The runner** — pytest, with pytest-testmon for the tests a change affects. Its affected-test
-  and full-suite commands live in `AGENTS.md` §6 (the full-suite one also in
-  `.github/workflows/tests.yml`); what they need and cover: [Development](../development.md).
+- **The runner** — pytest with pytest-testmon, beside the import-time gate and Playwright. Their
+  commands, and what they need: `commands.md`. A warning fails the test that raised it
+  (`pyproject.toml`).
 - **Levels:**
   - **Unit** (`tests/unit/`) — a module's logic on small CPU tensors against the real ComfyUI in
     the test's process; a node through core's real classes (ModelPatcher, PromptServer,
     validate_prompt, PromptExecutor). The bulk of the suite.
   - **Execution** (`tests/execution/`) — the real ComfyUI server with the pack as its one pack,
-    prompts and routes over HTTP, read as a client reads them.
+    prompts and routes over HTTP, read as a client reads them; the `web/js` extensions on
+    ComfyUI's real frontend in Playwright, both renderers (`tests/ui/`).
   - **Contract** — the node surface (`tests/unit/test_package.py`), the layers (`tests/unit/test_layers.py`),
-    the import time (`tests/test_import_time.py`), the TypedDicts against the dicts the code
-    writes.
-- **Coverage is not measured:** the behaviour users rely on is covered, not a percentage.
+    no ComfyUI module stood in for (`tests/unit/test_comfyui_stand_ins.py`), the import time
+    (`tests/test_import_time.py`), the TypedDicts against the dicts the code writes.
+- **The harness:** each test file and helper says in its docstring what it covers. Start from
+  `tests/conftest.py` (how the tests bind the pack), `tests/unit/conftest.py`,
+  `tests/execution/conftest.py`, `tests/unit/test_layers.py`, `tests/test_import_time.py` (a
+  standalone script, outside the suite) and the `tests/*_fakes.py` helpers. The tests' outputs go
+  to `tests/results/` (git-ignored). The UI tests start from `tests/ui/fixtures.ts` (the page, in
+  each renderer) and `tests/ui/server.ts` (their own ComfyUI, with this checkout as its one pack);
+  `tests/ui/pack.ts` writes the synthetic clips they load.
+- **Outside the suite:** `tests/compare_wan_animate2_attention.py`, a GPU measurement, with its
+  usage in its docstring.
 
 ## Commits & branches
 
 - Convention: `<Area>: <what changed>`, a plain sentence; the area is a node, a part or a file
   (`Load Video: ...`, `Docs: ...`, `Tests CI: ...`).
-- Branches: `main` (released), `alpha` (work); another branch only when the user asks, named for
-  its job.
-- Commit, push, branch and PR flow: `AGENTS.md` §3 (Git).
+- **The commit message is the project's record** — there is no separate progress log, so parallel
+  work never collides in one. Its body says why the change was made, any dead end worth keeping,
+  the roadmap item it finishes, and the next step when the work leaves one. It names no person and
+  no agent: git records the author.
+- Branches: `main` (released), `alpha` (work), which goes into `main` only through a pull request
+  whose `tests` check has passed; another branch only when the user asks, named for its job.
+  Contributors' pull requests go to `alpha`.
+- Commit, push, branch and PR flow: the user's own instructions.
+- **A release comes last:** it is cut from `main`; everything that names or describes the version
+  is updated and committed before it, and checked against that version just before it is
+  published — never publish and fix the docs after.
+
+## Third-party code
+
+The code is MIT. A vendored file keeps its copyright line first; ported code carries a header
+comment naming its source file and commit, its licence and "Modified: ported onto this pack's
+layers". The files and their sources are listed in `README.md` §Licences.

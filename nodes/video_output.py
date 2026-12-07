@@ -81,7 +81,8 @@ class BCVSaveVideo:
         folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(filename_prefix, root, images.shape[2], images.shape[1])
         file = f"{name}_{counter:05}_.{CODECS[codec]['extension']}"
         path = os.path.join(folder, file)
-        # core checked the folder; the file the node opens is checked too, at the write (AGENTS.md, Untrusted input)
+        # core checked the folder; the file the node opens is checked too, at the write
+        # (docs/process/security.md, Untrusted input)
         if not folder_paths.is_within_directory(root, path):
             raise ValueError(f"Save Video: {filename_prefix!r} leads out of ComfyUI's "
                              f"{'output' if save_output else 'temp'} folder. Change filename_prefix, or remove the "

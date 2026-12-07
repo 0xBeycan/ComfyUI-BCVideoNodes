@@ -1,7 +1,7 @@
-"""No ComfyUI module is stood in for (AGENTS.md, Tests): no test puts a module of its own into sys.modules under a name
-ComfyUI's checkout holds, or builds a module object with such a name. A condition is set by replacing one function or
-attribute of the real module (monkeypatch.setattr), never a module. A third-party module (a GPU library, an optional
-codec) may be stood in for.
+"""No ComfyUI module is stood in for (skills/comfyui-pack, Tests): no test puts a module of its own into sys.modules
+under a name ComfyUI's checkout holds, or builds a module object with such a name. A condition is set by replacing one
+function or attribute of the real module (monkeypatch.setattr), never a module. A third-party module (a GPU library, an
+optional codec) may be stood in for.
 
 Every .py file of the test kinds is parsed with ast, never imported. ComfyUI's module names are read from its
 checkout: the top-level modules and packages beside comfy/. sys.modules is written only under a literal name, so the

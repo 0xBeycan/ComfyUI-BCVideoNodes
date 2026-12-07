@@ -88,7 +88,7 @@ def test_the_workflow_in_the_file(folders, monkeypatch):
 
 def test_a_file_outside_the_folder_is_never_written(folders, tmp_path, monkeypatch):
     # core's get_save_image_path refuses a prefix whose folder resolves outside (a "..", a link that leads out); the
-    # node checks the file it opens again, at the write (AGENTS.md, Untrusted input)
+    # node checks the file it opens again, at the write (docs/process/security.md, Untrusted input)
     output, _ = folders
     outside = tmp_path / "elsewhere"
     outside.mkdir()

@@ -1,6 +1,7 @@
 # Tech stack (locked)
 
-Detailed companion to `AGENTS.md` section 4. Pin versions where they matter.
+Pin versions where they matter. Other versions: a contribution that adds support for them within
+the pack's rules is accepted.
 
 | Layer | Choice | Version | SDK import module |
 | ----- | ------ | ------- | ----------------- |
@@ -14,9 +15,16 @@ Detailed companion to `AGENTS.md` section 4. Pin versions where they matter.
 | Frontend types | `@comfyorg/comfyui-frontend-types`, filled in `src/comfy.d.ts` | the newest version not above the frontend the CI image runs (Frontend types, below) | — |
 | Gate | ruff, ty, pytest with pytest-testmon; for the TypeScript tsc (`strict`), oxlint (type-aware), oxfmt; Playwright on ComfyUI's real frontend for `web/js` (`tests/ui`) | ruff pinned in `pyproject.toml`; pytest and pytest-testmon in its `dev` extra; ty and pytest pinned in `tests.yml`; the TypeScript tools and Playwright in `package.json` / `pnpm-lock.yaml`; Node 26 | — |
 | Dependency audit | `uv audit --locked` on `uv.lock` (the runtime dependencies, committed; each platform; OSV), `pnpm audit` on `pnpm-lock.yaml` | uv's own (the CI image's uv); pnpm's own | — |
-| Offline scripts and their tests | onnx, huggingface_hub, transformers `>=5.16` | [Development](../development.md) | `huggingface_hub`: `scripts/convert_sapiens2.py`, `scripts/upload_models.py` |
+| Offline scripts and their tests | onnx, huggingface_hub, transformers `>=5.16` | [Commands](../process/commands.md#what-they-need) | `huggingface_hub`: `scripts/convert_sapiens2.py`, `scripts/upload_models.py` |
 | CI | GitHub Actions | `.github/workflows/tests.yml` (the gate on CPU, in `beycanai/comfyui:mac-1.3.1-comfyui0.47.0-py3.14-torch2.15.0-cpu` on an ARM runner), `publish.yml` (Comfy registry, on a release) | — |
 | Distribution | Comfy registry, `[tool.comfy]` in `pyproject.toml` | the version in `pyproject.toml` | — |
+
+> For every vendor row, name the **one module** that imports its SDK (`skills/clean-code`, Vendor
+> isolation; the list: `overview.md`, Vendor isolation).
+
+## MCP & external tools
+
+None wired in this repo.
 
 ## Frontend types
 
@@ -40,7 +48,3 @@ When the CI image's frontend moves:
    version. A fill of a zod schema's type is checked against the source's `z.infer` type, type for
    type: mutually assignable, with the same named keys.
 4. Lint, the build check and the UI tests.
-
-> For every vendor row, name the **one module** that imports its SDK (vendor
-> isolation — `AGENTS.md` §3). Interface/adapter + contract test arrive with a
-> second implementation; record that as an ADR when it happens.
