@@ -9,12 +9,18 @@ started (nodes/unused_outputs.py)."""
 import server
 
 
+def prompt_server():
+    """ComfyUI's PromptServer, made before any pack loads. Read by name: PromptServer.__init__ sets the class's
+    `instance` at run time, which a type checker does not see."""
+    return getattr(server.PromptServer, "instance")
+
+
 def later_pack(json_data):
     """The on_prompt handler of a pack loaded after the pack under test; changes nothing."""
     return json_data
 
 
-server.PromptServer.instance.add_on_prompt_handler(later_pack)
+prompt_server().add_on_prompt_handler(later_pack)
 
 
 class ServerProbe:
@@ -35,7 +41,7 @@ class ServerProbe:
     CATEGORY = "testing"
 
     def run(self):
-        instance = server.PromptServer.instance
+        instance = prompt_server()
         hooks = getattr(instance, "bc_full_clear_hooks", None) or []
         return {"ui": {"on_prompt_handlers": [getattr(h, "__name__", type(h).__name__) for h in instance.on_prompt_handlers],
                        "full_clear_hooks": [hook.__qualname__ for hook in hooks]}}

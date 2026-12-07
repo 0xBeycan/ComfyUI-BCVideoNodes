@@ -2,6 +2,7 @@
 and ignores in each mode, and what `_multiplex_parts` accepts as a checkpoint, on synthetic
 inputs. No model is loaded."""
 import json
+import types
 
 import comfy.cli_args as cli_args
 import pytest
@@ -172,10 +173,7 @@ def test_the_default_wiring_ignores_nothing(fake_segment, caplog, mode):
 
 def parts_model(sam):
     """The loaded checkpoint as `_multiplex_parts` reads it: model.model.diffusion_model."""
-    model = type("Model", (), {})()
-    model.model = type("Inner", (), {})()
-    model.model.diffusion_model = sam
-    return model
+    return types.SimpleNamespace(model=types.SimpleNamespace(diffusion_model=sam))
 
 
 def test_multiplex_parts_refuses_what_is_not_a_multiplex_checkpoint_and_returns_the_parts():

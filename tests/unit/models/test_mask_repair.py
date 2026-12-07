@@ -6,7 +6,8 @@ is checked against core's real WanAnimateToVideo.
 import pytest
 import torch
 
-from sampler_fakes import FakeVAE, conditioning, core_concat_mask, core_node, reference_concat_mask
+from _prompt import node_class
+from sampler_fakes import FakeVAE, conditioning, core_concat_mask, reference_concat_mask
 
 
 def core_node_mask(seed_frames, character_mask):
@@ -14,7 +15,7 @@ def core_node_mask(seed_frames, character_mask):
     latent size, seeded with `seed_frames` frames (the offset core moves back to 0)."""
     frames, lat_h, lat_w = character_mask.shape
     motion = torch.zeros(seed_frames, lat_h * 8, lat_w * 8, 3) if seed_frames else None
-    positive = core_node("WanAnimateToVideo").execute(
+    positive = node_class("WanAnimateToVideo").execute(
         positive=conditioning(), negative=conditioning(), vae=FakeVAE(), width=lat_w * 8, height=lat_h * 8, length=frames,
         batch_size=1, continue_motion_max_frames=max(1, seed_frames), video_frame_offset=seed_frames, continue_motion=motion,
         character_mask=character_mask).args[0]

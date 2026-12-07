@@ -12,7 +12,8 @@ import comfy.utils
 import pytest
 import torch
 
-from sampler_fakes import (CLIP_MEAN, CLIP_STD, SCAIL2, Calls, FakeCLIPVision, IndexVAE, core_node, official_clip_pixels,
+from _prompt import node_class
+from sampler_fakes import (CLIP_MEAN, CLIP_STD, SCAIL2, Calls, FakeCLIPVision, IndexVAE, official_clip_pixels,
                            reference_mask, run, scripted_model)
 
 
@@ -205,7 +206,7 @@ def test_chunks_off_the_trained_lengths_are_logged(node_module, caplog, frames_p
 
 
 def test_old_core_is_rejected(node_module, monkeypatch):
-    monkeypatch.setattr(core_node("WanSCAILToVideo"), "RETURN_TYPES", ("CONDITIONING", "CONDITIONING", "LATENT"))
+    monkeypatch.setattr(node_class("WanSCAILToVideo"), "RETURN_TYPES", ("CONDITIONING", "CONDITIONING", "LATENT"))
     with pytest.raises(RuntimeError, match="Update ComfyUI.*WanSCAILToVideo"):
         run(node_module, pose_frames=81, node=SCAIL2)
 

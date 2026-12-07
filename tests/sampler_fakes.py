@@ -15,6 +15,7 @@ import comfy.ldm.wan.model
 import comfy.ops
 import torch
 
+from _prompt import node_class
 from names import Names, Ref, refs, seams
 
 ANIMATE1 = "BCVWanAnimateLongVideoSampler"
@@ -267,22 +268,13 @@ def wrap_core(monkeypatch, node_id, wrapper):
     running the function it replaced (its outputs: a V3 node's NodeOutput, a V1 node's tuple): a V3
     node's execute, which its EXECUTE_NORMALIZED calls, a V1 node's FUNCTION, which the loop calls on an
     instance (models/common/core_nodes.py call_node)."""
-    import nodes
-
-    cls = nodes.NODE_CLASS_MAPPINGS[node_id]
+    cls = node_class(node_id)
     if cls.FUNCTION == "EXECUTE_NORMALIZED":
         real = cls.execute.__func__
         monkeypatch.setattr(cls, "execute", classmethod(lambda c, **inputs: wrapper(functools.partial(real, c), **inputs)))
     else:
         real = getattr(cls, cls.FUNCTION)
         monkeypatch.setattr(cls, cls.FUNCTION, lambda self, **inputs: wrapper(functools.partial(real, self), **inputs))
-
-
-def core_node(node_id):
-    """Core's node class `node_id`, as the loop finds it (nodes.NODE_CLASS_MAPPINGS)."""
-    import nodes
-
-    return nodes.NODE_CLASS_MAPPINGS[node_id]
 
 
 def _first(video, offset):
@@ -311,7 +303,7 @@ def _animate(inputs, outputs):
 
 def _animate2(inputs, outputs):
     length, offset = inputs["length"], outputs[5] - inputs["length"]
-    motion, kept = inputs.get("continue_motion"), core_node("WanAnimate2ToVideo").CONTINUE_MOTION_FRAMES
+    motion, kept = inputs.get("continue_motion"), node_class("WanAnimate2ToVideo").CONTINUE_MOTION_FRAMES
     return {"length": length, "offset_in": offset, "continue": None if motion is None else int(motion[-kept:].shape[0]),
             "pose": _first(inputs.get("pose_video"), offset), "pose_in": _frames(inputs.get("pose_video")),
             "pose_strength": inputs["pose_strength"], "positive_pose": inputs.get("positive_pose"),

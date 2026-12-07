@@ -51,7 +51,9 @@ def _labels(function):
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Dict):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(isinstance(t, ast.Name) and t.id == "counts" for t in targets):
-                found += [(node.lineno, node.col_offset, i, key.value) for i, key in enumerate(node.value.keys)]
+                for i, key in enumerate(node.value.keys):
+                    assert isinstance(key, ast.Constant), f"counts' key {i} is not a literal label"
+                    found.append((node.lineno, node.col_offset, i, key.value))
         elif (isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store)
               and isinstance(node.value, ast.Name) and node.value.id == "counts"):
             assert isinstance(node.slice, ast.Constant), f"counts[{ast.unparse(node.slice)}] is not a literal label"

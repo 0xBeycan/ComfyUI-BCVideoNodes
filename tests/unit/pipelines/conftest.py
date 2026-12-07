@@ -3,47 +3,56 @@ test_sam3_1_multiplex_ab.py, and `pp_rig`, prompt_pose on it with the refine of
 test_sam3_1_multiplex_prompt_pose.py. Here, beside those modules, rather than in tests/unit/conftest.py, from
 which they are not importable; the stand-ins are imported inside the fixtures.
 """
+from typing import Any
+
 import pytest
 import torch
 
 
 @pytest.fixture
 def rig(monkeypatch):
-    """Patches the model-facing calls; returns run(config, detections=..., **tracker_kwargs).
-    `tracker` replaces the FakeTracker, `prep` the frame preparation (by default the frame is
-    its index), `core_mux` keeps core's MultiplexState, and `logits` is segment_by_prompt's."""
+    """Patches the model-facing calls; returns run(config, detections=..., **tracker_kwargs), whose
+    `tracker` is the last call's. `tracker` replaces the FakeTracker, `prep` the frame preparation (by
+    default the frame is its index), `core_mux` keeps core's MultiplexState, and `logits` is
+    segment_by_prompt's."""
     from sam3_1_multiplex_fakes import sam3
     from test_sam3_1_multiplex_ab import EARLIER, LOW, H, N, W, FakeModel, FakeTracker, default_detections
 
     core_multiplex_state = sam3.MultiplexState
 
-    def run(config=None, detections=default_detections, multi=0, tracker=None, prep=None, core_mux=False, logits=None,
-            **tracker_kwargs):
-        tracker = tracker or FakeTracker(**tracker_kwargs)
+    class Rig:
+        tracker: Any = None
 
-        def detect(detector, backbone, trunk_out, embedding, text_mask, config):
-            found = detections(trunk_out)
-            if not found:
-                return torch.zeros(0, LOW, LOW), torch.zeros(0)
-            return torch.stack([m for m, _ in found]), torch.tensor([s for _, s in found])
+        def __call__(self, config=None, detections=default_detections, multi=0, tracker=None, prep=None,
+                     core_mux=False, logits=None, **tracker_kwargs):
+            tracker = tracker or FakeTracker(**tracker_kwargs)
 
-        monkeypatch.setattr(sam3.mm, "load_model_gpu", lambda model: None)
-        monkeypatch.setattr(sam3.mm, "get_torch_device", lambda: torch.device("cpu"))
-        monkeypatch.setattr(sam3, "_multiplex_parts", lambda model: (None, None, tracker, None))
-        monkeypatch.setattr(sam3, "encode_prompt", lambda *a: (None, None))
-        monkeypatch.setattr(sam3, "detect_person", detect)
-        monkeypatch.setattr(sam3, "_prep_frame", prep or (lambda frames, idx, device, dtype, size: idx.start))
-        monkeypatch.setattr(sam3, "MultiplexState", core_multiplex_state if core_mux else (lambda *a: object()))
-        images = torch.zeros(N, H, W, 3)
-        config = config or sam3.SAM3Config(**EARLIER)
-        result = {}
-        if multi:
-            masks = sam3.segment_by_prompt_multi(FakeModel(), object(), images, "p", config, multi, -1, result=result)
-        else:
-            masks = sam3.segment_by_prompt(FakeModel(), object(), images, "p", config, result=result, logits=logits)
-        run.tracker = tracker
-        return masks, tracker.log, result
-    return run
+            def detect(detector, backbone, trunk_out, embedding, text_mask, config):
+                found = detections(trunk_out)
+                if not found:
+                    return torch.zeros(0, LOW, LOW), torch.zeros(0)
+                return torch.stack([m for m, _ in found]), torch.tensor([s for _, s in found])
+
+            monkeypatch.setattr(sam3.mm, "load_model_gpu", lambda model: None)
+            monkeypatch.setattr(sam3.mm, "get_torch_device", lambda: torch.device("cpu"))
+            monkeypatch.setattr(sam3, "_multiplex_parts", lambda model: (None, None, tracker, None))
+            monkeypatch.setattr(sam3, "encode_prompt", lambda *a: (None, None))
+            monkeypatch.setattr(sam3, "detect_person", detect)
+            monkeypatch.setattr(sam3, "_prep_frame", prep or (lambda frames, idx, device, dtype, size: idx.start))
+            monkeypatch.setattr(sam3, "MultiplexState", core_multiplex_state if core_mux else (lambda *a: object()))
+            images = torch.zeros(N, H, W, 3)
+            config = config or sam3.SAM3Config(**EARLIER)
+            result = {}
+            if multi:
+                masks = sam3.segment_by_prompt_multi(FakeModel(), object(), images, "p", config, multi, -1,
+                                                     result=result)
+            else:
+                masks = sam3.segment_by_prompt(FakeModel(), object(), images, "p", config, result=result,
+                                               logits=logits)
+            self.tracker = tracker
+            return masks, tracker.log, result
+
+    return Rig()
 
 
 @pytest.fixture

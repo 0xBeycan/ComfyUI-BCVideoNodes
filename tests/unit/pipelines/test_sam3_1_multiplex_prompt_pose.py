@@ -9,6 +9,7 @@ tests/unit/models/test_sam3_1_multiplex_refine.py). No model is loaded.
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_sam3_1_multiplex_prompt_pose.py
 """
 import dataclasses
+from typing import Any
 
 import comfy.cli_args as cli_args
 import numpy as np
@@ -544,7 +545,24 @@ class Backbone:
 
 
 class Run:
-    """What pp_rig's run returns."""
+    """What pp_rig's run (and test_sam3_1_multiplex_prompt_repair's repair_rig) returns. The track alone
+    first, as the baseline: its masks `prompt`, its tracker's `prompt_log`, pp_rig's `prompt_result`,
+    repair_rig's logits record `track_dump`. Then the mode on a tracker of its own (`tracker`, its `log`):
+    `masks`, `result`, the frames the detector ran on (`detected`), the refine's calls (`refines`), the
+    tracker's calls in pp_rig's second pass (`second`) or in repair_rig's after the track (`after`)."""
+
+    prompt: torch.Tensor
+    prompt_log: list
+    prompt_result: dict
+    track_dump: dict
+    tracker: Any
+    log: list
+    masks: torch.Tensor
+    result: dict
+    detected: list
+    refines: list
+    second: list
+    after: list
 
 
 def refined_box(real):

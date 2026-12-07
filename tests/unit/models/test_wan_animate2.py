@@ -44,13 +44,16 @@ def core(q, k, v, heads, **kwargs):
     return sdpa(q, k, v, heads)
 
 
-def recording(result):
-    """An override that records each call it gets and returns `result`."""
-    def override(func, q, k, v, **kwargs):
-        override.calls.append((func, q, k, v, kwargs))
-        return result
-    override.calls = []
-    return override
+class Recording:
+    """An override that records each call it gets in `calls` and returns `result`."""
+
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    def __call__(self, func, q, k, v, **kwargs):
+        self.calls.append((func, q, k, v, kwargs))
+        return self.result
 
 
 def prepared(node_module, log_scale):
@@ -99,7 +102,7 @@ def test_seed_frame_attention_bias_targets_generation_attention_only(node_module
 
 
 def test_calls_without_the_bias_go_to_the_override_installed_before(node_module, masks):
-    previous = recording("previous")
+    previous = Recording("previous")
     override = node_module._seed_frame_attention_bias(-1.3, previous)
     # cross-attention, the pose branch, a block without grid info
     for (lq, lk), options in (((TOKENS, TEXT), OPTIONS), ((3 * HW, 3 * HW), OPTIONS), ((HW, TOKENS), {})):
@@ -112,7 +115,7 @@ def test_calls_without_the_bias_go_to_the_override_installed_before(node_module,
 
 
 def test_calls_with_the_bias_stay_on_sdpa_past_the_override_installed_before(node_module, masks):
-    previous = recording("previous")
+    previous = Recording("previous")
     override = node_module._seed_frame_attention_bias(-1.3, previous)
     # per frame with and without the pose tail, the whole clip
     for lq, lk in ((HW, TOKENS + HW), (HW, TOKENS), (TOKENS, TOKENS)):
@@ -134,7 +137,7 @@ def test_without_an_override_installed_before_the_calls_run_as_they_did(node_mod
 
 
 def test_patch_model_chains_the_override_installed_before(node_module, masks):
-    previous = recording("previous")
+    previous = Recording("previous")
     model = scripted_model(ANIMATE2)
     model.model_options["transformer_options"][SLOT] = previous
     assert prepared(node_module, -1.3).patch_model(model, {}) is model  # the run's own clone, patched in place
@@ -176,7 +179,7 @@ def test_after_chunk_warns_when_the_bias_matched_no_call(node_module, masks, cap
 
 def test_attn_log_scale_0_installs_nothing_and_never_warns(node_module, masks, caplog):
     caplog.set_level("INFO")
-    previous = recording("previous")
+    previous = Recording("previous")
     model = scripted_model(ANIMATE2)
     model.model_options["transformer_options"][SLOT] = previous
     adapter = prepared(node_module, 0.0)
@@ -191,19 +194,21 @@ def test_attn_log_scale_0_installs_nothing_and_never_warns(node_module, masks, c
 LSE_GH, LSE_GW = 6, 10  # hw = 60
 
 
-def lse_inner(kernel):
+class LSEInner:
     """An override installed before with attend_with_lse, as Patch Sage Attention has: the calls
     the bias does not take pass to core's attention."""
-    def override(func, q, k, v, **kwargs):
+
+    def __init__(self, kernel):
+        self.attend_with_lse = kernel
+
+    def __call__(self, func, q, k, v, **kwargs):
         return func(q, k, v, **kwargs)
-    override.attend_with_lse = kernel
-    return override
 
 
 def biased_call(node_module, frames, lq, lk, log_scale, kernel):
     hw = LSE_GH * LSE_GW
     counts = node_module._AttentionCounts()
-    override = node_module._seed_frame_attention_bias(log_scale, lse_inner(kernel), counts)
+    override = node_module._seed_frame_attention_bias(log_scale, LSEInner(kernel), counts)
     q, k, v = torch.randn(1, lq, 64), torch.randn(1, lk, 64), torch.randn(1, lk, 64)
     options = {"block_type": "double", "grid_sizes": (frames, LSE_GH, LSE_GW)}
     out = override(core, q, k, v, heads=4, transformer_options=options)
@@ -240,7 +245,7 @@ def test_after_chunk_warns_once_when_sageattention_refused_calls(node_module, ma
     caplog.set_level("INFO")
     adapter = prepared(node_module, -1.3)
     model = scripted_model(ANIMATE2)
-    model.model_options["transformer_options"][SLOT] = lse_inner(LSEKernel(refuse=1))
+    model.model_options["transformer_options"][SLOT] = LSEInner(LSEKernel(refuse=1))
     installed = adapter.patch_model(model, {}).model_options["transformer_options"][SLOT]
     installed(core, *qkv(HW, TOKENS + HW), heads=HEADS, transformer_options=OPTIONS)  # refused: masked SDPA
     installed(core, *qkv(HW, TOKENS), heads=HEADS, transformer_options=OPTIONS)  # SageAttention LSE

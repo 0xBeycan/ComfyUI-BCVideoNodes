@@ -17,6 +17,7 @@ import asyncio
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -184,7 +185,9 @@ def comfy_server(tmp_path_factory):
                 raise RuntimeError(f"ComfyUI started without the pack:\n{log_path.read_text()[-4000:]}")
             yield client
         finally:
-            process.terminate()
+            # Ctrl+C, as a user stops it: ComfyUI's own shutdown runs (main.py's KeyboardInterrupt and its finally
+            # block); SIGTERM ends the process without it.
+            process.send_signal(signal.SIGINT)
             try:
                 process.wait(timeout=30)
             except subprocess.TimeoutExpired:

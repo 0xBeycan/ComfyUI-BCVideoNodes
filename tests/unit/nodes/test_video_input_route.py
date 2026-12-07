@@ -58,7 +58,9 @@ def test_the_route_is_registered_only_on_a_server(comfy_runtime, monkeypatch, ca
     routes = web.RouteTableDef()
     monkeypatch.setattr(comfy_runtime.server, "routes", routes)
     assert video.register_plan_route() is video.plan_route
-    assert [(route.method, route.path, route.handler) for route in routes] == [("GET", video.PLAN_ROUTE, video.plan_route)]
+    assert [(route.method, route.path, route.handler) for route in routes if isinstance(route, web.RouteDef)] == [
+        ("GET", video.PLAN_ROUTE, video.plan_route)]
+    assert len(routes) == 1  # no static route either
     assert video.PLAN_ROUTE == "/bcvideonodes/load_video/plan"
     # every widget the loader reads; not the seconds slider, which it ignores
     widgets = video.BCVLoadVideo.INPUT_TYPES()

@@ -53,14 +53,6 @@ allowed-unresolved-imports = ["sageattention"]
 [tool.ty.rules]
 unused-ignore-comment = "error"
 
-# The tests build ComfyUI stand-ins as plain modules and functions and set their attributes at run time, which ty
-# cannot follow.
-[[tool.ty.overrides]]
-include = ["tests"]
-
-[tool.ty.overrides.rules]
-missing-attribute = "ignore"
-
 # Tests: the repo root is pytest's rootdir, so pytest-testmon, which traces only files under the rootdir, sees the
 # pack's modules and not only tests/. tests/conftest.py keeps pytest from importing the root __init__.py as a package.
 # The tests' outputs go to tests/results/ (git-ignored); tests/conftest.py sends pytest-testmon's data there too.

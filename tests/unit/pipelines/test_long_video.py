@@ -8,9 +8,9 @@ import comfy.utils
 import pytest
 import torch
 
+from _prompt import node_class
 from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision, conditioning,
-                           core_concat_mask, core_node, official_clip_pixels, reference_concat_mask, run, scripted_model,
-                           wrap_core)
+                           core_concat_mask, official_clip_pixels, reference_concat_mask, run, scripted_model, wrap_core)
 
 
 # --- shared behaviour, both nodes ---
@@ -45,7 +45,7 @@ def test_empty_schedule_is_an_error(node_module, node):
 @pytest.mark.parametrize("node", [ANIMATE1, ANIMATE2])
 def test_old_core_is_rejected(node_module, monkeypatch, node):
     animate_node = getattr(node_module, node).ANIMATE_NODE
-    monkeypatch.setattr(core_node(animate_node), "RETURN_TYPES", ("CONDITIONING", "CONDITIONING", "LATENT"))
+    monkeypatch.setattr(node_class(animate_node), "RETURN_TYPES", ("CONDITIONING", "CONDITIONING", "LATENT"))
     with pytest.raises(RuntimeError, match="Update ComfyUI.*" + animate_node):
         run(node_module, pose_frames=81, node=node)
 
@@ -176,7 +176,7 @@ def test_animate2_pose_percent_validation(node_module):
 
 def test_animate2_overlap_follows_the_core_constant(node_module, monkeypatch):
     # a core that keeps 5 motion frames: the loop must still land exactly
-    monkeypatch.setattr(core_node("WanAnimate2ToVideo"), "CONTINUE_MOTION_FRAMES", 5)
+    monkeypatch.setattr(node_class("WanAnimate2ToVideo"), "CONTINUE_MOTION_FRAMES", 5)
     images, count, plan = run(node_module, pose_frames=200, frames_per_chunk=49)
     assert count == 200
     assert plan.endswith("overlap 5)")
@@ -186,7 +186,7 @@ def test_animate2_overlap_follows_the_core_constant(node_module, monkeypatch):
 def test_animate2_is_seeded_with_the_frames_its_constant_names(node_module, monkeypatch, caplog):
     # the loop hands the core node only the anchor frames its constant names: it keeps those, though
     # its execute would keep 5 (core's execute run on a class whose constant is 5)
-    core = core_node("WanAnimate2ToVideo")
+    core = node_class("WanAnimate2ToVideo")
     execute, keeps_five = core.execute.__func__, type("KeepsFive", (core,), {"CONTINUE_MOTION_FRAMES": 5})
     monkeypatch.setattr(core, "execute", classmethod(lambda cls, **inputs: execute(keeps_five, **inputs)))
     caplog.set_level("INFO")
