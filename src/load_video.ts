@@ -187,15 +187,13 @@ function applyModel(node: LGraphNode, sizes: Sizes, previousModel?: TWidgetValue
 		const next = sized(sizes, model);
 		resolution.value = next.length ? next[Math.min(Math.max(place, 0), next.length - 1)] : labels[0];
 	}
-	node.setDirtyCanvas?.(true, false);
+	node.setDirtyCanvas(true, false);
 }
 
 // ---- upload --------------------------------------------------------------------------------
 
 function notify(summary: string, detail: string) {
-	const toast = app.extensionManager?.toast;
-	if (toast?.error) toast.error(summary, { description: detail, duration: 6000 });
-	else alert(`${summary}\n${detail}`);
+	app.extensionManager.toast.error(summary, { description: detail, duration: 6000 });
 }
 
 // Adds `value` to the video widget's choices when it is not one of them and selects it.
@@ -233,7 +231,7 @@ async function upload(node: LoadVideoNode, file: File) {
 // The asset info of a video dragged from the queue or the media assets panel, or null.
 function draggedVideo(event: DragEvent) {
 	try {
-		const asset: unknown = JSON.parse(event?.dataTransfer?.getData(ASSET_INFO) || "null");
+		const asset: unknown = JSON.parse(event.dataTransfer?.getData(ASSET_INFO) || "null");
 		return isRecord(asset) &&
 			isViewFile(asset) &&
 			asset.filename &&
@@ -368,10 +366,7 @@ function answerWrite(node: LGraphNode, write: () => void) {
 	const tracker = changeTracker();
 	if (!tracker) return write();
 	const Tracker: unknown = tracker.constructor;
-	if (!isTrackerClass(Tracker)) {
-		console.warn("[BCVideoNodes] Load Video: the change tracker has no isLoadingGraph or graphEqual");
-		return write();
-	}
+	if (!isTrackerClass(Tracker)) throw new Error("Load Video: the change tracker has no isLoadingGraph or graphEqual");
 	if (tracker._restoringState || Tracker.isLoadingGraph) {
 		requestAnimationFrame(() => guard(() => answerWrite(node, write)));
 		return;
@@ -746,7 +741,7 @@ class SourceWidget extends PlayerWidget {
 app.registerExtension({
 	name: "BCVideoNodes.LoadVideo",
 	beforeRegisterNodeDef(nodeType: { prototype: Hooks }, nodeData) {
-		if (nodeData?.name !== NODE) return;
+		if (nodeData.name !== NODE) return;
 		const bcvSizes = nodeData.input?.required?.resolution?.[1]?.bcv_sizes;
 		if (!isSizes(bcvSizes))
 			throw new Error("Load Video: resolution's bcv_sizes is not { model: { label: [width, height] | null } }");
@@ -805,14 +800,14 @@ app.registerExtension({
 		// video) goes on to the canvas.
 		const onDragOver = nodeType.prototype.onDragOver;
 		nodeType.prototype.onDragOver = function (e, ...rest) {
-			const types = e?.dataTransfer?.types;
-			if (this.bcvUpload && (types?.includes?.("Files") || types?.includes?.(ASSET_INFO))) return true;
+			const types = e.dataTransfer?.types;
+			if (this.bcvUpload && (types?.includes("Files") || types?.includes(ASSET_INFO))) return true;
 			return onDragOver?.apply(this, [e, ...rest]) ?? false;
 		};
 		const onDragDrop = nodeType.prototype.onDragDrop;
 		nodeType.prototype.onDragDrop = async function (e, ...rest) {
 			if (this.bcvUpload) {
-				const file = [...(e?.dataTransfer?.files ?? [])].find((f) => f.type.startsWith("video/"));
+				const file = [...(e.dataTransfer?.files ?? [])].find((f) => f.type.startsWith("video/"));
 				if (file) return await upload(this, file);
 				const asset = draggedVideo(e);
 				if (asset) {

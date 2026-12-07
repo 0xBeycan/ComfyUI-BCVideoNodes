@@ -95,7 +95,7 @@ function applyCodec(node: LGraphNode, table: unknown, reset: boolean) {
 		w.options = { ...w.options, values: [...spec[name].values] };
 		if (reset) w.value = spec[name].default;
 	}
-	node.setDirtyCanvas?.(true, false);
+	node.setDirtyCanvas(true, false);
 }
 
 class SavedVideoWidget extends PlayerWidget {
@@ -141,7 +141,7 @@ class SavedVideoWidget extends PlayerWidget {
 app.registerExtension({
 	name: "BCVideoNodes.SaveVideo",
 	beforeRegisterNodeDef(nodeType: { prototype: Hooks }, nodeData) {
-		if (nodeData?.name !== NODE) return;
+		if (nodeData.name !== NODE) return;
 		const table = nodeData.input?.required?.codec?.[1]?.bcv_codecs;
 
 		installPlayer(nodeType, (node) => new SavedVideoWidget(node), [320, 480]);

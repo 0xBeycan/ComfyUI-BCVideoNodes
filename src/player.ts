@@ -81,7 +81,7 @@ export function viewUrl(info: ViewFile) {
 
 // The active workflow's change tracker (the frontend's undo history).
 export function changeTracker() {
-	return app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
+	return app.extensionManager.workflow.activeWorkflow?.changeTracker;
 }
 
 // The node's last output, keyed the way the frontend stores it: the node id at the root,
@@ -89,8 +89,8 @@ export function changeTracker() {
 // workflow tab and by a click in the queue history, empty after a restart.
 export function storedOutput(node: LGraphNode) {
 	const g = node.graph;
-	const key = !g || g === (g.rootGraph ?? g) ? String(node.id) : `${g.id}:${node.id}`;
-	return app.nodeOutputs?.[key];
+	const key = !g || g === g.rootGraph ? String(node.id) : `${g.id}:${node.id}`;
+	return app.nodeOutputs[key];
 }
 
 // Letterbox [w, h] into the box [x, y, bw, bh].
@@ -263,7 +263,7 @@ export class Player {
 	declare resume: boolean;
 
 	// `redraw()`: repaints whatever shows the player (by default the node canvas).
-	constructor(node: LGraphNode, redraw = () => node.setDirtyCanvas?.(true, false)) {
+	constructor(node: LGraphNode, redraw = () => node.setDirtyCanvas(true, false)) {
 		this.node = node;
 		this.redraw = redraw;
 		this.el = null;
@@ -757,7 +757,7 @@ export class PlayerWidget {
 	// own canvas only through triggerDraw, at most once a frame and never inside a paint. An open
 	// viewer of this widget draws the change too.
 	redraw() {
-		this.node.setDirtyCanvas?.(true, false);
+		this.node.setDirtyCanvas(true, false);
 		if (viewer?.widget === this) viewer.drawn = "";
 		if (!this.triggerDraw || this.queued) return;
 		this.queued = true;
@@ -791,7 +791,7 @@ export class PlayerWidget {
 	// successor (the node is gone).
 	live(): PlayerWidget | null {
 		if (this.node.graph) return this;
-		const node = app.canvas?.graph?.getNodeById(this.node.id);
+		const node = app.canvas.graph?.getNodeById(this.node.id);
 		const next = node?.widgets?.find((w) => w.name === this.name);
 		if (!isPlayerWidget(next, this.type)) return null; // not instanceof: addCustomWidget re-prototypes the widget
 		next.triggerDraw ??= () => this.triggerDraw?.();
@@ -805,7 +805,7 @@ export class PlayerWidget {
 		guard(() => {
 			// On the node canvas the widget spans the node (not the width the Vue renderer leaves on
 			// the widget, which would stick after switching back); in the Vue renderer its own canvas.
-			const own = ctx.canvas !== app.canvas?.canvas;
+			const own = ctx.canvas !== app.canvas.canvas;
 			const [width, bottom] = own ? fill(ctx, this) : node.size;
 			// the pointer's point is in the last canvas's coordinates: on another canvas (the renderer
 			// switched, the Vue canvas remounted) the widget starts without it, until a move there
@@ -873,7 +873,7 @@ export class PlayerWidget {
 	mouse(event: PointerEvent, pos: Point): boolean {
 		const w = this.live();
 		if (w !== this) return w?.mouse(event, pos) ?? false;
-		if (event.type !== "pointerdown" && event.type !== "mousedown") return false;
+		if (event.type !== "pointerdown") return false;
 		return this.player.click(pos, this.inBox(pos));
 	}
 
@@ -911,7 +911,7 @@ export class PlayerWidget {
 	// screen (Escape out of a subgraph sets the canvas's graph without a leave for the node under
 	// the pointer); or the canvas it paints on is gone (the Vue renderer unmounted it).
 	stale(latest: PointerEvent | null) {
-		return (!!latest && latest !== this.moved) || this.node.graph !== app.canvas?.graph || !this.surface?.isConnected;
+		return (!!latest && latest !== this.moved) || this.node.graph !== app.canvas.graph || !this.surface?.isConnected;
 	}
 }
 

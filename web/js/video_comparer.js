@@ -162,7 +162,7 @@ class ComparerWidget extends PlayerWidget {
 app.registerExtension({
     name: "BCVideoNodes.VideoComparer",
     beforeRegisterNodeDef(nodeType, nodeData) {
-        if (nodeData?.name === NODE)
+        if (nodeData.name === NODE)
             installPlayer(nodeType, (node) => new ComparerWidget(node), [320, 300]);
     },
 });

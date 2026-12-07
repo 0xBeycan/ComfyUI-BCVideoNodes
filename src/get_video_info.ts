@@ -23,7 +23,7 @@ type Hooks = { onNodeCreated?: PassedOn; onConfigure?: PassedOn; onDrawForegroun
 
 // The colours live on the slots, and a loaded workflow replaces the slots with its saved ones.
 function colourSlots(node: LGraphNode) {
-	for (const output of node.outputs ?? []) {
+	for (const output of node.outputs) {
 		const group = GROUPS.find((g) => output.name.startsWith(g.prefix));
 		if (!group) continue;
 		output.color_on = group.color;
@@ -34,7 +34,7 @@ function colourSlots(node: LGraphNode) {
 // Halfway between the slot above a group and its first slot: a line across the node, and the
 // group's name at the left of that first slot, where no input sits.
 function drawGroups(node: LGraphNode, ctx: CanvasRenderingContext2D, lowQuality: boolean) {
-	const outputs = node.outputs ?? [];
+	const outputs = node.outputs;
 	const slotY = (i: number) => node.getOutputPos(i)[1] - node.pos[1];
 	const w = node.size[0];
 	ctx.save();
@@ -61,7 +61,7 @@ function drawGroups(node: LGraphNode, ctx: CanvasRenderingContext2D, lowQuality:
 app.registerExtension({
 	name: "BCVideoNodes.GetVideoInfo",
 	beforeRegisterNodeDef(nodeType: { prototype: Hooks }, nodeData) {
-		if (nodeData?.name !== NODE) return;
+		if (nodeData.name !== NODE) return;
 
 		for (const hook of ["onNodeCreated", "onConfigure"] satisfies (keyof Hooks)[]) {
 			const original = nodeType.prototype[hook];
@@ -75,7 +75,7 @@ app.registerExtension({
 		const onDrawForeground = nodeType.prototype.onDrawForeground;
 		nodeType.prototype.onDrawForeground = function (ctx, canvas, ...rest) {
 			const r = onDrawForeground?.apply(this, [ctx, canvas, ...rest]);
-			if (!this.flags.collapsed) guard(() => drawGroups(this, ctx, canvas?.low_quality));
+			if (!this.flags.collapsed) guard(() => drawGroups(this, ctx, canvas.low_quality));
 			return r;
 		};
 	},

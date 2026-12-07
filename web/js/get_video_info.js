@@ -13,7 +13,7 @@ const GROUPS = [
 ];
 // The colours live on the slots, and a loaded workflow replaces the slots with its saved ones.
 function colourSlots(node) {
-    for (const output of node.outputs ?? []) {
+    for (const output of node.outputs) {
         const group = GROUPS.find((g) => output.name.startsWith(g.prefix));
         if (!group)
             continue;
@@ -24,7 +24,7 @@ function colourSlots(node) {
 // Halfway between the slot above a group and its first slot: a line across the node, and the
 // group's name at the left of that first slot, where no input sits.
 function drawGroups(node, ctx, lowQuality) {
-    const outputs = node.outputs ?? [];
+    const outputs = node.outputs;
     const slotY = (i) => node.getOutputPos(i)[1] - node.pos[1];
     const w = node.size[0];
     ctx.save();
@@ -52,7 +52,7 @@ function drawGroups(node, ctx, lowQuality) {
 app.registerExtension({
     name: "BCVideoNodes.GetVideoInfo",
     beforeRegisterNodeDef(nodeType, nodeData) {
-        if (nodeData?.name !== NODE)
+        if (nodeData.name !== NODE)
             return;
         for (const hook of ["onNodeCreated", "onConfigure"]) {
             const original = nodeType.prototype[hook];
@@ -66,7 +66,7 @@ app.registerExtension({
         nodeType.prototype.onDrawForeground = function (ctx, canvas, ...rest) {
             const r = onDrawForeground?.apply(this, [ctx, canvas, ...rest]);
             if (!this.flags.collapsed)
-                guard(() => drawGroups(this, ctx, canvas?.low_quality));
+                guard(() => drawGroups(this, ctx, canvas.low_quality));
             return r;
         };
     },
