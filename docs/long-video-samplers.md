@@ -365,16 +365,10 @@ VAE-encodes into the chunk's first latent frames (2 for the default 5). The
 official SCAIL-2 code (`zai-org/SCAIL-2`, `wan-scail2` branch, `wan/scail.py`)
 gives the model those latent frames clean before every step and sets the 4
 mask channels of the video tokens to 1 on them and 0 elsewhere (the history
-mask, concatenated after the 16 latent channels). Core alone marks them known
-with a noise mask instead, so the model sees them re-noised to the current
-sigma (pure noise at the first step) and the mask channels stay 0. The node
-installs a model wrapper that writes the clean history and the history mask
-into every model call of a chained chunk; core's noise mask stays, so the
+mask, concatenated after the 16 latent channels). Core does the same from the
+noise mask `WanSCAILToVideo` returns with the history (ComfyUI 0.47), so the
 history frames come out of the sampler clean and are trimmed as before. The
-first chunk has no history and runs untouched. The log line "chunk N: K clean
-history latent frames, marked in the mask channels, in M model calls" shows
-it ran (M: the chunk's model calls); a chained chunk with 0 calls is
-logged as a warning: another patch took over the model call.
+first chunk has no history.
 
 `width` and `height` must be divisible by 32 (the pose runs at half
 resolution through the /16 patch grid); anything else is an error. 512 x 896

@@ -20,9 +20,8 @@
   `tests/results/`. AGENTS.md Tests, §5 and §6, the Definition of Done's Release item (no GPU run
   before every release), CI's unit and execution steps, the docs, and the README's link to
   ComfyUI-BCNodes follow ComfyUI-BCNodes' text.
-- Seen by the sampler port, for the maintainer: ComfyUI 0.47's `WAN21_SCAIL2` already keeps the
-  SCAIL-2 history frames clean and builds their mask, so `_with_history`
-  (`models/scail2/adapter.py`) gives core's values and its docstring is out of date.
+- SCAIL-2's history wrapper is gone: ComfyUI 0.47 keeps the history frames clean and marks them in
+  the mask channels itself; the model sees the same values, bit for bit (`test_scail2_history.py`).
 - **Next step:** the one-time GPU run of every node with ComfyUI-BCNodes (pod and price at the
   maintainer's word), then the pull request into `main` and the release (roadmap, Phase 2).
 

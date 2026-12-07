@@ -14,7 +14,7 @@ import comfy.model_base
 import pytest
 import torch
 
-from sampler_fakes import SCAIL2, Calls, IndexVAE, run, scripted_model, wrap_core
+from sampler_fakes import SCAIL2, Calls, IndexVAE, run, wrap_core
 
 SIGMAS = 6  # run()'s steps: the model calls per chunk
 LATENT_FRAMES, LATENT_H, LATENT_W = 21, 8, 4  # an 81-frame chunk of run()'s 64 x 32 frames
@@ -85,7 +85,7 @@ def test_the_first_chunk_reaches_the_model_untouched(history):
     run(module, pose_frames=81, node=SCAIL2, vae=IndexVAE())
     assert len(views) == 1 and len(views[0]) == SIGMAS
     for view in views[0]:
-        # the same tensors: bit-identical to a run without the wrapper
+        # the same tensors: nothing is written into the call
         assert view["seen_x"] is view["x"] and view["seen_c"] is view["c_concat"]
 
 
@@ -97,33 +97,6 @@ def test_every_chunk_after_the_first_gets_its_own_history(history):
     for chunk, first in zip(views[1:], (76.0, 152.0, 228.0)):
         expected = clean_history([first + i for i in range(5)])
         assert all(torch.equal(view["seen_x"][:, :, :2], expected) for view in chunk)
-
-
-def test_the_wrapper_is_installed_once_on_a_clone(history):
-    module, views = history
-    model = scripted_model(SCAIL2)
-    run(module, pose_frames=81, node=SCAIL2, model=model)
-    patched = Calls.sampler[0]["model"]
-    assert list(patched.wrappers) == ["apply_model", "sampler_sample"]  # the history, and the pose RoPE while it samples
-    assert list(patched.wrappers["apply_model"]) == [module.HISTORY_WRAPPER]
-    assert len(patched.wrappers["apply_model"][module.HISTORY_WRAPPER]) == 1
-    assert model.wrappers == {}  # the model the node was handed is not patched
-
-
-def test_the_history_calls_are_logged_per_chained_chunk(history, caplog):
-    module, views = history
-    caplog.set_level("INFO")
-    run(module, pose_frames=157, node=SCAIL2, vae=IndexVAE())
-    lines = [line for line in caplog.text.splitlines() if "clean history" in line]
-    assert len(lines) == 1
-    assert "chunk 2: 2 clean history latent frames, marked in the mask channels, in 6 model calls." in lines[0]
-
-
-def test_a_model_call_without_mask_channels_is_an_error(history):
-    # a model that takes the 16 latent channels alone: core feeds it no concat channels
-    module, views = history
-    with pytest.raises(RuntimeError, match="not the chunk's 21 latent frames with 4 mask channels"):
-        run(module, pose_frames=157, node=SCAIL2, vae=IndexVAE(), model=scripted_model(SCAIL2, in_dim=16))
 
 
 def test_previous_frames_without_a_noise_mask_are_an_error(history, monkeypatch):

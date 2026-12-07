@@ -37,7 +37,7 @@ sampler = Names("sampler", {
     **refs("models.common.animate", "AnimateAdapter", "WHILE_SAMPLING"),
     "registry": Ref("models.common.registry"),
     **refs("models.wan_animate.adapter", "WanAnimateAdapter"),
-    **refs("models.scail2.adapter", "SCAIL2Adapter", "mask_convention", "HISTORY_WRAPPER"),
+    **refs("models.scail2.adapter", "SCAIL2Adapter", "mask_convention"),
     **refs("libs.color", "srgb_to_lab"),
     **seams("pipelines.long_video", "lab_transfer", "requantized"),
     **seams("libs.mask", "painted_black"),
