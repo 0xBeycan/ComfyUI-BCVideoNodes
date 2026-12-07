@@ -2,6 +2,18 @@
 
 > Newest entry on top. Each entry: what changed + the **Next step**.
 
+## 2026-12-07 — `standards` carries the release; the frontend rule
+
+- `standards` goes into `main` through a pull request and `alpha` keeps its untested nodes, which
+  never go into `main` untested; after the release `main` goes into `alpha` (roadmap, Phase 2).
+- `AGENTS.md` §3 Frontend, from `alpha`: zero warnings from the pack's frames, measured by the
+  real UI test in the real ComfyUI in both renderers, never against a stand-in; a deprecated call
+  moves only to a one-to-one replacement, one without a replacement stays with its reason on its
+  line and is the only warning the test accepts.
+- **Next step:** Load Video's and Load Reference Image's file-name checks from `alpha`, Load
+  Video's validation error on its own input, the docs fixes; then the TypeScript toolchain from
+  ComfyUI-BCNodes' set, the real UI test of every extension and the UI findings.
+
 ## 2026-12-07 — alpha's updates, a CPU-dependent face box, the working rules
 
 - `alpha`'s commits after its last merge of `main` are mapped onto this branch, each fact in its

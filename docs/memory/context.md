@@ -2,9 +2,10 @@
 
 > Current working state and tribal knowledge for the next agent.
 
-- **Stage:** v2.1.0 is released from `main`. `alpha` holds new nodes not tested yet. The branch
-  `standards`, from `main`, carries the roadmap's phases 0 and 1 and Phase 2's first two items;
-  it goes into `alpha` next.
+- **Stage:** v2.1.0 is released from `main`. `alpha` holds new nodes not tested yet; none of them
+  goes into `main` untested. The next release is built on `standards`, from `main`: the roadmap's
+  phases 0 and 1 and Phase 2. `standards` goes into `main` through a pull request, then `main`
+  into `alpha` (`docs/product/roadmap.md`, Phase 2).
 - **Active constraints:**
   - The external A/B test scripts that parse the log format (`docs/architecture/overview.md`
     §Contracts) live outside the repo and are not under git: back them up before editing them.

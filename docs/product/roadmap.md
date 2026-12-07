@@ -24,17 +24,20 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 - [x] `alpha`'s updates outside those nodes (the registry icon among them) on the branch that
       leaves `main`, with phases 0 and 1.
 - [x] The working rules follow the user's own instructions (Genesis v0.17.0).
-- [ ] That branch merged into `alpha`, the branch work happens on; `alpha`'s notes in their one
-      home and its nodes through the same gate, so `main` can fast-forward to `alpha`.
+- [~] That branch, `standards`, carries the release; `alpha`'s untested nodes stay on `alpha`. On
+      it: the parts of `alpha`'s latest work that are `main`'s code (the frontend rule, Load Video's
+      and Load Reference Image's file-name checks), the TypeScript toolchain (started from
+      ComfyUI-BCNodes' set), a real UI test of every web extension in both renderers, and the UI
+      findings fixed.
 - [ ] The nodes run end to end on a GPU with real models, in one run with ComfyUI-BCNodes'
       (Definition of Done, Release): the last step before the release.
-- [ ] The release is not cut directly: `main` takes the work through a pull request that is
+- [ ] The release is not cut directly: `main` takes `standards` through a pull request that is
       reviewed first, and the changes ComfyUI-Manager's maintainer asked for are made.
 - [ ] `tests.yml` reaches `main` with that pull request, which runs it; then its `tests` check is
       made required in `main`'s ruleset, and the workflow is run once by hand on `main`
       (`workflow_dispatch` needs the workflow on the default branch).
-- [ ] The release; then `main` into `alpha` if `main` took a merge commit, so `alpha`
-      fast-forwards again.
+- [ ] The release; then `main` into `alpha`, so `main` can fast-forward to `alpha` once its nodes
+      are tested (Phase 3).
 
 ## Phase 3 — `alpha`'s new nodes
 
