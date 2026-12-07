@@ -65,6 +65,10 @@ export function viewUrl(info) {
     });
     return api.apiURL(`/view?${q}`);
 }
+// The active workflow's change tracker (the frontend's undo history).
+export function changeTracker() {
+    return app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
+}
 // The node's last output, keyed the way the frontend stores it: the node id at the root,
 // "<subgraph id>:<node id>" inside a subgraph. Filled by the "executed" event, restored with the
 // workflow tab and by a click in the queue history, empty after a restart.

@@ -376,6 +376,11 @@ export class Comfy {
 		await this.page.waitForTimeout(400);
 	}
 
+	async redo() {
+		await this.page.keyboard.press("Control+y");
+		await this.page.waitForTimeout(400);
+	}
+
 	// The active workflow's undo history as the frontend's change tracker holds it: the steps an undo and a redo can
 	// take, and whether the workflow differs from the state it was opened or saved in.
 	history(): Promise<{ undo: number; redo: number; modified: boolean }> {

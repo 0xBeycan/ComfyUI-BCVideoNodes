@@ -25,6 +25,22 @@ declare module "*/scripts/api.js" {
 // extension's bare `LiteGraph` is always the instance (src/types/index.ts declares only `Window.LiteGraph?`).
 declare var LiteGraph: import("@comfyorg/comfyui-frontend-types").LiteGraphGlobal;
 
+// The change tracker's class: the package declares only the instance side (WorkflowChangeTracker), and neither it nor
+// the states' type is exported. Load Video reads the static side through the active tracker's constructor, narrowed by
+// a check (load_video.ts, isTrackerClass).
+
+// src/platform/workflow/validation/schemas/workflowSchema.ts:693: the tracker's states. The package's own type,
+// reached through ComfyApp.loadGraphData's parameter, as the package does not export its name.
+type ComfyWorkflowJSON = NonNullable<
+	Parameters<import("@comfyorg/comfyui-frontend-types").ComfyApp["loadGraphData"]>[0]
+>;
+
+// src/scripts/changeTracker.ts:344 (isLoadingGraph), :828 (graphEqual): ChangeTracker's static members.
+interface ChangeTrackerClass {
+	isLoadingGraph: boolean;
+	graphEqual(a: ComfyWorkflowJSON | null | undefined, b: ComfyWorkflowJSON | null | undefined): boolean;
+}
+
 // The packages the package imports that are not on npm (the frontend's own workspace packages), or whose published
 // version asks for peers the frontend does not use (account-core: firebase 11, zod 3).
 

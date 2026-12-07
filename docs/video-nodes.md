@@ -139,6 +139,9 @@ frame rate (`force_fps`, or the video's own):
   slider's value, so a saved `seconds` that disagrees with `frame_count`
   changes nothing. A count that reaches the loader off the rule (an API
   prompt) is cut down to the 4n+1 below it, as above.
+- What the node sets from the server's answer (the slider, a `frame_count`
+  set into a new range) is no edit of yours: it adds no undo step, keeps the
+  redo history and leaves a workflow just opened unmodified.
 
 `precision`: `fp16`, the default, stores the frames as float16, half the RAM
 of an `fp32` load (901 frames at 720 x 1280: 4.98 GB instead of 9.96 GB).

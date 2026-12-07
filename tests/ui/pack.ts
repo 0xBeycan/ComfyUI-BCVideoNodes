@@ -8,11 +8,13 @@ import { promisify } from "node:util";
 export const extensionPrefix = "BCVideoNodes";
 
 // The synthetic clips the tests pick in Load Video, written into input/ with PyAV by the Python ComfyUI runs on (the
-// `python` tests/ui/server.ts starts it with). Each is CLIP_WIDTH x CLIP_HEIGHT, CLIP_FRAMES frames at CLIP_FPS, frame
-// i a solid CLIP_COLORS[i / 5]; the audio, where there is one, a 1 kHz tone as long as the video.
+// `python` tests/ui/server.ts starts it with). Each is CLIP_WIDTH x CLIP_HEIGHT, CLIP_FRAMES frames at CLIP_FPS
+// (CLIPS.h264Short SHORT_FRAMES, so that a pick of it changes what the loader loads), frame i a solid
+// CLIP_COLORS[i / 5]; the audio, where there is one, a 1 kHz tone as long as the video.
 const CLIP_WIDTH = 320;
 const CLIP_HEIGHT = 180;
 const CLIP_FRAMES = 25;
+const SHORT_FRAMES = 13;
 const CLIP_FPS = 25;
 export const CLIP_COLORS: readonly (readonly [number, number, number])[] = [
 	[220, 40, 40],
@@ -24,6 +26,7 @@ export const CLIP_COLORS: readonly (readonly [number, number, number])[] = [
 export const CLIPS = {
 	h264Audio: "h264_aac.mp4",
 	h264: "h264.mp4",
+	h264Short: "h264_short.mp4",
 	hevcAudio: "hevc_aac.mp4",
 	hevc: "hevc.mp4",
 } as const;
@@ -34,8 +37,8 @@ import av
 import numpy as np
 
 folder, spec = sys.argv[1], json.loads(sys.argv[2])
-width, height, frames, fps, colors = spec["width"], spec["height"], spec["frames"], spec["fps"], spec["colors"]
-for name, encoder, audio in spec["clips"]:
+width, height, fps, colors = spec["width"], spec["height"], spec["fps"], spec["colors"]
+for name, encoder, audio, frames in spec["clips"]:
     with av.open(f"{folder}/{name}", "w") as container:
         video = container.add_stream(encoder, rate=fps)
         video.width, video.height, video.pix_fmt = width, height, "yuv420p"
@@ -63,14 +66,14 @@ export async function prepare(base: string): Promise<void> {
 	const spec = {
 		width: CLIP_WIDTH,
 		height: CLIP_HEIGHT,
-		frames: CLIP_FRAMES,
 		fps: CLIP_FPS,
 		colors: CLIP_COLORS,
 		clips: [
-			[CLIPS.h264Audio, "libx264", true],
-			[CLIPS.h264, "libx264", false],
-			[CLIPS.hevcAudio, "libx265", true],
-			[CLIPS.hevc, "libx265", false],
+			[CLIPS.h264Audio, "libx264", true, CLIP_FRAMES],
+			[CLIPS.h264, "libx264", false, CLIP_FRAMES],
+			[CLIPS.h264Short, "libx264", false, SHORT_FRAMES],
+			[CLIPS.hevcAudio, "libx265", true, CLIP_FRAMES],
+			[CLIPS.hevc, "libx265", false, CLIP_FRAMES],
 		],
 	};
 	await promisify(execFile)("python", ["-c", MAKE_CLIPS, join(base, "input"), JSON.stringify(spec)]);

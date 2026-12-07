@@ -12,6 +12,7 @@ import {
 	pick,
 	playerArea,
 	recordText,
+	setWidget,
 	shownText,
 	slide,
 	typeValue,
@@ -20,6 +21,11 @@ import {
 } from "./video.ts";
 
 const ERROR_COLOR = "#e0b060";
+// the labels of the 25-frame clips and of CLIPS.h264Short, as Wan 720p loads them
+const LABEL = /^1280x720 · 25 frames @ 25 fps$/;
+const SHORT_LABEL = /^1280x720 · 13 frames @ 25 fps$/;
+// the seconds slider's default (nodes/video_input.py SECONDS_MAX): what a workflow saved before the plan answer holds
+const SECONDS_DEFAULT = 86400;
 
 test("a file picked in the list plays in the preview, labelled with what the loader loads", async ({ comfy }) => {
 	await recordText(comfy);
@@ -177,4 +183,44 @@ test("a file the browser cannot play says so", async ({ comfy }) => {
 	since = await pageTime(comfy);
 	await pick(comfy, id, "video", CLIPS.hevc);
 	await waitForDrawn(comfy, /^the browser cannot play this file$/, since);
+});
+
+test("a workflow opened is not modified by the plan answer, which sets the slider", async ({ comfy }) => {
+	await recordText(comfy);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	await waitForDrawn(comfy, LABEL, since);
+	// saved before the plan answer arrived: the slider at its default
+	await setWidget(comfy, id, "seconds", SECONDS_DEFAULT);
+	since = await pageTime(comfy);
+	await comfy.saveAndLoad();
+	await waitForDrawn(comfy, LABEL, since);
+	expect(await widgetValue(comfy, id, "seconds"), "the answer sets the slider").toBe(1);
+	await comfy.clickEmptyCanvas();
+	expect(await comfy.history()).toEqual({ undo: 0, redo: 0, modified: false });
+});
+
+test("a file picked and undone: the plan answer adds no step and keeps the redo history", async ({ comfy }) => {
+	await recordText(comfy);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	await waitForDrawn(comfy, LABEL, since);
+	since = await pageTime(comfy);
+	await pick(comfy, id, "video", CLIPS.h264Short);
+	await waitForDrawn(comfy, SHORT_LABEL, since);
+	await comfy.clickEmptyCanvas();
+
+	since = await pageTime(comfy);
+	await comfy.undo();
+	await expect
+		.poll(() => widgetValue(comfy, id, "video"), { message: "one undo takes the pick back" })
+		.toBe(CLIPS.h264);
+	await waitForDrawn(comfy, LABEL, since);
+	await comfy.clickEmptyCanvas();
+	expect((await comfy.history()).redo, "the pick to redo").toBe(1);
+
+	since = await pageTime(comfy);
+	await comfy.redo();
+	await expect.poll(() => widgetValue(comfy, id, "video")).toBe(CLIPS.h264Short);
+	await waitForDrawn(comfy, SHORT_LABEL, since);
 });

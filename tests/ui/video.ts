@@ -283,8 +283,9 @@ export async function comboValues(comfy: Comfy, id: NodeId, name: string): Promi
 	return values;
 }
 
-// Sets a widget of a core node that only feeds the node under test.
-async function setWidget(comfy: Comfy, id: NodeId, name: string, value: number | string) {
+// Sets a widget's value straight on the node, as a saved workflow or the API sets it, without the widget's callback:
+// a widget of a core node that only feeds the node under test, a value of the node under test as an older file holds it.
+export async function setWidget(comfy: Comfy, id: NodeId, name: string, value: number | string) {
 	await comfy.page.evaluate(
 		([id, name, value]) => {
 			const widget = window.app?.graph.getNodeById(id)?.widgets?.find((w) => w.name === name);
