@@ -1,5 +1,6 @@
 // Load Video (web/js/load_video.js), as a user drives it: a file picked in the video list or uploaded with the node's
-// button plays in the preview, labelled with what the loader will load; resolution offers the chosen model's labels;
+// button plays in the preview, labelled with what the loader will load; an upload the server refuses shows an error
+// naming the file; resolution offers the chosen model's labels;
 // an empty force_fps or frame_count shows what it stands for; frame_count and the seconds slider follow each other;
 // a value the loader would refuse shows the loader's error over the picture (docs/video-nodes.md, Load Video).
 import { expect, test } from "./fixtures.ts";
@@ -97,6 +98,20 @@ test("the upload button uploads a video into the input folder and selects it", a
 	await waitForDrawn(comfy, /^1280x720 · 25 frames @ 25 fps$/, since);
 	const uploaded = await comfy.page.request.get(`/api/view?filename=${name}&type=input&subfolder=`);
 	expect(uploaded.ok(), `${name} is in the input folder`).toBe(true);
+});
+
+test("an upload the server refuses shows an error naming the file and keeps the video", async ({ comfy }) => {
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const response = await comfy.page.request.get(`/api/view?filename=${CLIPS.h264}&type=input&subfolder=`);
+	expect(response.ok()).toBe(true);
+	// a name outside the input folder: ComfyUI's upload answers 400
+	const name = "../refused.mp4";
+	const chooser = comfy.page.waitForEvent("filechooser");
+	await comfy.click(centre(await comfy.widgetRect(id, "choose video to upload")));
+	await (await chooser).setFiles({ name, mimeType: "video/mp4", buffer: await response.body() });
+	await expect(comfy.page.getByText("Load Video: upload failed", { exact: true })).toBeVisible();
+	await expect(comfy.page.getByText(`${name}: 400 Bad Request`, { exact: true })).toBeVisible();
+	expect(await widgetValue(comfy, id, "video")).toBe(CLIPS.h264);
 });
 
 test("frame_count and the seconds slider follow each other", async ({ comfy }) => {

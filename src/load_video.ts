@@ -194,7 +194,7 @@ function applyModel(node: LGraphNode, sizes: Sizes | undefined, previousModel?: 
 
 function notify(summary: string, detail: string) {
 	const toast = app.extensionManager?.toast;
-	if (toast?.add) toast.add({ severity: "error", summary, detail, life: 6000 });
+	if (toast?.error) toast.error(summary, { description: detail, duration: 6000 });
 	else alert(`${summary}\n${detail}`);
 }
 

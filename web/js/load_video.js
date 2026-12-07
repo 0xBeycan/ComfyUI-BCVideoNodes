@@ -124,8 +124,8 @@ function applyModel(node, sizes, previousModel) {
 // ---- upload --------------------------------------------------------------------------------
 function notify(summary, detail) {
     const toast = app.extensionManager?.toast;
-    if (toast?.add)
-        toast.add({ severity: "error", summary, detail, life: 6000 });
+    if (toast?.error)
+        toast.error(summary, { description: detail, duration: 6000 });
     else
         alert(`${summary}\n${detail}`);
 }
