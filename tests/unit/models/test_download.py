@@ -46,6 +46,13 @@ def serve(cut=None, ranges=True, full_on=None):
     return server, f"http://127.0.0.1:{server.server_address[1]}/model.safetensors", connections
 
 
+
+def stop(server):
+    """Stops a server of serve() or redirect_to() and closes its socket."""
+    server.shutdown()
+    server.server_close()
+
+
 @pytest.fixture(autouse=True)
 def no_wait(monkeypatch):
     monkeypatch.setattr(dl, "RETRY_WAIT", 0.0)
@@ -97,8 +104,8 @@ def test_a_redirect_to_a_listed_host_is_followed(tmp_path):
         dl.download(start, str(tmp_path / "model.safetensors"))
         assert (tmp_path / "model.safetensors").read_bytes() == BODY
     finally:
-        server.shutdown()
-        redirect.shutdown()
+        stop(server)
+        stop(redirect)
 
 
 def test_a_redirect_off_the_listed_hosts_is_refused_and_not_followed(tmp_path):
@@ -110,8 +117,8 @@ def test_a_redirect_off_the_listed_hosts_is_refused_and_not_followed(tmp_path):
             dl.download(start, str(tmp_path / "model.safetensors"))
         assert connections == [] and not any(tmp_path.iterdir())
     finally:
-        server.shutdown()
-        redirect.shutdown()
+        stop(server)
+        stop(redirect)
 
 
 def test_a_complete_download_is_kept(tmp_path):
@@ -122,7 +129,7 @@ def test_a_complete_download_is_kept(tmp_path):
         assert path.read_bytes() == BODY
         assert not (tmp_path / "model.safetensors.part").exists()
     finally:
-        server.shutdown()
+        stop(server)
 
 
 def test_a_cut_download_resumes_where_it_stopped(tmp_path):
@@ -134,7 +141,7 @@ def test_a_cut_download_resumes_where_it_stopped(tmp_path):
         assert connections[0] is None and connections[1] == f"bytes={len(BODY) // 3 + 1}-"
         assert len(connections) == 3
     finally:
-        server.shutdown()
+        stop(server)
 
 
 def test_a_server_that_ignores_the_range_starts_over(tmp_path):
@@ -147,7 +154,7 @@ def test_a_server_that_ignores_the_range_starts_over(tmp_path):
         assert path.read_bytes() == BODY
         assert connections[1] is not None   # it did ask for the rest
     finally:
-        server.shutdown()
+        stop(server)
 
 
 def test_a_download_that_never_finishes_says_how_to_get_the_file_and_keeps_the_part(tmp_path):
@@ -165,7 +172,7 @@ def test_a_download_that_never_finishes_says_how_to_get_the_file_and_keeps_the_p
         assert part.read_bytes() == BODY[:1 << 20]
         assert str(part) in message
     finally:
-        server.shutdown()
+        stop(server)
 
 
 def test_the_part_a_failed_run_kept_is_continued_by_the_next(tmp_path):
@@ -177,7 +184,7 @@ def test_the_part_a_failed_run_kept_is_continued_by_the_next(tmp_path):
         assert path.read_bytes() == BODY
         assert connections == ["bytes=1000-"]
     finally:
-        server.shutdown()
+        stop(server)
 
 
 def test_a_refused_request_is_not_retried_and_leaves_no_model(tmp_path):
@@ -197,7 +204,7 @@ def test_a_refused_request_is_not_retried_and_leaves_no_model(tmp_path):
             dl.download(f"http://127.0.0.1:{server.server_address[1]}/model.safetensors", str(path))
         assert not path.exists()
     finally:
-        server.shutdown()
+        stop(server)
 
 
 def test_a_missing_file_is_fetched_from_its_repo(comfy_folders, monkeypatch):

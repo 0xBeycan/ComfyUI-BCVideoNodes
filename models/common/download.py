@@ -27,6 +27,7 @@ class _ListedRedirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not listed(newurl):
+            fp.close()  # the redirect answer is not followed: its connection is closed here, not left to the collector
             raise ValueError(f"{req.full_url} redirects to {newurl}, which is not on a host the pack downloads from "
                              f"({', '.join(HOSTS)}).")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -111,6 +112,7 @@ def download(url, path):
             break
         except urllib.error.HTTPError as e:
             error = e
+            e.close()  # the error is the server's answer, still open: only its code and message are kept
             if e.code == 416 and os.path.exists(part):
                 # the range starts past the end: the .part is not a prefix of this file
                 os.remove(part)

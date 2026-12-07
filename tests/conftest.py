@@ -71,6 +71,13 @@ def pytest_configure(config):
     config.pluginmanager.register(_RepoRootAsDirectory())
 
 
+def pytest_addoption(parser, pluginmanager):
+    # cache_dir (pyproject.toml) is the cache provider's option: where pytest runs with its cache off
+    # (-p no:cacheprovider, as the dev image does), the key is declared here, so it is not an unknown option.
+    if pluginmanager.is_blocked("cacheprovider"):
+        parser.addini("cache_dir", "pytest's cache folder; its cache is off in this run")
+
+
 @pytest.fixture
 def node_module(monkeypatch):
     """Stubs ComfyUI (comfy.*, nodes) with the sampler fakes, binds the pack as `walong` and returns

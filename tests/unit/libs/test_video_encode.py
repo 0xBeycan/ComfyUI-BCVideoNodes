@@ -69,7 +69,8 @@ def test_every_value_is_one_its_encoder_takes(codec):
 def x26x_crf(path):
     """The crf x264 / x265 wrote into their settings SEI, what the encoder really ran with (x264
     runs crf 0 as lossless, constant qp 0: 0 then)."""
-    data = open(path, "rb").read()
+    with open(path, "rb") as file:
+        data = file.read()
     found = re.search(rb" crf=([0-9.]+)", data) or re.search(rb" rc=cqp .*? qp=(\d+)", data)
     return float(found.group(1)) if found else None
 

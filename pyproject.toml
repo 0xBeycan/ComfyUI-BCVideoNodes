@@ -65,6 +65,12 @@ missing-attribute = "ignore"
 [tool.pytest]
 testpaths = ["tests"]
 cache_dir = "tests/results/pytest-cache"
+# A warning fails the test that raised it. The one kept is ComfyUI core's own call of a function Python 3.14
+# deprecates (comfy_api/internal/__init__.py), which the pack cannot change.
+filterwarnings = [
+    "error",
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:comfy_api.internal",
+]
 
 # ComfyUI Registry metadata (https://docs.comfy.org/registry/overview).
 [tool.comfy]
