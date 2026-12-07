@@ -2,6 +2,22 @@
 
 > Newest entry on top. Each entry: what changed + the **Next step**.
 
+## 2026-12-07 — alpha's nodes through the gate, file names, the frontend rule
+
+- The lint and typecheck findings of `alpha`'s new nodes are fixed in the code (12d95c3): the gate
+  (ruff, ty 3.10 and 3.14, the affected tests, the import-time gate) is green on `alpha`.
+- Load Video, Load Reference Image and Load Speech: "" or a folder's name is refused at
+  validation, and a null file name (a workflow saved before a file was chosen) stops the loader
+  with an error that names the input (720bfdc).
+- `AGENTS.md` §3 Frontend: zero warnings from the pack's frames stays, measured by the real UI
+  test in the real ComfyUI in both renderers, never against a stand-in; a deprecated call moves
+  only to a one-to-one replacement, one without a replacement stays with its reason on its line
+  and is the only warning the test accepts.
+- **Next step:** the real UI test of every web extension in both renderers, then the UI findings
+  still open on `alpha`: the fullscreen viewer lets undo and redo reach the graph, an HEVC file
+  the browser cannot decode shows no message (with a sound track) or no label (without one),
+  Prompt Timeline reads the deprecated `input.link`.
+
 ## 2026-12-07 — alpha's updates, a CPU-dependent face box, the working rules
 
 - `alpha`'s commits after its last merge of `main` are mapped onto this branch, each fact in its

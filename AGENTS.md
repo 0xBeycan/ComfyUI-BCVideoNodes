@@ -143,10 +143,14 @@ changes no file.
   resolves it; a batch whose every frame needs its own result goes through ComfyUI's list
   mechanism (`OUTPUT_IS_LIST`); a node writes only into ComfyUI's output folder; a node's widgets
   work together (sizes, rounding, divisibility).
-- Frontend: only the public API of the targeted ComfyUI's frontend version. Every extension works
-  in both renderers (classic canvas and Vue nodes). Accepted when a headless probe with
-  `alwaysRepeatWarnings`, running from the document's opening to its end, shows no warning or
-  error from the pack's frames.
+- Frontend: the public API where the frontend offers one. A call the frontend deprecates with a
+  one-to-one replacement moves to it; one it deprecates with none stays, with its reason on the
+  line, until the frontend offers one; nothing is rewritten to fit the new API. Every extension
+  works in both renderers (classic canvas and Vue nodes). Accepted when the real UI test, in the
+  real ComfyUI, passes in both renderers with no warning or error from the pack's frames
+  (`alwaysRepeatWarnings`), from the document's opening to its end; the only warnings it accepts
+  are the deprecations of those kept calls, each matched to the reason on its line. No stand-in of
+  the frontend or of ComfyUI.
 - A MODEL the pack samples with is cloned once below the model ComfyUI keeps alive and patched in
   place, never a clone of a clone; a method is replaced only while the clone samples
   (`models/common/animate.py`).
