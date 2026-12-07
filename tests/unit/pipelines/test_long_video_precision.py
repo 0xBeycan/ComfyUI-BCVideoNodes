@@ -7,19 +7,17 @@ stored in the pose video's float16. A video is never widened as a whole: the lar
 first chained chunk's, its length plus the anchor it is seeded with, and the clips themselves stay
 as they are.
 
-ComfyUI itself is stubbed (comfy.*, nodes); torch is real. Every core call is wrapped so what it is
-handed is kept. The videos are frame-index valued (whole numbers, exact in float16 and through the
-requantization), so a frame's value is its source frame index. Skipped when torch is not installed.
+The loop runs core's real nodes. Every core call is wrapped so what it is handed is kept. The videos
+are frame-index valued (whole numbers, exact in float16 and through the requantization), so a frame's
+value is its source frame index.
 """
 
 import logging
-import sys
 
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, Calls, IndexVAE, driving_videos, reference_mask, run
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, Calls, IndexVAE, driving_videos, reference_mask, run, wrap_core
 from video_input_fakes import levels
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
@@ -35,15 +33,13 @@ def received(animate_aligned, monkeypatch):
     """`animate_aligned`, with every core node keeping the videos and the images of each call: a
     list of {name: tensor}, one per chunk."""
     calls = []
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
+
+    def execute(call, **handed):
+        calls.append({name: handed[name] for name in VIDEOS + IMAGES if handed.get(name) is not None})
+        return call(**handed)
+
     for node in CORE_NODE.values():
-        core = mappings[node]
-
-        def execute(cls, _core=core, **kwargs):
-            calls.append({name: kwargs[name] for name in VIDEOS + IMAGES if kwargs.get(name) is not None})
-            return _core.EXECUTE_NORMALIZED(**kwargs)
-
-        monkeypatch.setitem(mappings, node, type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
+        wrap_core(monkeypatch, node, execute)
     return animate_aligned, calls
 
 
@@ -166,14 +162,12 @@ SEED = {ANIMATE1: 5, ANIMATE2: 1, SCAIL2: 5}  # the anchor frames each core node
 def test_every_chunk_is_seeded_with_the_decoded_frames_not_the_stored_float16(received, node, monkeypatch):
     module, calls = received
     seeds = []
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
-    core = mappings[CORE_NODE[node]]
 
-    def execute(cls, **kwargs):
-        seeds.append(kwargs.get(ANCHOR[node]))
-        return core.EXECUTE_NORMALIZED.__func__(cls, **kwargs)
+    def execute(call, **handed):
+        seeds.append(handed.get(ANCHOR[node]))
+        return call(**handed)
 
-    monkeypatch.setitem(mappings, CORE_NODE[node], type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
+    wrap_core(monkeypatch, CORE_NODE[node], execute)
     exact = inputs(node)
     images, _, _ = run(module, pose_frames=FRAMES, node=node, vae=ThirdsVAE(), **exact)
     expected, seeds = seeds, []

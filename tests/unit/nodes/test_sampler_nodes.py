@@ -1,11 +1,9 @@
 """The long-video sampler nodes' surface: the widgets all three share, and each Wan Animate node's own
-inputs and defaults (SCAIL-2's are in test_nodes_scail2.py), in the order saved workflows store them. ComfyUI itself is stubbed; skipped when
-torch is not installed.
+inputs and defaults (SCAIL-2's are in test_nodes_scail2.py), in the order saved workflows store them.
 """
 
+import comfy.samplers
 import pytest
-
-torch = pytest.importorskip("torch")
 
 from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2
 
@@ -35,8 +33,8 @@ def test_input_types_shared_widgets(node_module, node):
     assert spec["optional"]["color_anchor_strength"] == ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                                                    "tooltip": spec["optional"]["color_anchor_strength"][1]["tooltip"]})
     # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by wan_beta
-    assert spec["required"]["sampler_name"][0] == ["euler", "lcm", "wan_dpmpp"]
-    assert spec["required"]["scheduler"][0] == ["normal", "simple", "beta", "wan_beta"]
+    assert spec["required"]["sampler_name"][0] == [*comfy.samplers.SAMPLER_NAMES, "wan_dpmpp"]
+    assert spec["required"]["scheduler"][0] == [*comfy.samplers.SCHEDULER_NAMES, "wan_beta"]
     # every widget says what it does
     for section in ("required", "optional"):
         for name, (kind, *options) in spec[section].items():

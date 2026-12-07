@@ -4,18 +4,17 @@ LSE) on the same core module, inputs and attention options, in float32; with and
 seed-frame bias (the bias override installed as the sampler installs it), the reference strength,
 an attn1 patch, a 22- and a 14-frame clip, the combination over one slice and over many. The LSE
 kernel is written out in float64 (the stand-in for Patch Sage Attention's attend_with_lse); core's
-side runs PyTorch SDPA. Core's own classes, on CPU, where ComfyUI is importable (with the ComfyUI
-root on PYTHONPATH).
+side runs PyTorch SDPA. Core's own classes, on CPU.
 """
 
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-animate2 = pytest.importorskip("comfy.ldm.wan.model_animate2")
 
 import comfy.ldm.modules.attention
+import comfy.ldm.wan.model_animate2 as animate2
 import comfy.model_patcher
 import comfy.ops
 

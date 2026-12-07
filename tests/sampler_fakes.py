@@ -489,49 +489,17 @@ def run(module, pose_frames, node=ANIMATE2, total_frames=0, frames_per_chunk=81,
     return getattr(module, node)().generate(**kwargs)
 
 
-# --- the old stand-ins of core's nodes and models ---------------------------------------------------
-# Used only by the stub fixtures tests/conftest.py still holds (node_module, aligned, animate_aligned, which stub
-# comfy.* and nodes) and by the sampler tests not yet ported off them; they go with those fixtures.
+# --- the old stand-ins of core's nodes ----------------------------------------------------------------
+# No test uses them: only the stub fixtures tests/conftest.py still holds (node_module, aligned, animate_aligned, which
+# stub comfy.* and nodes and bind the pack as walong) import them, and they go with those fixtures.
 
 CONTINUE_MOTION_FRAMES = 1  # WanAnimate2ToVideo's class constant
-
-
-def original_rope_encode(*args, **kwargs):
-    """The stand-in for core's SCAILWanModel.rope_encode the SCAIL-2 adapter wraps: returns what
-    it was called with."""
-    return "core rope_encode", args, kwargs
-
-
-ORIGINAL_OBJECTS = {"diffusion_model.rope_encode": original_rope_encode}
-
-
-class FakeModel:
-    def __init__(self):
-        self.model_options = {"transformer_options": {}}
-        self.wrappers = {}  # comfy/model_patcher.py ModelPatcher.wrappers: {wrapper type: {key: [wrapper]}}
-        self.object_patches = {}  # ModelPatcher.object_patches: {dotted name: object}
-
-    def add_wrapper_with_key(self, wrapper_type, key, wrapper):
-        self.wrappers.setdefault(wrapper_type, {}).setdefault(key, []).append(wrapper)
-
-    def get_model_object(self, name):
-        """comfy/model_patcher.py: the object patch, else the model's own object (here a stand-in)."""
-        return self.object_patches.get(name, ORIGINAL_OBJECTS[name])
-
-    def clone(self):
-        import copy
-        clone = FakeModel()
-        clone.model_options = copy.deepcopy(self.model_options)
-        clone.wrappers = {kind: {key: list(found) for key, found in keyed.items()} for kind, keyed in self.wrappers.items()}
-        clone.object_patches = dict(self.object_patches)
-        if hasattr(self, "shift"):
-            clone.shift = self.shift
-        return clone
 
 
 class FakeNodeOutput:
     def __init__(self, *args):
         self.args = args
+
 
 class FakeWanAnimateToVideo:
     """Mirrors comfy_extras/nodes_wan.py WanAnimateToVideo.execute where the

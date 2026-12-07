@@ -3,14 +3,12 @@ gets the Lab transform that maps its regenerated overlap frames onto the frames 
 before it is trimmed and carried, so the chain stays on the first chunk's colours; in replacement
 mode only on the character. At 0 the loop is the loop without the widget.
 
-ComfyUI itself is stubbed (comfy.*, nodes); torch is real. CastVAE stands in for chained chunks
-that drift in colour: every frame of chunk k decodes as one seeded pattern with the k-th colour
-cast. Skipped when torch is not installed.
+The loop runs core's real nodes. CastVAE stands in for chained chunks that drift in colour: every
+frame of chunk k decodes as one seeded pattern with the k-th colour cast.
 """
 
 import pytest
-
-torch = pytest.importorskip("torch")
+import torch
 
 from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, FakeVAE, driving_videos, reference_mask, run
 from test_long_video_scail2 import driving_mask
@@ -39,8 +37,6 @@ class CastVAE(FakeVAE):
         image = self.cast(self.decoded)
         self.decoded += 1
         return image.expand(1, frames, *image.shape).clone()
-
-    process_output = staticmethod(lambda image: image)
 
 
 def chunk_frames(node):

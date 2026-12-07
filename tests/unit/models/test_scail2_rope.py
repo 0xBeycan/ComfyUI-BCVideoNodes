@@ -3,17 +3,16 @@ rope_apply_pose and the shifts of WanModel.forward, wan-scail2 branch) against t
 core's SCAILWanModel.rope_encode the SCAIL-2 adapter installs: the pose tokens' rotary values are
 official's, written out in the test in float64; the other tokens' are core's, bit for bit; and
 the adapter sets it on the model only while its clone samples, leaving the model as core built it
-after. Runs on core's own model class (tiny, on the meta device: rope_encode reads no weight)
-where ComfyUI is importable (with the ComfyUI root on PYTHONPATH).
+after. Runs on core's own model class (tiny, on the meta device: rope_encode reads no weight).
 """
 
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-wan = pytest.importorskip("comfy.ldm.wan.model")
 
+import comfy.ldm.wan.model as wan
 import comfy.model_patcher
 import comfy.ops
 

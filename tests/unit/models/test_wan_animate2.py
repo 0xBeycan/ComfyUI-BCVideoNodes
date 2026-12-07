@@ -1,17 +1,15 @@
-"""Wan Animate 2's seed-frame attention bias on stub attention calls, chained after an override
-installed before it, and the adapter that installs it and logs its count per chunk. ComfyUI
-itself is stubbed; skipped when torch is not installed.
+"""Wan Animate 2's seed-frame attention bias on attention calls made in the test, chained after an
+override installed before it, and the adapter that installs it on a MODEL as ComfyUI loads one and
+logs its count per chunk.
 """
 
 import inspect
-import sys
-import types
 
+import comfy.ldm.modules.attention
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from sampler_fakes import ANIMATE2, FakeCLIPVision, FakeModel, LSEKernel
+from sampler_fakes import ANIMATE2, FakeCLIPVision, LSEKernel, scripted_model
 
 FRAMES, GH, GW = 4, 3, 2
 HW, TOKENS = GH * GW, FRAMES * GH * GW
@@ -65,23 +63,16 @@ def prepared(node_module, log_scale):
 
 @pytest.fixture
 def masks(node_module, monkeypatch):
-    """comfy.ldm.modules.attention stubbed: attention_pytorch runs sdpa and records the mask of every call."""
+    """Core's attention_pytorch, recording the mask of every call: it runs sdpa, so a call's result is
+    the written-out attention."""
     torch.manual_seed(0)
     seen = []
-    attention = types.ModuleType("comfy.ldm.modules.attention")
 
     def attention_pytorch(q, k, v, heads, mask, **kwargs):
         seen.append(mask.clone())
         return sdpa(q, k, v, heads, mask)
 
-    attention.attention_pytorch = attention_pytorch
-    ldm = types.ModuleType("comfy.ldm")
-    modules = types.ModuleType("comfy.ldm.modules")
-    for name, module in {"comfy.ldm": ldm, "comfy.ldm.modules": modules, "comfy.ldm.modules.attention": attention}.items():
-        monkeypatch.setitem(sys.modules, name, module)
-    sys.modules["comfy"].ldm = ldm
-    ldm.modules = modules
-    modules.attention = attention
+    monkeypatch.setattr(comfy.ldm.modules.attention, "attention_pytorch", attention_pytorch)
     return seen
 
 
@@ -144,7 +135,7 @@ def test_without_an_override_installed_before_the_calls_run_as_they_did(node_mod
 
 def test_patch_model_chains_the_override_installed_before(node_module, masks):
     previous = recording("previous")
-    model = FakeModel()
+    model = scripted_model(ANIMATE2)
     model.model_options["transformer_options"][SLOT] = previous
     assert prepared(node_module, -1.3).patch_model(model, {}) is model  # the run's own clone, patched in place
     installed = model.model_options["transformer_options"][SLOT]
@@ -159,7 +150,7 @@ def test_patch_model_chains_the_override_installed_before(node_module, masks):
 def test_after_chunk_logs_the_biased_calls_and_resets_the_count(node_module, masks, caplog):
     caplog.set_level("INFO")
     adapter = prepared(node_module, -1.3)
-    installed = adapter.patch_model(FakeModel(), {}).model_options["transformer_options"][SLOT]
+    installed = adapter.patch_model(scripted_model(ANIMATE2), {}).model_options["transformer_options"][SLOT]
     for lq, lk in ((HW, TOKENS + HW), (HW, TOKENS), (TOKENS, TOKENS), (TOKENS, TEXT)):
         installed(core, *qkv(lq, lk), heads=HEADS, transformer_options=OPTIONS)
     adapter.after_chunk(0)
@@ -175,7 +166,7 @@ def test_after_chunk_logs_the_biased_calls_and_resets_the_count(node_module, mas
 def test_after_chunk_warns_when_the_bias_matched_no_call(node_module, masks, caplog):
     caplog.set_level("INFO")
     adapter = prepared(node_module, -1.3)
-    installed = adapter.patch_model(FakeModel(), {}).model_options["transformer_options"][SLOT]
+    installed = adapter.patch_model(scripted_model(ANIMATE2), {}).model_options["transformer_options"][SLOT]
     installed(core, *qkv(TOKENS, TEXT), heads=HEADS, transformer_options=OPTIONS)
     adapter.after_chunk(0)
     assert "applied to 0 attention calls in chunk 1." in caplog.text
@@ -186,7 +177,7 @@ def test_after_chunk_warns_when_the_bias_matched_no_call(node_module, masks, cap
 def test_attn_log_scale_0_installs_nothing_and_never_warns(node_module, masks, caplog):
     caplog.set_level("INFO")
     previous = recording("previous")
-    model = FakeModel()
+    model = scripted_model(ANIMATE2)
     model.model_options["transformer_options"][SLOT] = previous
     adapter = prepared(node_module, 0.0)
     assert adapter.patch_model(model, {}) is model and model.model_options["transformer_options"][SLOT] is previous
@@ -248,7 +239,7 @@ def test_a_refused_group_runs_the_whole_call_on_the_next_path(node_module, masks
 def test_after_chunk_warns_once_when_sageattention_refused_calls(node_module, masks, caplog):
     caplog.set_level("INFO")
     adapter = prepared(node_module, -1.3)
-    model = FakeModel()
+    model = scripted_model(ANIMATE2)
     model.model_options["transformer_options"][SLOT] = lse_inner(LSEKernel(refuse=1))
     installed = adapter.patch_model(model, {}).model_options["transformer_options"][SLOT]
     installed(core, *qkv(HW, TOKENS + HW), heads=HEADS, transformer_options=OPTIONS)  # refused: masked SDPA

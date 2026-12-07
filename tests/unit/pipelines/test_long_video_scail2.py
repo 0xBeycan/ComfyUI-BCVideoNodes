@@ -1,20 +1,19 @@
-"""The SCAIL-2 Long Video Sampler's chunk loop against the fake WanSCAILToVideo.
+"""The SCAIL-2 Long Video Sampler's chunk loop on core's real WanSCAILToVideo and sampling nodes.
 
-ComfyUI itself is stubbed (comfy.*, nodes); torch is real. For the end-to-end alignment the
-`aligned` fixture (conftest) and IndexVAE (sampler_fakes) stand in for the model: with run()'s frame-index
-pose video, output frame i must then show driving frame i. Skipped when torch is not installed.
+For the end-to-end alignment the scripted model follows the pose window core puts in the
+conditioning (the `aligned` fixture, tests/unit/conftest.py) and IndexVAE (sampler_fakes) carries the
+frame index: with run()'s frame-index pose video, output frame i must then show driving frame i.
 """
 
 import re
-import sys
 import types
 
+import comfy.utils
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from sampler_fakes import (CLIP_MEAN, CLIP_STD, SCAIL2, Calls, FakeCLIPVision, FakeModel, IndexVAE,
-                           fake_common_upscale, official_clip_pixels, reference_mask, run)
+from sampler_fakes import (CLIP_MEAN, CLIP_STD, SCAIL2, Calls, FakeCLIPVision, IndexVAE, core_node, official_clip_pixels,
+                           reference_mask, run, scripted_model)
 
 
 def chunks_for(total):
@@ -206,10 +205,7 @@ def test_chunks_off_the_trained_lengths_are_logged(node_module, caplog, frames_p
 
 
 def test_old_core_is_rejected(node_module, monkeypatch):
-    class OldSCAIL(sys.modules["nodes"].NODE_CLASS_MAPPINGS["WanSCAILToVideo"]):
-        RETURN_TYPES = ("CONDITIONING", "CONDITIONING", "LATENT")
-
-    monkeypatch.setitem(sys.modules["nodes"].NODE_CLASS_MAPPINGS, "WanSCAILToVideo", OldSCAIL)
+    monkeypatch.setattr(core_node("WanSCAILToVideo"), "RETURN_TYPES", ("CONDITIONING", "CONDITIONING", "LATENT"))
     with pytest.raises(RuntimeError, match="Update ComfyUI.*WanSCAILToVideo"):
         run(node_module, pose_frames=81, node=SCAIL2)
 
@@ -219,7 +215,7 @@ def test_old_core_is_rejected(node_module, monkeypatch):
 def core_vae_reference(reference, width=32, height=64):
     """The reference core's WanSCAILToVideo VAE-encodes: center-cropped to the generation aspect
     and resized bicubic to run()'s 32 x 64 (comfy/utils.py common_upscale)."""
-    return fake_common_upscale(reference.movedim(-1, 1), width, height, "bicubic", "center").movedim(1, -1)
+    return comfy.utils.common_upscale(reference.movedim(-1, 1), width, height, "bicubic", "center").movedim(1, -1)
 
 
 def clip_run(module, **overrides):
@@ -274,7 +270,7 @@ def test_a_clip_vision_model_other_than_vit_h_is_an_error(node_module):
 # --- the pose RoPE -----------------------------------------------------------------------------
 
 def test_official_pose_rope_is_set_on_the_model_while_the_clone_samples(node_module):
-    model = FakeModel()
+    model = scripted_model(SCAIL2)
     run(node_module, pose_frames=81, node=SCAIL2, model=model)
     patched = Calls.sampler[0]["model"]
     (while_sampling,) = patched.wrappers["sampler_sample"][node_module.WHILE_SAMPLING]
@@ -283,9 +279,10 @@ def test_official_pose_rope_is_set_on_the_model_while_the_clone_samples(node_mod
                                    model_options={})
     # it wraps the model's own rope_encode: a call without pose tokens is core's call
     seen = while_sampling(lambda guider: diffusion_model.rope_encode(3, 8, 4, device="cpu", dtype=torch.bfloat16), guider)
-    assert seen == ("core rope_encode", (3, 8, 4), {"device": "cpu", "dtype": torch.bfloat16})
+    assert torch.equal(seen, model.model.diffusion_model.rope_encode(3, 8, 4, device="cpu", dtype=torch.bfloat16))
     assert vars(diffusion_model) == {}  # taken off the model once the clone has sampled
-    assert patched.object_patches == {} and model.wrappers == {}  # the model the node was handed keeps core's rope_encode
+    # the model the node was handed keeps core's rope_encode: the clone's one object patch is ModelSamplingSD3's
+    assert list(patched.object_patches) == ["model_sampling"] and model.wrappers == {}
 
 
 # --- multi-reference: the primary and an extra reference (SCAIL-2 Preprocess's face close-up) ----

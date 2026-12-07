@@ -6,19 +6,15 @@ painted whole, written out below as `painted`) held past its end as tail_padding
 background painted already (bg_images) reads the same; float16 frames (Load Video at precision
 fp16) read as the float32 run's. Animate mode is untouched: no window, nothing painted.
 
-ComfyUI itself is stubbed (comfy.*, nodes); torch is real. Every core call is wrapped so the
-videos it is handed are kept. The pose is run()'s frame-index video, so what core reads of it
-names the source frame behind every frame it reads of the others, the held ones included.
-Skipped when torch is not installed.
+The loop runs core's real nodes. Every core call is wrapped so the videos it is handed are kept.
+The pose is run()'s frame-index video, so what core reads of it names the source frame behind
+every frame it reads of the others, the held ones included.
 """
 
-import sys
-
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from sampler_fakes import ANIMATE1, Calls, run
+from sampler_fakes import ANIMATE1, Calls, run, wrap_core
 from video_input_fakes import levels
 
 FRAMES = 240
@@ -31,14 +27,12 @@ def received(node_module, monkeypatch):
     """`node_module`, with WanAnimateToVideo keeping the videos of each call: a list of
     {name: tensor}, one per chunk."""
     calls = []
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
-    core = mappings["WanAnimateToVideo"]
 
-    def execute(cls, **kwargs):
-        calls.append({name: kwargs[name] for name in VIDEOS if kwargs.get(name) is not None})
-        return core.EXECUTE_NORMALIZED(**kwargs)
+    def execute(call, **handed):
+        calls.append({name: handed[name] for name in VIDEOS if handed.get(name) is not None})
+        return call(**handed)
 
-    monkeypatch.setitem(mappings, "WanAnimateToVideo", type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
+    wrap_core(monkeypatch, "WanAnimateToVideo", execute)
     return node_module, calls
 
 
@@ -155,15 +149,14 @@ def test_a_half_window_is_freed_once_requantized(received, monkeypatch):
         return out
 
     monkeypatch.setattr(module, "painted_black", recording)
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
-    core, alive = mappings["WanAnimateToVideo"], []
+    alive = []
 
-    def execute(cls, **kwargs):
+    def execute(call, **handed):
         gc.collect()
         alive.append(painted[-1]() is not None)
-        return core.EXECUTE_NORMALIZED(**kwargs)
+        return call(**handed)
 
-    monkeypatch.setitem(mappings, "WanAnimateToVideo", type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
+    wrap_core(monkeypatch, "WanAnimateToVideo", execute)
     images, mask = scene()
     run(module, pose_frames=FRAMES, node=ANIMATE1, last_chunk="full", background_video=images.half(), character_mask=mask.half())
     assert len(alive) == 4 and not any(alive)
