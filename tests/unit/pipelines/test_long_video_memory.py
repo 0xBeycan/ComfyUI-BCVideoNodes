@@ -4,19 +4,16 @@ next core call, a chained chunk is seeded with the output's own frames (no copy 
 last chunk that runs past total_frames decodes only the latent frames total_frames needs (the Wan
 VAE decodes causally: the frames before them come out the same).
 
-ComfyUI itself is stubbed (comfy.*, nodes); torch is real. Weak references to what the core node,
-the sampler and the decoder hand back show what is still alive when the next core call starts.
-Skipped when torch is not installed.
+The loop runs core's real nodes. Weak references to what the core node, the sampler and the decoder
+hand back show what is still alive when the next core call starts.
 """
 
-import sys
 import weakref
 
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, FakeNodeOutput, FakeSamplerCustom, FakeVAEDecode, IndexVAE, run
+from sampler_fakes import ANIMATE1, ANIMATE2, SCAIL2, Calls, IndexVAE, run, wrap_core
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
 CORE_NODE = {ANIMATE1: "WanAnimateToVideo", ANIMATE2: "WanAnimate2ToVideo", SCAIL2: "WanSCAILToVideo"}
@@ -59,45 +56,39 @@ def test_a_single_chunk_s_frames_are_the_output(animate_aligned, node, pose_fram
 @pytest.fixture
 def alive(node_module, monkeypatch):
     """(the sampler Names, check) with weak references to every chunk's conditioning, sampled
-    latent and decoded frames; check() asserts, at the start of each core call, that those of
-    the chunks before are gone. The sampler keeps no reference of its own."""
+    latent and decoded frames; check() records, at the start of each core call, those of the
+    chunks before still alive."""
     refs = []
     checked = []
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
 
     def check():
+        Calls.sampler.clear()  # the records of the sampler calls hold the conditioning: only the loop's references count
         checked.append([name for name, ref in refs if ref() is not None])
 
+    def execute(call, **handed):
+        check()
+        output = call(**handed)
+        positive, negative, *rest = output.args
+        payload = torch.zeros(4)  # a tensor of the conditioning's, weakly referenced
+        refs.append(("conditioning", weakref.ref(payload)))
+        positive = [[c[0], {**c[1], "payload": payload}] for c in positive]
+        negative = [[c[0], {**c[1], "payload": payload}] for c in negative]
+        return type(output)(positive, negative, *rest)
+
+    def sample(call, **handed):
+        output = call(**handed)
+        refs.append(("latent", weakref.ref(output.args[0]["samples"])))
+        return output
+
+    def decode(call, **handed):
+        (images,) = call(**handed)
+        refs.append(("decoded", weakref.ref(images)))
+        return (images,)
+
     for node in CORE_NODE.values():
-        core = mappings[node]
-
-        def execute(cls, _core=core, **kwargs):
-            check()
-            output = _core.EXECUTE_NORMALIZED(**kwargs)
-            positive, negative, *rest = output.args
-            payload = torch.zeros(4)  # stands in for the conditioning's tensors
-            refs.append(("conditioning", weakref.ref(payload)))
-            positive = [[c[0], {**c[1], "payload": payload}] for c in positive]
-            negative = [[c[0], {**c[1], "payload": payload}] for c in negative]
-            return FakeNodeOutput(positive, negative, *rest)
-
-        monkeypatch.setitem(mappings, node, type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
-
-    class Sampler(FakeSamplerCustom):
-        @classmethod
-        def EXECUTE_NORMALIZED(cls, model, add_noise, noise_seed, cfg, positive, negative, sampler, sigmas, latent_image):
-            samples = latent_image["samples"].clone()
-            refs.append(("latent", weakref.ref(samples)))
-            return FakeNodeOutput(dict(latent_image, samples=samples), None)
-
-    class Decode(FakeVAEDecode):
-        def decode(self, vae, samples):
-            images = super().decode(vae, samples)[0]
-            refs.append(("decoded", weakref.ref(images)))
-            return (images,)
-
-    monkeypatch.setitem(mappings, "SamplerCustom", Sampler)
-    monkeypatch.setitem(mappings, "VAEDecode", Decode)
+        wrap_core(monkeypatch, node, execute)
+    wrap_core(monkeypatch, "SamplerCustom", sample)
+    wrap_core(monkeypatch, "VAEDecode", decode)
     return node_module, checked
 
 
@@ -114,24 +105,20 @@ def test_what_the_core_call_leaves_in_a_reference_cycle_is_collected_before_samp
     # collection frees; with Python's automatic collector off, only the loop's own collection can
     import gc
 
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
-    core = mappings[CORE_NODE[node]]
     features, at_sampling = [], []
 
-    def execute(cls, **kwargs):
+    def execute(call, **handed):
         cycle = {"features": torch.zeros(4)}
         cycle["self"] = cycle
         features.append(weakref.ref(cycle["features"]))
-        return core.EXECUTE_NORMALIZED(**kwargs)
+        return call(**handed)
 
-    class Sampler(FakeSamplerCustom):
-        @classmethod
-        def EXECUTE_NORMALIZED(cls, *args, **kwargs):
-            at_sampling.append([ref() is None for ref in features])
-            return super().EXECUTE_NORMALIZED(*args, **kwargs)
+    def sample(call, **handed):
+        at_sampling.append([ref() is None for ref in features])
+        return call(**handed)
 
-    monkeypatch.setitem(mappings, CORE_NODE[node], type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
-    monkeypatch.setitem(mappings, "SamplerCustom", Sampler)
+    wrap_core(monkeypatch, CORE_NODE[node], execute)
+    wrap_core(monkeypatch, "SamplerCustom", sample)
     enabled = gc.isenabled()
     gc.disable()
     try:
@@ -147,14 +134,12 @@ def test_what_the_core_call_leaves_in_a_reference_cycle_is_collected_before_samp
 @pytest.mark.parametrize("node", NODES)
 def test_a_chained_chunk_is_seeded_with_the_output_s_own_frames(animate_aligned, monkeypatch, node):
     seeds = []
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
-    core = mappings[CORE_NODE[node]]
 
-    def execute(cls, **kwargs):
-        seeds.append(kwargs.get(ANCHOR[node]))
-        return core.EXECUTE_NORMALIZED(**kwargs)
+    def execute(call, **handed):
+        seeds.append(handed.get(ANCHOR[node]))
+        return call(**handed)
 
-    monkeypatch.setitem(mappings, CORE_NODE[node], type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
+    wrap_core(monkeypatch, CORE_NODE[node], execute)
     images, _, _ = run(animate_aligned, pose_frames=FOUR_CHUNKS[node], node=node, vae=IndexVAE(), last_chunk="full")
     assert seeds[0] is None and len(seeds) == 4
     for seed in seeds[1:]:
@@ -180,12 +165,11 @@ def test_a_chained_chunk_is_seeded_with_the_output_s_own_frames(animate_aligned,
 def test_the_last_chunk_decodes_only_what_total_frames_needs(animate_aligned, monkeypatch, node, pose_frames, total, policy, latents, plan):
     decoded = []
 
-    class Decode(FakeVAEDecode):
-        def decode(self, vae, samples):
-            decoded.append(samples["samples"].shape[2])
-            return super().decode(vae, samples)
+    def decode(call, **handed):
+        decoded.append(handed["samples"]["samples"].shape[2])
+        return call(**handed)
 
-    monkeypatch.setitem(sys.modules["nodes"].NODE_CLASS_MAPPINGS, "VAEDecode", Decode)
+    wrap_core(monkeypatch, "VAEDecode", decode)
     images, count, found = run(animate_aligned, pose_frames=pose_frames, total_frames=total, node=node, vae=IndexVAE(), last_chunk=policy)
     total = total or pose_frames
     assert decoded == latents

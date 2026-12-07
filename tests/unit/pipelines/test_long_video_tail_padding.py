@@ -1,27 +1,24 @@
 """The tail_padding widget of the three long-video samplers: how the loop extends the adapter's
 HELD_VIDEOS past their last frame when a chunk needs frames beyond them. last_frame repeats the
 last frame, ping_pong plays the video backwards from its end (libs/video.ping_pong, checked
-against the official padding in tests/libs/test_video.py). Past total_frames the padded frames
+against the official padding in tests/unit/libs/test_video.py). Past total_frames the padded frames
 are cut; the Animate character mask is never extended. The videos are never extended as a whole:
 a chunk inside all of them gets the videos themselves (in Animate's replacement mode every chunk
 gets its window: test_long_video_replacement.py), a chunk that reads past the end of one gets the
 window it reads of every video the core node seeks, with its offset moved into the window.
 
-ComfyUI itself is stubbed (comfy.*, nodes); torch is real. Every core call is wrapped so the
-driving videos and the anchor it is handed are kept; with run()'s frame-index videos a video's
-frame value is its source frame index (read as the frame's largest value: the Animate character
-mask holds it on the character's side of the frame only, where the background is painted black).
-What a core call reads is what core's seek takes from what it was handed: `length` frames from the
-offset it moved back (the fakes' `offset_in`). Skipped when torch is not installed.
+The loop runs core's real nodes. Every core call is wrapped so the driving videos and the anchor it
+is handed are kept; with run()'s frame-index videos a video's frame value is its source frame index
+(read as the frame's largest value: the Animate character mask holds it on the character's side of
+the frame only, where the background is painted black). What a core call reads is what core's seek
+takes from what it was handed: `length` frames from the offset it moved back (the records'
+`offset_in`).
 """
 
-import sys
-
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from sampler_fakes import ANIMATE1, ANIMATE2, EXTENDED, SCAIL2, Calls, IndexVAE, driving_videos, run
+from sampler_fakes import ANIMATE1, ANIMATE2, EXTENDED, SCAIL2, Calls, IndexVAE, driving_videos, run, wrap_core
 
 NODES = [ANIMATE1, ANIMATE2, SCAIL2]
 OPTIONS = ["last_frame", "ping_pong"]
@@ -40,16 +37,14 @@ def received(animate_aligned, monkeypatch):
     """`animate_aligned`, with every core node keeping the driving videos and the anchor of each
     call: a list of {name: tensor}, one per chunk."""
     calls = []
-    mappings = sys.modules["nodes"].NODE_CLASS_MAPPINGS
+
+    def execute(call, **handed):
+        names = VIDEOS + ("continue_motion", "previous_frames")
+        calls.append({name: handed[name] for name in names if handed.get(name) is not None})
+        return call(**handed)
+
     for node in CORE_NODE.values():
-        core = mappings[node]
-
-        def execute(cls, _core=core, **kwargs):
-            names = VIDEOS + ("continue_motion", "previous_frames")
-            calls.append({name: kwargs[name] for name in names if kwargs.get(name) is not None})
-            return _core.EXECUTE_NORMALIZED(**kwargs)
-
-        monkeypatch.setitem(mappings, node, type(core.__name__, (core,), {"EXECUTE_NORMALIZED": classmethod(execute)}))
+        wrap_core(monkeypatch, node, execute)
     return animate_aligned, calls
 
 

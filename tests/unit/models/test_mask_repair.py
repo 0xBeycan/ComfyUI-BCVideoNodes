@@ -1,12 +1,24 @@
 """Wan Animate's concat-mask repair against the reference implementation and core's
-construction, on seeded masks. ComfyUI itself is stubbed; skipped when torch is not installed.
+construction, on seeded masks; core's construction written out (sampler_fakes.core_concat_mask)
+is checked against core's real WanAnimateToVideo.
 """
 
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
+from sampler_fakes import FakeVAE, conditioning, core_concat_mask, core_node, reference_concat_mask
 
-from sampler_fakes import core_concat_mask, reference_concat_mask
+
+def core_node_mask(seed_frames, character_mask):
+    """The concat mask core's WanAnimateToVideo builds for a chunk as long as `character_mask`, at its
+    latent size, seeded with `seed_frames` frames (the offset core moves back to 0)."""
+    frames, lat_h, lat_w = character_mask.shape
+    motion = torch.zeros(seed_frames, lat_h * 8, lat_w * 8, 3) if seed_frames else None
+    positive = core_node("WanAnimateToVideo").execute(
+        positive=conditioning(), negative=conditioning(), vae=FakeVAE(), width=lat_w * 8, height=lat_h * 8, length=frames,
+        batch_size=1, continue_motion_max_frames=max(1, seed_frames), video_frame_offset=seed_frames, continue_motion=motion,
+        character_mask=character_mask).args[0]
+    return positive[0][1]["concat_mask"]
 
 
 @pytest.mark.parametrize("seed_frames", [0, 1, 5])
@@ -17,6 +29,7 @@ def test_animate1_mask_repair_matches_reference_implementation(node_module, seed
     character_mask = (torch.rand(frames, lat_h, lat_w) > 0.5).float()  # changes every frame, so a 3-row shift is visible
     seed_latents = 0 if seed_frames == 0 else ((seed_frames - 1) // 4) + 1
     core = core_concat_mask(latent_length, lat_h, lat_w, seed_latents, seed_frames, character_mask)
+    assert torch.equal(core, core_node_mask(seed_frames, character_mask))
     reference = reference_concat_mask(latent_length, lat_h, lat_w, seed_frames, character_mask)
     if seed_frames > 0:
         assert not torch.equal(core, reference)  # the core bug this repairs

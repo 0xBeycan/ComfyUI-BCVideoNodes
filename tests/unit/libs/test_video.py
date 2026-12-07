@@ -2,11 +2,10 @@
 a driving video past its last frame, each giving a window of the extended video. ping_pong is
 checked against the index sequence of the official padding (Wan 2.2 wan/animate.py
 inputs_padding, Wan-Animate-2 multiclip_utils.py zigzag_padding; the two are the same loop), whose
-loop tests/sampler_fakes.py writes out. Runs without ComfyUI or any model.
+loop tests/sampler_fakes.py writes out. No model.
 """
 import pytest
-
-torch = pytest.importorskip("torch")
+import torch
 
 from bcvideonodes.libs.video import TAIL_PADDING, hold_last, ping_pong
 from sampler_fakes import held_last, official_padding

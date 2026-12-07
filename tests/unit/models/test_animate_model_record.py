@@ -11,19 +11,16 @@ reference counting, the modules whose methods the adapters replace with it (a bl
 under fused_self_attention, the diffusion model's pose RoPE): the adapters set those methods while
 their clone samples (animate.set_while_sampling), never as core's object patch, which leaves the
 module in a reference cycle that outlives ComfyUI's record until Python's collector runs. Core
-ComfyUI's own classes, on CPU, where ComfyUI is importable (with the ComfyUI root on PYTHONPATH).
+ComfyUI's own classes, on CPU.
 """
 
 import gc
 import weakref
 
-import pytest
-
-torch = pytest.importorskip("torch")
-pytest.importorskip("comfy.cli_args")
-
 import comfy.model_management
 import comfy.model_patcher
+import pytest
+import torch
 
 from sampler_fakes import ANIMATE2, SCAIL2, adapters, sampling
 

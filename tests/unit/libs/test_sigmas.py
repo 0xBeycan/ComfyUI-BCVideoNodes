@@ -1,14 +1,7 @@
-"""The wan_beta sigmas against the diffusers schedule they reproduce. ComfyUI itself is
-stubbed; skipped when torch is not installed.
-"""
-
-import pytest
-
-torch = pytest.importorskip("torch")
+"""The wan_beta sigmas against the diffusers schedule they reproduce."""
 
 
 def test_wan_beta_sigmas_match_diffusers(node_module):
-    pytest.importorskip("scipy")
     # diffusers FlowMatchEulerDiscreteScheduler(shift, use_beta_sigmas=True).set_timesteps(steps), recorded from diffusers 0.40
     expected = {
         (4, 5.0): [1.0, 0.7313, 0.2931, 0.0244, 0.0],

@@ -1,19 +1,16 @@
-"""Runs the nodes' chunk loop against fake core nodes.
-
-ComfyUI itself is stubbed (comfy.*, nodes, latent_preview); torch is real so
-the tensor plumbing (trim, cat, crop, pad) is exercised for real. Skipped when
-torch is not installed.
+"""Runs the nodes' chunk loop on core's real nodes (the Animate conditioning nodes, ModelSamplingSD3,
+BasicScheduler, KSamplerSelect, SamplerCustom, TrimVideoLatent, VAEDecode) with scripted models
+(tests/sampler_fakes.py); what the loop hands core and gets back is recorded around the real
+functions (Calls).
 """
 
-import sys
-
+import comfy.utils
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-
-from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision,
-                           FakeModel, FakeNodeOutput, FakeProgressBar, FakeWanAnimate2ToVideo, core_concat_mask, fake_common_upscale,
-                           official_clip_pixels, reference_concat_mask, run)
+from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision, conditioning,
+                           core_concat_mask, core_node, official_clip_pixels, reference_concat_mask, run, scripted_model,
+                           wrap_core)
 
 
 # --- shared behaviour, both nodes ---
@@ -36,7 +33,7 @@ def test_sigmas_override_skips_scheduler(node_module, caplog, node):
 @pytest.mark.parametrize("node", [ANIMATE1, ANIMATE2])
 def test_sampler_uses_shift_patched_model(node_module, node):
     run(node_module, pose_frames=81, node=node, shift=8.0)
-    assert Calls.sampler[0]["model"].shift == 8.0
+    assert Calls.sampler[0]["model"].get_model_object("model_sampling").shift == 8.0
 
 
 @pytest.mark.parametrize("node", [ANIMATE1, ANIMATE2])
@@ -48,11 +45,7 @@ def test_empty_schedule_is_an_error(node_module, node):
 @pytest.mark.parametrize("node", [ANIMATE1, ANIMATE2])
 def test_old_core_is_rejected(node_module, monkeypatch, node):
     animate_node = getattr(node_module, node).ANIMATE_NODE
-
-    class OldAnimate(sys.modules["nodes"].NODE_CLASS_MAPPINGS[animate_node]):
-        RETURN_TYPES = ("CONDITIONING", "CONDITIONING", "LATENT")
-
-    monkeypatch.setitem(sys.modules["nodes"].NODE_CLASS_MAPPINGS, animate_node, OldAnimate)
+    monkeypatch.setattr(core_node(animate_node), "RETURN_TYPES", ("CONDITIONING", "CONDITIONING", "LATENT"))
     with pytest.raises(RuntimeError, match="Update ComfyUI.*" + animate_node):
         run(node_module, pose_frames=81, node=node)
 
@@ -85,8 +78,8 @@ def test_animate2_exact_length_from_pose(node_module):
     assert [c["offset_in"] for c in Calls.animate] == [0, 80, 160, 240, 0]
     assert [c["pose"] for c in Calls.animate] == [0.0, 80.0, 160.0, 240.0, 320.0]
     assert [s["seed"] for s in Calls.sampler] == [7, 8, 9, 10, 11]
-    assert FakeProgressBar.instances[0].total == 5
-    assert FakeProgressBar.instances[0].current == 5
+    assert Calls.progress[0].total == 5
+    assert Calls.progress[0].current == 5
 
 
 def test_animate2_single_chunk_when_it_fits(node_module):
@@ -110,16 +103,17 @@ def test_animate2_total_beyond_pose_holds_last_frame(node_module, caplog):
 
 
 def test_animate2_pass_through_inputs_reach_core(node_module):
-    run(node_module, pose_frames=81, pose_strength=0.5, positive_pose=[["motion", {}]])
+    motion = conditioning(2.0)
+    run(node_module, pose_frames=81, pose_strength=0.5, positive_pose=motion)
     assert Calls.animate[0]["pose_strength"] == 0.5
-    assert Calls.animate[0]["positive_pose"] == [["motion", {}]]
+    assert Calls.animate[0]["positive_pose"] is motion
 
 
 def core_vae_frame(image, width=32, height=64):
     """The first frame of ``image`` as core's WanAnimateToVideo and WanAnimate2ToVideo resize the
     reference and the pose video for the VAE: center-cropped to the generation aspect and resized
     area to run()'s 32 x 64 (comfy_extras/nodes_wan.py, comfy/utils.py common_upscale)."""
-    return fake_common_upscale(image[:1].movedim(-1, 1), width, height, "area", "center").movedim(1, -1)
+    return comfy.utils.common_upscale(image[:1].movedim(-1, 1), width, height, "area", "center").movedim(1, -1)
 
 
 def other_aspect(frames, seed=0):
@@ -165,11 +159,11 @@ def test_animate2_attn_log_scale_installs_the_attention_override(node_module, ca
     assert "optimized_attention_override" not in Calls.sampler[0]["model"].model_options["transformer_options"]
 
     Calls.animate, Calls.sampler = [], []
-    handed = FakeModel()
+    handed = scripted_model(ANIMATE2)
     run(node_module, pose_frames=81, attn_log_scale=-1.3, shift=5.0, model=handed)
     model = Calls.sampler[0]["model"]
     assert callable(model.model_options["transformer_options"]["optimized_attention_override"])
-    assert model.shift == 5.0  # ModelSamplingSD3's clone, patched in place
+    assert model.get_model_object("model_sampling").shift == 5.0  # ModelSamplingSD3's clone, patched in place
     assert handed.model_options == {"transformer_options": {}}  # the model the node was handed is not patched
     assert "attn_log_scale -1.30" in caplog.text
 
@@ -182,48 +176,35 @@ def test_animate2_pose_percent_validation(node_module):
 
 def test_animate2_overlap_follows_the_core_constant(node_module, monkeypatch):
     # a core that keeps 5 motion frames: the loop must still land exactly
-    monkeypatch.setattr(FakeWanAnimate2ToVideo, "CONTINUE_MOTION_FRAMES", 5)
+    monkeypatch.setattr(core_node("WanAnimate2ToVideo"), "CONTINUE_MOTION_FRAMES", 5)
     images, count, plan = run(node_module, pose_frames=200, frames_per_chunk=49)
     assert count == 200
     assert plan.endswith("overlap 5)")
     assert all(c["continue"] == 5 for c in Calls.animate[1:])
 
 
-class _KeepsFive(FakeWanAnimate2ToVideo):
-    CONTINUE_MOTION_FRAMES = 5
-
-
-class KeepsFiveFrames(FakeWanAnimate2ToVideo):
-    """Would keep 5 continue_motion frames while its constant says 1."""
-
-    CONTINUE_MOTION_FRAMES = 1
-
-    @classmethod
-    def EXECUTE_NORMALIZED(cls, *args, **kwargs):
-        return _KeepsFive.EXECUTE_NORMALIZED(*args, **kwargs)
-
-
 def test_animate2_is_seeded_with_the_frames_its_constant_names(node_module, monkeypatch, caplog):
-    # the loop hands the core node only the anchor frames its constant names: it keeps those
-    monkeypatch.setitem(sys.modules["nodes"].NODE_CLASS_MAPPINGS, "WanAnimate2ToVideo", KeepsFiveFrames)
+    # the loop hands the core node only the anchor frames its constant names: it keeps those, though
+    # its execute would keep 5 (core's execute run on a class whose constant is 5)
+    core = core_node("WanAnimate2ToVideo")
+    execute, keeps_five = core.execute.__func__, type("KeepsFive", (core,), {"CONTINUE_MOTION_FRAMES": 5})
+    monkeypatch.setattr(core, "execute", classmethod(lambda cls, **inputs: execute(keeps_five, **inputs)))
     caplog.set_level("INFO")
     images, count, plan = run(node_module, pose_frames=200, frames_per_chunk=49)
     assert count == 200 and plan.endswith("overlap 1)")
     assert all(c["continue"] == 1 for c in Calls.animate[1:]) and "planner assumed" not in caplog.text
 
 
-class TrimsFive(FakeWanAnimate2ToVideo):
-    """Trims 5 decoded frames back off a chained chunk, whatever it was seeded with."""
-
-    @classmethod
-    def EXECUTE_NORMALIZED(cls, *args, **kwargs):
-        positive, negative, latent, trim_latent, trim_image, offset = super().EXECUTE_NORMALIZED(*args, **kwargs).args
-        return FakeNodeOutput(positive, negative, latent, trim_latent, 5 if trim_image else 0, offset)
+def trims_five(call, **inputs):
+    """Core's WanAnimate2ToVideo trimming 5 decoded frames back off a chained chunk, whatever it was seeded with."""
+    outputs = call(**inputs)
+    positive, negative, latent, trim_latent, trim_image, offset = outputs.args
+    return type(outputs)(positive, negative, latent, trim_latent, 5 if trim_image else 0, offset)
 
 
 def test_animate2_overlap_self_correction_is_logged(node_module, monkeypatch, caplog):
     # a core that trims more than the frames it keeps decode to: the loop takes the trim it found
-    monkeypatch.setitem(sys.modules["nodes"].NODE_CLASS_MAPPINGS, "WanAnimate2ToVideo", TrimsFive)
+    wrap_core(monkeypatch, "WanAnimate2ToVideo", trims_five)
     caplog.set_level("INFO")
     run(node_module, pose_frames=200, frames_per_chunk=49)
     assert "planner assumed 1; using 5" in caplog.text and " ran: " in caplog.text
@@ -256,8 +237,8 @@ def test_animate1_exact_length_from_pose(node_module):
     # and reads the pose from exactly there
     assert [c["pose"] for c in Calls.animate] == [0.0, 72.0, 144.0, 216.0, 288.0]
     assert [s["seed"] for s in Calls.sampler] == [7, 8, 9, 10, 11]
-    assert FakeProgressBar.instances[0].total == 5
-    assert FakeProgressBar.instances[0].current == 5
+    assert Calls.progress[0].total == 5
+    assert Calls.progress[0].current == 5
 
 
 def test_animate1_single_chunk_when_it_fits(node_module):
@@ -459,7 +440,6 @@ def test_animate1_chunk_logging(node_module, caplog):
 
 
 def test_wan_beta_is_used_without_basic_scheduler(node_module, caplog):
-    pytest.importorskip("scipy")
     caplog.set_level("INFO")
     run(node_module, pose_frames=81, scheduler="wan_beta", steps=4)
     sigmas = Calls.sampler[0]["sigmas"].tolist()
@@ -468,8 +448,9 @@ def test_wan_beta_is_used_without_basic_scheduler(node_module, caplog):
 
 
 def test_step_logger_labels_the_live_tqdm_bar(node_module):
-    tqdm = pytest.importorskip("tqdm")
     import io
+
+    import tqdm
 
     class Inner:
         def sample(self, model_wrap, sigmas, extra_args, callback, noise, latent_image=None, denoise_mask=None, disable_pbar=False):

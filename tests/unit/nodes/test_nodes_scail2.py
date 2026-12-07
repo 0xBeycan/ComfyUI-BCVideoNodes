@@ -1,22 +1,17 @@
 """The SCAIL-2 nodes: SCAIL-2 Preprocess computes exactly what Pose Detection (in the modes that
 read the pose), SAM 3.1 Multiplex Video Track and SCAIL-2 Colored Mask compute when chained, and
 the SCAIL-2 Long Video Sampler's widget order
-and defaults (read under the sampler_fakes stubs), whose shift / scheduler / steps give the sigmas
-the official ComfyUI SCAIL-2 template samples with, computed by ComfyUI itself. Fake SAM model, synthetic frames. Runs where
-ComfyUI is importable (with the ComfyUI root on PYTHONPATH):
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_nodes_scail2.py
+and defaults, whose shift / scheduler / steps give the sigmas
+the official ComfyUI SCAIL-2 template samples with, computed by ComfyUI itself. Fake SAM model, synthetic frames.
 """
 import inspect
 
+import comfy.cli_args as cli_args
+import numpy as np
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("folder_paths")
 
 from names import nodes
 from pose_fakes import FakePose, loader, pose
