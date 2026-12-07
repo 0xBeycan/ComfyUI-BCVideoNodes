@@ -2,7 +2,7 @@
 mask and, for its pose-based checks, pose_data, and each reports, measures, plots and stops by
 itself.
 
-    python -m pytest tests/pipelines/test_guard_split.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_guard_split.py
 """
 import json
 

@@ -4,20 +4,17 @@ synthetic masks and keypoints), the
 demotion and the two-sided memory of its second pass, the first frame the refine can reach, the
 capture segment_by_prompt hands over, and the whole mode on the scripted tracker of
 test_sam3_1_multiplex_ab (the refine stood in for; its own tests are in
-tests/models/test_sam3_1_multiplex_refine.py). No model is loaded.
+tests/unit/models/test_sam3_1_multiplex_refine.py). No model is loaded.
 
-Needs ComfyUI importable (the ComfyUI root on PYTHONPATH), like the other SAM 3.1 Multiplex tests:
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/pipelines/test_sam3_1_multiplex_prompt_pose.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_sam3_1_multiplex_prompt_pose.py
 """
 import dataclasses
 
+import comfy.cli_args as cli_args
+import numpy as np
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import sam3
@@ -762,7 +759,7 @@ def test_a_refine_on_the_birth_starts_from_the_mask_pass_1_conditioned_it_with(p
 def test_every_refine_gets_the_first_pass_s_raw_logits_of_its_frame(pp_rig, rig, defaults):
     """No switch: prompt_pose's capture keeps pass 1's raw logits, and each refine is handed those
     of its own frame, a CPU copy of the decoder's logits before the cleaning (the tracker's 2x2
-    speck still in them). The refine clamps them to +/-32 (tests/models/test_sam3_1_multiplex_refine.py)."""
+    speck still in them). The refine clamps them to +/-32 (tests/unit/models/test_sam3_1_multiplex_refine.py)."""
     cfg = sam3.SAM3Config() if defaults else config()
     kwargs = at_defaults(speck=True) if defaults else {}
     make = kwargs.pop("make", lambda: FakeTracker(speck=True))

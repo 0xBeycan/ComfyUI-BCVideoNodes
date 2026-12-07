@@ -2,9 +2,9 @@
 SCAIL-2 colored masks, with and without its pose. A clean clip passes in both modes, each injected
 fault fires its own check on its own frames only, the mode comes from the reference border, and
 the crop geometry is core's.
-The crop test reads comfy.utils, so this runs where ComfyUI is importable:
+The crop test reads core's comfy.utils:
 
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/pipelines/test_guard_scail2.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_guard_scail2.py
 """
 import dataclasses
 import json
@@ -341,7 +341,7 @@ def test_the_latent_cells_are_the_person_core_s_28_channel_extraction_reads(repl
     # WanSCAILToVideo: the colored driving mask area-resized to half size, then
     # _extract_mask_to_28ch: blue (identity 0) is channel 3 of each frame's 7, 4 frames per latent
     # frame, frame 0 four times. A cell of ours is on where core's value is at least a half
-    cli_args = pytest.importorskip("comfy.cli_args")
+    import comfy.cli_args as cli_args
     cli_args.args.disable_xformers = True
     import comfy.utils
     from comfy_extras.nodes_scail import _extract_mask_to_28ch
@@ -362,7 +362,7 @@ def test_the_latent_cells_are_the_person_core_s_28_channel_extraction_reads(repl
 @pytest.mark.parametrize("size, target", [((320, 240), (240, 320)), ((240, 320), (320, 240)), ((333, 200), (96, 160)),
                                           ((64, 64), (64, 32)), ((100, 300), (100, 300))])
 def test_the_crop_geometry_is_common_upscale_s(size, target):
-    cli_args = pytest.importorskip("comfy.cli_args")
+    import comfy.cli_args as cli_args
     cli_args.args.disable_xformers = True
     import comfy.utils
 

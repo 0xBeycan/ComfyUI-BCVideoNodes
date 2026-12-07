@@ -1,17 +1,12 @@
 """SAM 3.1 Multiplex's entry: input parsing (points, boxes, pose_data) and what `track` rejects,
 and ignores in each mode, and what `_multiplex_parts` accepts as a checkpoint, on synthetic
-inputs. No model is loaded.
-
-The module imports ComfyUI at its top, so this runs where ComfyUI is importable (the pod, with
-the ComfyUI root on PYTHONPATH) and is skipped elsewhere."""
+inputs. No model is loaded."""
 import json
 
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import kps20, sam3

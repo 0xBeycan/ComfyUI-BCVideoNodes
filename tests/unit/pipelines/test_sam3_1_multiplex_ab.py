@@ -7,17 +7,14 @@ masks that depend on what the policy fed them - which frames are conditioning, w
 memories the lookup would read - and log every call.
 
 Each switch test turns the switch on and checks that the path it names changes and nothing else
-is asked of it.
-
-Needs ComfyUI importable (the pod, or ComfyUI's root on PYTHONPATH), like the other SAM 3.1 Multiplex tests."""
+is asked of it."""
 import hashlib
 
+import comfy.cli_args as cli_args
+import numpy as np
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import sam3

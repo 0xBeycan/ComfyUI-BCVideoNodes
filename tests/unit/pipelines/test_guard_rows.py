@@ -1,9 +1,9 @@
 """The guard row TypedDicts of pipelines/guard/common.py against the row tuples beside them: the
 same keys in the same order, so the annotations cannot drift from POSE_ROW, MASK_ROW,
-PREPROCESS_ROW, SCAIL2_ROW, SCAIL2_REFERENCE, SCAIL2_EXTRA_REFERENCE and MASK_REFERENCE (tests/pipelines/test_guard_split.py and
+PREPROCESS_ROW, SCAIL2_ROW, SCAIL2_REFERENCE, SCAIL2_EXTRA_REFERENCE and MASK_REFERENCE (tests/unit/pipelines/test_guard_split.py and
 test_guard_reference.py tie the tuples to the metrics JSON):
 
-    python -m pytest tests/pipelines/test_guard_rows.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_guard_rows.py
 """
 import pytest
 

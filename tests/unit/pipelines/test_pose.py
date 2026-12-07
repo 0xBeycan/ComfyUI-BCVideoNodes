@@ -1,17 +1,15 @@
 """The pose module on synthetic frames with fake models: the supplied-box path that skips the
 detector, the key_frame_body_points string, the config, the raw box by default, edge_snap on the
 detected and the supplied boxes, draw_head off and 0 stick widths at draw threshold 0, and the pose
-images drawn at another size. No ComfyUI and no real model:
+images drawn at another size. No real model:
 
-    python -m pytest tests/pipelines/test_pose.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_pose.py
 """
 import json
 
 import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
+import torch
 
 from pose_fakes import B, DETECTOR_ROWS, H, W, FakeDetector, FakePose, RecordingPose, ScriptedDetector, frames, pose
 from pose_fakes import no_device  # noqa: F401  (an autouse fixture: importing it turns it on in this module)

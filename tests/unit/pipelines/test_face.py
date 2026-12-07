@@ -1,12 +1,10 @@
-"""The face crop on synthetic frames and pose_data. No ComfyUI and no model:
+"""The face crop on synthetic frames and pose_data. No model is loaded:
 
-    python -m pytest tests/pipelines/test_face.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_face.py
 """
 import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
+import torch
 
 from bcvideonodes.pipelines import face
 
@@ -102,7 +100,7 @@ def test_pose_data_without_keypoints_raises():
 def test_an_empty_crop_on_a_tiny_frame_fails_in_cv2():
     # the face box lies off a 2x2 frame, so the crop is empty; the centre crop is empty too
     # (its side is int(0.3 * 2) = 0), and the zeros that stand in for it are 0x0, which cv2.resize refuses
-    cv2 = pytest.importorskip("cv2")
+    import cv2
     kp = np.zeros((69, 3))
     kp[:, 0], kp[:, 1], kp[:, 2] = 10.0 + np.linspace(-0.1, 0.1, 69), 0.5, 0.9
     with pytest.raises(cv2.error):

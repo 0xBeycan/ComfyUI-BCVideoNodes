@@ -3,9 +3,9 @@
 and measured against mask frame 0 - raw against raw in the Mask Guard, the final against the final
 in the WanAnimate Preprocess Guard - and the metrics and report without a reference exactly as they
 were. guard_fakes.clip()'s person is a 100 x 240 rectangle at columns 60-159, rows 40-279 of a
-240 x 320 frame on frame 0. Runs without ComfyUI or any model:
+240 x 320 frame on frame 0. No model is loaded:
 
-    python -m pytest tests/pipelines/test_guard_reference.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_guard_reference.py
 """
 import dataclasses
 import json
@@ -37,7 +37,7 @@ def mask_run(masks, pose_data, reference=None, final=False, config=None, **kwarg
 
 def final_clip():
     """clip() as the final mask the sampler gets: each frame's rectangle grown by 10 px, whose
-    BlockifyMask blocks all hold grown mask (tests/pipelines/test_guard.py, HOLE), so the final is
+    BlockifyMask blocks all hold grown mask (tests/unit/pipelines/test_guard.py, HOLE), so the final is
     the grown box, 120 x 260 px at columns x1 - 10 to x1 + 110, rows 30-289."""
     masks, pose_data = clip()
     final = torch.zeros_like(masks)

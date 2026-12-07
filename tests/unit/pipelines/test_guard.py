@@ -1,10 +1,10 @@
 """The guard on synthetic clips: a clean clip passes, each injected fault fires its own check
 on the injected frames only. The tests run both groups, then `combine_guards`, on the raw mask;
 the WanAnimate Preprocess Guard does the same on the final mask (`final_record` measures a mask
-as the final); tests/pipelines/test_guard_split.py runs each group alone.
-Runs without ComfyUI or any model:
+as the final); tests/unit/pipelines/test_guard_split.py runs each group alone.
+No model is loaded:
 
-    python -m pytest tests/pipelines/test_guard.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_guard.py
 """
 import dataclasses
 import json

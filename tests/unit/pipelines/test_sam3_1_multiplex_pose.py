@@ -1,16 +1,10 @@
 """SAM 3.1 Multiplex box_keypoint mode's pure helpers - point sampling, the annexed-region memory,
 anchors and recall, hand-placed points against derived ones - on synthetic masks and keypoints.
-No model is loaded.
+No model is loaded."""
+import comfy.cli_args as cli_args
+import numpy as np
+import torch
 
-The pose module imports without ComfyUI, but this file imports comfy.cli_args first, so it runs
-where ComfyUI is importable (the pod, with the ComfyUI root on PYTHONPATH) and is skipped
-elsewhere."""
-import pytest
-
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import C, kps20, sam3

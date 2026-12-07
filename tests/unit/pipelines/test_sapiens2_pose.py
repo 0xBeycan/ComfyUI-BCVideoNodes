@@ -1,15 +1,11 @@
 """The Sapiens2 Pose pipeline (pipelines/sapiens2_pose.py) with stand-in models: the hybrid keypoints
 (the face rows 23-90 from ViTPose-H, everything else from Sapiens2), Pose Detection's flow around them
-(the boxes, the pose_data contract, the drawing outputs) and the Sapiens2 batches. No ComfyUI and no
-real model:
+(the boxes, the pose_data contract, the drawing outputs) and the Sapiens2 batches. No real model:
 
-    python -m pytest tests/pipelines/test_sapiens2_pose.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_sapiens2_pose.py
 """
 import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
 
 from pose_fakes import B, H, W, FakeDetector, RecordingPose, frames, pose
 from pose_fakes import no_device  # noqa: F401  (an autouse fixture: importing it turns it on in this module)

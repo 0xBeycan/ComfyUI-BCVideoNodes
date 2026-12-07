@@ -5,15 +5,13 @@ images, a forearm_limit above 0 the overlong forearm's wrist and hand, back_view
 eyes of a face on the back of the head, and none of them out of pose_data. Scripted detector and pose
 model (pose_fakes), hand-built keypoints; no ComfyUI server and no real model:
 
-    python -m pytest tests/pipelines/test_pose_draw_rules.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_pose_draw_rules.py
 """
 import copy
 
 import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
+import torch
 
 from pose_fakes import B, H, W, RecordingPose, ScriptedDetector, pose
 from pose_fakes import no_device  # noqa: F401  (an autouse fixture: importing it turns it on in this module)

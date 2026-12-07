@@ -1,15 +1,8 @@
 """SAM 3.1 Multiplex prompt mode's multi-object helpers on synthetic mask logits. No model is
-loaded.
+loaded."""
+import comfy.cli_args as cli_args
+import torch
 
-The prompt module imports without ComfyUI, but this file imports comfy.cli_args first, so it runs
-where ComfyUI is importable (the pod, with the ComfyUI root on PYTHONPATH) and is skipped
-elsewhere."""
-import pytest
-
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import sam3
