@@ -3,7 +3,7 @@ and arm tests fire on and which side they name, which frames forearm_rule fires 
 forearm_limit, which frames back_view_face fires on, and what each leaves out, with the geometry
 written out in pixels:
 
-    python -m pytest tests/libs/test_draw_rules.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/libs/test_draw_rules.py
 """
 import numpy as np
 import pytest

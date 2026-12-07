@@ -1,7 +1,7 @@
 """The shared BBOX reader Pose Detection and SAM3 both call, and the box widening over the
-neighbouring frames. No ComfyUI and no model:
+neighbouring frames. No model:
 
-    python -m pytest tests/libs/test_bbox.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/libs/test_bbox.py
 """
 import json
 

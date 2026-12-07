@@ -1,10 +1,8 @@
 """The colour anchor maths of libs/color.py: sRGB <-> CIE Lab against the published Lab values of
-the sRGB primaries, and the Lab mean / std transform against its formula. Runs without ComfyUI or
-any model.
+the sRGB primaries, and the Lab mean / std transform against its formula. No model.
 """
 import pytest
-
-torch = pytest.importorskip("torch")
+import torch
 
 from bcvideonodes.libs.color import (RATIO_LIMITS, apply_transfer, feather, lab_to_srgb,
                                      lab_transfer, srgb_to_lab)

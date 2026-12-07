@@ -1,9 +1,8 @@
 """The side-by-side frames of libs/video_compare.py: the common geometry of two clips (the shorter
 count, the larger frame cut to even sides), a larger clip only cut, a smaller one scaled to fit and
-letterboxed on black, A left of B in one reused buffer. Synthetic clips, no ComfyUI."""
+letterboxed on black, A left of B in one reused buffer. Synthetic clips."""
 import pytest
-
-torch = pytest.importorskip("torch")
+import torch
 
 from video_output_fakes import video
 

@@ -4,10 +4,9 @@ formulas written out here, the display rotation, and the audio of a time range. 
 lossless FFV1 files written by tests/video_input_fakes.py."""
 from fractions import Fraction
 
+import av
+import numpy as np
 import pytest
-
-np = pytest.importorskip("numpy")
-av = pytest.importorskip("av")
 
 from video_input_fakes import grey_clip, grey_index, ramp_audio, video, write_clip, yuv_frame
 

@@ -8,11 +8,10 @@ import json
 import re
 from fractions import Fraction
 
+import av
+import numpy as np
 import pytest
-
-torch = pytest.importorskip("torch")
-np = pytest.importorskip("numpy")
-av = pytest.importorskip("av")
+import torch
 
 from video_output_fakes import clip, decode, eight_bit, keyframes, patch_interiors, smooth, stored, tone, video
 
@@ -60,9 +59,11 @@ def test_the_codecs_and_their_widgets():
 @pytest.mark.parametrize("codec", list(video.CODECS))
 def test_every_value_is_one_its_encoder_takes(codec):
     spec = video.CODECS[codec]
-    encoder = av.codec.Codec(spec["encoder"], "w")
-    assert set(spec["pix_fmt"]["values"]) <= {f.name for f in encoder.video_formats}
-    assert 48000 in av.codec.Codec(spec["audio"], "w").audio_rates
+    # PyAV gives None where an encoder publishes no list; these encoders publish both
+    formats = av.codec.Codec(spec["encoder"], "w").video_formats
+    rates = av.codec.Codec(spec["audio"], "w").audio_rates
+    assert formats is not None and set(spec["pix_fmt"]["values"]) <= {f.name for f in formats}
+    assert rates is not None and 48000 in rates
 
 
 def x26x_crf(path):
