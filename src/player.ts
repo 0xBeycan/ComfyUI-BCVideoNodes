@@ -1169,6 +1169,12 @@ class Viewer {
 			},
 			document.body,
 		);
+		// A modal dialog to the frontend: its change tracker takes undo and redo keys in a window listener added
+		// before this one, so stopPropagation in key() cannot stop it, and it skips them while a modal is open
+		// (frontend 1.59.15 src/scripts/changeTracker.ts:684, src/utils/modalUtil.ts isModalOpen).
+		this.root.setAttribute("role", "dialog");
+		this.root.setAttribute("aria-modal", "true");
+		this.root.setAttribute("aria-label", "Video viewer");
 		const stage = element("div", { position: "relative", flex: "1", minHeight: "0", overflow: "hidden" }, this.root);
 		this.canvas = element(
 			"canvas",

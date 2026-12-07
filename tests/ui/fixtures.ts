@@ -375,6 +375,17 @@ export class Comfy {
 		await this.page.keyboard.press("Control+z");
 		await this.page.waitForTimeout(400);
 	}
+
+	// The active workflow's undo history as the frontend's change tracker holds it: the steps an undo and a redo can
+	// take, and whether the workflow differs from the state it was opened or saved in.
+	history(): Promise<{ undo: number; redo: number; modified: boolean }> {
+		return this.page.evaluate(() => {
+			const workflow = window.app?.extensionManager.workflow.activeWorkflow;
+			if (!workflow) throw new Error("no active workflow");
+			const { undoQueue, redoQueue } = workflow.changeTracker;
+			return { undo: undoQueue.length, redo: redoQueue.length, modified: workflow.isModified };
+		});
+	}
 }
 
 export const test = base.extend<Options & { comfy: Comfy }>({

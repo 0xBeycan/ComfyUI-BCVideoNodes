@@ -33,9 +33,10 @@ mute button when the clip has sound, the frame number while paused, the zoom
 Comparer splits at the pointer there at every zoom, and its loupe shows A
 left of the pointer's pixel and B from it on; Load Video keeps its crop
 dimmed and outlined. No key, copy, cut or paste reaches the graph while the
-viewer is open, and the app's shortcuts (save, open, select all, ...) and Tab
-do nothing there; the browser keeps its zoom, reload and developer tools;
-closing it leaves the node as it was, playing or paused as you left it.
+viewer is open (undo and redo included), and the app's shortcuts (save, open,
+select all, ...) and Tab do nothing there; the browser keeps its zoom, reload
+and developer tools; closing it leaves the node as it was, playing or paused
+as you left it.
 Neither the loupe nor the viewer is saved into the workflow.
 
 Load Video and Save Video have the display names of ComfyUI core's own Load

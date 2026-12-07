@@ -168,15 +168,16 @@ test("the fullscreen viewer: zoom, keys, frame steps, loupe, mute, close", async
 				return {
 					nodes: app.graph.nodes.length,
 					selected: app.canvas.selectedItems.size,
+					// the viewer is one: a modal dialog to the frontend
 					dialogs: document.querySelectorAll("[role=dialog]").length,
 				};
 			});
-		expect(await graph()).toEqual({ nodes: 2, selected: 1, dialogs: 0 });
+		expect(await graph()).toEqual({ nodes: 2, selected: 1, dialogs: 1 });
 		for (const key of ["Delete", "Backspace", "Control+a", "Control+c", "Control+v", "Control+d", "Control+s", "Tab"]) {
 			await comfy.page.keyboard.press(key);
 			await comfy.page.waitForTimeout(150);
 		}
-		expect(await graph()).toEqual({ nodes: 2, selected: 1, dialogs: 0 });
+		expect(await graph()).toEqual({ nodes: 2, selected: 1, dialogs: 1 });
 		await expect(viewer).toBeVisible();
 	});
 
@@ -268,4 +269,31 @@ test("the fullscreen viewer: zoom, keys, frame steps, loupe, mute, close", async
 		await comfy.page.keyboard.press("Escape");
 		await expect(viewer).toHaveCount(0);
 	});
+});
+
+test("the fullscreen viewer: undo and redo keys leave the graph as it was", async ({ comfy }) => {
+	const id = await loadVideo(comfy);
+	const area = await playerArea(comfy, id, "preview");
+	const viewer = comfy.page.locator('body > div[style*="z-index: 10000"]');
+	// one edit the change tracker takes (a node added, then a click), so that an undo would change the graph
+	await comfy.addNode("EmptyImage", [900, 100]);
+	await comfy.clickEmptyCanvas();
+	const graph = async () => ({
+		nodes: await comfy.page.evaluate(() => window.app?.graph.nodes.length),
+		history: await comfy.history(),
+	});
+	const before = await graph();
+	expect(before.nodes).toBe(2);
+	expect(before.history.undo, "an undo step to take").toBeGreaterThan(0);
+
+	await comfy.click(area.fullscreen);
+	await expect(viewer).toBeVisible();
+	for (const key of ["Control+z", "Control+y", "Control+Shift+z"]) {
+		await comfy.page.keyboard.press(key);
+		await comfy.page.waitForTimeout(400);
+		expect(await graph(), `${key}: the graph and its history as they were`).toEqual(before);
+		await expect(viewer, `${key}: the viewer stays open`).toBeVisible();
+	}
+	await comfy.page.keyboard.press("Escape");
+	await expect(viewer).toHaveCount(0);
 });
