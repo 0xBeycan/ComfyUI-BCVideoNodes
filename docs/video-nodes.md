@@ -38,6 +38,10 @@ do nothing there; the browser keeps its zoom, reload and developer tools;
 closing it leaves the node as it was, playing or paused as you left it.
 Neither the loupe nor the viewer is saved into the workflow.
 
+Load Video and Save Video have the display names of ComfyUI core's own Load
+Video and Save Video, which the node search lists first: type `BCV` in the
+search to list this pack's nodes (their node ids start with `BCV`).
+
 ## `BCVLoadVideo` — Load Video
 
 Loads a video one frame at a time, cropped and resized to the model's
@@ -201,10 +205,13 @@ frames in memory to the end of the run; Get Video Info runs right after Load
 Video, and Load Video's frames go as soon as their last reader is done (when
 ComfyUI's cache lets them go: under RAM pressure, or with `--cache-none`).
 
-The `source_` and `loaded_` outputs are drawn in a colour per group (source
-amber, loaded sky blue). A thin line across the node, halfway between the
-group's first slot and the slot above it, opens each group, and the group's
-name sits at the left of its first slot, below the line.
+On the classic canvas, the `source_` and `loaded_` outputs are drawn in a
+colour per group (source amber, loaded sky blue). A thin line across the
+node, halfway between the group's first slot and the slot above it, opens
+each group, and the group's name sits at the left of its first slot, below
+the line. The Vue nodes renderer of frontend 1.59.15 draws neither: it offers
+no API for it, colouring a slot by its type only and never calling the node's
+`onDrawForeground`.
 
 ## `BCVLoadReferenceImage` — Load Reference Image
 
@@ -303,9 +310,10 @@ widget, before anything is written. A codec whose encoder the PyAV in
 ComfyUI's Python lacks is an error naming the missing encoder and listing the
 ones it has.
 
-Browsers do not play `yuv444p` or 10-bit H.264 (`h264-mp4` with
-`yuv420p10le`): the preview then says it cannot play the file, which is saved
-and correct.
+Chromium (checked on version 157) plays `yuv444p` and 10-bit H.264
+(`h264-mp4` with `yuv420p10le`) with the right colours. A browser that cannot
+play a file says so in the preview, "the browser cannot play this file (it is
+saved)", and the file is saved as chosen.
 
 ## `BCVVideoComparer` — Video Comparer
 
