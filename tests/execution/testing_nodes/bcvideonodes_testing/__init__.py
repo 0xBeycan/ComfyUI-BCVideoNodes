@@ -41,5 +41,21 @@ class ServerProbe:
                        "full_clear_hooks": [hook.__qualname__ for hook in hooks]}}
 
 
-NODE_CLASS_MAPPINGS = {"BCVTestServerProbe": ServerProbe}
+class VideoInfo:
+    """Load Video's video_info as the history shows it: every field but the audio, a tensor."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"video_info": ("BCV_VIDEO_INFO",)}}
+
+    RETURN_TYPES = ()
+    OUTPUT_NODE = True
+    FUNCTION = "run"
+    CATEGORY = "testing"
+
+    def run(self, video_info):
+        return {"ui": {"video_info": [{name: value for name, value in video_info.items() if name != "audio"}]}}
+
+
+NODE_CLASS_MAPPINGS = {"BCVTestServerProbe": ServerProbe, "BCVTestVideoInfo": VideoInfo}
 NODE_DISPLAY_NAME_MAPPINGS = {}
