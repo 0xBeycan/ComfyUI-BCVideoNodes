@@ -53,9 +53,10 @@ async function expectPlaying(comfy: Comfy, at: () => Promise<{ x: number; y: num
 
 // Whether the clip is paused: neither the picture nor the time changes for 800 ms.
 async function expectPaused(comfy: Comfy, at: () => Promise<{ x: number; y: number }>) {
-	await comfy.page.waitForTimeout(300);
+	await comfy.settle();
 	const since = await pageTime(comfy);
 	const first = await pixel(comfy, await at());
+	// the window of an absence: a paused clip draws nothing new, so there is nothing to wait for
 	await comfy.page.waitForTimeout(800);
 	expect(near(await pixel(comfy, await at()), first, 2), "the picture stays").toBe(true);
 	expect(new Set(await times(comfy, since)).size, "the time stays").toBeLessThanOrEqual(1);
@@ -138,7 +139,7 @@ test("the loupe shows the pixels at the pointer at 1:1", async ({ comfy }) => {
 	await expect(loupe, "hidden off the picture").toHaveCount(0);
 	await comfy.click(area.loupe);
 	await comfy.page.mouse.move(at.x, at.y, { steps: 4 });
-	await comfy.page.waitForTimeout(300);
+	await comfy.settle();
 	await expect(loupe, "off").toHaveCount(0);
 });
 
@@ -175,7 +176,7 @@ test("the fullscreen viewer: zoom, keys, frame steps, loupe, mute, close", async
 		expect(await graph()).toEqual({ nodes: 2, selected: 1, dialogs: 1 });
 		for (const key of ["Delete", "Backspace", "Control+a", "Control+c", "Control+v", "Control+d", "Control+s", "Tab"]) {
 			await comfy.page.keyboard.press(key);
-			await comfy.page.waitForTimeout(150);
+			await comfy.settle();
 		}
 		expect(await graph()).toEqual({ nodes: 2, selected: 1, dialogs: 1 });
 		await expect(viewer).toBeVisible();
@@ -290,7 +291,7 @@ test("the fullscreen viewer: undo and redo keys leave the graph as it was", asyn
 	await expect(viewer).toBeVisible();
 	for (const key of ["Control+z", "Control+y", "Control+Shift+z"]) {
 		await comfy.page.keyboard.press(key);
-		await comfy.page.waitForTimeout(400);
+		await comfy.settle();
 		expect(await graph(), `${key}: the graph and its history as they were`).toEqual(before);
 		await expect(viewer, `${key}: the viewer stays open`).toBeVisible();
 	}

@@ -3,6 +3,10 @@
 // find a widget, a node's title or a menu entry on the screen, act on it with real input, and save, load or undo the
 // workflow as the frontend does.
 //
+// A test waits for the state it checks (`expect.poll`, a locator's assertion, `settle()` after an input), never for a
+// fixed time, which races the machine's load. The one exception is an absence (nothing changes, so there is nothing
+// to wait for): its window carries the reason.
+//
 // From the document's opening to its end, LiteGraph repeats every deprecation warning (alwaysRepeatWarnings), and
 // every warning or error logged with a frame of the pack's files fails the test, as does the frontend's notice that
 // a pack file imports an internal module (only this pack is loaded). The one exception is a deprecation of a call
@@ -136,6 +140,49 @@ export class Comfy {
 		});
 	}
 
+	// The page settled after an input or a call: the graph as saved, the Vue nodes' boxes and the number of elements
+	// unchanged for 300 ms and three frames, read once a frame. On a loaded machine frames come late and changes keep
+	// coming, so this waits longer; a fixed pause would race the load instead. A page that keeps changing (an
+	// animation) is given up on after 10 s, and the test's own check then says what is wrong.
+	async settle() {
+		let last = "";
+		let since = Date.now();
+		let frames = 0;
+		for (const end = Date.now() + 10_000; Date.now() < end;) {
+			const state = await this.page.evaluate(
+				() =>
+					new Promise<string>((resolve) =>
+						requestAnimationFrame(() => {
+							const boxes = [...document.querySelectorAll("[data-node-id]")].map((e) => {
+								const r = e.getBoundingClientRect();
+								return [r.left, r.top, r.width, r.height];
+							});
+							const graph = window.app?.graph.serialize() ?? null;
+							resolve(JSON.stringify([graph, boxes, document.getElementsByTagName("*").length]));
+						}),
+					),
+			);
+			if (state !== last) {
+				last = state;
+				since = Date.now();
+				frames = 0;
+			} else if (++frames >= 3 && Date.now() - since >= 300) return;
+		}
+	}
+
+	// A position read once it is on the screen and holds still across a settle: a node just added, loaded or changed
+	// is still being laid out (the Vue renderer mounts its elements after the node is in the graph).
+	async steady<T>(what: string, read: () => Promise<T | null>): Promise<T> {
+		let last: T | null = null;
+		for (const end = Date.now() + 10_000; Date.now() < end;) {
+			const next = await read();
+			if (next !== null && JSON.stringify(next) === JSON.stringify(last)) return next;
+			last = next;
+			await this.settle();
+		}
+		throw new Error(`${what} is not on the screen`);
+	}
+
 	async addNode(type: string, pos: [number, number] = [300, 200]): Promise<NodeId> {
 		const id = await this.page.evaluate(
 			([type, pos]) => {
@@ -150,89 +197,98 @@ export class Comfy {
 			},
 			[type, pos] as const,
 		);
-		await this.page.waitForTimeout(400);
+		await this.settle();
 		return id;
 	}
 
 	// The screen rectangle of a widget: in the node canvas the row the node draws it in; in Vue nodes its element
 	// (the canvas inside it, for a widget the node draws itself, or its button).
-	async widgetRect(id: NodeId, name: string): Promise<Rect> {
-		const rect = await this.page.evaluate(
-			([id, name]) => {
-				const { app, LiteGraph } = window;
-				if (!app || !LiteGraph) throw new Error("the frontend is not loaded");
-				const node = app.graph.getNodeById(id);
-				const widget = node?.widgets?.find((w) => w.name === name);
-				if (!node || !widget) return null;
-				const element = document.querySelector(`[data-node-id="${id}"] [data-widget-name="${name}"]`);
-				if (element) {
-					const target = element.querySelector("canvas") ?? element.querySelector("button") ?? element;
-					const r = target.getBoundingClientRect();
-					return { x: r.left, y: r.top, w: r.width, h: r.height };
-				}
-				if (widget.last_y == null) return null;
-				const canvas = app.canvas;
-				const origin = canvas.canvas.getBoundingClientRect();
-				const scale = canvas.ds.scale;
-				const height = widget.computeSize?.(node.size[0])[1] ?? LiteGraph.NODE_WIDGET_HEIGHT;
-				return {
-					x: (node.pos[0] + canvas.ds.offset[0]) * scale + origin.left,
-					y: (node.pos[1] + widget.last_y + canvas.ds.offset[1]) * scale + origin.top,
-					w: node.size[0] * scale,
-					h: height * scale,
-				};
-			},
-			[id, name] as const,
+	widgetRect(id: NodeId, name: string): Promise<Rect> {
+		return this.steady(`widget ${name} of node ${id}`, () =>
+			this.page.evaluate(
+				([id, name, vue]) => {
+					const { app, LiteGraph } = window;
+					if (!app || !LiteGraph) throw new Error("the frontend is not loaded");
+					const node = app.graph.getNodeById(id);
+					const widget = node?.widgets?.find((w) => w.name === name);
+					if (!node || !widget) return null;
+					const element = document.querySelector(`[data-node-id="${id}"] [data-widget-name="${name}"]`);
+					if (element) {
+						const target = element.querySelector("canvas") ?? element.querySelector("button") ?? element;
+						const r = target.getBoundingClientRect();
+						return { x: r.left, y: r.top, w: r.width, h: r.height };
+					}
+					if (vue || widget.last_y == null) return null;
+					const canvas = app.canvas;
+					const origin = canvas.canvas.getBoundingClientRect();
+					const scale = canvas.ds.scale;
+					const height = widget.computeSize?.(node.size[0])[1] ?? LiteGraph.NODE_WIDGET_HEIGHT;
+					return {
+						x: (node.pos[0] + canvas.ds.offset[0]) * scale + origin.left,
+						y: (node.pos[1] + widget.last_y + canvas.ds.offset[1]) * scale + origin.top,
+						w: node.size[0] * scale,
+						h: height * scale,
+					};
+				},
+				[id, name, this.renderer === "vue"] as const,
+			),
 		);
-		if (!rect) throw new Error(`widget ${name} of node ${id} is not on the screen`);
-		return rect;
 	}
 
 	// A point on a node's title bar, away from its buttons.
 	titlePoint(id: NodeId): Promise<Point> {
-		return this.page.evaluate((id) => {
-			const element = document.querySelector(`[data-node-id="${id}"] [data-testid="node-title"]`);
-			if (element) {
-				const r = element.getBoundingClientRect();
-				return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-			}
-			const { app, LiteGraph } = window;
-			if (!app || !LiteGraph) throw new Error("the frontend is not loaded");
-			const node = app.graph.getNodeById(id);
-			if (!node) throw new Error(`no node ${id}`);
-			const canvas = app.canvas;
-			const origin = canvas.canvas.getBoundingClientRect();
-			const scale = canvas.ds.scale;
-			return {
-				x: (node.pos[0] + node.size[0] / 2 + canvas.ds.offset[0]) * scale + origin.left,
-				y: (node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT / 2 + canvas.ds.offset[1]) * scale + origin.top,
-			};
-		}, id);
+		return this.steady(`the title of node ${id}`, () =>
+			this.page.evaluate(
+				([id, vue]) => {
+					const element = document.querySelector(`[data-node-id="${id}"] [data-testid="node-title"]`);
+					if (element) {
+						const r = element.getBoundingClientRect();
+						return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+					}
+					if (vue) return null;
+					const { app, LiteGraph } = window;
+					if (!app || !LiteGraph) throw new Error("the frontend is not loaded");
+					const node = app.graph.getNodeById(id);
+					if (!node) throw new Error(`no node ${id}`);
+					const canvas = app.canvas;
+					const origin = canvas.canvas.getBoundingClientRect();
+					const scale = canvas.ds.scale;
+					return {
+						x: (node.pos[0] + node.size[0] / 2 + canvas.ds.offset[0]) * scale + origin.left,
+						y: (node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT / 2 + canvas.ds.offset[1]) * scale + origin.top,
+					};
+				},
+				[id, this.renderer === "vue"] as const,
+			),
+		);
 	}
 
 	// The centre of a slot's dot: its element in Vue nodes, its connection point on the node canvas.
 	slotPoint(id: NodeId, slot: number, input: boolean): Promise<Point> {
-		return this.page.evaluate(
-			([id, slot, input]) => {
-				const element = document.querySelector(`[data-slot-key="${id}-${input ? "in" : "out"}-${slot}"]`);
-				if (element) {
-					const r = element.getBoundingClientRect();
-					return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-				}
-				const { app } = window;
-				if (!app) throw new Error("the frontend is not loaded");
-				const node = app.graph.getNodeById(id);
-				if (!node) throw new Error(`no node ${id}`);
-				const [x, y] = node.getConnectionPos(input, slot);
-				const canvas = app.canvas;
-				const origin = canvas.canvas.getBoundingClientRect();
-				const scale = canvas.ds.scale;
-				return {
-					x: (x + canvas.ds.offset[0]) * scale + origin.left,
-					y: (y + canvas.ds.offset[1]) * scale + origin.top,
-				};
-			},
-			[id, slot, input] as const,
+		return this.steady(`slot ${slot} of node ${id}`, () =>
+			this.page.evaluate(
+				([id, slot, input, vue]) => {
+					const element = document.querySelector(`[data-slot-key="${id}-${input ? "in" : "out"}-${slot}"]`);
+					if (element) {
+						const r = element.getBoundingClientRect();
+						return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+					}
+					if (vue) return null;
+					const { app } = window;
+					if (!app) throw new Error("the frontend is not loaded");
+					const node = app.graph.getNodeById(id);
+					if (!node) throw new Error(`no node ${id}`);
+					const [x, y] = node.getConnectionPos(input, slot);
+					const canvas = app.canvas;
+					const origin = canvas.canvas.getBoundingClientRect();
+					const scale = canvas.ds.scale;
+					return {
+						x: (x + canvas.ds.offset[0]) * scale + origin.left,
+						y: (y + canvas.ds.offset[1]) * scale + origin.top,
+					};
+				},
+				[id, slot, input, this.renderer === "vue"] as const,
+			),
 		);
 	}
 
@@ -245,7 +301,7 @@ export class Comfy {
 		await this.page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 6 });
 		await this.page.mouse.move(b.x, b.y, { steps: 6 });
 		await this.page.mouse.up();
-		await this.page.waitForTimeout(300);
+		await this.settle();
 	}
 
 	// An input's link removed through the frontend's own call, the one its "Disconnect Links" menu entry makes.
@@ -258,7 +314,7 @@ export class Comfy {
 			},
 			[id, input] as const,
 		);
-		await this.page.waitForTimeout(300);
+		await this.settle();
 	}
 
 	// A node's inputs as the canvas shows them: name, type, whether a link is attached.
@@ -276,7 +332,7 @@ export class Comfy {
 
 	async click(point: Point, button: "left" | "right" = "left") {
 		await this.page.mouse.click(point.x, point.y, { button });
-		await this.page.waitForTimeout(150);
+		await this.settle();
 	}
 
 	// The open menus in the order they opened: litegraph's context menus (the node canvas, and the menus extensions
@@ -322,9 +378,9 @@ export class Comfy {
 			.find((e) => !e.title && (exact ? e.text === text : e.text.includes(text)));
 		if (!entry) throw new Error(`no menu entry "${text}" in ${JSON.stringify(menus.map((m) => m.map((e) => e.text)))}`);
 		await this.page.mouse.move(entry.x, entry.y);
-		await this.page.waitForTimeout(150);
+		await this.settle();
 		await this.page.mouse.click(entry.x, entry.y);
-		await this.page.waitForTimeout(250);
+		await this.settle();
 	}
 
 	// Escape closes the frontend's own menus; litegraph's context menus close through litegraph.
@@ -342,7 +398,7 @@ export class Comfy {
 			return;
 		}
 		await this.page.getByRole("option", { name: value, exact: true }).click();
-		await this.page.waitForTimeout(250);
+		await this.settle();
 	}
 
 	// The workflow saved to a file and opened again as a user does: the graph serialized to JSON, the canvas cleared,
@@ -355,7 +411,7 @@ export class Comfy {
 			app.graph.clear();
 			await app.handleFile(new File([json], "workflow.json", { type: "application/json" }));
 		});
-		await this.page.waitForTimeout(500);
+		await this.settle();
 	}
 
 	// The prompt the frontend queues: the API graph by node id.
@@ -373,12 +429,12 @@ export class Comfy {
 
 	async undo() {
 		await this.page.keyboard.press("Control+z");
-		await this.page.waitForTimeout(400);
+		await this.settle();
 	}
 
 	async redo() {
 		await this.page.keyboard.press("Control+y");
-		await this.page.waitForTimeout(400);
+		await this.settle();
 	}
 
 	// The active workflow's undo history as the frontend's change tracker holds it: the steps an undo and a redo can

@@ -177,9 +177,9 @@ test("frame_count and the seconds slider follow each other", async ({ comfy }) =
 	await test.step("a value that is not a count stays as typed and shows the loader's error", async () => {
 		since = await pageTime(comfy);
 		await typeValue(comfy, id, "frame_count", "abc");
-		await comfy.page.waitForTimeout(500);
-		expect(await frames()).toBe("abc");
+		// the error drawn: the plan answer, the one thing that would set frame_count, has come
 		await waitForDrawn(comfy, /^frame_count must be empty/, since, ERROR_COLOR);
+		expect(await frames()).toBe("abc");
 	});
 });
 

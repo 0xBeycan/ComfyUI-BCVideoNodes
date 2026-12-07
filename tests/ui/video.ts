@@ -170,6 +170,7 @@ export async function expectNoTopRow(comfy: Comfy, id: NodeId, name: string) {
 	const area = await playerArea(comfy, id, name);
 	const since = await pageTime(comfy);
 	await comfy.click(area.play);
+	// the window of an absence: a press that plays nothing draws nothing, so there is nothing to wait for
 	await comfy.page.waitForTimeout(500);
 	const times = (await drawnSince(comfy, since)).map((d) => d.text).filter((t) => /^\d+\.\d\d \/ \d+\.\d\d$/.test(t));
 	expect(times, "the times drawn").toEqual([]);
@@ -223,7 +224,7 @@ export async function shownText(
 
 // Types `text` into a text or number widget as a user does and presses Enter: on the node canvas a click opens the
 // frontend's value prompt; in Vue nodes the widget is an input of its own, clicked, its text selected and typed over,
-// and Enter pressed after a pause (Enter pressed at once after the typing is a reported finding: Load Video's
+// and Enter pressed once the page has settled (Enter pressed at once after the typing is a reported finding: Load Video's
 // frame_count then keeps the typed count until the field is left).
 export async function typeValue(comfy: Comfy, id: NodeId, name: string, text: string) {
 	if (comfy.renderer === "vue") {
@@ -232,7 +233,7 @@ export async function typeValue(comfy: Comfy, id: NodeId, name: string, text: st
 		await comfy.click({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 		await comfy.page.keyboard.press("ControlOrMeta+a");
 		await comfy.page.keyboard.type(text);
-		await comfy.page.waitForTimeout(500);
+		await comfy.settle();
 		await comfy.page.keyboard.press("Enter");
 	} else {
 		const rect = await comfy.widgetRect(id, name);
@@ -242,7 +243,7 @@ export async function typeValue(comfy: Comfy, id: NodeId, name: string, text: st
 		await input.fill(text);
 		await input.press("Enter");
 	}
-	await comfy.page.waitForTimeout(300);
+	await comfy.settle();
 }
 
 // Presses a slider widget at `fraction` of its track: on the node canvas the slider spans the row less 15 px at each
@@ -257,7 +258,6 @@ export async function slide(comfy: Comfy, id: NodeId, name: string, fraction: nu
 		const rect = await comfy.widgetRect(id, name);
 		await comfy.click({ x: rect.x + 15 + fraction * (rect.w - 30), y: rect.y + rect.h / 2 });
 	}
-	await comfy.page.waitForTimeout(300);
 }
 
 // Picks a combo value as a user does (the fixture's pickCombo), and the hand moves on over the node. On the node
@@ -269,7 +269,7 @@ export async function pick(comfy: Comfy, id: NodeId, name: string, value: string
 	if (comfy.renderer === "classic") {
 		const rect = await comfy.widgetRect(id, name);
 		await comfy.page.mouse.move(rect.x + rect.w / 2, rect.y + rect.h + 20, { steps: 4 });
-		await comfy.page.waitForTimeout(250);
+		await comfy.settle();
 	}
 	await expect.poll(() => widgetValue(comfy, id, name), { message: `${name} picked` }).toBe(value);
 }
@@ -290,7 +290,7 @@ export async function comboValues(comfy: Comfy, id: NodeId, name: string): Promi
 		values = (await options.allTextContents()).map((t) => t.trim());
 	}
 	await comfy.closeMenus();
-	await comfy.page.waitForTimeout(200);
+	await comfy.settle();
 	return values;
 }
 
