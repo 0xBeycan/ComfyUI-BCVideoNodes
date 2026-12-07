@@ -135,3 +135,28 @@ def comfy_runtime(tmp_path_factory):
             mp.setitem(nodes.NODE_CLASS_MAPPINGS, key, cls)
         yield Runtime(loop, instance)
     loop.close()
+
+
+@pytest.fixture
+def node_module(comfy_runtime, monkeypatch):
+    """The `sampler` Names (tests/sampler_fakes.py) the long-video sampler tests read the pack through, on core's real
+    nodes (comfy_runtime registers comfy_extras'), with every core call the chunk loop makes recorded in
+    sampler_fakes.Calls by a wrapper around the real function (record_calls)."""
+    from sampler_fakes import record_calls, sampler
+
+    record_calls(monkeypatch)
+    return sampler
+
+
+@pytest.fixture
+def aligned(node_module):
+    """`node_module`, for the alignment tests: run()'s model follows the pose that core's real Wan Animate, Wan
+    Animate 2 and SCAIL-2 nodes put in the conditioning (sampler_fakes.pose_following), so with IndexVAE output frame
+    i shows driving frame i."""
+    return node_module
+
+
+@pytest.fixture
+def animate_aligned(aligned):
+    """`aligned`: core's real Animate nodes put the pose window they read in the conditioning themselves."""
+    return aligned

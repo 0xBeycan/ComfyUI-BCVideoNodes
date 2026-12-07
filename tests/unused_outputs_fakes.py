@@ -15,8 +15,8 @@ unused = Names("unused", {
     "painted_black": Seam(Ref("libs.mask", "painted_black")),
 })
 
-# the sampler's chunk loop, under the node_module fixture's alias
-sampler_loop = Names("sampler_loop", {"generate": Seam(Ref("pipelines.long_video", "generate"))}, alias="walong")
+# the samplers' chunk loop
+sampler_loop = Names("sampler_loop", {"generate": Seam(Ref("pipelines.long_video", "generate"))})
 
 NODE = "7"
 
