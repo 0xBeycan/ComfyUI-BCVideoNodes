@@ -57,6 +57,11 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uvx ruff@0.17.6 check
 
+      # requirements.txt resolved in a temporary venv as a fresh install resolves it; a known vulnerability fails.
+      - name: pip-audit (the runtime dependencies)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: uvx pip-audit@2.10.1 -r requirements.txt
+
       - name: ty (Python 3.10, the floor)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.10 --output-format concise
@@ -91,6 +96,10 @@ jobs:
           ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
+
+      - name: pnpm audit (the lockfile's packages)
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm audit
 
       - name: TypeScript typecheck
         if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}

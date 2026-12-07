@@ -264,7 +264,7 @@ any custom-type input.
 | Python | development on 3.14 | `requires-python` stays at ComfyUI's floor (`>=3.10`); ty checks 3.10 and 3.14 |
 | Dependencies | `opencv-python`; the rest from ComfyUI | `docs/architecture/stack.md` |
 | Frontend | TypeScript in `src/`, built into `web/js/` (committed), served by ComfyUI | the frontend's public API |
-| Gate | ruff, ty, pytest with pytest-testmon; tsc, oxlint, oxfmt, Playwright | `docs/architecture/stack.md` |
+| Gate | ruff, ty, pytest with pytest-testmon, pip-audit; tsc, oxlint, oxfmt, Playwright, pnpm audit | `docs/architecture/stack.md` |
 | Other versions | a contribution that adds support for them within these rules is accepted | |
 
 Detailed companion: `docs/architecture/stack.md`.
@@ -290,20 +290,22 @@ only when a top-level folder is added or removed.
 ## 6. Commands
 
 Run with the Python ComfyUI runs on, from the repo root (what each part needs:
-`docs/development.md`). `.github/workflows/tests.yml` runs the lint, typecheck, full-suite and
-import-time commands on each pull request to `main` and on demand; when a command changes, change
+`docs/development.md`). `.github/workflows/tests.yml` runs the lint, audit, typecheck, full-suite
+and import-time commands on each pull request to `main` and on demand; when a command changes, change
 both together.
 
 | Command | What it does |
 |---|---|
 | `python -m pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"` | install |
 | `ruff check` | lint (the version `pyproject.toml` pins) |
+| `uvx pip-audit@2.10.1 -r requirements.txt` | the runtime dependencies, resolved as a fresh install resolves them, against the known vulnerabilities; a finding fails |
 | `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.10` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
 | `PYTHONPATH="$COMFYUI_DIR" python -m pytest --testmon` | test — affected: the tests a change can affect (per change) |
 | `PYTHONPATH="$COMFYUI_DIR" python -m pytest` | test — full suite: every test passes, 0 skipped (not per change; when: below) |
 | `PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py` | the import-time gate |
 | `python -m pytest tests/test_package.py tests/libs/test_chunking.py` | the part that runs without torch or ComfyUI |
 | `pnpm install`, `pnpm exec playwright install --with-deps chromium` | the web tooling the lockfile pins (pnpm 12, Node 26) |
+| `pnpm audit` | the lockfile's packages against the known vulnerabilities; a finding fails |
 | `pnpm typecheck` | tsc, `strict`, on `src/` and on the UI tests |
 | `pnpm lint` | oxlint, type-aware, on `src/` and `tests/`; a warning fails |
 | `pnpm format` | oxfmt `--check` on `src/` and `tests/` |
