@@ -253,7 +253,7 @@ both together.
 
 | Command | What it does |
 |---|---|
-| `python -m pip install -r requirements.txt pytest pytest-testmon onnx huggingface_hub "transformers>=5.16"` | install |
+| `python -m pip install -r requirements.txt pytest==9.2.0 pytest-testmon==2.4.1 onnx==1.23.2 huggingface_hub "transformers>=5.16"` | install |
 | `ruff check` | lint (the version `pyproject.toml` pins) |
 | `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.10` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
 | `PYTHONPATH="$COMFYUI_DIR" python -m pytest --testmon` | test — affected: the tests a change can affect (per change) |
