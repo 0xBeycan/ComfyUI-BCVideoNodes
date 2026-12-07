@@ -79,14 +79,16 @@ def choices(folder, default):
 
 
 def _path(folder, name):
-    """The full path of `name` in the model folder `folder`, a DOWNLOADS file downloaded when missing."""
+    """The full path of `name` in the model folder `folder`, a DOWNLOADS file downloaded when missing. Any other name
+    is one of the folder's list: a value over a link or in an API prompt reaches here unchecked (AGENTS.md,
+    Untrusted input)."""
     import folder_paths
 
     if (folder, name) in DOWNLOADS:
         from ..common.download import model_path, repo_url
 
         return model_path(folder, name, repo_url(REPO) + DOWNLOADS[(folder, name)])
-    path = folder_paths.get_full_path(folder, name)
+    path = folder_paths.get_full_path(folder, name) if name in folder_paths.get_filename_list(folder) else None
     if path is None:
         raise FileNotFoundError(f"{name} is not in ComfyUI's models/{folder} folder (nor in any {folder} path of "
                                 f"extra_model_paths.yaml); put it there or pick another file.")

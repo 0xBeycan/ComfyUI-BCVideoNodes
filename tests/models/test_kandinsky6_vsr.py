@@ -514,6 +514,19 @@ def test_the_default_files_are_downloaded_from_the_repo_and_others_are_looked_up
         kvsr.loader._path("diffusion_models", "other.safetensors")
 
 
+def test_a_name_not_in_the_folders_list_is_refused_even_when_a_file_answers_it(monkeypatch):
+    # ComfyUI checks a dropdown value against its list only when it is typed in: over a link or in an API prompt any
+    # string reaches the loader, and core's get_full_path answers any file of the folder (AGENTS.md, Untrusted input)
+    import folder_paths
+
+    monkeypatch.setattr(folder_paths, "get_filename_list", lambda folder: ["wan.safetensors"])
+    monkeypatch.setattr(folder_paths, "get_full_path", lambda folder, name: "/m/" + name)
+    assert kvsr.loader._path("diffusion_models", "wan.safetensors") == "/m/wan.safetensors"
+    for name in ("notes.txt", "sub/../wan.safetensors"):
+        with pytest.raises(FileNotFoundError, match="models/diffusion_models"):
+            kvsr.loader._path("diffusion_models", name)
+
+
 def test_a_slot_keeps_its_model_until_another_file_is_asked_for(monkeypatch):
     monkeypatch.setattr(kvsr, "_loaded", {"dit": None, "vae": None, "latent_upscaler": None})
     built = []

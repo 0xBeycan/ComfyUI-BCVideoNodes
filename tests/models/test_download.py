@@ -53,6 +53,27 @@ def serve(cut=None, ranges=True, full_on=None):
 @pytest.fixture(autouse=True)
 def no_wait(monkeypatch):
     monkeypatch.setattr(dl, "RETRY_WAIT", 0.0)
+    monkeypatch.setattr(dl, "HOSTS", (*dl.HOSTS, "127.0.0.1"))  # the tests' own server is a listed host
+
+
+@pytest.mark.parametrize("url, listed", [
+    ("https://huggingface.co/beycanai/utility-models/resolve/main/m.safetensors", True),
+    ("https://cdn-lfs.huggingface.co/m.safetensors", True),
+    ("https://HuggingFace.co/m.safetensors", True),
+    ("https://huggingface.co.example.com/m.safetensors", False),  # the listed name as the start of another host
+    ("https://xhuggingface.co/m.safetensors", False),  # as its end, without the dot
+    ("https://example.com/huggingface.co/m.safetensors", False),  # in the path
+    ("https://example.com/m.safetensors?from=huggingface.co", False),  # in the query
+    ("file:///huggingface.co/m.safetensors", False),
+])
+def test_a_download_comes_only_from_a_listed_host_or_a_subdomain_of_one(url, listed):
+    assert dl.listed(url) is listed
+
+
+def test_a_url_off_the_listed_hosts_is_refused_before_anything_is_fetched(tmp_path):
+    with pytest.raises(ValueError, match="huggingface.co"):
+        dl.download("https://huggingface.co.example.com/m.safetensors", str(tmp_path / "m.safetensors"))
+    assert not any(tmp_path.iterdir())
 
 
 def test_a_complete_download_is_kept(tmp_path):

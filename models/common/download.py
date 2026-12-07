@@ -3,11 +3,23 @@ upscale: a file missing from its ComfyUI model folder is fetched into it."""
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import folder_paths
 
 from ...libs import log
+
+# The hosts the models are downloaded from (AGENTS.md, Untrusted input): a URL's parsed host is one of them or a
+# subdomain of one. The pack sends no token.
+HOSTS = ("huggingface.co",)
+
+
+def listed(url):
+    """True when the host of `url` is one of HOSTS or a subdomain of one."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return any(host == domain or host.endswith("." + domain) for domain in HOSTS)
+
 
 def repo_url(repo):
     """The URL prefix of the files of the Hugging Face repository `repo`."""
@@ -75,6 +87,8 @@ def download(url, path):
     a truncated model behind. A cut connection is resumed where it stopped, ATTEMPTS times;
     after that the error says where to put the file by hand, and the .part stays for the
     next run to continue from."""
+    if not listed(url):
+        raise ValueError(f"{url} is not on a host the pack downloads from ({', '.join(HOSTS)}).")
     name = os.path.basename(path)
     part = path + ".part"
     log.info(f"downloading {name} from {url}" + (" (resuming)" if os.path.exists(part) else ""))

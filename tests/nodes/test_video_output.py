@@ -95,6 +95,23 @@ def test_the_workflow_in_the_file(folders, monkeypatch):
     assert not {"workflow", "prompt"} & set(tags())
 
 
+def test_a_file_outside_the_folder_is_never_written(folders, tmp_path, monkeypatch):
+    # core's get_save_image_path refuses a prefix whose folder resolves outside (a "..", a link that leads out); the
+    # node checks the file it opens again, at the write (AGENTS.md, Untrusted input)
+    output, _ = folders
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (output / "out").symlink_to(outside)
+    for prefix in ("../run", "out/run"):
+        with pytest.raises(Exception, match="outside the output folder"):
+            save(filename_prefix=prefix)
+    monkeypatch.setattr(folder_paths, "get_save_image_path",
+                        lambda prefix, root, width, height: (str(outside), "run", 1, "", prefix))
+    with pytest.raises(ValueError, match="'run' leads out of ComfyUI's output folder"):
+        save(filename_prefix="run")
+    assert not any(outside.iterdir())
+
+
 def test_a_value_the_codec_does_not_take(folders):
     output, _ = folders
     with pytest.raises(ValueError, match="preset 'medium' is not one of av1-webm's"):
