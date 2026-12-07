@@ -218,10 +218,20 @@ any custom-type input.
   in our style (preallocated outputs, no list -> stack/cat, no clones of read-only inputs, no
   leaks), takes the logic only (no import of, dependency on or reference to the original) and
   never reproduces its bugs.
-- A bug found in ComfyUI or its frontend is fixed in the pack first; the pull request upstream,
-  from a fork, is opened when the user says so, and none when one for the same bug is already
-  open. Comfy-Org's CI (`check-ai-co-authors.yml`) rejects a pull request whose commits carry an
-  AI co-author trailer.
+- A bug found in ComfyUI or its frontend gets a cheap check first, in the clones under
+  `../upstream/` (`origin` the fork, `upstream` Comfy-Org; `git fetch upstream` first), never in a
+  new clone: `git log -L` on the lines that cause it shows the commit and pull request that wrote
+  them (on purpose or not), and one `gh pr list --search` on that file shows a fix already open or
+  merged. If it is a bug, the user is told in one message: the pack works around it now, the
+  workaround names the upstream pull request and is removed when the fix ships, and the fix goes
+  upstream unless a pull request for it exists already.
+- The upstream fix is a branch from `upstream/master` (`upstream/main` for the frontend), pushed to
+  the fork; the fork's default branch stays as it is. It follows the rules that repo's review bot
+  enforces: its AGENTS.md, the guides its `.coderabbit.yaml` names for the touched files, and its
+  pull request template. Its commits carry no AI co-author trailer and do not mention AI. A first
+  pull request from the fork runs no CI until a maintainer approves it, and waiting runs fail after
+  30 days, so the pull request asks the maintainer of the touched code to approve them. A security
+  vulnerability goes the way the repo's security policy says, not into a public pull request.
 - Precision is decided per tensor, by measurement, never globally. A half-precision clip is read a
   frame or a window at a time through `libs/video.requantized` (or HalfFrames), never widened
   whole; no float16 arithmetic on the CPU (`libs/video.py`).
