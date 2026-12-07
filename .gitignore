@@ -7,6 +7,9 @@ __pycache__/
 venv/
 *.egg-info/
 .DS_Store
+node_modules/
+test-results/
+playwright-report/
 
 test-videos
 

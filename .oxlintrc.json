@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // AGENTS.md, Types: no `any`, written or inferred (the no-unsafe rules read the types: --type-aware), no
+  // @ts-ignore / @ts-expect-error, no non-null `!`. web/js is the build of src/, checked by building it again.
+  "plugins": ["typescript", "oxc"],
+  "ignorePatterns": ["node_modules", "web/js"],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-argument": "error"
+  }
+}
