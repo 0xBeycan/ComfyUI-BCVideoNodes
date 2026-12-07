@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from bcvideonodes.pipelines import guard
-from guard_fakes import MASK, POSE, H, W, clip, origin
+from guard_fakes import MASK, MASK_REFERENCE, POSE, H, W, clip, origin
 from scail2_fakes import scail2
 
 KEYS = ["guard", "thresholds", "enabled", "flags", "frames"]
@@ -192,7 +192,7 @@ def test_with_a_reference_the_metrics_only_gain_keys():
     plain_report, plain = mask_run(masks, pose_data)
     report, record = mask_run(masks, pose_data, person(x1=140))
     assert list(record) == ["guard", "thresholds", "enabled", "flags", "reference", "frames"]
-    assert tuple(record["reference"]) == guard.MASK_REFERENCE
+    assert tuple(record["reference"]) == MASK_REFERENCE
     assert record["thresholds"] == {**plain["thresholds"], "min_reference_iou": 0.4}
     assert list(record["thresholds"])[:-1] == list(plain["thresholds"])
     assert {k: v for k, v in record.items() if k != "reference"} == {**plain, "thresholds": record["thresholds"]}

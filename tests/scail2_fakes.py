@@ -15,7 +15,8 @@ scail2 = Names("scail2", {
     **refs("pipelines.guard.scail2", "check_scail2", "driving_person", "latent_reading"),
     **refs("libs.resize", "center_crop", "fit"),
     **refs("pipelines.guard.mask", "dropouts"),
-    **refs("pipelines.guard", "SCAIL2GuardConfig", "MaskGuardConfig", "SCAIL2_CHECKS", "SCAIL2_ROW", "WARNINGS",
-           "GuardFailed", "combine_guards", "check_mask"),
-    **refs("pipelines.guard.common", "SCAIL2_REFERENCE", "SCAIL2_EXTRA_REFERENCE"),
+    **refs("pipelines.guard", "SCAIL2GuardConfig", "MaskGuardConfig", "SCAIL2_CHECKS", "WARNINGS", "GuardFailed",
+           "combine_guards", "check_mask"),
+    # the metrics JSON's key orders, stated by the tests
+    **refs("guard_fakes", "SCAIL2_ROW", "SCAIL2_REFERENCE", "SCAIL2_EXTRA_REFERENCE"),
 })

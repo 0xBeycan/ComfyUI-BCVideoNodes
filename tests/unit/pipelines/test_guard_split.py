@@ -10,7 +10,7 @@ import pytest
 
 from bcvideonodes.libs.pose_data import PoseData
 from bcvideonodes.pipelines import guard
-from guard_fakes import MASK, POSE, H, W, clip, origin
+from guard_fakes import MASK, MASK_ROW, POSE, POSE_ROW, H, W, clip, origin
 
 
 def jump_torso(pose_data, i):
@@ -27,7 +27,7 @@ def test_pose_guard_alone_passes_a_clean_clip_and_passes_pose_data_through():
     assert report.startswith("Pose guard: passed"), report
     record = json.loads(metrics)
     assert record["guard"] == "pose" and record["enabled"] == []
-    assert all(tuple(row) == guard.POSE_ROW for row in record["frames"])
+    assert all(tuple(row) == POSE_ROW for row in record["frames"])
     assert timeline.dim() == 4 and timeline.shape[0] == 1 and timeline.shape[-1] == 3
 
 
@@ -58,7 +58,7 @@ def test_mask_guard_alone_passes_a_clean_clip_and_passes_the_mask_through():
     assert report.startswith("Mask guard: passed"), report
     record = json.loads(metrics)
     assert record["guard"] == "mask" and record["enabled"] == sorted(guard.MASK_CHECKS)
-    assert all(tuple(row) == guard.MASK_ROW for row in record["frames"])
+    assert all(tuple(row) == MASK_ROW for row in record["frames"])
     assert timeline.dim() == 4 and timeline.shape[0] == 1 and timeline.shape[-1] == 3
 
 
@@ -186,7 +186,7 @@ def test_mask_guard_without_pose_data_runs_the_pose_free_checks():
     assert record["thresholds"]["draw_threshold"] is None
     row = record["frames"][25]
     assert (row["head_out"], row["limbs_out"], row["attached_leak"], row["box_reliable"]) == ([], [], None, False)
-    assert all(tuple(row) == guard.MASK_ROW for row in record["frames"])
+    assert all(tuple(row) == MASK_ROW for row in record["frames"])
     assert timeline.shape[0] == 1 and timeline.shape[-1] == 3
 
 

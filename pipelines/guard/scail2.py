@@ -151,7 +151,7 @@ def latent_reading(cells, shape):
 
 
 def scail2_frame_metrics(masks, kept, cells, pose_metas=None, detections=None, draw_threshold=None) -> list[Scail2Row]:
-    """One dict of raw measurements per driving frame (keys SCAIL2_ROW): the Mask Guard's
+    """One dict of raw measurements per driving frame (Scail2Row): the Mask Guard's
     measurements of the person (`mask_frame_metrics`, the pose-based ones None without a pose),
     mask_loss and the keypoint tests judged by what the latent grid reads of her
     (`latent_reading`), and the share the half-size cut keeps. mask_loss needs a pose."""

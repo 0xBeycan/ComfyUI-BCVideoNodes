@@ -166,7 +166,7 @@ not widgets:
   ([Reference check](#reference-check)).
 - `frames`: one row per frame.
 
-The Pose Guard's rows (`POSE_ROW` in `pipelines/guard/common.py`): `frame`,
+The Pose Guard's rows (`PoseRow` in `pipelines/guard/common.py`): `frame`,
 `detected` (the detector found the person), `persons` (boxes scoring 0.3 or
 more, data), `pose_conf` (the mean confidence of the 20 body keypoints),
 `drawn_keypoints`, `drawn_limbs` (at `draw_threshold`), `box_iou_prev` (null
@@ -174,7 +174,7 @@ on frame 0 or when either frame is undetected), `torso_jump` (the largest
 torso keypoint move from the previous frame over the box diagonal),
 `limb_spikes` (the keypoints in a spike).
 
-The Mask Guard's rows (`MASK_ROW`): `frame`, `mask_area` (the mask's share of
+The Mask Guard's rows (`MaskRow`): `frame`, `mask_area` (the mask's share of
 the frame), `mask_to_box`, `box_reliable` (the detector and the pose model
 agree on the frame), `mask_outside_box`, `attached_leak` (the measures
 `mask_empty`, `mask_leak` and `mask_attached_leak` judge), `fragments` (the
@@ -184,7 +184,7 @@ limbs wholly outside it), `box_iou_prev`, `mask_loss` (the largest share of
 her mask the model loses on the frame). Without `pose_data` the pose-based
 values are null and the lists empty.
 
-The WanAnimate Preprocess Guard's rows hold both, in `PREPROCESS_ROW`'s order.
+The WanAnimate Preprocess Guard's rows hold both, in `PreprocessRow`'s order.
 
 ## Reference check
 
