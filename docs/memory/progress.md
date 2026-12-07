@@ -2,6 +2,29 @@
 
 > Newest entry on top. Each entry: what changed + the **Next step**.
 
+## 2026-12-07 — the review of `main..standards`, its findings fixed, dependency audits
+
+- Load Video's upload error goes through `toast.error`, `add`'s one-to-one replacement; the
+  player's `onMouseEnter` hook, which the frontend never calls with a position, is gone.
+- The UI tests wait with ComfyUI-BCNodes' `settle()` / `steady()` instead of fixed pauses; only
+  the windows of an absence on the canvas stay timed, each with its reason.
+- The review's findings, each test first where a test can show it: a linked file name that is not a
+  file stops the loaders with the error naming it; widget options go through the options setter, so
+  Vue nodes show a span or list that changes alone (the seconds slider after a plan answer); a
+  malformed plan answer, size table or output entry is an error, not silence; kept deprecated calls
+  carry `deprecated-kept:` on their line and the UI tests use `app.rootGraph`; checks for what the
+  frontend always provides are out; a download follows a redirect only to a listed host (`hf.co`,
+  huggingface.co's CDN, joins `HOSTS`).
+- Kept, with their reasons: the `ComfyWorkflowJSON` cast in Load Video (the frontend's own types
+  disagree, its tracker makes the same cast, and no check is public); `isPlayerWidget`'s type check
+  (`instanceof` fails on a re-prototyped widget).
+- `pip-audit` and `pnpm audit` in CI and in `AGENTS.md` §6; zod 4.6.7 (GHSA-mrhx-c7xc-m3w5).
+- **Next step:** the roadmap's Phase 2 item on the Python tests: `tests/unit/` (the layer mirror),
+  `tests/execution/` (the real server, a test pack in `tests/execution/testing_nodes/`), test
+  outputs under `tests/`, after ComfyUI-BCNodes' harness (its `alpha` ba5d445) and the Tests text
+  both packs share; the guard row tuples move into the tests there (they state the metrics JSON's
+  locked key order). Then the GPU run, the pull request into `main`, the release.
+
 ## 2026-12-07 — the web extensions in TypeScript, their real UI tests, the UI findings, untrusted input
 
 - `alpha`'s file-name checks and Load Video's validation error on its own input; the docs fixes
