@@ -1,20 +1,12 @@
 """The Pose Detection node: supplied boxes that never build the detector, the optional width and
 height the pose images are drawn at; the Pose Config node: the
 box_window and edge_snap widgets and the forearm_limit, limb_dedup and back_view_face widgets, off and
-marked experimental, and nothing else marked. Fake models, synthetic frames. The node loads models/common/download.py, which imports folder_paths at its top,
-so this runs where ComfyUI is importable (with the ComfyUI root on PYTHONPATH) and is skipped
-elsewhere:
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_nodes_pose.py
-"""
+marked experimental, and nothing else marked. Fake models, synthetic frames."""
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-np = pytest.importorskip("numpy")
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("folder_paths")
 
 from names import nodes
 from pose_fakes import FakeDetector, FakePose, frames, loader, pose

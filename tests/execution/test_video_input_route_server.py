@@ -1,5 +1,6 @@
-"""Load Video's plan route (nodes/video_input.py, PLAN_ROUTE): what the loader will load, from the
-loader's own checks and frame selection, without loading a frame.
+"""Load Video's plan route (nodes/video_input.py, PLAN_ROUTE) on the real server, asked over HTTP as
+the browser asks it: what the loader will load, from the loader's own checks and frame selection,
+without loading a frame.
 
 - the answer on a clip whose audio runs past its video: the loader's own count (the container's
   duration would give more), the frames an empty frame_count stands for, the source; its info is
@@ -8,50 +9,69 @@ loader's own checks and frame selection, without loading a frame.
   count an empty frame_count loads, the loader's own; it comes with frame_count's errors too;
 - every error is the loader's message, word for word, and the source and the empty frame_count's
   count still come with an error they do not depend on;
-- the probe is read once per file version;
 - the route serves only files of ComfyUI's input folder, and of the output or temp folder a
   value's annotation names ("clip.mkv [output]", what a video dragged from the queue gets),
-  each inside its folder (400 otherwise);
-- without a ComfyUI server there is no route.
+  each inside its folder (400 otherwise).
 
-The handler is called with aiohttp's mocked request; ComfyUI's input folder is a test's tmp dir."""
-import asyncio
+The clips are written into the server's folders (comfy_server.base). The loader's own results come
+from the pack's loader run in this process on the same files (ComfyUI on PYTHONPATH, as for the unit
+tests), and Load Video's, node and validation, from the server. The probe cache and the route's
+registration are checked in process (tests/unit/nodes/test_video_input_route.py)."""
 import json
-import logging
 import os
-import sys
-import types
+import urllib.error
+import urllib.request
 from urllib.parse import urlencode
 
+import av
 import pytest
 
-torch = pytest.importorskip("torch")
-folder_paths = pytest.importorskip("folder_paths")
-av = pytest.importorskip("av")
-test_utils = pytest.importorskip("aiohttp.test_utils")
-web = pytest.importorskip("aiohttp.web")
-
+from _prompt import N
+from video_input_fakes import PLAN_WIDGETS as WIDGETS
 from video_input_fakes import grey_clip, ramp_audio, video
 
-WIDGETS = {"model": "Wan", "resolution": "480p", "orientation": "auto", "force_fps": "", "start_frame": 1,
-           "frame_count": "", "precision": "fp32"}
+
+def _written(base):
+    """The paths a test writes under the server's base folder: its top level, input, output and temp."""
+    return {*base.iterdir(), *(path for folder in ("input", "output", "temp") for path in (base / folder).rglob("*"))}
 
 
 @pytest.fixture
-def folders(tmp_path, monkeypatch):
-    """ComfyUI's input, output and temp folders moved into tmp_path; the probe cache emptied."""
-    for name in ("input", "output", "temp"):
-        (tmp_path / name).mkdir()
-        monkeypatch.setattr(folder_paths, f"{name}_directory", str(tmp_path / name))
-    video._probe_file.cache_clear()
-    return tmp_path
+def folders(comfy_server):
+    """The server's base folder (its input, output and temp folders in it); what the test writes there is removed
+    after it, so that each test starts from the folders it found, as from a tmp dir."""
+    base = comfy_server.base
+    before = _written(base)
+    yield base
+    for path in sorted(_written(base) - before, reverse=True):
+        if path.is_dir() and not path.is_symlink():
+            path.rmdir()
+        else:
+            path.unlink()
 
 
-def ask(video_name, **widgets):
-    """(status, the JSON answer or the text) of GET PLAN_ROUTE for `video_name` and the widgets."""
-    query = urlencode({"video": video_name, **WIDGETS, **widgets})
-    response = asyncio.run(video.plan_route(test_utils.make_mocked_request("GET", f"{video.PLAN_ROUTE}?{query}")))
-    return response.status, (json.loads(response.text) if response.content_type == "application/json" else response.text)
+def plan(server, query):
+    """(status, the JSON answer or the text) of GET PLAN_ROUTE on the server with `query`."""
+    try:
+        response = urllib.request.urlopen(f"{server.url}{video.PLAN_ROUTE}?{urlencode(query)}", timeout=60)
+    except urllib.error.HTTPError as refused:  # a 4xx answer, read as the browser reads it
+        response = refused
+    with response:
+        body = response.read()
+        if response.headers.get_content_type() == "application/json":
+            return response.status, json.loads(body)
+        return response.status, body.decode()
+
+
+@pytest.fixture
+def ask(comfy_server):
+    """ask(video_name, **widgets) -> plan's answer for `video_name` and the widgets."""
+    return lambda video_name, **widgets: plan(comfy_server, {"video": video_name, **WIDGETS, **widgets})
+
+
+def load_video(name):
+    """A prompt of Load Video on `name` with WIDGETS, its video_info shown in the history (node 2)."""
+    return {"1": N("BCVLoadVideo", video=name, **WIDGETS), "2": N("BCVTestVideoInfo", video_info=["1", 2])}
 
 
 def without_audio(info):
@@ -70,7 +90,7 @@ def loader_error(path, **widgets):
 
 # --- the answer ------------------------------------------------------------------------------------
 
-def test_audio_longer_than_the_video_gives_the_loaders_count(folders):
+def test_audio_longer_than_the_video_gives_the_loaders_count(folders, ask):
     # 60 frames at 30 fps (2 s) with 2.2 s of sound: the container's duration is the audio's, so a
     # count from it would be 66 (65 after 4n+1); the loader loads 57
     path = grey_clip(folders / "input" / "clip.mkv", 60, audio=ramp_audio(2.2))
@@ -102,7 +122,7 @@ def test_audio_longer_than_the_video_gives_the_loaders_count(folders):
     ({"model": "SCAIL", "resolution": "source", "start_frame": 50}, 9, 11),
     ({"precision": "fp16"}, 57, 60),  # the same frames, stored in float16
 ])
-def test_the_answer_is_the_loaders_video_info(folders, widgets, info_frames, available):
+def test_the_answer_is_the_loaders_video_info(folders, ask, widgets, info_frames, available):
     path = grey_clip(folders / "input" / "clip.mkv", 60)
     status, answer = ask("clip.mkv", **widgets)
     values = {**WIDGETS, **widgets}
@@ -129,7 +149,7 @@ def test_the_answer_is_the_loaders_video_info(folders, widgets, info_frames, ava
     ({"orientation": "sideways"}, True, 30),
     ({"precision": "fp8"}, True, 30),
 ])
-def test_errors_are_the_loaders_messages(folders, widgets, has_source, available):
+def test_errors_are_the_loaders_messages(folders, ask, widgets, has_source, available):
     path = grey_clip(folders / "input" / "clip.mkv", 30)
     status, answer = ask("clip.mkv", **widgets)
     assert status == 200 and answer["info"] is None
@@ -153,7 +173,7 @@ def test_errors_are_the_loaders_messages(folders, widgets, has_source, available
     ({"force_fps": "fast"}, None),
     ({"model": "Other"}, None),
 ])
-def test_the_frame_range_is_what_an_empty_frame_count_loads(folders, widgets, frame_range):
+def test_the_frame_range_is_what_an_empty_frame_count_loads(folders, ask, widgets, frame_range):
     path = grey_clip(folders / "input" / "clip.mkv", 60)
     status, answer = ask("clip.mkv", **widgets)
     assert status == 200 and answer["frame_range"] == frame_range
@@ -164,7 +184,7 @@ def test_the_frame_range_is_what_an_empty_frame_count_loads(folders, widgets, fr
         assert (info["loaded_frame_count"], info["loaded_fps"]) == (frame_range["maximum"], frame_range["fps"])
 
 
-def test_a_file_the_loader_cannot_read(folders):
+def test_a_file_the_loader_cannot_read(folders, ask):
     (folders / "input" / "notes.mp4").write_text("not a video")
     status, answer = ask("notes.mp4")
     assert status == 200 and answer["source"] is None and answer["info"] is None and answer["available"] is None
@@ -173,27 +193,15 @@ def test_a_file_the_loader_cannot_read(folders):
 
 
 @pytest.mark.parametrize("name", ["gone.mp4", "gone.mp4 [output]", "gone.mp4 [temp]"])
-def test_a_missing_file_gets_the_validation_message(folders, name):
+def test_a_missing_file_gets_the_validation_message(comfy_server, folders, ask, name):
     status, answer = ask(name)
     assert status == 200
     assert answer == {"source": None, "info": None, "available": None, "frame_range": None,
                       "error": f"Invalid video file: {name}"}
-    assert answer["error"] == video.BCVLoadVideo.VALIDATE_INPUTS(video=name)
-
-
-def test_the_probe_is_read_once_per_file_version(folders, monkeypatch):
-    path = grey_clip(folders / "input" / "clip.mkv", 9)
-    probe, calls = video.probe, []
-    monkeypatch.setattr(video, "probe", lambda p: calls.append(p) or probe(p))
-    ask("clip.mkv")
-    ask("clip.mkv", start_frame=3)
-    ask("clip.mkv", force_fps="15")
-    assert calls == [path]
-    grey_clip(folders / "input" / "clip.mkv", 13)
-    stat = os.stat(path)
-    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10 ** 9))
-    _, answer = ask("clip.mkv")
-    assert calls == [path, path] and answer["source"]["frames"] == 13
+    # what the server's validation of Load Video reports on video
+    refused = comfy_server.run(load_video(name))
+    errors = [(error["extra_info"]["input_name"], error["details"]) for error in refused.node_errors["1"]["errors"]]
+    assert errors == [("video", f"video - {answer['error']}")]
 
 
 # --- the input, output and temp folders only ------------------------------------------------------
@@ -202,7 +210,7 @@ def test_the_probe_is_read_once_per_file_version(folders, monkeypatch):
     ("clip.mkv", 5), ("sub/clip.mkv", 5), ("clip.mkv [input]", 5),
     ("clip.mkv [output]", 9), ("sub/clip.mkv [output]", 9), ("clip.mkv [temp]", 13), ("sub/clip.mkv [temp]", 13),
 ])
-def test_files_of_the_three_folders_and_their_subfolders(folders, name, frames):
+def test_files_of_the_three_folders_and_their_subfolders(comfy_server, folders, ask, name, frames):
     # a clip of another length in each folder: the answer comes from the folder the value names
     for folder, count in (("input", 5), ("output", 9), ("temp", 13)):
         (folders / folder / "sub").mkdir()
@@ -210,8 +218,9 @@ def test_files_of_the_three_folders_and_their_subfolders(folders, name, frames):
         grey_clip(folders / folder / "sub" / "clip.mkv", count)
     status, answer = ask(name)
     assert status == 200 and answer["error"] is None and answer["info"]["loaded_frame_count"] == frames
-    _, _, info = video.BCVLoadVideo().load(name, **WIDGETS)
-    assert answer["info"] == without_audio(info)
+    loaded = comfy_server.run(load_video(name))
+    assert loaded.error is None, loaded.error
+    assert answer["info"] == loaded.outputs["2"]["video_info"][0]
 
 
 @pytest.mark.parametrize("name", [
@@ -219,7 +228,7 @@ def test_files_of_the_three_folders_and_their_subfolders(folders, name, frames):
     "../outside.mkv [output]", "../input/clip.mkv [output]", "sub/../../outside.mkv [temp]",
     "{root}/outside.mkv [output]", "/etc/hosts [temp]", "link.mkv [output]", "link.mkv [temp]", " [output]",
 ])
-def test_anything_outside_the_three_folders_is_refused(folders, name):
+def test_anything_outside_the_three_folders_is_refused(folders, ask, name):
     grey_clip(folders / "outside.mkv", 5)
     for folder in ("input", "output", "temp"):
         grey_clip(folders / folder / "clip.mkv", 5)
@@ -232,26 +241,5 @@ def test_anything_outside_the_three_folders_is_refused(folders, name):
     ({"video": "clip.mkv", "model": "Wan"}, "missing resolution, orientation, force_fps, start_frame, frame_count, precision"),
     ({**WIDGETS, "video": "clip.mkv", "start_frame": "two"}, "start_frame is not a whole number"),
 ])
-def test_a_malformed_query_is_refused(folders, query, text):
-    request = test_utils.make_mocked_request("GET", f"{video.PLAN_ROUTE}?{urlencode(query)}")
-    response = asyncio.run(video.plan_route(request))
-    assert response.status == 400 and response.text == text
-
-
-# --- registration ----------------------------------------------------------------------------------
-
-def test_the_route_is_registered_only_on_a_server(folders, monkeypatch, caplog):
-    monkeypatch.delitem(sys.modules, "server", raising=False)
-    caplog.set_level(logging.INFO, logger="BCVideoNodes")
-    assert video.register_plan_route() is None
-    assert "no ComfyUI server: Load Video's preview gets no frame count" in caplog.text
-    routes = web.RouteTableDef()
-    server = types.SimpleNamespace(routes=routes)
-    monkeypatch.setitem(sys.modules, "server", types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=server)))
-    assert video.register_plan_route() is video.plan_route
-    assert [(route.method, route.path, route.handler) for route in routes] == [("GET", video.PLAN_ROUTE, video.plan_route)]
-    assert video.PLAN_ROUTE == "/bcvideonodes/load_video/plan"
-    # every widget the loader reads; not the seconds slider, which it ignores
-    widgets = video.BCVLoadVideo.INPUT_TYPES()
-    assert video.PLAN_PARAMS == (*widgets["required"], *(name for name in widgets["optional"] if name != video.SECONDS))
-    assert list(widgets["optional"])[-1] == video.SECONDS == "seconds"
+def test_a_malformed_query_is_refused(comfy_server, query, text):
+    assert plan(comfy_server, query) == (400, text)

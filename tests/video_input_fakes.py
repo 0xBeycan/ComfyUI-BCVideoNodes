@@ -17,6 +17,7 @@ video = Names("video", {
     **refs("nodes.video_input", "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
            "PLAN_ROUTE", "PLAN_PARAMS", "SECONDS", "SECONDS_MAX", "register_plan_route", "plan_route",
            "_probe_file"),
+    "prompt_server": Seam(Ref("nodes.video_input", "prompt_server")),
     **refs("libs.video", "FP32", "FP16", "PRECISIONS", "precision_dtype", "is_half", "HalfFrames", "as_numpy"),
     # read from libs/video.py; patched on every module that reads a half clip through it
     "requantized": Seam(*(Ref(module, "requantized") for module in (
@@ -26,6 +27,10 @@ video = Names("video", {
 
 # a grey clip's frame i has luma 16 + LUMA_STEP * i: distinct after the RGB conversion
 LUMA_STEP = 2
+
+# Load Video's widget values the plan route is asked with, in this process and on the server
+PLAN_WIDGETS = {"model": "Wan", "resolution": "480p", "orientation": "auto", "force_fps": "", "start_frame": 1,
+                "frame_count": "", "precision": "fp32"}
 
 
 def yuv_frame(y, u, v):

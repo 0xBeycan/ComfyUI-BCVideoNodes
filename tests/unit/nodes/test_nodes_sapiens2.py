@@ -2,18 +2,11 @@
 the Sapiens2 models, ViTPose-H the default, each node's last widget, so a workflow saved before it keeps
 its values and its pose), the models Pose Detection builds for each choice, Pose Detection with a Sapiens2
 model being the Sapiens2 pipeline, and the wrappers computing exactly what Pose Detection with that
-pose_model chained with the other nodes computes. Fake models, synthetic frames. Runs where ComfyUI is
-importable (with the ComfyUI root on PYTHONPATH):
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_nodes_sapiens2.py
-"""
+pose_model chained with the other nodes computes. Fake models, synthetic frames."""
+import comfy.cli_args as cli_args
 import pytest
 
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("folder_paths")
 
 from names import nodes, spec
 from pose_fakes import H, W, FakeDetector, FakePose, frames, loader, pose

@@ -1,19 +1,10 @@
 """The SAM 3.1 Multiplex nodes' prompt_pose surface: the third `mode` value after the two there
 were, prompt still the default, its refine described as points plus the tracker's mask, and the
 one SAM 3.1 Multiplex Config field it adds last, the point distance; no field of that node is
-marked experimental. The node loads models/sam3_1_multiplex/loader.py, which imports folder_paths
-at its top, so this runs where ComfyUI is importable (with the ComfyUI root on PYTHONPATH) and is
-skipped elsewhere:
+marked experimental."""
+import comfy.cli_args as cli_args
 
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/nodes/test_nodes_prompt_pose.py
-"""
-import pytest
-
-pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("folder_paths")
 
 from names import spec
 
