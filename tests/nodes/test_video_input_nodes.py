@@ -157,7 +157,7 @@ def test_load_video_never_leaves_the_folder_its_value_names(folders, name):
     os.symlink(folders / "outside.mkv", folders / "output" / "link.mkv")
     name = name.format(root=folders)
     assert video.BCVLoadVideo.VALIDATE_INPUTS(video=name) == f"Invalid video file: {name}"
-    with pytest.raises(ValueError, match="Invalid file path"):
+    with pytest.raises(ValueError, match=f"^Invalid video file: {re.escape(name)}$"):
         video.BCVLoadVideo().load(name, "Wan", "480p", "auto", "", 1, "")
 
 
@@ -237,6 +237,17 @@ def test_no_file_chosen_is_an_error_that_says_so(folders):
         video.BCVLoadVideo().load(None, "Wan", "480p", "auto", "", 1, "")
     with pytest.raises(ValueError, match=f"^{no_image}$"):
         video.BCVLoadReferenceImage().load(None, {"loaded_width": 12, "loaded_height": 16})
+
+
+@pytest.mark.parametrize("name", ["sub", "gone.mkv"])
+def test_a_linked_name_that_is_not_a_file_stops_the_loader_with_the_error_naming_it(folders, name):
+    # a linked input validates as None (ComfyUI's execution.get_input_data), so its value is first
+    # checked where the loader opens it
+    (folders / "input" / "sub").mkdir()
+    with pytest.raises(ValueError, match=f"^Invalid video file: {name}$"):
+        video.BCVLoadVideo().load(name, "Wan", "480p", "auto", "", 1, "")
+    with pytest.raises(ValueError, match=f"^Invalid image file: {name}$"):
+        video.BCVLoadReferenceImage().load(name, {"loaded_width": 12, "loaded_height": 16})
 
 
 def test_conform_video_node():
