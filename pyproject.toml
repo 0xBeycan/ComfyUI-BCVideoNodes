@@ -14,7 +14,7 @@ dependencies = ["opencv-python"]
 
 [project.optional-dependencies]
 # offline model conversion and upload (scripts/), and the tests
-dev = ["pytest>=9.0", "pytest-testmon", "onnx", "huggingface_hub", "transformers>=5.16"]
+dev = ["pytest==9.2.0", "pytest-testmon==2.4.1", "onnx==1.23.2", "huggingface_hub", "transformers>=5.16"]
 
 [project.urls]
 Homepage = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
