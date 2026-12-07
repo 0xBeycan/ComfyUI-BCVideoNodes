@@ -1,7 +1,7 @@
 // Get Video Info (web/js/get_video_info.js): on the classic node canvas the source_ and loaded_ outputs are drawn in
 // a colour per group (source amber, loaded sky blue), with a line across the node opening each group and the group's
 // name at the left of its first slot, and a saved workflow loads back with them. The Vue nodes renderer draws neither
-// (it has no API for it: docs/video-nodes.md, Get Video Info), so there the node is only created, saved and loaded.
+// (it has no API for it: docs/guide/video-nodes.md, Get Video Info), so there the node is only created, saved and loaded.
 import { expect, test } from "./fixtures.ts";
 import { pageTime, pixel, recordText, waitForDrawn } from "./video.ts";
 

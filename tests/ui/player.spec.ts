@@ -2,7 +2,7 @@
 // asked; the play button and a click on the picture play and pause; a press on the seek bar seeks, a drag along it
 // scrubs and the clip plays on after it when it was playing; the loupe shows the pixels at the pointer at 1:1; the ⛶
 // button opens the fullscreen viewer, with its keys, zoom, frame steps, loupe and mute, and closing it leaves the
-// node playing or paused as it was (docs/video-nodes.md, the opening section). Save Video and the Video Comparer use
+// node playing or paused as it was (docs/guide/video-nodes.md, the opening section). Save Video and the Video Comparer use
 // the same player: their specs open it on a run's output.
 import { type Comfy, expect, type NodeId, test } from "./fixtures.ts";
 import { CLIP_COLORS, CLIPS } from "./pack.ts";

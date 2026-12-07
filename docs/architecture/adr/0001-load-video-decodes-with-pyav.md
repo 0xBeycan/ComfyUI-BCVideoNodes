@@ -14,7 +14,7 @@ shifted colours. PyAV comes with ComfyUI and exposes the tags.
 
 Load Video decodes with PyAV and converts YUV to RGB with the stream's own colour matrix and
 range; an untagged stream is read as BT.601 limited range, FFmpeg's default
-([Video nodes](../../video-nodes.md)). Rejected: decoding with cv2.
+([Video nodes](../../guide/video-nodes.md)). Rejected: decoding with cv2.
 
 ## Consequences
 

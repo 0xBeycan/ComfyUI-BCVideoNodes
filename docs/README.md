@@ -10,9 +10,9 @@ Who writes what:
 
 | Path                     | Purpose                                          |
 | ------------------------ | ------------------------------------------------ |
-| `<topic>.md`             | The node pages, a section per node; listed in [`README.md`](../README.md#documentation). |
-| `models.md`              | Every model file: where it comes from, where it goes, which node needs it. |
-| `unused-outputs.md`      | Which outputs come out empty when nothing is connected to them. |
+| `guide/<topic>.md`       | The node pages, a section per node; listed in [`README.md`](../README.md#documentation). |
+| `guide/models.md`        | Every model file: where it comes from, where it goes, which node needs it. |
+| `guide/unused-outputs.md` | Which outputs come out empty when nothing is connected to them. |
 | `development.md`         | What the tests and the offline scripts need.     |
 | `product/roadmap.md`     | Living, phase-based plan.                         |
 | `architecture/overview.md` | System architecture + diagram, the locked contracts. |

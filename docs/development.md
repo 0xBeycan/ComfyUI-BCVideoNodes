@@ -46,4 +46,4 @@ renderer) and `tests/ui/server.ts` (their own ComfyUI, with this checkout as its
 Each script in `scripts/` gives its usage in its docstring: `convert_models.py` (YOLOv10x and
 ViTPose-H from the upstream ONNX exports), `upload_models.py` (those files to Hugging Face) and
 `convert_sapiens2.py` (the Sapiens2 pose files). Where each model file comes from and where the
-nodes download it: [Models](models.md).
+nodes download it: [Models](guide/models.md).

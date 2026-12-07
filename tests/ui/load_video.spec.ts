@@ -2,7 +2,7 @@
 // button plays in the preview, labelled with what the loader will load; an upload the server refuses shows an error
 // naming the file; resolution offers the chosen model's labels;
 // an empty force_fps or frame_count shows what it stands for; frame_count and the seconds slider follow each other;
-// a value the loader would refuse shows the loader's error over the picture (docs/video-nodes.md, Load Video).
+// a value the loader would refuse shows the loader's error over the picture (docs/guide/video-nodes.md, Load Video).
 import { expect, test } from "./fixtures.ts";
 import { CLIP_COLORS, CLIPS } from "./pack.ts";
 import {

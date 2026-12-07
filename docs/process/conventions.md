@@ -15,7 +15,7 @@
 | model-independent code | `libs/` |
 | a config dataclass | next to its pipeline; the node generates its widgets from it (`libs/config_widgets.py`) |
 | a node's frontend: its preview, widgets that follow another widget | `web/js/<node>.js`, on `web/js/player.js` |
-| a node's documentation | its section on its topic page, under `` `BCVKey` — Display Name ``: what it does, its inputs and widgets with their defaults, its outputs; a new page gets one line in `README.md`'s Documentation list, which lists no nodes |
+| a node's documentation | its section on its topic page `docs/guide/<topic>.md`, under `` `BCVKey` — Display Name ``: what it does, its inputs and widgets with their defaults, its outputs; a new page gets one line in `README.md`'s Documentation list, which lists no nodes |
 
 ### Adding a node
 
@@ -39,7 +39,7 @@
    (`nodes/full_clear.py`).
 3. Its file: where it is downloaded from, when it is (`AGENTS.md` §3, Code;
    `models/common/download.py`), the script that makes it
-   when it is converted (`scripts/`), its row in [Models](../models.md).
+   when it is converted (`scripts/`), its row in [Models](../guide/models.md).
 4. Its modules in the gate's `CHECK3_MODULES` (`tests/test_import_time.py`, which fails on an
    unlisted one).
 5. Seeded tiny-config tests (`tests/unit/models/`).

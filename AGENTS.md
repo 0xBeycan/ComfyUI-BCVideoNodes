@@ -176,7 +176,7 @@ changes no file.
   points there. A widget that picks the file lists its default before the first download
   (`models/kandinsky6_vsr/loader.choices`). A model loaded with core's loader nodes (diffusion
   models, VAEs, text encoders, CLIP vision, LoRAs) is never downloaded;
-  [Models](docs/models.md#models-you-load-yourself) names where to get it.
+  [Models](docs/guide/models.md#models-you-load-yourself) names where to get it.
 
 ### Untrusted input
 

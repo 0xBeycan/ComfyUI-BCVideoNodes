@@ -1,6 +1,6 @@
 // Save Video (web/js/save_video.js), as a user drives it: the codec narrows crf, preset and pix_fmt to its values
 // and resets them to its defaults while a loaded workflow keeps its own; after a run (core's Empty Image as the
-// source) the node plays the file it saved, or says the browser cannot play it (docs/video-nodes.md, Save Video).
+// source) the node plays the file it saved, or says the browser cannot play it (docs/guide/video-nodes.md, Save Video).
 import { expect, test } from "./fixtures.ts";
 import {
 	centre,

@@ -86,7 +86,7 @@ definitions.
 Locked, because code outside this repository reads them; keys are added, never renamed or
 removed. The detail is in the code or page named:
 
-- The guard metrics JSON: [Guards](../guards.md#metrics), [SCAIL-2 Preprocess](../scail2-preprocess.md).
+- The guard metrics JSON: [Guards](../guide/guards.md#metrics), [SCAIL-2 Preprocess](../guide/scail2-preprocess.md).
 - The log format external A/B test scripts parse: the `BCVideoNodes` logger, its `[BCVideoNodes]`
   prefix and the " done in " / " failed after " step lines (`libs/log.py`).
 - The model file format (`models/common/checkpoint.py`).

@@ -2,7 +2,7 @@
 // run the node asks for one; after it B (the first input, labelled video_b) fills the node, and while the pointer is
 // over the picture A (labelled video_a) is drawn from the left edge up to the pointer, with the A and B tags; clips
 // of different length say they were cut; the loupe shows A left of the pointer's pixel and B from it on; quality fast
-// plays the same way; one clip alone plays with its tag (docs/video-nodes.md, Video Comparer).
+// plays the same way; one clip alone plays with its tag (docs/guide/video-nodes.md, Video Comparer).
 import { expect, test } from "./fixtures.ts";
 import {
 	canvasPixel,

@@ -26,37 +26,37 @@ The preprocess nodes and Kandinsky Video Upscale download their models on first 
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
 LoRAs) you load yourself with core's loader nodes, from
 [beycanai/video-models](https://huggingface.co/beycanai/video-models).
-[Models](docs/models.md) lists every file, where it comes from, where it goes and which node
+[Models](docs/guide/models.md) lists every file, where it comes from, where it goes and which node
 needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
 
 The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
 nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
 decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
-SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/video-upscale.md)
+SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/guide/video-upscale.md)
 says where to get it). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build.
 
 ## Documentation
 
-- [Video nodes](docs/video-nodes.md): loading a video at the model's size, the video info, the
+- [Video nodes](docs/guide/video-nodes.md): loading a video at the model's size, the video info, the
   reference image, conforming, saving and comparing, and the player in the node.
-- [Video upscale](docs/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
+- [Video upscale](docs/guide/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
   2x, 2.25x or 4x, its settings, its passes and its memory.
-- [Pose and Face Crop](docs/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
+- [Pose and Face Crop](docs/guide/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
   and the face crops.
-- [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): the person mask on every frame, its modes and
+- [SAM 3.1 Multiplex](docs/guide/sam3-1-multiplex.md): the person mask on every frame, its modes and
   its settings.
-- [Guards](docs/guards.md): the pose and mask checks before sampling, their fails, warnings and
+- [Guards](docs/guide/guards.md): the pose and mask checks before sampling, their fails, warnings and
   metrics, and the reference check.
-- [WanAnimate Preprocess](docs/wan-animate-preprocess.md): the Wan Animate preprocess and its
+- [WanAnimate Preprocess](docs/guide/wan-animate-preprocess.md): the Wan Animate preprocess and its
   guard, one node each.
-- [SCAIL-2 Preprocess](docs/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
+- [SCAIL-2 Preprocess](docs/guide/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
   one node, and its guard.
-- [Long video samplers](docs/long-video-samplers.md): the three samplers, their wiring and
+- [Long video samplers](docs/guide/long-video-samplers.md): the three samplers, their wiring and
   defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
-- [Models](docs/models.md): what is downloaded, from where, into which folder and by which node,
+- [Models](docs/guide/models.md): what is downloaded, from where, into which folder and by which node,
   and the models you load yourself.
-- [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
+- [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
 - [Roadmap](docs/product/roadmap.md): what comes next, multi-person, and what is not planned.
 - [Development](docs/development.md): what the tests and the offline scripts need.

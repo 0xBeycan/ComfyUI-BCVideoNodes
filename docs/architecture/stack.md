@@ -9,7 +9,7 @@ Detailed companion to `AGENTS.md` section 4. Pin versions where they matter.
 | Runtime libraries | torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp, PyAV (`av`) | ComfyUI's: never pinned here, a pin would fight ComfyUI's own (`pyproject.toml`) | — |
 | Runtime dependency | `opencv-python` | unpinned (`requirements.txt`) | — |
 | Optional attention | SageAttention | — | `pipelines/kandinsky_vsr.py` |
-| Model files | Hugging Face repositories, each file listed in [Models](../models.md) | — | `models/common/download.py` (plain HTTP) |
+| Model files | Hugging Face repositories, each file listed in [Models](../guide/models.md) | — | `models/common/download.py` (plain HTTP) |
 | Frontend | TypeScript in `src/`, built into `web/js/` and served from `WEB_DIRECTORY` | ComfyUI's frontend | — |
 | Frontend types | `@comfyorg/comfyui-frontend-types`, filled in `src/comfy.d.ts` | the newest version not above the frontend the CI image runs (Frontend types, below) | — |
 | Gate | ruff, ty, pytest with pytest-testmon; for the TypeScript tsc (`strict`), oxlint (type-aware), oxfmt; Playwright on ComfyUI's real frontend for `web/js` (`tests/ui`) | ruff pinned in `pyproject.toml`; pytest and pytest-testmon in its `dev` extra; ty and pytest pinned in `tests.yml`; the TypeScript tools and Playwright in `package.json` / `pnpm-lock.yaml`; Node 26 | — |
