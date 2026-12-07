@@ -381,7 +381,9 @@ function answerWrite(node: LGraphNode, write: () => void) {
 	// drops undefined keys (src/scripts/changeTracker.ts:40-42), so graphEqual compares like with like (a state
 	// loaded from a file has none). Typed as its states, as its captureCanvasState casts the same object (:517-519).
 	const state = () => {
-		const json: unknown = JSON.parse(JSON.stringify(graph.serialize()));
+		// LGraph.serialize is deprecated for asSerialisable, which returns another schema version; the tracker's own
+		// captureCanvasState (changeTracker.ts:518) makes the states graphEqual compares with serialize.
+		const json: unknown = JSON.parse(JSON.stringify(graph.serialize())); // deprecated-kept: the tracker's states are serialize's
 		return json as ComfyWorkflowJSON;
 	};
 	const before = node.graph?.rootGraph === graph ? state() : null;

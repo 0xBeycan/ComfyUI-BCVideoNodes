@@ -167,7 +167,7 @@ test("the fullscreen viewer: zoom, keys, frame steps, loupe, mute, close", async
 				const { app } = window;
 				if (!app) throw new Error("the frontend is not loaded");
 				return {
-					nodes: app.graph.nodes.length,
+					nodes: app.rootGraph.nodes.length,
 					selected: app.canvas.selectedItems.size,
 					// the viewer is one: a modal dialog to the frontend
 					dialogs: document.querySelectorAll("[role=dialog]").length,
@@ -280,7 +280,7 @@ test("the fullscreen viewer: undo and redo keys leave the graph as it was", asyn
 	await comfy.addNode("EmptyImage", [900, 100]);
 	await comfy.clickEmptyCanvas();
 	const graph = async () => ({
-		nodes: await comfy.page.evaluate(() => window.app?.graph.nodes.length),
+		nodes: await comfy.page.evaluate(() => window.app?.rootGraph.nodes.length),
 		history: await comfy.history(),
 	});
 	const before = await graph();

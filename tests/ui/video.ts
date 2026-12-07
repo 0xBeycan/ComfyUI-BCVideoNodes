@@ -126,7 +126,7 @@ export async function playerArea(comfy: Comfy, id: NodeId, name: string): Promis
 		([id, name]) => {
 			const { app, LiteGraph } = window;
 			if (!app || !LiteGraph) throw new Error("the frontend is not loaded");
-			const node = app.graph.getNodeById(id);
+			const node = app.rootGraph.getNodeById(id);
 			const widget = node?.widgets?.find((w) => w.name === name);
 			if (!node || !widget) throw new Error(`no widget ${name} on node ${id}`);
 			const corner = LiteGraph.LGraphNode.resizeHandleSize;
@@ -180,7 +180,7 @@ export async function expectNoTopRow(comfy: Comfy, id: NodeId, name: string) {
 export function widgetValue(comfy: Comfy, id: NodeId, name: string): Promise<unknown> {
 	return comfy.page.evaluate(
 		([id, name]) => {
-			const widget = window.app?.graph.getNodeById(id)?.widgets?.find((w) => w.name === name);
+			const widget = window.app?.rootGraph.getNodeById(id)?.widgets?.find((w) => w.name === name);
 			if (!widget) throw new Error(`no widget ${name} on node ${id}`);
 			const value: unknown = widget.value;
 			return value;
@@ -235,7 +235,7 @@ export async function shownText(
 	}
 	return comfy.page.evaluate(
 		([id, name]) => {
-			const widget = window.app?.graph.getNodeById(id)?.widgets?.find((w) => w.name === name);
+			const widget = window.app?.rootGraph.getNodeById(id)?.widgets?.find((w) => w.name === name);
 			if (!widget) throw new Error(`no widget ${name} on node ${id}`);
 			// the text widget's own drawing reads these (the frontend's TextWidget)
 			const shown: unknown = "_displayValue" in widget ? widget._displayValue : undefined;
@@ -325,7 +325,7 @@ export async function comboValues(comfy: Comfy, id: NodeId, name: string): Promi
 export async function setWidget(comfy: Comfy, id: NodeId, name: string, value: number | string) {
 	await comfy.page.evaluate(
 		([id, name, value]) => {
-			const widget = window.app?.graph.getNodeById(id)?.widgets?.find((w) => w.name === name);
+			const widget = window.app?.rootGraph.getNodeById(id)?.widgets?.find((w) => w.name === name);
 			if (!widget) throw new Error(`no widget ${name} on node ${id}`);
 			widget.value = value;
 		},

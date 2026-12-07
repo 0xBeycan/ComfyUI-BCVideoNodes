@@ -35,7 +35,7 @@ test("the source_ and loaded_ outputs: a colour, a line and a name per group on 
 	const id = await comfy.addNode("BCVGetVideoInfo", [300, 100]);
 	const outputs = () =>
 		comfy.page.evaluate((id) => {
-			const node = window.app?.graph.getNodeById(id);
+			const node = window.app?.rootGraph.getNodeById(id);
 			if (!node) throw new Error(`no node ${id}`);
 			return node.outputs.map((o) => ({ name: o.name, on: o.color_on ?? null, off: o.color_off ?? null }));
 		}, id);
@@ -52,7 +52,7 @@ test("the source_ and loaded_ outputs: a colour, a line and a name per group on 
 		comfy.page.evaluate(
 			([id, prefix]) => {
 				const { app } = window;
-				const node = app?.graph.getNodeById(id);
+				const node = app?.rootGraph.getNodeById(id);
 				if (!app || !node) throw new Error(`no node ${id}`);
 				const i = node.outputs.findIndex((o) => o.name.startsWith(prefix));
 				const slotY = (slot: number) => node.getOutputPos(slot)[1] - node.pos[1];

@@ -115,7 +115,7 @@ export class Comfy {
 			(prefix) => {
 				const { app } = window;
 				return Boolean(
-					app?.graph &&
+					app?.isGraphReady &&
 					app.canvas &&
 					app.extensionManager?.setting &&
 					app.extensions?.some((e) => e.name.startsWith(prefix)),
@@ -133,7 +133,7 @@ export class Comfy {
 		await this.page.evaluate(() => {
 			const { app } = window;
 			if (!app) throw new Error("the frontend is not loaded");
-			app.graph.clear();
+			app.rootGraph.clear();
 			app.canvas.ds.scale = 1;
 			app.canvas.ds.offset = [0, 0];
 			app.canvas.setDirty(true, true);
@@ -157,7 +157,7 @@ export class Comfy {
 								const r = e.getBoundingClientRect();
 								return [r.left, r.top, r.width, r.height];
 							});
-							const graph = window.app?.graph.serialize() ?? null;
+							const graph = window.app?.rootGraph.serialize() ?? null; // deprecated-kept: the graph as the frontend saves it (changeTracker.ts:518)
 							resolve(JSON.stringify([graph, boxes, document.getElementsByTagName("*").length]));
 						}),
 					),
@@ -191,7 +191,7 @@ export class Comfy {
 				const node = LiteGraph.createNode(type);
 				if (!node) throw new Error(`no node type ${type}`);
 				node.pos = pos;
-				app.graph.add(node);
+				app.rootGraph.add(node);
 				app.canvas.setDirty(true, true);
 				return node.id;
 			},
@@ -209,7 +209,7 @@ export class Comfy {
 				([id, name, vue]) => {
 					const { app, LiteGraph } = window;
 					if (!app || !LiteGraph) throw new Error("the frontend is not loaded");
-					const node = app.graph.getNodeById(id);
+					const node = app.rootGraph.getNodeById(id);
 					const widget = node?.widgets?.find((w) => w.name === name);
 					if (!node || !widget) return null;
 					const element = document.querySelector(`[data-node-id="${id}"] [data-widget-name="${name}"]`);
@@ -248,7 +248,7 @@ export class Comfy {
 					if (vue) return null;
 					const { app, LiteGraph } = window;
 					if (!app || !LiteGraph) throw new Error("the frontend is not loaded");
-					const node = app.graph.getNodeById(id);
+					const node = app.rootGraph.getNodeById(id);
 					if (!node) throw new Error(`no node ${id}`);
 					const canvas = app.canvas;
 					const origin = canvas.canvas.getBoundingClientRect();
@@ -276,7 +276,7 @@ export class Comfy {
 					if (vue) return null;
 					const { app } = window;
 					if (!app) throw new Error("the frontend is not loaded");
-					const node = app.graph.getNodeById(id);
+					const node = app.rootGraph.getNodeById(id);
 					if (!node) throw new Error(`no node ${id}`);
 					const [x, y] = node.getConnectionPos(input, slot);
 					const canvas = app.canvas;
@@ -308,7 +308,7 @@ export class Comfy {
 	async disconnect(id: NodeId, input: number) {
 		await this.page.evaluate(
 			([id, input]) => {
-				const node = window.app?.graph.getNodeById(id);
+				const node = window.app?.rootGraph.getNodeById(id);
 				if (!node) throw new Error(`no node ${id}`);
 				node.disconnectInput(input);
 			},
@@ -320,7 +320,7 @@ export class Comfy {
 	// A node's inputs as the canvas shows them: name, type, whether a link is attached.
 	inputs(id: NodeId): Promise<{ name: string; type: string; linked: boolean }[]> {
 		return this.page.evaluate((id) => {
-			const node = window.app?.graph.getNodeById(id);
+			const node = window.app?.rootGraph.getNodeById(id);
 			if (!node) throw new Error(`no node ${id}`);
 			return node.inputs.map((input, i) => ({
 				name: input.name,
@@ -407,8 +407,8 @@ export class Comfy {
 		await this.page.evaluate(async () => {
 			const { app } = window;
 			if (!app) throw new Error("the frontend is not loaded");
-			const json = JSON.stringify(app.graph.serialize());
-			app.graph.clear();
+			const json = JSON.stringify(app.rootGraph.serialize()); // deprecated-kept: the graph as the frontend saves it (changeTracker.ts:518)
+			app.rootGraph.clear();
 			await app.handleFile(new File([json], "workflow.json", { type: "application/json" }));
 		});
 		await this.settle();

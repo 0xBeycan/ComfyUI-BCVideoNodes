@@ -506,7 +506,12 @@ export class Player {
         if (!v)
             return;
         v.muted = this.muted;
-        v.play().catch(() => { });
+        // A play cut short by a pause or a new source (AbortError) is no error, nor one of a source the browser cannot
+        // play (NotSupportedError), which the element's error event reports in the node.
+        v.play().catch((e) => {
+            if (!(e instanceof DOMException && (e.name === "AbortError" || e.name === "NotSupportedError")))
+                console.error("[BCVideoNodes] player:", e);
+        });
         // Repaint on every frame while it plays.
         const step = () => {
             this.dirty();
@@ -622,6 +627,7 @@ export class PlayerWidget {
         this.moved = null; // the last pointer event move() got
         this.surface = null; // the canvas of the last paint: the node canvas, or the Vue renderer's own
     }
+    // deprecated-kept: the node canvas reads computeSize before computeLayoutSize for the widget's small row (above)
     computeSize(width) {
         return [width, TOP_H];
     }
