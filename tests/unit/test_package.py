@@ -1,9 +1,13 @@
-"""The package must import with nothing but pytest installed (no torch, no
-ComfyUI): this is how ComfyUI's loader and tooling see it, and how
-tests/conftest.py binds it."""
+"""The package's node contracts. The package must import with the standard library alone (no torch,
+no ComfyUI): this is how ComfyUI's loader and tooling see it, and how tests/conftest.py binds it.
+ComfyUI and torch are installed where the unit tests run, so a fresh interpreter that refuses every
+module outside the standard library proves it."""
 
 import importlib
 import inspect
+import os
+import subprocess
+import sys
 
 import pytest
 
@@ -63,6 +67,29 @@ def test_mappings():
     assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION)
     assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION)
     assert nodes.WEB_DIRECTORY == "./web"
+
+
+def test_the_package_imports_with_the_standard_library_alone():
+    # -I: no PYTHONPATH (ComfyUI), no working directory; torch, installed, is refused by the finder
+    root = importlib.import_module("bcvideonodes").__path__[0]
+    code = (
+        "import importlib.abc, importlib.util, sys\n"
+        "class StandardLibraryOnly(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name.partition('.')[0] not in (*sys.stdlib_module_names, 'bcvideonodes'):\n"
+        "            raise ImportError(f'{name} is not in the standard library')\n"
+        "sys.meta_path.insert(0, StandardLibraryOnly())\n"
+        f"spec = importlib.util.spec_from_file_location('bcvideonodes', {os.path.join(root, '__init__.py')!r}, "
+        f"submodule_search_locations=[{root!r}])\n"
+        "package = importlib.util.module_from_spec(spec)\n"
+        "sys.modules['bcvideonodes'] = package\n"
+        "spec.loader.exec_module(package)\n"
+        "print(sorted(package.NODE_CLASS_MAPPINGS) == sorted(package.NODE_DISPLAY_NAME_MAPPINGS), "
+        "*sorted(package.NODE_CLASS_MAPPINGS))\n"
+    )
+    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ["True", *sorted({*SAMPLERS, *PREPROCESS, *VIDEO_OUTPUT, *VIDEO_DIFFUSION})]
 
 
 @pytest.mark.parametrize("node_id", sorted(SAMPLERS))
@@ -134,7 +161,6 @@ def test_video_output_node_contract(node_id):
 
 
 def test_module_top_level_has_no_heavy_imports():
-    import os
     import types
 
     root = importlib.import_module("bcvideonodes")

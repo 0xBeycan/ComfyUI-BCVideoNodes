@@ -26,7 +26,7 @@ import ast
 import glob
 import os
 
-PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PACK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ALIAS = "bcvideonodes"
 LAYERS = ("nodes", "pipelines", "models", "libs")
 OWN = ("pipelines", "models", "libs", "preprocess", "chunk_planner")  # rule 3's names, `nodes` apart
