@@ -33,6 +33,12 @@ collect_ignore = ["test_import_time.py"]
 
 PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# pytest-testmon's data goes with the tests' other outputs (tests/results/, git-ignored); it reads TESTMON_DATAFILE
+# when it configures, after this initial conftest has loaded, and opens the file in an existing folder.
+_RESULTS = os.path.join(PACK, "tests", "results")
+os.makedirs(_RESULTS, exist_ok=True)
+os.environ.setdefault("TESTMON_DATAFILE", os.path.join(_RESULTS, "testmondata"))
+
 # Every test runs on the CPU, as ComfyUI does under --cpu: comfy.model_management picks its device when it
 # is first imported, and on a torch built without CUDA its default device fails. The torch-free part runs
 # without ComfyUI on the path.

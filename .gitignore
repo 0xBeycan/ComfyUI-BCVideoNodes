@@ -1,15 +1,13 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-# pytest-testmon's data when TESTMON_DATAFILE does not send it elsewhere
-.testmondata*
+# the tests' outputs: pytest's cache, pytest-testmon's data, Playwright's results
+tests/results/
 .venv/
 venv/
 *.egg-info/
 .DS_Store
 node_modules/
-test-results/
-playwright-report/
 
 test-videos
 

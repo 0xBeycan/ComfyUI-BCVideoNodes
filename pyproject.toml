@@ -61,8 +61,10 @@ missing-attribute = "ignore"
 
 # Tests: the repo root is pytest's rootdir, so pytest-testmon, which traces only files under the rootdir, sees the
 # pack's modules and not only tests/. tests/conftest.py keeps pytest from importing the root __init__.py as a package.
+# The tests' outputs go to tests/results/ (git-ignored); tests/conftest.py sends pytest-testmon's data there too.
 [tool.pytest]
 testpaths = ["tests"]
+cache_dir = "tests/results/pytest-cache"
 
 # ComfyUI Registry metadata (https://docs.comfy.org/registry/overview).
 [tool.comfy]

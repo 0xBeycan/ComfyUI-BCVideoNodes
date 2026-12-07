@@ -2,7 +2,7 @@
 the real PromptServer's on_prompt handlers, then ComfyUI's validate_prompt and PromptExecutor, as POST /prompt runs a
 prompt; what the executor's cache holds for SCAIL-2 Colored Mask's pose_video_mask (heavy; reference_image_mask one
 frame) as the link state changes. How the pack registers the stamp as ComfyUI loads it runs on the real server
-(tests/execution/test_unused_outputs.py).
+(tests/execution/test_unused_outputs_server.py).
 
 - P1-P5 under the classic, LRU and RAM-pressure caches: pose_video_mask unlinked (empty in the
   cache), linked later (the node runs again, the consumer gets it full), the same prompt again (a

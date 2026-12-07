@@ -8,6 +8,8 @@ const port = process.env.UI_TEST_PORT ?? "8190";
 
 export default defineConfig<Options>({
 	testDir: "ui",
+	// with the tests' other outputs, git-ignored
+	outputDir: "results/playwright",
 	workers: 1,
 	timeout: 120_000,
 	reporter: "list",
