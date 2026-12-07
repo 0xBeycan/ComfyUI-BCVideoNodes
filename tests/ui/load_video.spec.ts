@@ -8,6 +8,7 @@ import {
 	centre,
 	comboValues,
 	expectColor,
+	expectNoTopRow,
 	pageTime,
 	pick,
 	playerArea,
@@ -24,6 +25,7 @@ const ERROR_COLOR = "#e0b060";
 // the labels of the 25-frame clips and of CLIPS.h264Short, as Wan 720p loads them
 const LABEL = /^1280x720 · 25 frames @ 25 fps$/;
 const SHORT_LABEL = /^1280x720 · 13 frames @ 25 fps$/;
+const CANNOT_PLAY = /^the browser cannot play this file$/;
 // the seconds slider's default (nodes/video_input.py SECONDS_MAX): what a workflow saved before the plan answer holds
 const SECONDS_DEFAULT = 86400;
 
@@ -223,4 +225,15 @@ test("a file picked and undone: the plan answer adds no step and keeps the redo 
 	await comfy.redo();
 	await expect.poll(() => widgetValue(comfy, id, "video")).toBe(CLIPS.h264Short);
 	await waitForDrawn(comfy, SHORT_LABEL, since);
+});
+
+test("a file with sound whose picture the browser cannot play says so", async ({ comfy }) => {
+	await recordText(comfy);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	await waitForDrawn(comfy, LABEL, since);
+	since = await pageTime(comfy);
+	await pick(comfy, id, "video", CLIPS.hevcAudio);
+	await waitForDrawn(comfy, CANNOT_PLAY, since);
+	await expectNoTopRow(comfy, id, "preview");
 });

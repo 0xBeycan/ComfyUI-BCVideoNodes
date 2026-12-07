@@ -164,6 +164,17 @@ export async function playerArea(comfy: Comfy, id: NodeId, name: string): Promis
 
 export const centre = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
+// That the player of a node (its widget `name`) has no top row, as for a file it cannot play: a press where its play
+// button would be plays nothing, and no time is drawn after it.
+export async function expectNoTopRow(comfy: Comfy, id: NodeId, name: string) {
+	const area = await playerArea(comfy, id, name);
+	const since = await pageTime(comfy);
+	await comfy.click(area.play);
+	await comfy.page.waitForTimeout(500);
+	const times = (await drawnSince(comfy, since)).map((d) => d.text).filter((t) => /^\d+\.\d\d \/ \d+\.\d\d$/.test(t));
+	expect(times, "the times drawn").toEqual([]);
+}
+
 // A widget's value as the node holds it.
 export function widgetValue(comfy: Comfy, id: NodeId, name: string): Promise<unknown> {
 	return comfy.page.evaluate(

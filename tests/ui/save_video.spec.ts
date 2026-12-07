@@ -6,6 +6,7 @@ import {
 	centre,
 	comboValues,
 	expectColor,
+	expectNoTopRow,
 	imageSource,
 	inputIndex,
 	pageTime,
@@ -99,4 +100,20 @@ test("a saved file the browser cannot play says so", async ({ comfy }) => {
 	const saved = await run(comfy, id);
 	expect(saved.filename).toMatch(/^ComfyUI_\d{5}_\.mp4$/);
 	await waitForDrawn(comfy, /^the browser cannot play this file \(it is saved\)$/, since);
+});
+
+test("a saved file with sound whose picture the browser cannot play says so", async ({ comfy }) => {
+	await recordText(comfy);
+	const source = await imageSource(comfy, GREEN, 8, [40, 100]);
+	// core's Empty Audio: a silent track, cut to the video's length
+	const sound = await comfy.addNode("EmptyAudio", [40, 400]);
+	const id = await comfy.addNode("BCVSaveVideo", [400, 100]);
+	await comfy.connect(source, 0, id, await inputIndex(comfy, id, "images"));
+	await comfy.connect(sound, 0, id, await inputIndex(comfy, id, "audio"));
+	await pick(comfy, id, "codec", "h265-mp4");
+	const since = await pageTime(comfy);
+	const saved = await run(comfy, id);
+	expect(saved).toMatchObject({ audio: true });
+	await waitForDrawn(comfy, /^the browser cannot play this file \(it is saved\)$/, since);
+	await expectNoTopRow(comfy, id, "preview");
 });

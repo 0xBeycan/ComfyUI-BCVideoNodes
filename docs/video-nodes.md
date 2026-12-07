@@ -316,8 +316,8 @@ ones it has.
 
 Chromium (checked on version 157) plays `yuv444p` and 10-bit H.264
 (`h264-mp4` with `yuv420p10le`) with the right colours. A browser that cannot
-play a file says so in the preview, "the browser cannot play this file (it is
-saved)", and the file is saved as chosen.
+play a file (with or without sound) says so in the preview, "the browser
+cannot play this file (it is saved)", and the file is saved as chosen.
 
 ## `BCVVideoComparer` — Video Comparer
 

@@ -228,6 +228,17 @@ export class Player {
             this.failed = true;
             this.dirty();
         });
+        // A source with no picture fails as an error does: in a file with sound and a video codec the browser cannot
+        // decode (HEVC in Chromium), the browser plays the sound, reports a 0 x 0 video and never an error. Its
+        // element is released (no top row, no sound); the url stays, so the same file is not loaded again.
+        v.addEventListener("loadedmetadata", () => {
+            if (v.videoWidth || v !== this.el)
+                return;
+            release(v);
+            this.el = null;
+            this.failed = true;
+            this.dirty();
+        });
         v.src = url;
         this.el = v;
     }
