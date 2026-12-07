@@ -21,13 +21,20 @@ The Sapiens2 int8 ConvRot files are made with convert_to_quant (`ctq`), which no
 ty resolves the pack's relative imports only from a checkout whose folder name is a Python
 identifier: check it out (or mount it) as `bcvideonodes`.
 
+The web extensions' TypeScript (`src/`) and the UI tests (`tests/ui`) need Node 26 and pnpm 12;
+`pnpm install` takes every other tool from the lockfile, and the UI tests need Playwright's Chromium
+and a ComfyUI to start (`COMFYUI_DIR`, default `/opt/ComfyUI`). How the frontend's types are kept:
+[stack.md](architecture/stack.md#frontend-types).
+
 ## Tests
 
 A skip means ComfyUI or one of the packages above is not on the path. Each test file and helper
 says in its docstring what it covers: start from `tests/conftest.py` (how the tests bind the
 pack), `tests/test_layers.py`, `tests/test_import_time.py` (a standalone script, outside the
 suite) and the `tests/*_fakes.py` helpers. `tests/compare_wan_animate2_attention.py` is a GPU
-measurement outside the suite.
+measurement outside the suite. The UI tests start from `tests/ui/fixtures.ts` (the page, in each
+renderer) and `tests/ui/server.ts` (their own ComfyUI, with this checkout as its one pack);
+`tests/ui/pack.ts` writes the synthetic clips they load.
 
 ## Offline scripts
 

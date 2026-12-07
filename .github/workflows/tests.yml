@@ -1,6 +1,7 @@
 name: Tests
 
-# AGENTS.md §6's lint, typecheck, import-time and full-suite commands, before alpha goes into main.
+# AGENTS.md §6's commands, Python and web (lint, typecheck, format, build, import-time, the full suite, the UI
+# tests), on a pull request to main.
 # A release is cut from main and does not run them again: its commit was tested here.
 on:
   pull_request:
@@ -31,6 +32,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           path: bcvideonodes
+
+      # The web tooling's Node: the version ComfyUI-Docker's dev/Dockerfile installs.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.14.0
 
       # The working copy takes the place of the copy the image bakes, and its requirements and the test dependencies
       # (docs/development.md) go into ComfyUI's venv under the image's torch constraint.
@@ -72,3 +78,44 @@ jobs:
             echo "::error::pytest skipped the tests above"
             exit 1
           fi
+
+      # pnpm: the version and checksum ComfyUI-Docker's dev/Dockerfile installs; the rest from the pack's lockfile.
+      - name: pnpm, Playwright and its Chromium
+        id: playwright
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          curl -fsSL -o /tmp/pnpm.tar.gz https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-arm64.tar.gz
+          echo "321767eb7939c3d09577fed77d1c0c1b0802b690000f301382ea0b9297e01c2e  /tmp/pnpm.tar.gz" | sha256sum -c -
+          mkdir /opt/pnpm
+          tar -xzf /tmp/pnpm.tar.gz -C /opt/pnpm --no-same-owner
+          ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: TypeScript typecheck
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm typecheck
+
+      - name: oxlint
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm lint
+
+      - name: oxfmt
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm format
+
+      # web/js is the committed build of src/: building it again changes nothing.
+      - name: web/js is the build of src/
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: |
+          pnpm build
+          changes=$(git status --porcelain -- web/js)
+          if [[ -n $changes ]]; then
+            echo "$changes"
+            echo "::error::web/js differs from the build of src/: run pnpm build and commit web/js"
+            exit 1
+          fi
+
+      - name: UI (web/js on the real frontend, both renderers)
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm test:ui
