@@ -4,23 +4,21 @@ and config checks, Sapiens2's UDP crop and decode against the formula written ou
 name against the COCO-WholeBody names, the wrapper's choice of operations for a plain and an int8
 ConvRot file, the model file round trip, and the registry and loader entries.
 
-Needs ComfyUI (comfy.ops builds the layers) and is skipped where it is not importable; the transformers
-parity and remap tests also need transformers with Sapiens2 (>= 5.16):
+The transformers parity and remap tests need transformers with Sapiens2 (>= 5.16), an optional test
+dependency, and are skipped without it:
 
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/models/test_sapiens2.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_sapiens2.py
 """
 import importlib.util
 import json
 import re
 
+import comfy.cli_args as cli_args
 import numpy as np
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-cv2 = pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("comfy.ops")
 
 from sapiens2_fakes import TINY, sapiens2
 
@@ -249,7 +247,6 @@ def _fake_int8_convrot(state, key, group, orig_dtype="float32"):
 
 
 def test_the_wrapper_picks_quantized_ops_from_the_comfy_quant_metadata():
-    pytest.importorskip("comfy_kitchen")
     from comfy.quant_ops import QuantizedTensor
     state = _tiny_state()
     plain, compute, quantized = sapiens2.build(state, TINY, CPU, dtype=torch.float32)
@@ -282,9 +279,7 @@ def _write(tmp_path, state, name="sapiens2_pose_tiny_fp32.safetensors", **metada
     return path
 
 
-def test_the_model_file_round_trip(tmp_path, monkeypatch):
-    import comfy.model_management as mm
-    monkeypatch.setattr(mm, "get_torch_device", lambda: CPU)
+def test_the_model_file_round_trip(tmp_path):
     state = _tiny_state()
     model = sapiens2.Sapiens2Pose(_write(tmp_path, state), dtype=torch.float32)
     assert model.config == TINY and not model.quantized and model.input_dtype == torch.float32
@@ -310,10 +305,8 @@ def test_the_wrapper_decodes_a_batch_to_coco133(monkeypatch):
     assert out[0, 9, 0] == pytest.approx(82 / 191 * scale[0] + center[0] - 0.5 * scale[0], abs=0.5)
 
 
-def test_a_file_of_another_version_names_the_sapiens2_converter(tmp_path, monkeypatch):
-    import comfy.model_management as mm
-    monkeypatch.setattr(mm, "get_torch_device", lambda: CPU)
-    path = _write(tmp_path, _tiny_state(), format_version="0")
+def test_a_file_of_another_version_names_the_sapiens2_converter(tmp_path):
+    path =_write(tmp_path, _tiny_state(), format_version="0")
     with pytest.raises(ValueError, match="convert the model again with scripts/convert_sapiens2.py"):
         sapiens2.Sapiens2Pose(path)
     path = _write(tmp_path, _tiny_state(), name="other.safetensors", architecture="vitpose")
@@ -344,7 +337,6 @@ def test_every_sapiens2_file_is_a_registered_pose_estimator_named_as_the_widgets
 
 
 def test_the_loader_fetches_a_sapiens2_file_from_its_repo(monkeypatch):
-    pytest.importorskip("folder_paths")  # the loader imports the download module (E1)
     from pose_fakes import loader
 
     class Model:

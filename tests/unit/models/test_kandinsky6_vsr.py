@@ -10,20 +10,17 @@ The vendored KVAE and upscalers and the ported DiT were checked bit-identical to
 (video-sr commit 2c9f25d) on tiny random configs when they were written; the official code is not in
 this repo, so these tests state the behaviour.
 
-Needs ComfyUI (comfy.ops builds the DiT) and is skipped where it is not importable:
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/models/test_kandinsky6_vsr.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_kandinsky6_vsr.py
 """
 import json
 import math
 import types
 
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
-pytest.importorskip("comfy.ops")
 
 from kandinsky_vsr_fakes import (DIT_TINY, KVAE_DECODER, KVAE_ENCODER, LU_TINY_X2, LU_TINY_X4, SAMPLING,
                                  SCALING_FACTOR, dit_metadata, kvsr, random_state, scheduler_config, transformer_config,
@@ -486,17 +483,14 @@ def test_the_kvae_and_the_upscaler_are_built_from_their_files_state_and_metadata
         kvsr.build_kvae({}, {kvsr.VAE_CONFIG: json.dumps(vae_config())}, "vae.safetensors")
 
 
-def test_the_choices_offer_the_default_before_it_is_downloaded(monkeypatch):
-    import folder_paths
-
-    monkeypatch.setattr(folder_paths, "get_filename_list", lambda folder: {"vae": ["b.safetensors"]}.get(folder, []))
+def test_the_choices_offer_the_default_before_it_is_downloaded(comfy_folders):
+    (comfy_folders / "models" / "vae").mkdir(parents=True)
+    (comfy_folders / "models" / "vae" / "b.safetensors").write_bytes(b"")
     assert kvsr.choices("vae", kvsr.DEFAULT_VAE) == sorted(["b.safetensors", kvsr.DEFAULT_VAE])
     assert kvsr.choices("diffusion_models", kvsr.DEFAULT_DIT) == [kvsr.DEFAULT_DIT]
 
 
-def test_the_default_files_are_downloaded_from_the_repo_and_others_are_looked_up(monkeypatch):
-    import folder_paths
-
+def test_the_default_files_are_downloaded_from_the_repo_and_others_are_looked_up(comfy_folders, monkeypatch):
     from bcvideonodes.models.common import download
 
     fetched = []
@@ -509,20 +503,22 @@ def test_the_default_files_are_downloaded_from_the_repo_and_others_are_looked_up
                         base + "latent_upscale_models/" + kvsr.LATENT_UPSCALERS[4])]
     assert set(kvsr.DOWNLOADS) == {("diffusion_models", kvsr.DEFAULT_DIT), ("vae", kvsr.DEFAULT_VAE),
                                    *(("latent_upscale_models", n) for n in kvsr.LATENT_UPSCALERS.values())}
-    monkeypatch.setattr(folder_paths, "get_full_path", lambda folder, name: None)
     with pytest.raises(FileNotFoundError, match="models/diffusion_models"):
         kvsr.loader._path("diffusion_models", "other.safetensors")
 
 
-def test_a_name_not_in_the_folders_list_is_refused_even_when_a_file_answers_it(monkeypatch):
+def test_a_name_not_in_the_folders_list_is_refused_even_when_a_file_answers_it(comfy_folders):
     # ComfyUI checks a dropdown value against its list only when it is typed in: over a link or in an API prompt any
     # string reaches the loader, and core's get_full_path answers any file of the folder (AGENTS.md, Untrusted input)
     import folder_paths
 
-    monkeypatch.setattr(folder_paths, "get_filename_list", lambda folder: ["wan.safetensors"])
-    monkeypatch.setattr(folder_paths, "get_full_path", lambda folder, name: "/m/" + name)
-    assert kvsr.loader._path("diffusion_models", "wan.safetensors") == "/m/wan.safetensors"
+    folder = comfy_folders / "models" / "diffusion_models"
+    folder.mkdir(parents=True)
+    (folder / "wan.safetensors").write_bytes(b"")
+    (folder / "notes.txt").write_bytes(b"")
+    assert kvsr.loader._path("diffusion_models", "wan.safetensors") == str(folder / "wan.safetensors")
     for name in ("notes.txt", "sub/../wan.safetensors"):
+        assert folder_paths.get_full_path("diffusion_models", name)  # a file answers it
         with pytest.raises(FileNotFoundError, match="models/diffusion_models"):
             kvsr.loader._path("diffusion_models", name)
 

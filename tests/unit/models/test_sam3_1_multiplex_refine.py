@@ -4,18 +4,14 @@ points are Meta's (capped at 16: the first 8 and the last 8), the dense prompt i
 previous mask clamped to +/-32 (there is no points-only decode), one point decodes three masks,
 two or more take token 0 unless Meta's stability fallback picks the best-IoU mask (the pointer
 staying token 0's), and the frame's memory is a conditioning memory from the 1008 mask. No model
-is loaded.
+is loaded; the adapter imports ComfyUI's tracker helpers when called.
 
-The adapter imports ComfyUI's tracker helpers when called, so this runs where ComfyUI is
-importable (the ComfyUI root on PYTHONPATH):
-
-    PYTHONPATH=/path/to/ComfyUI python -m pytest tests/models/test_sam3_1_multiplex_refine.py
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_sam3_1_multiplex_refine.py
 """
+import comfy.cli_args as cli_args
 import pytest
+import torch
 
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-cli_args = pytest.importorskip("comfy.cli_args")
 cli_args.args.disable_xformers = True
 
 from sam3_1_multiplex_fakes import sam3
