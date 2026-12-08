@@ -29,6 +29,10 @@ leaves `main`, carries this release, and `alpha`'s untested nodes stay on `alpha
 
 ## Later
 
+- **Model loaders on ComfyUI's memory management:** today the pack's own loaders keep their models and the
+  full-clear hook (`nodes/full_clear.py`) releases them; each moves to core's `ModelPatcher` with an `ON_DETACH`
+  callback (`CallbacksMP.ON_DETACH`), so `/free` and ComfyUI's RAM / VRAM management unload it. New loaders do so
+  from the start (`docs/process/conventions.md`, Adding a model).
 - **Multi-person** (all nodes): multi-person pose and mask are on the roadmap, to be implemented
   and tested later. Today everything is optimised for one person; future multi-person changes
   will take effect in multi-person mode only.
