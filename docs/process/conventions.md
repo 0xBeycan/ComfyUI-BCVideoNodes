@@ -22,12 +22,20 @@ How things are done in this pack. Code-shape rules live in `skills/clean-code` a
 ### Adding a node
 
 1. Its section on its topic page, approved first (`skills/comfyui-pack`, The node surface).
-2. Its class in `nodes/<domain>.py` (Node interface, below); the work in `pipelines/` or `libs/`,
-   imported inside the method.
-3. Registered in the root `__init__.py` (`NODE_CLASS_MAPPINGS`, `NODE_DISPLAY_NAME_MAPPINGS`).
+2. Its class in `nodes/<domain>.py`, a V3 node (ComfyUI's APIs and Node interface, below); the
+   work in `pipelines/` or `libs/`, imported inside the method.
+3. Registered in the root `__init__.py` (`NODE_CLASS_MAPPINGS`, `NODE_DISPLAY_NAME_MAPPINGS`). A
+   V3 class is listed like a V1 one, under its `node_id`: ComfyUI calls a pack's
+   `comfy_entrypoint` only when its `__init__.py` has no `NODE_CLASS_MAPPINGS` (`nodes.py`,
+   `load_custom_node`), and serves a V3 class the same from either (`server.py`, `execution.py`);
+   `comfy_entrypoint` replaces the mappings once no V1 node is left. The first V3 node also adds
+   the pinned `comfy_api` to the module-level imports `skills/comfyui-pack` allows and
+   `tests/test_import_time.py` checks: ComfyUI's `nodes.py` imports it before any pack.
 4. Its key, display name and category in `tests/unit/test_package.py` and the gate's `NODE_KEYS`
    (`tests/test_import_time.py`).
-5. A heavy output (which ones are: `nodes/unused_outputs.py`) listed in its `HEAVY_OUTPUTS`.
+5. A heavy output (which ones are: `nodes/unused_outputs.py`) listed in its `HEAVY_OUTPUTS`; a V3
+   node takes the link inputs as `io.Hidden.prompt` and `io.Hidden.unique_id` in its schema's
+   `hidden`, read from `cls.hidden`.
 6. A preview, or a widget that follows another: `src/<node>.ts`, on `src/player.ts`, built into
    `web/js/`.
 7. Its tests in `tests/unit/nodes/`.
@@ -55,6 +63,34 @@ How things are done in this pack. Code-shape rules live in `skills/clean-code` a
 
 A new node, or a new choice in a widget, changes the node surface (`skills/comfyui-pack`, The node
 surface).
+
+## ComfyUI's APIs
+
+The pack stays as stable as it can and goes where ComfyUI goes, so it does not age.
+
+- New code (a new node or feature, the lines a change writes into existing code; Python or
+  TypeScript) is written on ComfyUI's public, versioned APIs, never the old way out of habit: a
+  node on the V3 node API from `comfy_api.v0_0_2` (`io.ComfyNode`, `define_schema`, `execute`,
+  `io.NodeOutput`; hidden inputs declared in the schema and read from `cls.hidden`;
+  `fingerprint_inputs` and `validate_inputs`), never `comfy_api.latest`; a web extension on the
+  frontend's public API (`skills/comfyui-pack/references/frontend.md`). That is the default, not
+  an absolute: where it cannot do what a node or feature needs, the old way (a V1 node, a frontend
+  path outside the public API) is used, and its line says why after `deprecated-kept:`.
+- Existing code is not rewritten to fit: it stays until it breaks or is refactored anyway, and then
+  moves. A V1 node moved to V3 keeps its surface (`skills/comfyui-pack`, The node surface): its key
+  is the schema's `node_id`, its `INPUT_TYPES` names are the input ids, in the same order, with the
+  same types, defaults and ranges; its outputs and `OUTPUT_NODE` stay.
+- `v0_0_2` is the newest numbered version ComfyUI 0.47.0 ships (`v0_0_1` is a template without the
+  node API), but not a frozen one yet: ComfyUI marks it unstable, hands out `latest`'s own `io` and
+  `ui` through it, and says it changes without warning until `v0_0_3` takes `latest`'s place
+  ([V3 migration](https://docs.comfy.org/custom-nodes/v3_migration), Core Concepts;
+  `comfy_api/v0_0_2/__init__.py`). Until then the gate on the CI image is what catches a change.
+  The pin stays when a newer version appears; moving to one is a step of its own.
+- ComfyUI's internals (`comfy.ldm.*`, `comfy.model_patcher`, `comfy.ops`, any underscore member;
+  ComfyUI 0.47.0 changed the SeedVR2 VAE's `_encode`, which broke ComfyUI-BCNodes' SeedVR2 nodes)
+  carry no version promise. They are reached only for what the public API does not offer, each
+  from one place, and that call is tested against ComfyUI's real code (its class at a tiny size, or
+  at least its real signature), never only against a stand-in that restates the signature.
 
 ## Node interface
 
