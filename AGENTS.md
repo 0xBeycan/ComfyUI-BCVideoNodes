@@ -33,6 +33,11 @@ touches (`git log -- <path>`), the ADRs when it touches a past decision.
   its source. A goal, scope, priority or spending choice, and a technical
   choice the evidence leaves open, goes to the user as a recommendation — or
   as a test proposal when a test can settle it — and the user picks.
+- **Roadmap:** nothing goes into `docs/product/roadmap.md` unless the user says
+  to keep it for later. A feature asked for now is built now; one the user says
+  to save for later goes into the roadmap. The user's own plans (releases, tests
+  to run, messages to send) and thoughts said in passing stay out of the
+  repository.
 - **Root cause:** a bug, a review finding or a failing test is a symptom.
   Before the fix, find its cause, the design that let it happen and every
   other place the same cause shows; map every case the code has to handle (for
