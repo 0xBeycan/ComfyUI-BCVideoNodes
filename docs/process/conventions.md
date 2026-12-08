@@ -86,6 +86,9 @@ The pack stays as stable as it can and goes where ComfyUI goes, so it does not a
   ([V3 migration](https://docs.comfy.org/custom-nodes/v3_migration), Core Concepts;
   `comfy_api/v0_0_2/__init__.py`). Until then the gate on the CI image is what catches a change.
   The pin stays when a newer version appears; moving to one is a step of its own.
+  **The owner's call (2026-12-08): the V3 part of this rule starts when ComfyUI ships `v0_0_3`, the
+  first frozen version, pinned to it; until then a new node may still be a V1 node.** The frontend's
+  public API part applies now.
 - ComfyUI's internals (`comfy.ldm.*`, `comfy.model_patcher`, `comfy.ops`, any underscore member;
   ComfyUI 0.47.0 changed the SeedVR2 VAE's `_encode`, which broke ComfyUI-BCNodes' SeedVR2 nodes)
   carry no version promise. They are reached only for what the public API does not offer, each
