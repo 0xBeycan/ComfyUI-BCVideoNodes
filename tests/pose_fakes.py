@@ -27,7 +27,7 @@ loader = Names("loader", {
     "DETECTOR_FILE": Value(lambda: "yolov10x_fp32.safetensors"),
     "Yolo": Ref("models.yolo.wrapper", "Yolo"),
     **seams("models.common.loader", "_load", "load_pose_models"),
-    **seams("models.common.loader", "_loaded", "detection_model_path"),
+    **seams("models.common.loader", "detection_model_path"),
 })
 rules = Names("rules", {
     **refs("libs.draw_rules", "RULES", "back_view_faces", "duplicate_hands", "hidden_parts", "mirrored_arms",

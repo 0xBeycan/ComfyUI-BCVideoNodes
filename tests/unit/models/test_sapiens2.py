@@ -333,7 +333,6 @@ def test_every_sapiens2_file_is_a_registered_pose_estimator_named_as_the_widgets
     for name, file in files.items():
         assert registry.get("pose_estimator", name) == registry.Entry(sapiens2.Sapiens2Pose, file,
                                                                       "beycanai/sapiens2-convrot")
-    assert registry.get("architecture", "sapiens2_pose") == registry.Entry(sapiens2.Sapiens2PoseNet)
 
 
 def test_the_loader_fetches_a_sapiens2_file_from_its_repo(monkeypatch):
@@ -344,7 +343,6 @@ def test_the_loader_fetches_a_sapiens2_file_from_its_repo(monkeypatch):
             self.path = path
 
     fetched = []
-    monkeypatch.setattr(loader, "_loaded", {})
     monkeypatch.setattr(loader, "detection_model_path", lambda filename, repo=None: fetched.append((filename, repo))
                         or f"<detection>/{filename}")
     monkeypatch.setattr(sapiens2.registry, "_entries", {**sapiens2.registry._entries, "pose_estimator": {

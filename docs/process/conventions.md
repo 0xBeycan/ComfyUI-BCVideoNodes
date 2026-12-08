@@ -42,6 +42,15 @@ How things are done in this pack. Code-shape rules live in `skills/clean-code` a
 
 ### Adding a model
 
+One copy per file: a model both BC packs load (ComfyUI-BCNodes names the same file) is loaded
+through `models/shared/` (its file name, its module, its load), held by the model center
+(`models/shared/center.py` `load`, keyed by kind and the file's real path) and never by a slot of
+the pack's own; the full-clear hook drops it with `center.drop`. `models/shared/` is the same byte
+for byte in both packs and imports neither: a change to it goes into both in the same job, and
+`center.VERSION` moves with a change to what an entry holds or how it is built.
+`tools/check_shared_models.py` ([Commands](commands.md)) fails when the two folders differ or a file
+both packs name is defined outside it.
+
 1. Its package, `models/<name>/`: the module, its wrapper, its pre/post-processing.
 2. In a registry family when one fits it (`models/common/registry.py`; the families' contracts:
    `models/common/interfaces.py`, `models/common/animate.py`): registered in its `__init__.py`,

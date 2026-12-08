@@ -13,7 +13,7 @@ import pytest
 import torch
 from safetensors.torch import load_file, save_file
 
-from bcvideonodes.models.common import checkpoint
+from bcvideonodes.models.shared import pose_checkpoint as checkpoint
 
 
 def conv_cfg(cin, cout, kernel, stride=1, padding=0, groups=1, act=None):

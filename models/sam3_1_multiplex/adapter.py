@@ -21,10 +21,9 @@ import torch
 import torch.nn.functional as F
 
 from ...libs.video import is_half, requantized
+from ..shared.sam3 import DEFAULT as DEFAULT_SAM3_1_MULTIPLEX
 from .postprocess import clean_channel_logits, low_res_logits
 
-
-DEFAULT_SAM3_1_MULTIPLEX = "sam3.1_multiplex_fp16.safetensors"
 
 SAM3_1_MULTIPLEX_SIZE = 1008
 # A binary mask handed to the tracker as logits: +/- this value.

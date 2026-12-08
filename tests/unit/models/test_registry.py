@@ -1,6 +1,7 @@
 """The model registry (models/common/registry.py) and the pose families the model packages fill: the
-architecture, pose_estimator and person_detector names in registration order, the class and the
-file each one holds, and the names the loader reads them by. The animate family is
+pose_estimator and person_detector names in registration order, the class and the file each one
+holds, and the names the loader reads them by. The modules the files hold are
+models/shared/pose_checkpoint.py's. The animate family is
 tests/unit/models/test_animate_registry.py.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_registry.py
@@ -8,22 +9,13 @@ tests/unit/models/test_animate_registry.py.
 import pytest
 
 from bcvideonodes.models.common import registry
-from bcvideonodes.models.sapiens2.net import Sapiens2PoseNet
 from bcvideonodes.models.sapiens2.wrapper import Sapiens2Pose
-from bcvideonodes.models.vitpose.net import ViTPoseNet
 from bcvideonodes.models.vitpose.wrapper import ViTPose
-from bcvideonodes.models.yolo.net import YOLOv10Net
 from bcvideonodes.models.yolo.wrapper import Yolo
 
 
 def entries(family):
     return [(name, registry.get(family, name)) for name in registry.names(family)]
-
-
-def test_the_architectures_are_the_checkpoint_modules_in_order():
-    # the order of checkpoint.ARCHITECTURES before the registry
-    assert entries("architecture") == [("vitpose", registry.Entry(ViTPoseNet)), ("yolov10", registry.Entry(YOLOv10Net)),
-                                       ("sapiens2_pose", registry.Entry(Sapiens2PoseNet))]
 
 
 def test_the_pose_estimators_are_vitpose_h_then_the_sapiens2_files():
@@ -51,7 +43,7 @@ def test_the_registry_api(monkeypatch):
     monkeypatch.setattr(registry, "_entries", {family: {} for family in registry.FAMILIES})
     registry.register("pose_estimator", "b", int, file="b.safetensors")
     registry.register("pose_estimator", "a", str)
-    assert registry.names("pose_estimator") == ["b", "a"] and registry.names("architecture") == []
+    assert registry.names("pose_estimator") == ["b", "a"] and registry.names("person_detector") == []
     registry.register("pose_estimator", "d", float, file="d.safetensors", repo="someone/models")
     assert registry.get("pose_estimator", "b") == registry.Entry(int, "b.safetensors")
     assert registry.get("pose_estimator", "a") == registry.Entry(str, None)

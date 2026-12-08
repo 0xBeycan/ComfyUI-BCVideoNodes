@@ -5,10 +5,10 @@ LayerNorm is ReduceMean/Sub/Pow/Sqrt/Div, every GELU is Div/Erf/Add/Mul). This m
 the same weights through addmm, F.layer_norm, F.gelu and scaled_dot_product_attention.
 
 The architecture - depth, width, heads, attention scale, LayerNorm epsilon, the patch
-embedding and the deconvolution head - is read out of the export once, offline, by
-scripts/convert_models.py, and stored as this module's config next to its weights.
+embedding and the deconvolution head - is read out of the export once, offline (ComfyUI-BCVideoNodes'
+scripts/convert_models.py), and stored as this module's config next to its weights.
 
-config: input_size [h, w], patch_embed (Conv config, see blocks.Conv), num_tokens, dim,
+config: input_size [h, w], patch_embed (Conv config, see pose_blocks.Conv), num_tokens, dim,
 depth, heads, scale (attention scale), mlp_hidden, eps (LayerNorm), gelu ("none" for the
 erf GELU, "tanh" for the approximation), head (list of layer configs, each with a "type":
 "deconv", "conv", "bn" or "relu").
@@ -17,7 +17,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..common.blocks import Conv, parameter
+from .pose_blocks import Conv, parameter
 
 
 class Linear(nn.Module):

@@ -43,6 +43,7 @@ them:
 | `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — full: every test passes, 0 skipped (not per change; when: below) |
 | `PYTHONPATH="$COMFYUI_DIR" COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution [file ...]` | execution: the real server, the prompts of the files named (all without a name); 0 skipped |
 | `PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py` | the import-time gate |
+| `python tools/check_shared_models.py /path/to/ComfyUI-BCNodes` | the two packs' shared models, against a ComfyUI-BCNodes checkout: `models/shared/` and the tool the same in both, every model file both packs name defined there (`docs/process/conventions.md`, Adding a model) |
 | `pnpm install`, `pnpm exec playwright install --with-deps chromium` | the web tooling the lockfile pins (pnpm 12, Node 26) |
 | `pnpm audit` | the lockfile's packages against the known vulnerabilities; a finding fails |
 | `pnpm typecheck` | tsc, `strict`, on `src/` and on the UI tests |
@@ -56,7 +57,8 @@ them:
 A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
 the execution files of the nodes the change touches, by name (testmon cannot see the server
 process), plus the import-time gate when an import changes, plus the lockfile's audit when it
-changes `uv.lock` or `pnpm-lock.yaml`; a web change runs the pnpm typecheck, lint, format and
+changes `uv.lock` or `pnpm-lock.yaml`, plus `tools/check_shared_models.py` with a ComfyUI-BCNodes
+checkout when it changes `models/shared/` or a model file name; a web change runs the pnpm typecheck, lint, format and
 build, and the UI specs of the extensions it touches (every spec for `player`, which the others
 import). A docs-only change runs nothing. The full suites run in CI
 (`tests.yml`: a pull request to `main`, or on demand), so when `alpha` goes into `main` and before

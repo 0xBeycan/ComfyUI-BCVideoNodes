@@ -44,11 +44,10 @@ def test_no_server_no_hook(monkeypatch):
 
 
 def test_the_hook_drops_every_loader(monkeypatch):
-    monkeypatch.setattr(full_clear, "_loaded", {"vitpose.safetensors": types.SimpleNamespace(net=torch.nn.Linear(10, 1, bias=False))})
-    sam = full_clear.sam3_loaded
-    monkeypatch.setitem(sam, "name", "sam.safetensors")
-    monkeypatch.setitem(sam, "model", types.SimpleNamespace(model=torch.nn.Linear(20, 1, bias=False)))
-    monkeypatch.setitem(sam, "clip", None)
+    full_clear.center.load("pose:vitpose", "/m/vitpose.safetensors",
+                           lambda _: types.SimpleNamespace(model=torch.nn.Linear(10, 1, bias=False)))  # a ModelPatcher
+    full_clear.center.load("sam3", "/m/sam.safetensors",
+                           lambda _: (types.SimpleNamespace(model=torch.nn.Linear(20, 1, bias=False)), None))
     monkeypatch.setitem(full_clear.kandinsky_loaded, "vae",
                         ("kvae.safetensors", types.SimpleNamespace(module=torch.nn.Linear(30, 1, bias=False))))
     assert full_clear.drop_cached_models() == {"vitpose.safetensors": 40, "sam.safetensors": 80, "kvae.safetensors": 120}

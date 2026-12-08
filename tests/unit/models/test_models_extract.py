@@ -21,7 +21,7 @@ onnx = pytest.importorskip("onnx")
 from onnx import TensorProto, helper, numpy_helper
 from onnx.reference import ReferenceEvaluator
 
-from bcvideonodes.models.common import checkpoint
+from bcvideonodes.models.shared import pose_checkpoint as checkpoint
 from bcvideonodes.scripts import onnx_extract
 
 

@@ -16,7 +16,8 @@ ComfyUI process
 │   ▼                                                                   │
 │ pipelines/    flows that combine models                                │
 │   ▼                                                                   │
-│ models/       one package per model; common/ (registry, loader)        │
+│ models/       one package per model; common/ (registry, loader);      │
+│               shared/ (the model center, the models both BC packs load)│
 │   ▼                                                                   │
 │ libs/         model-independent code                                   │
 └───────┬───────────────────────┬───────────────────────┬───────────────┘
@@ -75,6 +76,9 @@ Kandinsky Video Upscale takes any clip.
   and the loader cannot drift.
 - **Detection, pose and animate models:** the registry (`models/common/registry.py`), filled by
   `models/__init__.py`.
+- **A model both BC packs load** (SAM 3, the pose detector and pose model): its file name, its
+  module and its load, in `models/shared/`, held by the model center (`models/shared/center.py`),
+  one copy per file in the process whichever pack loads it.
 
 ## Contracts
 
@@ -89,14 +93,15 @@ removed. The detail is in the code or page named:
 - The guard metrics JSON: [Guards](../guide/guards.md#metrics), [SCAIL-2 Preprocess](../guide/scail2-preprocess.md).
 - The log format external A/B test scripts parse: the `BCVideoNodes` logger, its `[BCVideoNodes]`
   prefix and the " done in " / " failed after " step lines (`libs/log.py`).
-- The model file format (`models/common/checkpoint.py`).
+- The model file format (`models/shared/pose_checkpoint.py`).
 - `LOGITS_SINK` (`pipelines/sam3_1_multiplex/track.py`), where an A/B dump node outside the repo
   installs its sink.
 - The stamp key `bcv_linked_heavy`, part of every heavy node's cache key
   (`nodes/unused_outputs.py`).
 - Shared with ComfyUI-BCNodes, when both are installed: the `bc_link_stamp` marker and
-  `stamps_last` (`nodes/unused_outputs.py`), and `bc_full_clear_hooks` (`nodes/full_clear.py`).
-  ComfyUI-BCNodes documents the same two in its own repository.
+  `stamps_last` (`nodes/unused_outputs.py`), `bc_full_clear_hooks` (`nodes/full_clear.py`), and the
+  model center's registry, `bc_packs_model_center` in `sys.modules` (`models/shared/center.py`).
+  ComfyUI-BCNodes documents the same in its own repository.
 
 ## Vendor isolation
 
