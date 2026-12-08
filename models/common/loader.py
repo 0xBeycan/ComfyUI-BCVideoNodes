@@ -19,12 +19,14 @@ def unload():
     """Drops the pose models the model center holds, whichever pack loaded them (the next load_* call
     builds them again): {file name: bytes of its weights}, {} when none was built. The full clear
     calls it (nodes/full_clear.py)."""
-    from ..sapiens2.wrapper import KIND as SAPIENS2
     from ..shared import center, pose_checkpoint
 
+    # the families of every registered detector's and pose model's wrapper (NativeModel.center_family)
+    families = {getattr(registry.get(family, name).implementation, "center_family", None) or pose_checkpoint.KIND
+                for family in ("person_detector", "pose_estimator") for name in registry.names(family)}
     # a Sapiens2 entry is (ModelPatcher, compute dtype, quantized); the others are the ModelPatcher
     return {os.path.basename(real): module_bytes((value[0] if isinstance(value, tuple) else value).model)
-            for _, real, value in center.drop([pose_checkpoint.KIND, SAPIENS2])}
+            for _, real, value in center.drop(families)}
 
 
 def _load(cls, filename, repo=None):

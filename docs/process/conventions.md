@@ -42,12 +42,16 @@ How things are done in this pack. Code-shape rules live in `skills/clean-code` a
 
 ### Adding a model
 
-One copy per file: a model both BC packs load (ComfyUI-BCNodes names the same file) is loaded
-through `models/shared/` (its file name, its module, its load), held by the model center
-(`models/shared/center.py` `load`, keyed by kind and the file's real path) and never by a slot of
-the pack's own; the full-clear hook drops it with `center.drop`. `models/shared/` is the same byte
-for byte in both packs and imports neither: a change to it goes into both in the same job, and
-`center.VERSION` moves with a change to what an entry holds or how it is built.
+A model the pack keeps between runs is held by the model center
+([overview](../architecture/overview.md#single-sources-of-truth)), never by a slot of a loader's own: a
+model only this pack loads under a kind of its own, `bcvideonodes/<name>` (a variant
+`bcvideonodes/<name>:<variant>`); a model both BC packs load (ComfyUI-BCNodes names the same file)
+through `models/shared/` (its file name, its module, its load). The full-clear hook drops them with
+`center.drop`. Outside the center stay a loader node's output (ComfyUI's cache holds it, as core's
+loaders) and a file read for one run (a LoRA, metadata): `tests/unit/test_model_center_rule.py` fails
+on any other module that loads a model file. `models/shared/` is the same byte for byte in both packs
+and imports neither: a change to it goes into both in the same job, and `center.VERSION` moves with a
+change to what an entry holds or how it is built.
 `tools/check_shared_models.py` ([Commands](commands.md)) fails when the two folders differ or a file
 both packs name is defined outside it.
 
@@ -55,8 +59,11 @@ both packs name is defined outside it.
 2. In a registry family when one fits it (`models/common/registry.py`; the families' contracts:
    `models/common/interfaces.py`, `models/common/animate.py`): registered in its `__init__.py`,
    after all its imports, and the package added to the import list of `models/__init__.py`.
-   Outside the registry: a loader of its own, whose `unload()` the full-clear hook calls
-   (`nodes/full_clear.py`). **New code** (a model loader, a `ModelPatcher` of the pack's own, a node that
+   Outside the registry: a loader of its own, as `models/kandinsky6_vsr/loader.py`: its model held by
+   the model center under the package's kind, one file at a time (`center.load(..., single=True)`; a
+   loader that must free ComfyUI's cache or unload through core once the held file is dropped drops it
+   itself, in its build, which the center runs only for a file it does not hold), and an `unload()`
+   that drops the kind with `center.drop` and that the full-clear hook calls (`nodes/full_clear.py`). **New code** (a model loader, a `ModelPatcher` of the pack's own, a node that
    picks and loads a model): the model is held in core's `ModelPatcher` with an `ON_DETACH` callback (`comfy/patcher_extension.py` `CallbacksMP.ON_DETACH`, run
    by `ModelPatcher.detach` when ComfyUI unloads the model) that drops the pack's own reference, so ComfyUI's
    RAM / VRAM management and `/free` unload it like a core model, never in the
@@ -140,7 +147,8 @@ built.
     prompts and routes over HTTP, read as a client reads them; the `web/js` extensions on
     ComfyUI's real frontend in Playwright, both renderers (`tests/ui/`).
   - **Contract** — the node surface (`tests/unit/test_package.py`), the layers (`tests/unit/test_layers.py`),
-    no ComfyUI module stood in for (`tests/unit/test_comfyui_stand_ins.py`), the import time
+    the model center rule (`tests/unit/test_model_center_rule.py`), no ComfyUI module stood in for
+    (`tests/unit/test_comfyui_stand_ins.py`), the import time
     (`tests/test_import_time.py`), the TypedDicts against the dicts the code writes.
 - **The harness:** each test file and helper says in its docstring what it covers. Start from
   `tests/conftest.py` (how the tests bind the pack), `tests/unit/conftest.py`,

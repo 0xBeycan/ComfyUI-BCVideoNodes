@@ -524,17 +524,25 @@ def test_a_name_not_in_the_folders_list_is_refused_even_when_a_file_answers_it(c
             kvsr.loader._path("diffusion_models", name)
 
 
-def test_a_slot_keeps_its_model_until_another_file_is_asked_for(monkeypatch):
-    monkeypatch.setattr(kvsr, "_loaded", {"dit": None, "vae": None, "latent_upscaler": None})
+def test_a_model_is_held_until_another_file_of_it_is_asked_for(monkeypatch):
+    """Each model's file is held by the model center, under the model's own kind, while it is asked for again; another
+    file of that model drops it and leaves the other models held; unload drops them all."""
+    import comfy.utils
+
     built = []
 
-    def build(name):
-        def make():
-            built.append(name)
-            return types.SimpleNamespace(module=torch.nn.Linear(2, 2))
-        return make
+    def build(state, metadata, path):
+        built.append(path)
+        return types.SimpleNamespace(module=torch.nn.Linear(2, 2))  # 6 float32s
 
-    first = kvsr.loader._slot("dit", "a", build("a"))
-    assert kvsr.loader._slot("dit", "a", build("a")) is first and built == ["a"]
-    kvsr.loader._slot("dit", "b", build("b"))
-    assert built == ["a", "b"] and kvsr._loaded["dit"][0] == "b"
+    monkeypatch.setattr(kvsr, "_path", lambda folder, name: f"/m/{folder}/{name}")
+    monkeypatch.setattr(comfy.utils, "load_torch_file", lambda path, safe_load, return_metadata: ({}, {}))
+    monkeypatch.setattr(kvsr, "build_dit", build)
+    monkeypatch.setattr(kvsr, "build_kvae", build)
+    first = kvsr.load_dit("a.safetensors")
+    assert kvsr.load_dit("a.safetensors") is first and built == ["/m/diffusion_models/a.safetensors"]
+    kvae = kvsr.load_kvae("k.safetensors")
+    kvsr.load_dit("b.safetensors")
+    assert built == ["/m/diffusion_models/a.safetensors", "/m/vae/k.safetensors", "/m/diffusion_models/b.safetensors"]
+    assert kvsr.load_kvae("k.safetensors") is kvae
+    assert kvsr.unload() == {"b.safetensors": 24, "k.safetensors": 24} and kvsr.unload() == {}

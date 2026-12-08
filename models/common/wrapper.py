@@ -23,6 +23,9 @@ class NativeModel:
 
     # which module the file has to hold: its architecture name (models/shared/pose_checkpoint.architectures)
     architecture = None
+    # the model center family its module is held under, which loader.unload drops: None for the shared pose
+    # modules (models/shared/pose_checkpoint.KIND); a wrapper whose module is this pack's own names its own
+    center_family = None
 
     def __init__(self, path):
         self.path = path

@@ -11,8 +11,10 @@ absolute import is ComfyUI core or third-party and has no layer. A violation is 
 1. an edge goes right (or stays in its layer): root -> nodes; nodes -> nodes, pipelines,
    models, libs; pipelines -> pipelines, models, libs; models -> models, libs; libs -> libs;
    scripts -> models, libs. Nothing imports the root.
-2. models/<pkg>/ imports only models/<pkg>/, models/common/ and libs/; models/common/ only
-   models/common/ and libs/; models/__init__.py imports the model packages (the registration list).
+2. models/<pkg>/ imports only models/<pkg>/, models/common/, models/shared/ and libs/;
+   models/common/ only models/common/, models/shared/ and libs/; models/shared/ (the same in
+   ComfyUI-BCNodes) imports no other model package; models/__init__.py imports the model packages
+   (the registration list).
 3. no absolute import of the pack's own modules (OWN); an absolute `nodes` is ComfyUI core, and
    only the CORE_SITES may import it. Every core site must exist. No pack code imports through
    the names tests and scripts bind the pack under (ALIASES): inside ComfyUI the pack is bound
@@ -176,10 +178,12 @@ def test_model_packages_do_not_import_each_other():
         parts, into = source.split("."), target.split(".")
         if source == "models":
             ok = len(into) >= 2 and into[1] != "common"
+        elif parts[1] == "shared":
+            ok = len(into) >= 2 and into[1] == "shared"
         elif parts[1] == "common":
-            ok = len(into) >= 2 and into[1] == "common"
+            ok = len(into) >= 2 and into[1] in ("common", "shared")
         else:
-            ok = len(into) >= 2 and into[1] in (parts[1], "common")
+            ok = len(into) >= 2 and into[1] in (parts[1], "common", "shared")
         return None if ok else "rule 2: models sideways"
 
     assert not violations(rule), "\n".join(violations(rule))

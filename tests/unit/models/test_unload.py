@@ -1,7 +1,7 @@
 """The loaders' unloads the full clear calls (models/common/loader.py, models/sam3_1_multiplex/
-loader.py, models/kandinsky6_vsr/loader.py): every kept model dropped (the first two from the model
-center, models/shared/center.py, each only its own family), the bytes of its weights reported,
-idempotent, and the next load builds it again."""
+loader.py, models/kandinsky6_vsr/loader.py): every model they keep dropped from the model center
+(models/shared/center.py), each only its own family, the bytes of its weights reported, idempotent,
+and the next load builds it again."""
 import types
 import weakref
 
@@ -43,14 +43,16 @@ def test_the_sam_loader_drops_its_model_and_text_encoder():
     assert full_clear.sam3_unload() == {}
 
 
-def test_the_kandinsky_loader_drops_its_three_slots(monkeypatch):
-    loaded = full_clear.kandinsky_loaded
+def test_the_kandinsky_loader_drops_its_models():
+    center = full_clear.center
     dit, vae = torch.nn.Linear(100, 1, bias=False), torch.nn.Linear(25, 2, bias=False)
     refs = [weakref.ref(dit.weight), weakref.ref(vae.weight)]
-    monkeypatch.setitem(loaded, "dit", ("dit.safetensors", types.SimpleNamespace(module=dit)))
-    monkeypatch.setitem(loaded, "vae", ("vae.safetensors", types.SimpleNamespace(module=vae)))
-    monkeypatch.setitem(loaded, "latent_upscaler", None)
-    del dit, vae
+    held = {(full_clear.kandinsky_dit_kind, "/m/diffusion_models/dit.safetensors"): types.SimpleNamespace(module=dit),
+            (full_clear.kandinsky_kvae_kind, "/m/vae/vae.safetensors"): types.SimpleNamespace(module=vae)}  # DiT, KVAE
+    for (kind, path), value in held.items():
+        center.load(kind, path, lambda _, value=value: value)
+    center.load("sam3", "/m/checkpoints/sam.safetensors", lambda _: (patcher(5), None))  # not a Kandinsky model
+    del dit, vae, held, value
     assert full_clear.kandinsky_unload() == {"dit.safetensors": 400, "vae.safetensors": 200}
-    assert loaded == {"dit": None, "vae": None, "latent_upscaler": None} and all(r() is None for r in refs)
-    assert full_clear.kandinsky_unload() == {}
+    assert all(r() is None for r in refs)
+    assert full_clear.kandinsky_unload() == {} and full_clear.sam3_unload() == {"sam.safetensors": 20}

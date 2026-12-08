@@ -3,16 +3,18 @@
 # Apache-2.0 (models/kandinsky6_vsr/LICENSE-APACHE).
 # Modified: ported onto this pack's layers.
 """The three models of Kandinsky 6.0 VSR 2.0 as ComfyUI models: the SR DiT, the KVAE and the latent
-upscaler of a scale, each built once from its file and kept (one slot per model, replaced when another
-file is asked for), each in its own ModelPatcher, so core's model management moves their weights
-between devices. A default file missing from its model folder is downloaded from beycanai/video-models
-on first use.
+upscaler of a scale, each built once from its file and held by the model center (models/shared/center.py,
+this pack's kinds DIT_KIND, KVAE_KIND and LATENT_UPSCALER_KIND, the variants of FAMILY: one file per model at
+a time, replaced when another file is asked for), each in its own ModelPatcher, so core's model management
+moves their weights between devices. A default file missing from its model folder is downloaded from
+beycanai/video-models on first use.
 
 The DiT is built from core's Kandinsky 5 layers with the operations core picks for a diffusion model
 of its file (mixed precision for an int8 ConvRot file: comfy.ops.pick_operations with the file's quant
 config; the plain or manual-cast ones for a bf16 file), computing in core's diffusion dtype. The KVAE
 and the upscalers are plain torch modules (vendored), in bfloat16 where the device supports it, else
 float32, as the official node runs them; they load whole (no partial loading)."""
+import os
 from typing import NamedTuple
 
 import torch
@@ -36,6 +38,8 @@ DOWNLOADS = {
 }
 # the DiT's dtypes (official supported_inference_dtypes)
 DIT_DTYPES = [torch.bfloat16, torch.float32]
+FAMILY = "bcvideonodes/kandinsky6_vsr"
+DIT_KIND, KVAE_KIND, LATENT_UPSCALER_KIND = f"{FAMILY}:dit", f"{FAMILY}:kvae", f"{FAMILY}:latent_upscaler"
 
 
 class DiT(NamedTuple):
@@ -57,17 +61,12 @@ class LatentUpscaler(NamedTuple):
     scaling_factor: float  # the KVAE scaling factor its file names
 
 
-# slot -> (file name, model) or None
-_loaded = {"dit": None, "vae": None, "latent_upscaler": None}
-
-
 def unload():
-    """Drops every model kept (the next load builds it again): {file name: bytes of its weights}, {} when
-    none was loaded. The full clear calls it (nodes/full_clear.py)."""
-    held = {name: module_bytes(model.module) for name, model in (slot for slot in _loaded.values() if slot)}
-    for slot in _loaded:
-        _loaded[slot] = None
-    return held
+    """Drops the three models the model center holds (the next load builds them again): {file name: bytes of
+    its weights}, {} when none was loaded. The full clear calls it (nodes/full_clear.py)."""
+    from ..shared import center
+
+    return {os.path.basename(real): module_bytes(model.module) for _, real, model in center.drop([FAMILY])}
 
 
 def choices(folder, default):
@@ -95,17 +94,12 @@ def _path(folder, name):
     return path
 
 
-def _slot(slot, name, build):
-    """The model kept in `slot` when it was built from `name`, else build() put there (the previous
-    model dropped first)."""
-    kept = _loaded[slot]
-    if kept is not None and kept[0] == name:
-        return kept[1]
-    _loaded[slot] = None
-    with log.step(f"loading {name}"):
-        model = build()
-    _loaded[slot] = (name, model)
-    return model
+def _held(kind, folder, name, build):
+    """The model of the file `name` in the model folder `folder`, held by the model center as `kind`: `build(path)`
+    makes it, in a logged step, when the center does not hold that file (another file of `kind` dropped first)."""
+    from ..shared import center
+
+    return center.load(kind, _path(folder, name), build, single=True, step=log.step)
 
 
 def _patcher(module, load_device, offload_device):
@@ -152,7 +146,7 @@ def _check_keys(missing, unexpected, path, what):
 
 
 def build_dit(state, metadata, path):
-    """The DiT of a state dict and its file's metadata (load_dit without the file and the slot)."""
+    """The DiT of a state dict and its file's metadata (load_dit without the file and the model center)."""
     import comfy.model_management as mm
 
     from .dit import Kandinsky6SRDiT
@@ -168,14 +162,13 @@ def build_dit(state, metadata, path):
 
 def load_dit(name=DEFAULT_DIT):
     """The SR DiT of the diffusion_models file `name` (DiT)."""
-    def build():
+    def build(path):
         import comfy.utils
 
-        path = _path(DIT_FOLDER, name)
         state, metadata = comfy.utils.load_torch_file(path, safe_load=True, return_metadata=True)
         return build_dit(state, metadata, path)
 
-    return _slot("dit", name, build)
+    return _held(DIT_KIND, DIT_FOLDER, name, build)
 
 
 def _plain_module(module_on_meta, state, path, what, device):
@@ -189,7 +182,7 @@ def _plain_module(module_on_meta, state, path, what, device):
 
 
 def build_kvae(state, metadata, path):
-    """The KVAE of a state dict and its file's metadata (load_kvae without the file and the slot)."""
+    """The KVAE of a state dict and its file's metadata (load_kvae without the file and the model center)."""
     import comfy.model_management as mm
 
     from .kvae.model import KVAE as Module
@@ -203,14 +196,13 @@ def build_kvae(state, metadata, path):
 
 def load_kvae(name=DEFAULT_VAE):
     """The KVAE of the vae file `name` (KVAE)."""
-    def build():
+    def build(path):
         import comfy.utils
 
-        path = _path(VAE_FOLDER, name)
         state, metadata = comfy.utils.load_torch_file(path, safe_load=True, return_metadata=True)
         return build_kvae(state, metadata, path)
 
-    return _slot("vae", name, build)
+    return _held(KVAE_KIND, VAE_FOLDER, name, build)
 
 
 def build_latent_upscaler(state, metadata, path, scale):
@@ -232,13 +224,10 @@ def build_latent_upscaler(state, metadata, path, scale):
 
 def load_latent_upscaler(scale):
     """The latent upscaler of the tiling scale 2 or 4 (LATENT_UPSCALERS), from latent_upscale_models."""
-    name = LATENT_UPSCALERS[scale]
-
-    def build():
+    def build(path):
         import comfy.utils
 
-        path = _path(LATENT_UPSCALER_FOLDER, name)
         state, metadata = comfy.utils.load_torch_file(path, safe_load=True, return_metadata=True)
         return build_latent_upscaler(state, metadata, path, scale)
 
-    return _slot("latent_upscaler", name, build)
+    return _held(LATENT_UPSCALER_KIND, LATENT_UPSCALER_FOLDER, LATENT_UPSCALERS[scale], build)

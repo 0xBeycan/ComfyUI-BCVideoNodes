@@ -95,6 +95,7 @@ class Sapiens2Pose(NativeModel):
     """The model of one file: `self(crops, centers, scales)` -> [N, 133, 3] keypoints."""
 
     architecture = ARCHITECTURE
+    center_family = KIND
 
     def __init__(self, path, dtype=None):
         # forces a plain file's precision (float32 for a parity check); None is core's choice

@@ -76,9 +76,10 @@ Kandinsky Video Upscale takes any clip.
   and the loader cannot drift.
 - **Detection, pose and animate models:** the registry (`models/common/registry.py`), filled by
   `models/__init__.py`.
-- **A model both BC packs load** (SAM 3, the pose detector and pose model): its file name, its
-  module and its load, in `models/shared/`, held by the model center (`models/shared/center.py`),
-  one copy per file in the process whichever pack loads it.
+- **The models the pack keeps between runs:** the model center (`models/shared/center.py`), one copy
+  per file in the process: the pack's own under its `bcvideonodes/` kinds; a model both BC packs
+  load (SAM 3, the pose detector and pose model) through `models/shared/` (its file name, its module
+  and its load), whichever pack loads it.
 
 ## Contracts
 
