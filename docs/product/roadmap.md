@@ -29,6 +29,7 @@ leaves `main`, carries this release, and `alpha`'s untested nodes stay on `alpha
 
 ## Later
 
+- The V3 node API, once ComfyUI ships `comfy_api.v0_0_3` (notes: `docs/product/v3.md`).
 - **Model loaders on ComfyUI's memory management:** today the model center holds the loaders' models and the
   full-clear hook (`nodes/full_clear.py`) releases them; each moves to core's `ModelPatcher` with an `ON_DETACH`
   callback (`CallbacksMP.ON_DETACH`) that drops its center entry, so `/free` and ComfyUI's RAM / VRAM management
