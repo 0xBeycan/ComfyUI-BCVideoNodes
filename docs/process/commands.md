@@ -60,9 +60,8 @@ changes `uv.lock` or `pnpm-lock.yaml`; a web change runs the pnpm typecheck, lin
 build, and the UI specs of the extensions it touches (every spec for `player`, which the others
 import). A docs-only change runs nothing. The full suites run in CI
 (`tests.yml`: a pull request to `main`, or on demand), so when `alpha` goes into `main` and before
-a release, never after every change. A run on demand follows the same rule: one per change that
-needs CI, with `only_web` when the change touches only the web; the pull request into `main` is
-the one that runs everything.
+a release, never after every change. CI is not part of a change: what a change runs, it runs
+locally, and CI runs everything on the pull request into `main`.
 
 ## Offline scripts
 
