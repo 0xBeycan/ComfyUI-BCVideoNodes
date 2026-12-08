@@ -31,9 +31,12 @@ collect_ignore = ["test_import_time.py"]
 
 PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# pytest-testmon's data goes with the tests' other outputs (tests/results/, git-ignored); it reads TESTMON_DATAFILE
-# when it configures, after this initial conftest has loaded, and opens the file in an existing folder.
-_RESULTS = os.path.join(PACK, "tests", "results")
+# The tests' outputs, pytest-testmon's data file among them, go to $TEST_RESULTS_DIR/<the checkout's folder> when it is
+# set (ComfyUI-Docker's dev service sets it to its cache volume, so nothing lands in the checkout), else to
+# tests/results/ (git-ignored); tests/playwright.config.ts follows the same rule. testmon reads TESTMON_DATAFILE when
+# it configures, after this initial conftest has loaded, and opens the file in an existing folder.
+_RESULTS = (os.path.join(os.environ["TEST_RESULTS_DIR"], os.path.basename(PACK))
+            if os.environ.get("TEST_RESULTS_DIR") else os.path.join(PACK, "tests", "results"))
 os.makedirs(_RESULTS, exist_ok=True)
 os.environ.setdefault("TESTMON_DATAFILE", os.path.join(_RESULTS, "testmondata"))
 

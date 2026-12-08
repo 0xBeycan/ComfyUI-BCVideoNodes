@@ -87,7 +87,8 @@ def test_the_package_imports_with_the_standard_library_alone():
         "print(sorted(package.NODE_CLASS_MAPPINGS) == sorted(package.NODE_DISPLAY_NAME_MAPPINGS), "
         "*sorted(package.NODE_CLASS_MAPPINGS))\n"
     )
-    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    # -B: -I ignores PYTHONPYCACHEPREFIX too, and the import would write its bytecode into the checkout
+    out = subprocess.run([sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert out.stdout.split() == ["True", *sorted({*SAMPLERS, *PREPROCESS, *VIDEO_OUTPUT, *VIDEO_DIFFUSION})]
 

@@ -55,7 +55,9 @@ unused-ignore-comment = "error"
 
 # Tests: the repo root is pytest's rootdir, so pytest-testmon, which traces only files under the rootdir, sees the
 # pack's modules and not only tests/. tests/conftest.py keeps pytest from importing the root __init__.py as a package.
-# The tests' outputs go to tests/results/ (git-ignored); tests/conftest.py sends pytest-testmon's data there too.
+# Every output of the tests goes to tests/results/ (git-ignored): pytest's cache here, testmon's data file through
+# tests/conftest.py, Playwright's through tests/playwright.config.ts; those two go under $TEST_RESULTS_DIR when it is
+# set, and ComfyUI-Docker's dev image, which sets it, also blocks pytest's cache.
 [tool.pytest]
 testpaths = ["tests"]
 cache_dir = "tests/results/pytest-cache"

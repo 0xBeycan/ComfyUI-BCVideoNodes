@@ -94,7 +94,8 @@ built.
   `tests/conftest.py` (how the tests bind the pack), `tests/unit/conftest.py`,
   `tests/execution/conftest.py`, `tests/unit/test_layers.py`, `tests/test_import_time.py` (a
   standalone script, outside the suite) and the `tests/*_fakes.py` helpers. The tests' outputs go
-  to `tests/results/` (git-ignored). The UI tests start from `tests/ui/fixtures.ts` (the page, in
+  to `tests/results/` (git-ignored), or under `$TEST_RESULTS_DIR` when set, as in ComfyUI-Docker's
+  dev image. The UI tests start from `tests/ui/fixtures.ts` (the page, in
   each renderer) and `tests/ui/server.ts` (their own ComfyUI, with this checkout as its one pack);
   `tests/ui/pack.ts` writes the synthetic clips they load.
 - **Outside the suite:** `tests/compare_wan_animate2_attention.py`, a GPU measurement, with its
