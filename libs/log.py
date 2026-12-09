@@ -1,14 +1,22 @@
-"""Console logging for the preprocess: one line when a step starts, one when it ends with
-its duration and what it produced, all under ComfyUI's own logging (so they show up in
-the ComfyUI console and log file with the usual [INFO] prefix), and the frame ranges these
-lines and the guard reports name frames by. The long-video sampler's lines beside its
-progress bar (active_bar, log_beside_bar) are here too."""
+"""Console logging for the preprocess: one line when a step ends with its duration and what
+it produced (and one when it starts, should it run long), all under ComfyUI's own logging
+(so they show up in the ComfyUI console and log file with the usual [INFO] prefix), and the
+frame ranges these lines and the guard reports name frames by. The long-video sampler's
+lines beside its progress bar (active_bar, log_beside_bar) are here too."""
 import logging
+import threading
 import time
 from contextlib import contextmanager
 
 _log = logging.getLogger("BCVideoNodes")
 PREFIX = "[BCVideoNodes]"
+# A step still running after this many seconds says so in a start line; one that ends sooner
+# gets its closing line alone, which names it too.
+ANNOUNCE_AFTER = 5.0
+
+
+def debug(message):
+    _log.debug(f"{PREFIX} {message}")
 
 
 def info(message):
@@ -42,9 +50,12 @@ def frame_ranges(frames):
 
 @contextmanager
 def step(name, result=None):
-    """Logs `name` when entered and `name: done in Ns` when left. `result` is a dict the
+    """Logs `name: done in Ns` (or `failed after`) when left, and `name ...` once the step
+    has run ANNOUNCE_AFTER seconds, so a long step says what runs. `result` is a dict the
     step can fill in; its items are appended to the closing line."""
-    info(f"{name} ...")
+    announce = threading.Timer(ANNOUNCE_AFTER, info, (f"{name} ...",))
+    announce.daemon = True
+    announce.start()
     t0 = time.perf_counter()
     failed = False
     try:
@@ -53,6 +64,7 @@ def step(name, result=None):
         failed = True
         raise
     finally:
+        announce.cancel()
         seconds = time.perf_counter() - t0
         details = ", ".join(f"{k} {v}" for k, v in (result or {}).items())
         info(f"{name}: {'failed after' if failed else 'done in'} {seconds:.1f}s" + (f" ({details})" if details else ""))

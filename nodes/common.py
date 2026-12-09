@@ -59,13 +59,14 @@ def _missing_file(name, kind, input_name):
 
 
 def _chosen_file(name, kind, input_name):
-    """The path of the file a loader's file input `name` names (core's annotated file path). No name stops
-    with _missing_file's message: a workflow saved before a file was chosen sends null, which VALIDATE_INPUTS
-    lets through, because a linked input comes to it as None too."""
+    """The path of the file a loader's file input `name` names (core's annotated file path). A name that is
+    not a file stops with _missing_file's message: VALIDATE_INPUTS gets a linked input as None (ComfyUI's
+    execution.get_input_data), so a linked value, and null from a workflow saved before a file was chosen,
+    are first checked here."""
     import folder_paths
 
-    if not name:
-        raise ValueError(_missing_file(name, kind, input_name))
+    if missing := _missing_file(name, kind, input_name):
+        raise ValueError(missing)
     return folder_paths.get_annotated_filepath(name)
 
 
@@ -90,11 +91,14 @@ def _annotated_path(name):
 
 def _file_changed(name):
     """IS_CHANGED of a node that loads the file `name` (annotated as _missing_file reads it): the
-    file's modification time."""
+    file's modification time; None when no file is chosen (_chosen_file: the run stops in the node's
+    load with the error naming its input)."""
     import os
 
     import folder_paths
 
+    if name is None:
+        return None
     return os.path.getmtime(folder_paths.get_annotated_filepath(name))
 
 

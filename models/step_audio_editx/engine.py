@@ -111,7 +111,7 @@ def worker_settings(python, repo_dir, model_dir, tokenizer_dir, **options):
     beycanai/tts-models once the checkout and the venv are found (common.fetch). Raises when a path is
     missing."""
     if not repo_dir:
-        raise ValueError("repo_dir is empty: set it to the Step-Audio-EditX checkout (docs/speech-nodes.md, "
+        raise ValueError("repo_dir is empty: set it to the Step-Audio-EditX checkout (docs/guide/speech-nodes.md, "
                          "Step-Audio-EditX Edit, has the setup).")
     repo_dir = os.path.abspath(os.path.expanduser(repo_dir))
     python = os.path.abspath(os.path.expanduser(python)) if python else venv_python(repo_dir)
@@ -125,7 +125,7 @@ def worker_settings(python, repo_dir, model_dir, tokenizer_dir, **options):
         checks.append(("tokenizer_dir", tokenizer_dir, f"{TOKENIZER_REPO}'s files"))
     for what, path, want in checks:
         if not os.path.exists(path):
-            raise ValueError(f"{what}: {path} does not exist; it must hold {want} (docs/speech-nodes.md, "
+            raise ValueError(f"{what}: {path} does not exist; it must hold {want} (docs/guide/speech-nodes.md, "
                              f"Step-Audio-EditX Edit, has the setup).")
     model_dir = model_dir or common.fetch(NAME, REPO, MODEL_FILES)
     tokenizer_dir = tokenizer_dir or common.fetch(NAME, TOKENIZER_REPO, TOKENIZER_FILES)

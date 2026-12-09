@@ -41,7 +41,6 @@ from typing import NamedTuple
 import torch
 
 from ..libs import log
-from ..libs.optional import missing_package
 from ..libs.video import hold_last, is_half, requantized
 from ..models.kandinsky6_vsr import geometry, loader, piflow
 
@@ -178,8 +177,12 @@ def attention_options(attention):
     try:
         from sageattention import sageattn
     except ImportError as error:
-        raise missing_package("SageAttention 2.2 (attention sage)", "pip install sageattention (or a wheel built for "
-                              "your torch and CUDA), or set attention to comfyui", error) from error
+        raise RuntimeError("attention sage needs SageAttention 2.2 in the Python ComfyUI runs on. Install the prebuilt "
+                           "wheel for your platform, Python, torch and CUDA from "
+                           "https://huggingface.co/beycanai/sageattention-wheels (ComfyUI-BCNodes installs it with the "
+                           "pack when one fits); when none fits, build it against ComfyUI's torch with ComfyUI-BCNodes' "
+                           "tools/install_sageattention.sh (https://github.com/0xBeycan/ComfyUI-BCNodes). Or set "
+                           "attention to comfyui.") from error
 
     def override(func, q, k, v, heads, skip_reshape=False, **kwargs):
         if not skip_reshape:

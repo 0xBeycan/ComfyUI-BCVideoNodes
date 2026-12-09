@@ -20,28 +20,10 @@ skills/
 
 ## Built-in (general, project-agnostic)
 
-These apply to any project:
-
-- **`wrap-session`** — the end-of-session ritual, the last step of an agreed
-  plan that changed the repo (or run when the user asks): update the memory
-  bank, run the Definition of Done. The rot-guard for the vibe lane.
-- **`write-adr`** — scaffold a numbered ADR from the template.
-- **`review-own-diff`** — self-review a change against the Definition of Done
-  before declaring it done.
-- **`clean-code`** — general code-quality rules (small single-responsibility
-  files, naming, error handling, "why" comments, no god classes).
-- **`write-tests`** — drive a change with tests: turn acceptance criteria into a
-  failing test first, pin behavior/contracts, keep the suite green.
-- **`ideate`** — diverge before you converge: for decisions with real design
-  freedom (product angle, name, design direction, architecture fork), fix the
-  constraints, generate 3–5 genuinely different options, recommend one — the
-  user picks what the evidence does not settle — and record the rejects once the
-  choice is made. Opens the option space that `ponytail` then minimizes.
-- **`ponytail`** — minimal-code discipline (vendored from
-  [upstream](https://github.com/DietrichGebert/ponytail), MIT): the "does this
-  need to exist" ladder — YAGNI → reuse → stdlib → native → installed dep →
-  one line → minimum code. Governs *how much* code exists; `clean-code` governs
-  its shape. Active on every coding task, from the plan through the build.
+`wrap-session`, `write-adr`, `review-own-diff`, `clean-code`, `write-tests`,
+`ideate`, `ponytail` (vendored from
+[upstream](https://github.com/DietrichGebert/ponytail), MIT). Each one's
+`description` says when it applies.
 
 ## Wiring (per tool in use)
 
@@ -56,9 +38,20 @@ frontmatter `description` is loaded until a skill is actually needed
   follow `ponytail` on a coding task. **Pre-wired** for every built-in
   skill.
 - **Other tools** — their native skill/rule location, pointing back here;
-  generated on demand for tools actually in use (`AGENTS.md` §7).
+  generated on demand for tools actually in use.
 
 Re-run/update the wiring whenever a skill is added or removed.
+
+## Entry files and slash commands (per tool in use)
+
+- `CLAUDE.md` imports `AGENTS.md` (`@AGENTS.md`; Claude Code, ships by
+  default). Any other tool gets its own entry file, a thin pointer to
+  `AGENTS.md`, once it is in use.
+- **Slash commands** are optional, tool-specific wrappers (Claude Code:
+  `.claude/commands/`, other tools: their own format) that user-trigger a
+  ritual — e.g. `/wrap`, `/adr`, `/feature` — usually mapping to a skill here.
+  They are not pre-generated: one is written when the user asks for it, and
+  dropped when the user says so.
 
 ## Project-specific (added when a failure shows the need)
 
@@ -66,10 +59,10 @@ When a named, recurring failure shows the project needs a skill (a
 framework's conventions, a testing approach, an API client pattern), the agent
 researches one — from public skill registries or the web — and proposes it in
 the plan with the failure it fixes and its source; it is added as a new folder
-here after the user's go. Keep each skill small, single-purpose, and in
-English.
+here after the user's go. Keep each skill small and single-purpose. A skill
+earns its slot only when its absence produces a **named, recurring failure** —
+descriptions load every session, so the list is not free.
 
-> Adding a non-trivial skill is a decision: an ADR when it rejects an
-> alternative (`AGENTS.md` §3). A skill earns its slot
-> only when its absence produces a **named, recurring failure** — descriptions
-> load every session, so the list is not free.
+This repo's: **`comfyui-pack`**, the pack's own rules for its code and tests.
+They load when the code is written; in a doc they would be read only when an
+agent thought to look.

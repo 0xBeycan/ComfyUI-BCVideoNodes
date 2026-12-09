@@ -5,7 +5,9 @@ description = "Video and audio nodes for ComfyUI: load, prepare, generate, check
 authors = [{ name = "0xBeycan" }]
 license = { text = "MIT" }
 readme = "README.md"
-requires-python = ">=3.10"
+# 3.11, not ComfyUI's 3.10: Pillow dropped 3.10 at 13.0.0, and the 12.x a 3.10 install gets has known
+# vulnerabilities fixed only in 13.0.0 (uv audit on uv.lock, tests.yml).
+requires-python = ">=3.11"
 
 # torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and av (PyAV) come from the ComfyUI
 # runtime (its own requirements.txt); pinning them here would risk conflicting with ComfyUI's versions.
@@ -14,8 +16,8 @@ dependencies = ["opencv-python"]
 
 [project.optional-dependencies]
 # offline model conversion and upload (scripts/), and the tests
-dev = ["pytest>=9.0", "pytest-testmon", "onnx", "huggingface_hub", "transformers>=5.16"]
-# the voice nodes' optional engines, each imported only by the node that needs it (docs/voice.md)
+dev = ["pytest==9.2.0", "pytest-testmon==2.4.1", "onnx==1.23.2", "huggingface_hub", "transformers>=5.16"]
+# the voice nodes' optional engines, each imported only by the node that needs it (docs/guide/voice.md)
 voice = ["faiss-cpu", "pyworld", "praat-parselmouth", "demucs", "scikit-learn"]
 
 [project.urls]
@@ -38,10 +40,10 @@ ignore = ["E501", "E722", "E731", "E712", "E402", "E741"]
 "tests/**" = ["T201"]
 "scripts/**" = ["T201"]
 
-# Typecheck: ty takes the Python version from requires-python (3.10, the floor ComfyUI supports); a second pass at
+# Typecheck: ty takes the Python version from requires-python (3.11, the pack's floor); a second pass at
 # 3.14 catches what newer Pythons deprecate. ComfyUI loads the repo folder as a package and the pack's modules import
 # each other relatively, so ty resolves them only when the folder's name is a Python identifier and its parent is the
-# import root: the check runs on a checkout or mount named `bcvideonodes` (docs/development.md).
+# import root: the check runs on a checkout or mount named `bcvideonodes` (docs/process/commands.md).
 [tool.ty.environment]
 root = [".."]
 
@@ -50,7 +52,7 @@ root = [".."]
 [tool.ty.analysis]
 allowed-unresolved-imports = [
     "sageattention",
-    # the speech nodes' engines (docs/speech-nodes.md, Installing the engines; docs/audio-mix-and-qa.md)
+    # the speech nodes' engines (docs/guide/speech-nodes.md, Installing the engines; docs/guide/audio-mix-and-qa.md)
     "cosyvoice.**", "onnxruntime", "hyperpyyaml", "g2pw", "qwen_tts.**", "faster_qwen3_tts", "voxcpm.**", "soundfile",
     "silero_vad", "pyloudnorm",
     # the voice conversion and separation nodes' engines (the `voice` extra above)
@@ -61,18 +63,25 @@ allowed-unresolved-imports = [
 [tool.ty.rules]
 unused-ignore-comment = "error"
 
-# The tests build ComfyUI stand-ins as plain modules and functions and set their attributes at run time, which ty
-# cannot follow.
-[[tool.ty.overrides]]
-include = ["tests"]
-
-[tool.ty.overrides.rules]
-missing-attribute = "ignore"
-
 # Tests: the repo root is pytest's rootdir, so pytest-testmon, which traces only files under the rootdir, sees the
 # pack's modules and not only tests/. tests/conftest.py keeps pytest from importing the root __init__.py as a package.
+# Every output of the tests goes to tests/results/ (git-ignored): pytest's cache here, testmon's data file through
+# tests/conftest.py, Playwright's through tests/playwright.config.ts; those two go under $TEST_RESULTS_DIR when it is
+# set, and ComfyUI-Docker's dev image, which sets it, also blocks pytest's cache.
 [tool.pytest]
 testpaths = ["tests"]
+cache_dir = "tests/results/pytest-cache"
+# A warning fails the test that raised it. The ones kept: ComfyUI core's own call of a function Python 3.14
+# deprecates (comfy_api/internal/__init__.py), which the pack cannot change, and a deprecated call with no one-to-one
+# replacement, its reason beside it.
+filterwarnings = [
+    "error",
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:comfy_api.internal",
+    # The vendored RVC code (models/rvc/modules.py), the pack's only caller, keeps torch.nn.utils.weight_norm, which
+    # torch deprecates with no one-to-one replacement: its weight_g / weight_v parameters are the keys of every RVC
+    # voice file, RVC Train's too; the parametrizations one names them otherwise. torch warns from its own module.
+    'ignore:`torch.nn.utils.weight_norm` is deprecated:FutureWarning:torch\.nn\.utils\.weight_norm',
+]
 
 # ComfyUI Registry metadata (https://docs.comfy.org/registry/overview).
 [tool.comfy]

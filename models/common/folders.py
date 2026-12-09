@@ -15,9 +15,15 @@ def model_folder(name):
 
 def find_in_folder(name, *parts):
     """The first existing path of `parts` under any folder registered as `name` (models/<name> first
-    registered), or None."""
+    registered), or None. Parts that lead out of the folder (an absolute path, a `..` above it) are refused:
+    a file name over a link or in an API prompt reaches here unchecked (docs/process/security.md, Untrusted
+    input). Checked on the names, not on resolved paths, so a model file that is a symlink stays readable."""
     import folder_paths
 
+    relative = os.path.normpath(os.path.join(*parts))
+    if os.path.isabs(relative) or relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        raise ValueError(f"{os.path.join(*parts)} leads out of ComfyUI's models/{name} folder; pick a file of its "
+                         f"list.")
     model_folder(name)
     for folder in folder_paths.get_folder_paths(name):
         path = os.path.join(folder, *parts)

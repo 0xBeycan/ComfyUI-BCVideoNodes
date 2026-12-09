@@ -1,11 +1,17 @@
 name: Tests
 
-# AGENTS.md §6's lint, typecheck, import-time and full-suite commands, before alpha goes into main.
+# docs/process/commands.md's commands, Python and web (lint, typecheck, format, build, import-time, the full suite,
+# the UI tests), on a pull request to main.
 # A release is cut from main and does not run them again: its commit was tested here.
 on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      only_web:
+        description: The web gates alone (TypeScript, oxlint, oxfmt, the build check, the UI tests)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,9 +38,16 @@ jobs:
         with:
           path: bcvideonodes
 
-      # The working copy takes the place of the copy the image bakes, and its requirements and the test dependencies
-      # (docs/development.md) go into ComfyUI's venv under the image's torch constraint.
-      - name: Link the pack into ComfyUI; its requirements and the test dependencies
+      # The web tooling's Node: the version ComfyUI-Docker's dev/Dockerfile installs.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.14.0
+
+      # The working copy takes the place of the copy the image bakes. The pack's dependencies and the test dependencies
+      # (the dev extra, docs/process/commands.md) go into ComfyUI's venv at the versions uv.lock pins, the ones the
+      # audit below checks (--locked fails when uv.lock is not in step with pyproject.toml), under the image's torch
+      # constraint.
+      - name: Link the pack into ComfyUI; its locked dependencies and the test dependencies
         id: setup
         run: |
           dest=$COMFYUI_DIR/custom_nodes/comfyui-bcvideonodes
@@ -44,31 +57,94 @@ jobs:
             echo "the image's copy moved to $COMFYUI_DIR/custom_nodes.baked"
           fi
           ln -s "$PWD" "$dest"
-          uv pip install -r requirements.txt pytest==9.2.0 onnx==1.23.2 huggingface_hub "transformers>=5.16"
+          uv export --locked --no-emit-project --extra dev --quiet | uv pip install -r -
 
       # Each gate runs even when an earlier one failed, so one run reports all of them.
       - name: ruff
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: uvx ruff@0.17.6 check
 
-      - name: ty (Python 3.10, the floor)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.10 --output-format concise
+      # Known vulnerabilities (OSV): uv.lock's packages for each platform the pack runs on; --locked fails when uv.lock
+      # is not in step with pyproject.toml. uv's audit is a preview feature, named so.
+      - name: Audit (Python)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
+        run: |
+          for platform in linux macos windows; do
+            uv audit --locked --preview-features audit-command --python-platform "$platform"
+          done
+
+      - name: ty (Python 3.11, the floor)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
+        run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.11 --output-format concise
 
       - name: ty (Python 3.14)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: uvx ty@1.2.0 check --extra-search-path "$COMFYUI_DIR" --python-version 3.14 --output-format concise
 
       - name: Import time
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py
 
+      # Every package a test needs is installed above, so a skipped test is a check that did not run: red here.
       - name: Unit tests and the layer rule
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        # Every package a test needs is installed above, so a skipped test is a check that did not run: red here.
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
         run: |
-          PYTHONPATH="$COMFYUI_DIR" python -m pytest -q -rs | tee "$RUNNER_TEMP/pytest.log"
-          if grep '^SKIPPED' "$RUNNER_TEMP/pytest.log"; then
+          PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit -q -rs | tee "$RUNNER_TEMP/unit.log"
+          if grep '^SKIPPED' "$RUNNER_TEMP/unit.log"; then
             echo "::error::pytest skipped the tests above"
             exit 1
           fi
+
+      - name: Execution tests (the real server)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && !inputs.only_web }}
+        run: |
+          PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/execution -q -rs | tee "$RUNNER_TEMP/execution.log"
+          if grep '^SKIPPED' "$RUNNER_TEMP/execution.log"; then
+            echo "::error::pytest skipped the tests above"
+            exit 1
+          fi
+
+      # pnpm: the version and checksum ComfyUI-Docker's dev/Dockerfile installs; the rest from the pack's lockfile.
+      - name: pnpm, Playwright and its Chromium
+        id: playwright
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          curl -fsSL -o /tmp/pnpm.tar.gz https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-arm64.tar.gz
+          echo "321767eb7939c3d09577fed77d1c0c1b0802b690000f301382ea0b9297e01c2e  /tmp/pnpm.tar.gz" | sha256sum -c -
+          mkdir /opt/pnpm
+          tar -xzf /tmp/pnpm.tar.gz -C /opt/pnpm --no-same-owner
+          ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: pnpm audit (the lockfile's packages)
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm audit
+
+      - name: TypeScript typecheck
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm typecheck
+
+      - name: oxlint
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm lint
+
+      - name: oxfmt
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm format
+
+      # web/js is the committed build of src/: building it again changes nothing.
+      - name: web/js is the build of src/
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: |
+          pnpm build
+          changes=$(git status --porcelain -- web/js)
+          if [[ -n $changes ]]; then
+            echo "$changes"
+            echo "::error::web/js differs from the build of src/: run pnpm build and commit web/js"
+            exit 1
+          fi
+
+      - name: UI (web/js on the real frontend, both renderers)
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: pnpm test:ui

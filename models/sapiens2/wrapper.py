@@ -2,13 +2,13 @@
 ComfyUI like any other model, run on a batch of person crops and decoded to COCO-WholeBody keypoints.
 
 The model file: one safetensors file holding the module's state dict and the pack's model-file
-metadata (format_version, architecture, config, dtype; models/common/checkpoint.py). Two kinds:
+metadata (format_version, architecture, config, dtype; models/shared/pose_checkpoint.py). Two kinds:
 - plain (bf16): every tensor is a module tensor;
 - quantized (int8_convrot, made from the plain file by convert_to_quant, which keeps the metadata): the
   quantized Linear layers carry an int8 `.weight`, a `.weight_scale` and a `.comfy_quant` JSON tensor
   ({"format": "int8_tensorwise", "convrot": true, "orig_dtype": ...}); every other tensor is plain.
-checkpoint.load builds plain `nn` layers and wants one floating precision, so this wrapper builds the
-module itself (load_net): the layers from comfy.ops the way core loads a detection model of either kind
+pose_checkpoint.load builds plain `nn` layers and wants one floating precision, so this wrapper builds the
+module itself (load_patcher): the layers from comfy.ops the way core loads a detection model of either kind
 (comfy_extras/nodes_sam3d_body.py SAM3DBody_Loader): a quantized file with the operations core picks for
 a quantized diffusion model (comfy.ops.pick_operations with the file's quant config ->
 mixed_precision_ops), computing in the file's orig_dtype; a plain file with the operations core picks
@@ -19,14 +19,19 @@ import json
 import numpy as np
 import torch
 
-from ..common import checkpoint
+from ...libs import log
 from ..common.quant import quantized_operations
 from ..common.wrapper import NativeModel
+from ..shared import center
+from ..shared import pose_checkpoint as checkpoint
 from .decode import udp_decode
 from .keypoints import SAPIENS2_70_NAMES, to_coco133
 from .net import Sapiens2PoseNet
 
 ARCHITECTURE = "sapiens2_pose"
+# the model center kind of a Sapiens2 file's module (this pack's own; models/shared/center.py), a forced
+# precision its variant ("bcvideonodes/sapiens2_pose:float32")
+KIND = "bcvideonodes/sapiens2_pose"
 # the script that writes the plain file, named by a refused file's error
 CONVERTER = "scripts/convert_sapiens2.py"
 # Sapiens2 runs in bf16 (its training precision) or fp32; fp16 is not offered
@@ -86,22 +91,32 @@ class Sapiens2Pose(NativeModel):
     """The model of one file: `self(crops, centers, scales)` -> [N, 133, 3] keypoints."""
 
     architecture = ARCHITECTURE
+    center_family = KIND
 
     def __init__(self, path, dtype=None):
         # forces a plain file's precision (float32 for a parity check); None is core's choice
         self.dtype = dtype
         super().__init__(path)
 
-    def load_net(self, path):
-        """(the module in `path`, its compute dtype): the input is cast to the compute dtype, since a
+    def load_patcher(self, path):
+        """(the ModelPatcher of the module in `path`, its compute dtype), from the model center (this pack's
+        own kind, one per file and forced precision): the input is cast to the compute dtype, since a
         quantized module computes in its orig_dtype, not in its int8 weights' dtype."""
+        kind = KIND if self.dtype is None else f"{KIND}:{str(self.dtype).replace('torch.', '')}"
+        held, compute, self.quantized = center.load(kind, path, self._build, step=log.step)
+        return held, compute
+
+    def _build(self, path):
         import comfy.model_management as mm
+        import comfy.model_patcher
         import comfy.utils
 
         state, metadata = comfy.utils.load_torch_file(path, safe_load=True, return_metadata=True)
         config = checkpoint.model_config(metadata or {}, path, self.architecture, CONVERTER)
-        net, compute, self.quantized = build(state, config, mm.get_torch_device(), self.dtype, source=path)
-        return net, compute
+        net, compute, quantized = build(state, config, mm.get_torch_device(), self.dtype, source=path)
+        held = comfy.model_patcher.CoreModelPatcher(net, load_device=mm.get_torch_device(),
+                                                    offload_device=mm.unet_offload_device())
+        return held, compute, quantized
 
     @property
     def precision(self):

@@ -6,17 +6,22 @@ video pipeline, and the samplers chain fixed-size chunks into a video of the fra
 Every node is built to be fast and light on RAM and VRAM. What each node does is in the docs
 listed below.
 
+For image work, see the sibling pack [ComfyUI-BCNodes](https://github.com/0xBeycan/ComfyUI-BCNodes).
+
 ## Install
 
-```
-cd ComfyUI/custom_nodes
-git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes
-pip install -r ComfyUI-BCVideoNodes/requirements.txt
-```
+- **ComfyUI-Manager**: search for *ComfyUI-BCVideoNodes* and install, then restart ComfyUI.
+- **Comfy Registry**: `comfy node install comfyui-bcvideonodes`.
+- **git**: in `ComfyUI/custom_nodes/`, `git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes`, then install its
+  requirements into the Python ComfyUI runs on and restart ComfyUI:
+  `uv pip install --python /path/to/comfyui/python -r ComfyUI-BCVideoNodes/requirements.txt`
+  (`--python`: ComfyUI's venv `python`, or the portable build's `python_embeded/python.exe`; left out
+  with ComfyUI's venv active).
 
-Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.47.0 or later, the
-version the pack is built and tested on; the samplers run core's `WanAnimateToVideo`,
-`WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM nodes core's SAM 3.1 Multiplex tracker.
+Needs ComfyUI 0.47.0 or later on Python 3.11 or later.
+
+The samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the
+SAM nodes core's SAM 3.1 Multiplex tracker.
 
 Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
 repositories (each a copy of its source): the preprocess, Kandinsky Video Upscale, speech, ASR, voice
@@ -25,76 +30,77 @@ samplers' models (the diffusion model, the VAE, the text encoder, the CLIP visio
 LoRAs) you load yourself with core's loader nodes (the Wan S2V and CoInteract samplers' model with
 this pack's Wan S2V Model Loader); the Wan Animate and SCAIL-2 ones are in
 [beycanai/video-models](https://huggingface.co/beycanai/video-models).
-[Models](docs/models.md) lists every file, where it comes from, where it goes and which node
+[Models](docs/guide/models.md) lists every file, where it comes from, where it goes and which node
 needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
 
 The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
 nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
 decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
-`sageattention` (optional; its default `comfyui` does not). The previews are plain JavaScript in
+SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/guide/video-upscale.md)
+says where to get it). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build. The TTS engines of the speech nodes are optional
-and installed one by one ([Installing the engines](docs/speech-nodes.md#installing-the-engines));
+and installed one by one ([Installing the engines](docs/guide/speech-nodes.md#installing-the-engines));
 the pack imports none of them until a voice node runs. The voice conversion and separation
 nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
 `pyworld`, `praat-parselmouth`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
-[Voice conversion and separation](docs/voice.md)).
+[Voice conversion and separation](docs/guide/voice.md)).
 
 ## Documentation
 
-- [Video nodes](docs/video-nodes.md): loading a video at the model's size, the video info, the
+- [Video nodes](docs/guide/video-nodes.md): loading a video at the model's size, the video info, the
   reference image, conforming, saving and comparing, and the player in the node; the AV clock,
   retiming the generated frames on it, and the segment colour match.
-- [Video upscale](docs/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
+- [Video upscale](docs/guide/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
   2x, 2.25x or 4x, its settings, its passes and its memory.
-- [Pose and Face Crop](docs/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
+- [Pose and Face Crop](docs/guide/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
   and the face crops.
-- [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): the person mask on every frame, its modes and
+- [SAM 3.1 Multiplex](docs/guide/sam3-1-multiplex.md): the person mask on every frame, its modes and
   its settings.
-- [Guards](docs/guards.md): the pose and mask checks before sampling, their fails, warnings and
+- [Guards](docs/guide/guards.md): the pose and mask checks before sampling, their fails, warnings and
   metrics, and the reference check.
-- [WanAnimate Preprocess](docs/wan-animate-preprocess.md): the Wan Animate preprocess and its
+- [WanAnimate Preprocess](docs/guide/wan-animate-preprocess.md): the Wan Animate preprocess and its
   guard, one node each.
-- [SCAIL-2 Preprocess](docs/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
+- [SCAIL-2 Preprocess](docs/guide/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
   one node, and its guard.
-- [Long video samplers](docs/long-video-samplers.md): the three samplers, their wiring and
+- [Long video samplers](docs/guide/long-video-samplers.md): the three samplers, their wiring and
   defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
-- [Wan video](docs/wan.md): one Wan 2.2 T2V clip, and long I2V videos chained chunk by chunk
+- [Wan video](docs/guide/wan.md): one Wan 2.2 T2V clip, and long I2V videos chained chunk by chunk
   (SVI 2.0 Pro in latent space, or the official I2V conditioning) from a start image or after a
   given clip.
-- [Stand-In](docs/stand-in.md): one person's identity from a reference face on the Wan T2V
+- [Stand-In](docs/guide/stand-in.md): one person's identity from a reference face on the Wan T2V
   sampler.
-- [Prompt Timeline](docs/prompt-timeline.md): prompts and keyframes placed on the video's timeline
+- [Prompt Timeline](docs/guide/prompt-timeline.md): prompts and keyframes placed on the video's timeline
   in seconds, applied by the Wan samplers chunk by chunk.
-- [Audio-driven Wan (S2V)](docs/wan-audio.md): Wan 2.2 S2V from a speech, its timing, the plan,
+- [Audio-driven Wan (S2V)](docs/guide/wan-audio.md): Wan 2.2 S2V from a speech, its timing, the plan,
   the model patches, the presets and the Bernini redub.
-- [CoInteract](docs/cointeract.md): a person handling a product while speaking, on Wan 2.2 S2V.
-- [Audio Mix, Speech Segments and Speech QA](docs/audio-mix-and-qa.md): the final mix, the speech
+- [CoInteract](docs/guide/cointeract.md): a person handling a product while speaking, on Wan 2.2 S2V.
+- [Audio Mix, Speech Segments and Speech QA](docs/guide/audio-mix-and-qa.md): the final mix, the speech
   segments of a recording, and the ASR check of each line.
-- [Speech nodes](docs/speech-nodes.md): speech from a script with designed, cloned and custom
+- [Speech nodes](docs/guide/speech-nodes.md): speech from a script with designed, cloned and custom
   voices, installing the TTS engines, the edit pass before the speech is locked, and a speech kept
   as one FLAC file with its lines.
-- [Voice conversion and separation](docs/voice.md): RVC voice conversion and training, and the
+- [Voice conversion and separation](docs/guide/voice.md): RVC voice conversion and training, and the
   vocals and background stems of a recording.
-- [Video to audio](docs/v2a.md): Foley for the final clip, exactly as long as it.
-- [Models](docs/models.md): what is downloaded, from where, into which folder and by which node,
+- [Video to audio](docs/guide/v2a.md): Foley for the final clip, exactly as long as it.
+- [Models](docs/guide/models.md): what is downloaded, from where, into which folder and by which node,
   and the models you load yourself.
-- [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
+- [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Roadmap](docs/product/roadmap.md): what comes next, multi-person, and what is not planned.
-- [Development](docs/development.md): what the tests and the offline scripts need.
+- [Roadmap](docs/product/roadmap.md): what comes next, multi-person among it.
 
 ## Contributing
 
-**Humans & agents start here**, in this order:
+**Humans & agents start here.**
 
-1. **[`AGENTS.md`](./AGENTS.md)** — the project's rules, the stack, the repo map and the commands
-2. [`docs/memory/context.md`](./docs/memory/context.md) — current working state
-3. [`docs/memory/progress.md`](./docs/memory/progress.md) — what's done / what's next
+1. **[`AGENTS.md`](./AGENTS.md)** — the project's rules.
 
-Everything else is read when a task needs it: [`docs/README.md`](./docs/README.md) maps it.
+Everything else is read when a task needs it: [`docs/README.md`](./docs/README.md) maps it, the
+repo map included (the commands and what the tests and the offline scripts need:
+[`docs/process/commands.md`](./docs/process/commands.md); the plan:
+[`docs/product/roadmap.md`](./docs/product/roadmap.md); the recent work: `git log`). Pull requests
+go to `alpha`.
 
-Project structure: `nodes/` (the ComfyUI surface) → `pipelines/` → `models/` → `libs/`, imports
-one way; `web/js/` the frontend; `scripts/` offline; `tests/`. The full map: `AGENTS.md` §5.
+The project's rules live in `AGENTS.md` — nothing is duplicated here, on purpose.
 
 ## Licences
 
@@ -198,7 +204,7 @@ terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
 background from the mask it is given.
 
 The CoInteract checkpoint is downloaded into `models/cointeract/` on first use, and its audio
-encoder into `models/audio_encoders/`, both from `beycanai/video-models` ([CoInteract](docs/cointeract.md#models)).
+encoder into `models/audio_encoders/`, both from `beycanai/video-models` ([CoInteract](docs/guide/cointeract.md#models)).
 The Hugging Face repository of the checkpoint holds no licence file; its card and the code repository state
 Apache-2.0. The zh-cn audio encoder was fine-tuned on data that includes
 ST-CMDS, whose page gives CC BY-NC-ND 4.0; whether that binds the weights is a
@@ -209,7 +215,7 @@ converted files are fetched from `beycanai/sapiens2-convrot`, whose
 `LICENSE.md` carries it.
 
 The voice conversion and separation weights are downloaded from `beycanai/tts-models`, copies of
-their sources ([Models](docs/models.md#downloaded-on-first-use)). *The lj1995/VoiceConversionWebUI repository's
+their sources ([Models](docs/guide/models.md#downloaded-on-first-use)). *The lj1995/VoiceConversionWebUI repository's
 `LICENSE.txt` adds a research-use and full-responsibility clause above its MIT text; the
 RVC code's own LICENSE on GitHub is plain MIT. `pm` pitch uses praat-parselmouth
 (GPL-3.0), an optional package.

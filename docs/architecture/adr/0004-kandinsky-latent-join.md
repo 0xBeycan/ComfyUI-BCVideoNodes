@@ -15,7 +15,7 @@ different detail realisations: doubled text, and detail energy 0.56-0.87 of a si
 A long clip is encoded once; per tile the latent upscaler runs over the whole latent sequence, one
 degraded start is drawn for the whole sequence, the DiT runs in windows that share that input and
 noise, the windows are joined in latent space, and the tile is decoded once
-([Video upscale](../../video-upscale.md)). Rejected: passes crossfaded in pixel space.
+([Video upscale](../../guide/video-upscale.md)). Rejected: passes crossfaded in pixel space.
 
 ## Consequences
 

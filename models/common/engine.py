@@ -35,7 +35,7 @@ from . import wrapper
 
 # the models folder the TTS engines' weights go into: ComfyUI/models/tts/<engine>/<owner>--<name>/
 TTS_FOLDER = "tts"
-# what every engine needs first, beside ComfyUI (docs/speech-nodes.md, Installing the engines): librosa
+# what every engine needs first, beside ComfyUI (docs/guide/speech-nodes.md, Installing the engines): librosa
 # complete (without lazy_loader and soxr neither librosa nor transformers' audio classes import), and
 # scikit-learn's joblib with cloudpickle (with scikit-learn there, transformers' generation code imports it)
 SHARED_INSTALL = ("pip install --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader==0.6 numba==0.68.0 llvmlite==0.50.0 "

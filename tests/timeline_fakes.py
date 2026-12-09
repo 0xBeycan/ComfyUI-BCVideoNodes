@@ -3,11 +3,11 @@ its tests share: the widget's JSON (widget), a small PNG (png), a speech (speech
 gives one token a word (FakeClip), a positive carrying a note (positive_with), each chunk's segments read off
 the core stubs' call list (chunk_bounds) and a tiny umt5-like text encoder file (a sentencepiece model
 trained on a few sentences, written as a text encoder carries its tokenizer). Their fixtures live in the
-conftest.py files: tests/conftest.py's `folders` (ComfyUI's input, output and temp folders in a test's tmp
-dir) and `encode` (core's CLIPTextEncode stubbed); tests/pipelines/conftest.py's `timeline_calls` (every
-Prompt Relay a sampler puts on a model, and every chunk's segments recorded in the core stubs' call list, so
-their order against the sampling calls shows) and `server` (a PromptServer stand-in that records what is
-sent). Standard library only at module level."""
+conftest.py files: tests/unit/conftest.py's `folders` (ComfyUI's input, output and temp folders in a test's
+tmp dir) and `encode` (core's CLIPTextEncode recorded); tests/unit/pipelines/conftest.py's `timeline_calls`
+(every Prompt Relay a sampler puts on a model, and every chunk's segments recorded in the core stubs' call list,
+so their order against the sampling calls shows) and `server` (ComfyUI's PromptServer, what it is sent
+recorded). Standard library only at module level."""
 import json
 
 from names import Names, refs, seams
@@ -26,6 +26,7 @@ timeline = Names("timeline", {
     **refs("nodes.prompt_timeline", "BCVPromptTimeline", "TOKENS_ROUTE", "UI_KEY", "SPEECH_UI_KEY", "SPEECH_PREFIX",
            "token_route", "IMAGES_ROUTE", "images_route", "THUMB_ROUTE", "THUMB_SIZE", "thumb_route", "_thumbnail",
            "register_timeline_routes", "KEYFRAME_GAP_OPTION"),
+    **seams("nodes.prompt_timeline", "prompt_server"),
     **seams("pipelines.speech_io", "speech_view_payload"),
     **refs("pipelines.speech_io", "view_payload"),
     **refs("pipelines.audio_video", "clip_speech", "SPEECH_LENGTH"),

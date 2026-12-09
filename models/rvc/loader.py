@@ -1,13 +1,13 @@
 """RVC's files and loaded models: the voice models (.pth) and their retrieval indexes (.index) in
 ComfyUI's models/rvc, the shared models in models/rvc_base (RVC's assets folder: hubert_base/,
-rmvpe.pt, pretrained_v2/), each loaded once and kept, and run through ComfyUI's model management
-(ModelPatcher, load_models_gpu), so Wan and the other models can evict them. A missing shared model is
-downloaded into models/rvc_base from its copy in beycanai/tts-models' rvc_base/.
+rmvpe.pt, pretrained_v2/), each loaded once and held by the model center (models/shared/center.py, the
+kinds of this pack's FAMILY), and run through ComfyUI's model management (ModelPatcher, load_models_gpu),
+so Wan and the other models can evict them. A missing shared model is downloaded into models/rvc_base
+from its copy in beycanai/tts-models' rvc_base/.
 
 Precision: fp16 on a CUDA device ComfyUI runs fp16 on, as upstream's GPU configs; float32
 elsewhere."""
 import os
-from typing import Optional, TypedDict
 
 import torch
 
@@ -30,17 +30,13 @@ INDEX_EXTENSION = ".index"
 # an RVC retrieval index (convert with an index, training); numpy and packaging come with ComfyUI
 FAISS_INSTALL = "pip install --no-deps faiss-cpu==1.15.1"
 
-
-class _Loaded(TypedDict):
-    voices: dict[tuple, tuple]
-    indexes: dict[str, tuple]
-    hubert: Optional[tuple]
-    rmvpe: Optional[tuple]
-
-
-# (voice path, index path) -> (their files' stamps, Voice); index path -> (its file's stamp, faiss index, its
-# vectors), shared by the voices that use it; "hubert" and "rmvpe": the shared models, None until loaded
-_loaded: _Loaded = {"voices": {}, "indexes": {}, "hubert": None, "rmvpe": None}
+# The model center kinds of RVC's models (models/shared/center.py), all of FAMILY: ContentVec (its folder) and
+# RMVPE (its file) one each; a voice (its file) per index it is used with, an index (its file) shared by the voices
+# that use it, each kind carrying its files' stamps, so a file written again is read again and replaces the entry
+# of the old one (_replacing).
+FAMILY = "bcvideonodes/rvc"
+CONTENTVEC_KIND, RMVPE_KIND = f"{FAMILY}:contentvec", f"{FAMILY}:rmvpe"
+VOICE_FAMILY, INDEX_FAMILY = f"{FAMILY}:voice", f"{FAMILY}:index"
 
 
 class Voice:
@@ -150,18 +146,32 @@ def build_synthesizer(checkpoint):
 
 
 def _stamp(path):
-    """(path, mtime_ns, size) of the file `path`: what a kept model is checked against, so a file written
-    again under the same name (RVC Train's voice and index) is read again."""
+    """mtime_ns:size of the file `path`: what a held model is checked against, so a file written again under
+    the same name (RVC Train's voice and index) is read again."""
     stat = os.stat(path)
-    return path, stat.st_mtime_ns, stat.st_size
+    return f"{stat.st_mtime_ns}:{stat.st_size}"
+
+
+def _replacing(family, build):
+    """`build` that first drops the model center's entries of `family` (the same files at older stamps), so a file
+    written again replaces its entry instead of being held beside it."""
+    def replaced(path):
+        from ..shared import center
+
+        center.drop([family])
+        return build(path)
+
+    return replaced
 
 
 def read_index(path, version):
-    """(faiss index, its vectors) of the retrieval index `path`, read once and kept while the file stays
-    the same: the checkpoints of one voice share it. Checked against the voice's feature size."""
+    """(faiss index, its vectors) of the retrieval index `path`, read once and held by the model center while
+    the file stays the same: the checkpoints of one voice share it. Checked against the voice's feature size."""
+    from ..shared import center
+
     name = os.path.basename(path)
-    stamp = _stamp(path)
-    if _loaded["indexes"].get(path, (None,))[0] != stamp:
+
+    def build(path):
         try:
             import faiss
         except ImportError as error:
@@ -171,19 +181,21 @@ def read_index(path, version):
         if index.ntotal == 0:
             raise ValueError(f"{name} holds no vectors: it is a trained_ index; pick the added_ index of the same "
                              f"voice.")
-        _loaded["indexes"][path] = (stamp, index, index.reconstruct_n(0, index.ntotal))
-    _, index, vectors = _loaded["indexes"][path]
+        return index, index.reconstruct_n(0, index.ntotal)
+
+    family = f"{INDEX_FAMILY}:{os.path.realpath(path)}"
+    index, vectors = center.load(f"{family}:{_stamp(path)}", path, _replacing(family, build))
     if index.d != FEATURE_DIMS[version]:
         raise ValueError(f"{name} holds {index.d}-dim features, the {version} voice {FEATURE_DIMS[version]}-dim ones.")
     return index, vectors
 
 
 def load_voice(path, index_path=None):
-    """The Voice of `path` with the index `index_path` (None for none), built once and kept while both
-    files stay the same (a file written again replaces it)."""
-    key = (path, index_path)
-    stamps = (_stamp(path), _stamp(index_path) if index_path else None)
-    if _loaded["voices"].get(key, (None,))[0] != stamps:
+    """The Voice of `path` with the index `index_path` (None for none), built once and held by the model center
+    while both files stay the same (a file written again replaces it)."""
+    from ..shared import center
+
+    def build(path):
         from comfy import model_management as mm
 
         with log.step(f"loading RVC voice {os.path.basename(path)}"):
@@ -192,41 +204,48 @@ def load_voice(path, index_path=None):
             dtype = _precision(mm.get_torch_device())
             net = build_synthesizer(checkpoint).to(dtype)
             index, vectors = read_index(index_path, version) if index_path else (None, None)
-            _loaded["voices"][key] = (stamps, Voice(path, net, version, f0, rate, speakers, index, vectors,
-                                                    _patcher(net), dtype))
-    return _loaded["voices"][key][1]
+            return Voice(path, net, version, f0, rate, speakers, index, vectors, _patcher(net), dtype)
+
+    family = f"{VOICE_FAMILY}:{os.path.realpath(path)}|{os.path.realpath(index_path) if index_path else ''}"
+    stamps = f"{_stamp(path)}|{_stamp(index_path) if index_path else ''}"
+    return center.load(f"{family}:{stamps}", path, _replacing(family, build))
 
 
 def load_hubert():
-    """(ContentVec model, its patcher), built once from models/rvc_base/hubert_base and kept."""
-    if _loaded["hubert"] is None:
+    """(ContentVec model, its patcher), built once from models/rvc_base/hubert_base and held by the model
+    center."""
+    from ..shared import center
+
+    def build(folder):
         from comfy import model_management as mm
 
-        from .hubert import load_hubert as build
+        from .hubert import load_hubert as built
 
-        folder = base_dir(HUBERT_DIR, HUBERT_FILES)
         with log.step("loading ContentVec"):
-            model = build(folder, _precision(mm.get_torch_device()))
-            _loaded["hubert"] = (model, _patcher(model))
-    return _loaded["hubert"]
+            model = built(folder, _precision(mm.get_torch_device()))
+            return model, _patcher(model)
+
+    return center.load(CONTENTVEC_KIND, base_dir(HUBERT_DIR, HUBERT_FILES), build)
 
 
 def load_rmvpe():
-    """(RMVPE network, mel extractor, patcher), built once from models/rvc_base/rmvpe.pt and kept."""
-    if _loaded["rmvpe"] is None:
+    """(RMVPE network, mel extractor, patcher), built once from models/rvc_base/rmvpe.pt and held by the model
+    center."""
+    from ..common.download import TTS_MODELS, model_file
+    from ..shared import center
+
+    def build(path):
         from comfy import model_management as mm
 
-        from ..common.download import TTS_MODELS, model_file
         from .rmvpe import E2E, MelSpectrogram
 
-        path = model_file(BASE_FOLDER, RMVPE_FILE, TTS_MODELS)
         with log.step("loading RMVPE"):
             network = E2E(4, 1, (2, 2))
             network.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)
             network = network.eval().to(_precision(mm.get_torch_device()))
-            mel = MelSpectrogram()
-            _loaded["rmvpe"] = (network, mel, _patcher(network))
-    return _loaded["rmvpe"]
+            return network, MelSpectrogram(), _patcher(network)
+
+    return center.load(RMVPE_KIND, model_file(BASE_FOLDER, RMVPE_FILE, TTS_MODELS), build)
 
 
 def prepare(voice, rmvpe=False):
@@ -249,19 +268,19 @@ def prepare(voice, rmvpe=False):
 
 
 def unload():
-    """Drops every voice, index, ContentVec and RMVPE (the next use loads them again): {name: bytes of their
-    weights; an index: of its vectors, faiss' own copy not counted}, {} when none was loaded. The full clear
-    calls it (nodes/full_clear.py)."""
+    """Drops every voice, index, ContentVec and RMVPE the model center holds (the next use loads them again):
+    {name: bytes of their weights; an index: of its vectors, faiss' own copy not counted}, {} when none was
+    loaded. The full clear calls it (nodes/full_clear.py)."""
+    from ..shared import center
+
     held = {}
-    for (path, _), (_, voice) in _loaded["voices"].items():
-        held[os.path.basename(path)] = module_bytes(voice.net)
-    for path, (_, _, vectors) in _loaded["indexes"].items():
-        held[os.path.basename(path)] = int(vectors.nbytes)
-    if _loaded["hubert"] is not None:
-        held[HUBERT_DIR] = module_bytes(_loaded["hubert"][0])
-    if _loaded["rmvpe"] is not None:
-        held[RMVPE_FILE] = module_bytes(_loaded["rmvpe"][0])
-    _loaded["voices"].clear()
-    _loaded["indexes"].clear()
-    _loaded["hubert"] = _loaded["rmvpe"] = None
+    for kind, real, value in center.drop([FAMILY]):
+        if kind.startswith(VOICE_FAMILY + ":"):
+            held[os.path.basename(real)] = module_bytes(value.net)
+        elif kind.startswith(INDEX_FAMILY + ":"):
+            held[os.path.basename(real)] = int(value[1].nbytes)
+        elif kind == CONTENTVEC_KIND:
+            held[HUBERT_DIR] = module_bytes(value[0])
+        else:  # RMVPE_KIND
+            held[RMVPE_FILE] = module_bytes(value[0])
     return held

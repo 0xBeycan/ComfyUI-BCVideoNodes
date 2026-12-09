@@ -1,12 +1,14 @@
 # Copyright 2024-2025 The Alibaba Wan Team Authors. All rights reserved.
 """The detector and pose models as the preprocess calls them: each wraps a native torch
 module loaded from its safetensors file, managed by ComfyUI like any other model, and
-decodes the raw output into boxes or keypoints in frame coordinates. The wrappers are
+decodes the raw output into boxes or keypoints in frame coordinates. The module and its
+ModelPatcher come from the model center (models/shared/center.py: one per file in the process,
+ComfyUI-BCNodes' pose nodes included); a wrapper holds only its own settings. The wrappers are
 models/{vitpose,yolo,sapiens2}/wrapper.py; this module holds what they share."""
 import numpy as np
 import torch
 
-from . import checkpoint
+from ...libs import log
 
 
 def load_models(*models):
@@ -19,28 +21,31 @@ def load_models(*models):
 class NativeModel:
     """A native module loaded from a model file and managed by ComfyUI like any other model."""
 
-    # which module the file has to hold: its name in the registry's "architecture" family
+    # which module the file has to hold: its architecture name (models/shared/pose_checkpoint.architectures)
     architecture = None
+    # the model center family its module is held under, which loader.unload drops: None for the shared pose
+    # modules (models/shared/pose_checkpoint.KIND); a wrapper whose module is this pack's own names its own
+    center_family = None
 
     def __init__(self, path):
-        from comfy import model_management as mm
-        from comfy.model_patcher import ModelPatcher
         self.path = path
-        self.net, self.input_dtype = self.load_net(path)
+        self.patcher, self.input_dtype = self.load_patcher(path)
+        self.net = self.patcher.model
         self.config = self.net.config
         # (height, width) of the model input, and the [N, C, H, W] shape the preprocess
         # reads the crop resolution from
         self.input_size = tuple(self.config["input_size"])
         self.input_shape = [1, 3, *self.input_size]
-        self.patcher = ModelPatcher(self.net, load_device=mm.get_torch_device(), offload_device=mm.unet_offload_device())
 
-    def load_net(self, path):
-        """(the module in `path`, the dtype its input is cast to). The module runs in its weights'
-        precision; float frames are cast to it (ViTPose-H: fp16, where Wan and Kijai run fp32 - see
-        models/vitpose/__init__.py). A model whose file checkpoint.load cannot build overrides this
-        (models/sapiens2/wrapper.py)."""
-        net = checkpoint.load(path, self.architecture)
-        return net, next(net.parameters()).dtype
+    def load_patcher(self, path):
+        """(the ModelPatcher of the module in `path`, the dtype its input is cast to), from the model
+        center. The module runs in its weights' precision; float frames are cast to it (ViTPose-H: fp16,
+        where Wan and Kijai run fp32 - see models/vitpose/__init__.py). A model whose file
+        models/shared/pose_checkpoint.load cannot build overrides this (models/sapiens2/wrapper.py)."""
+        from ..shared import pose_checkpoint
+
+        held = pose_checkpoint.patcher(path, self.architecture, step=log.step)
+        return held, next(held.model.parameters()).dtype
 
     def __call__(self, *args, **kwargs):
         return self.forward(*args, **kwargs)

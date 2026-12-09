@@ -192,8 +192,8 @@ def heavy_wanted(cls, prompt, unique_id, wanted=None):
                     f"does not list; returned in full")
         wanted |= missed
     unlinked = [name for name in cls.HEAVY_OUTPUTS if name not in wanted]
-    if unlinked:
-        log.info(f"{cls.__name__} (node {unique_id}): {', '.join(unlinked)} not linked, returned empty")
+    if unlinked:  # what the feature does on every run: dev detail (docs/guide/unused-outputs.md)
+        log.debug(f"{cls.__name__} (node {unique_id}): {', '.join(unlinked)} not linked, returned empty")
     return wanted
 
 

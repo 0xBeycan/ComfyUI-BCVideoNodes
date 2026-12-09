@@ -40,7 +40,7 @@ if "bcvideonodes" not in sys.modules:
 
 from onnx_extract import OnnxGraph, extract_vitpose, extract_yolov10
 
-from bcvideonodes.models.common import checkpoint
+from bcvideonodes.models.shared import pose_checkpoint as checkpoint
 from bcvideonodes.models.vitpose.decode import decode_heatmaps
 from bcvideonodes.libs.bbox import whole_frame_box
 from bcvideonodes.models.common.pose_input import pose_crop

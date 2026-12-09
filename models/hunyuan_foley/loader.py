@@ -1,4 +1,5 @@
-"""HunyuanVideo-Foley's files in ComfyUI's models/foley folder, loaded once and kept (unload() drops them).
+"""HunyuanVideo-Foley's files in ComfyUI's models/foley folder, loaded once and held by the model center
+(models/shared/center.py, this pack's FAMILY: one set of files at a time; unload() drops them).
 
 models/foley holds the diffusion transformer (tencent/HunyuanVideo-Foley's hunyuanvideo_foley.pth or
 hunyuanvideo_foley_xl.pth, or a safetensors conversion of either, fp8 and int8 convrot ones included), the
@@ -36,8 +37,9 @@ DOWNLOAD_FOLDERS = {
     DEFAULT_CLAP: ("config.json", "merges.txt", "preprocessor_config.json", "pytorch_model.bin", "special_tokens_map.json",
                    "tokenizer.json", "tokenizer_config.json", "vocab.json"),
 }
-
-_loaded = {"key": None, "model": None}
+# the model center family of a loaded set: its kind names the files beside the transformer, the transformer's path
+# is the entry's path
+FAMILY = "bcvideonodes/hunyuan_foley"
 
 
 def weight_files(kind):
@@ -172,30 +174,34 @@ def compute_dtype():
 
 
 def unload():
-    """Drops the loaded models (the next load call loads them again): {file name: bytes of its weights},
-    {} when none is loaded. The full clear calls it (nodes/full_clear.py)."""
-    model = _loaded["model"]
-    _loaded["key"], _loaded["model"] = None, None
-    return {} if model is None else model.held()
+    """Drops the models the model center holds (the next load call loads them again): {file name: bytes of its
+    weights}, {} when none is loaded. The full clear calls it (nodes/full_clear.py)."""
+    from ..shared import center
+
+    held = {}
+    for _, _, loaded in center.drop([FAMILY]):
+        held.update(loaded.held())
+    return held
 
 
 def load(model, vae, synchformer, siglip2, clap):
-    """The HunyuanFoley (wrapper.py) of the files and folders named by the loader's widgets, loaded once
-    and kept while the same names are asked for."""
+    """The HunyuanFoley (wrapper.py) of the files and folders named by the loader's widgets, loaded once and held
+    by the model center while the same names are asked for; another set replaces it."""
+    from ..shared import center
     from .wrapper import HunyuanFoley
 
     key = (model, vae, synchformer, siglip2, clap)
-    if _loaded["key"] == key:
-        return _loaded["model"]
     paths = (_file(model, "The HunyuanVideo-Foley model"), _file(vae, "The DAC VAE"),
              _file(synchformer, "Synchformer"))
     folders = (_folder(siglip2, "The SigLIP2", "google/siglip2-base-patch16-512"),
                _folder(clap, "The CLAP", "laion/larger_clap_general"))
-    unload()
-    with log.step(f"loading HunyuanVideo-Foley ({model})"):
-        clap_model, tokenizer = load_clap(folders[1])
-        dtype = compute_dtype()
-        loaded = HunyuanFoley(load_transformer(paths[0], dtype), load_dac(paths[1]), load_synchformer(paths[2]),
-                              load_siglip(folders[0]), clap_model, tokenizer, dtype, names=key)
-    _loaded["key"], _loaded["model"] = key, loaded
-    return loaded
+
+    def build(transformer):
+        center.drop([FAMILY])  # one set at a time: the one held before goes first
+        with log.step(f"loading HunyuanVideo-Foley ({model})"):
+            clap_model, tokenizer = load_clap(folders[1])
+            dtype = compute_dtype()
+            return HunyuanFoley(load_transformer(transformer, dtype), load_dac(paths[1]), load_synchformer(paths[2]),
+                                load_siglip(folders[0]), clap_model, tokenizer, dtype, names=key)
+
+    return center.load(f"{FAMILY}:{vae}|{synchformer}|{siglip2}|{clap}", paths[0], build)

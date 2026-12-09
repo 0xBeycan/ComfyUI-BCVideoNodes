@@ -6,7 +6,7 @@ core does later (ModelPatcher.unpatch_model, on another patcher's load or an unl
 what comfy.utils.set_attr read before, the module's own bound method, so the module holds itself.
 Once ComfyUI drops the model, that module and its weights, in VRAM or RAM, outlive ComfyUI's
 record of the loaded model until Python's garbage collector runs, and the next model load sees
-that much less free memory (tests/models/test_while_sampling.py).
+that much less free memory (tests/unit/models/test_while_sampling.py).
 
 set_while_sampling puts the replacements in a SAMPLER_SAMPLE wrapper on the patcher, which sets
 them on the model (on every device's model under core's multigpu clones) around each sampling call

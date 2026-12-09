@@ -2,6 +2,10 @@
 drifting across the frame with a frontal skeleton inside it, the measured guard thresholds, and
 the injector that makes body keypoints unconfident. The tests bind the guard package itself.
 
+The metrics JSON's rows and records key by key (POSE_ROW .. MASK_REFERENCE): the guard tests hold
+the JSON to them, and tests/unit/pipelines/test_guard_rows.py the row TypedDicts of
+pipelines/guard/common.py.
+
 Also the final mask the guards judge and WanAnimate Preprocess outputs: the `final` Names
 (libs/mask.py) and the final mask and the painted frames written out from their definitions
 (`grown_and_blockified`, `painted`), the references the pack's are held to.
@@ -21,6 +25,23 @@ POSE_CONFIG = {"min_keypoint_conf": 0.3}   # Pose Detection's config; the guards
 DRAW_THRESHOLD = 0.5                       # what the guards count: the keypoints the pose images draw
 POSE = guard.PoseGuardConfig(max_torso_jump=0.25, max_limb_spike=0.08)
 MASK = guard.MaskGuardConfig(min_mask_to_box=0.15, max_mask_outside_box=0.10, max_attached_leak=0.03, head_out_eyes_ears=2)
+
+# The keys of each metrics row and record, in the order the metrics JSON lists them (a locked contract:
+# docs/architecture/overview.md, Contracts): the Pose Guard's rows, the Mask Guard's, the WanAnimate
+# Preprocess Guard's (both), the SCAIL-2 guard's; the SCAIL-2 guard's reference record and its extra
+# references' records; the Mask Guard's reference record.
+POSE_ROW = ("frame", "detected", "persons", "pose_conf", "drawn_keypoints", "drawn_limbs", "box_iou_prev", "torso_jump",
+            "limb_spikes")
+MASK_ROW = ("frame", "mask_area", "mask_to_box", "box_reliable", "mask_outside_box", "attached_leak", "fragments",
+            "head_out", "limbs_out", "box_iou_prev", "mask_loss")
+PREPROCESS_ROW = ("frame", "detected", "persons", "pose_conf", "drawn_keypoints", "drawn_limbs", "mask_area", "mask_to_box",
+                  "box_reliable", "mask_outside_box", "attached_leak", "fragments", "head_out", "limbs_out",
+                  "box_iou_prev", "mask_loss", "torso_jump", "limb_spikes")
+SCAIL2_ROW = ("frame", "mask_area", "fragments", "latent_kept", "mask_loss", "mask_to_box", "box_reliable",
+              "mask_outside_box", "attached_leak", "head_out", "limbs_out", "box_iou_prev")
+SCAIL2_REFERENCE = ("mode", "area", "fragments", "cropped", "iou_first_frame", "scale_first_frame", "flags")
+SCAIL2_EXTRA_REFERENCE = ("index", "area", "fragments", "flags")
+MASK_REFERENCE = ("area", "cropped", "iou_first_frame", "scale_first_frame", "flags")
 
 LEGS = [8, 9, 10, 11, 12, 13, 18, 19]   # the keypoints of both legs and both feet
 # A person facing the camera, in pixels inside her 100 x 240 rectangle: her right side on the

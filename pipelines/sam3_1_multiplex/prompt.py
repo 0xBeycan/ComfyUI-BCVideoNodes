@@ -651,9 +651,10 @@ def segment_by_prompt(model, clip, images, prompt, config, result=None, logits=N
     else:
         log.info(f"segmented {segmented} of {N} frame(s) from '{prompt}', tracked from frame {birth}"
                  + (f", reconditioned {counts['reconditioned']} time(s)" if counts["reconditioned"] else ""))
-    if best_iou:
+    other = sum(i != 0 for i in picked.values())
+    if other:  # none: best_iou ran as token_0 would have, and there is nothing to say
         log.info(f"obj_ptr_token best_iou: the decoder selected a mask other than token 0 on "
-                 f"{sum(i != 0 for i in picked.values())} of {len(picked)} propagated frame(s)")
+                 f"{other} of {len(picked)} propagated frame(s)")
     counts["frames segmented"] = segmented
     counts["tracked from frame"] = birth if segmented else 0
     report_counts(result, counts)

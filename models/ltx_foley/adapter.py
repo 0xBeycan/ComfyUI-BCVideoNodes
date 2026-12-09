@@ -14,7 +14,7 @@ The workflow's two ComfyUI-LTXVideo nodes, as ported here (logic only, no depend
   Core composes the same sum: LTXVDualCFGGuider (a cfg per modality) with LTXVSpatioTemporalGuidance
   (self-attention of the listed blocks passed through as V, both modalities) and LTXVModalityGuidance
   (audio-video cross-attention severed) as post-CFG terms, per-model patches instead of the pack's global
-  attention patch. tests/models/test_ltx_foley.py states the equality.
+  attention patch. tests/unit/models/test_ltx_foley.py states the equality.
 
 core: comfy_extras/nodes_lt.py (LTXVConditioning, LTXVScheduler, LTXVConcatAVLatent, LTXVSeparateAVLatent,
 LTXVSpatioTemporalGuidance, LTXVModalityGuidance, LTXVDualCFGGuider), nodes_lt_audio.py

@@ -17,7 +17,7 @@ sapiens2 = Names("sapiens2", {
            "to_coco133"),
     **refs("pipelines.sapiens2_pose", "BATCH_SIZE", "hybrid_keypoints", "sapiens2_pose"),
     **refs("nodes.pose", "POSE_MODELS"),
-    **refs("models.common.checkpoint", "FORMAT_VERSION"),
+    **refs("models.shared.pose_checkpoint", "FORMAT_VERSION"),
     **seams("models.common.loader", "load_pose_estimator"),
     "registry": Ref("models.common.registry"),
     # the offline converter: the key remap and the config it writes

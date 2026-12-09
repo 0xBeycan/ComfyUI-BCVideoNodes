@@ -1,7 +1,7 @@
 """The `full_clear` Names the full-clear tests read pack names through (tests/names.py): the hook
-ComfyUI-BCNodes' Process Monitor calls (nodes/full_clear.py), the loaders' unloads it calls (pose,
-SAM 3.1 Multiplex, Kandinsky 6.0 VSR, the optional engines' cache: TTS, ASR, Silero VAD) and the weight
-count they report (libs/tensor_bytes.py)."""
+ComfyUI-BCNodes' Process Monitor calls (nodes/full_clear.py), the loaders' unloads it calls (the pose
+models, SAM 3.1 Multiplex, Kandinsky 6.0 VSR, the optional engines' cache: TTS, ASR, Silero VAD), the model
+center they drop from with the Kandinsky kinds, and the weight count they report (libs/tensor_bytes.py)."""
 from names import Names, Ref, refs, seams
 
 full_clear = Names("full_clear", {
@@ -9,11 +9,12 @@ full_clear = Names("full_clear", {
     **seams("nodes.full_clear", "prompt_server"),
     **refs("libs.tensor_bytes", "module_bytes"),
     "pose_unload": Ref("models.common.loader", "unload"),
-    **seams("models.common.loader", "_loaded"),
     "sam3_unload": Ref("models.sam3_1_multiplex.loader", "unload"),
-    "sam3_loaded": Ref("models.sam3_1_multiplex.loader", "_loaded"),
+    # the model center the loaders hold their models in (models/shared/center.py)
+    "center": Ref("models.shared.center"),
     "kandinsky_unload": Ref("models.kandinsky6_vsr.loader", "unload"),
-    "kandinsky_loaded": Ref("models.kandinsky6_vsr.loader", "_loaded"),
+    "kandinsky_dit_kind": Ref("models.kandinsky6_vsr.loader", "DIT_KIND"),
+    "kandinsky_kvae_kind": Ref("models.kandinsky6_vsr.loader", "KVAE_KIND"),
     "engine_unload": Ref("models.common.engine", "unload"),
     "engine_loaded": Ref("models.common.engine", "_loaded"),
 })

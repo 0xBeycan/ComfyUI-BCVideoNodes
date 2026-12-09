@@ -65,5 +65,5 @@ def load(path):
     except pickle.UnpicklingError as error:
         raise ValueError(f"{path}: torch's weights-only reader refuses this checkpoint (it holds more than "
                          f"tensors, and reading it would run code from the file). Replace it with a checkpoint "
-                         f"that holds the tensors only (docs/stand-in.md shows the conversion). ({error})") from error
+                         f"that holds the tensors only (docs/guide/stand-in.md shows the conversion). ({error})") from error
     return parse(state_dict)

@@ -2,7 +2,7 @@
 model package, the CoInteract pipeline and its nodes. Also a synthetic CoInteract checkpoint for the
 tiny Wan S2V model of tests/s2v_fakes.py (width 128, 2 blocks): the official layout (no prefix, the
 FFN's LoRA under `ffn.ffn_base.N`, the MoE per block, the HOI branch), rank 4, random values. The
-fixtures of tests/conftest.py load that model (s2v_model) and stub core's SamplerCustom and VAEDecode
+fixtures of tests/unit/conftest.py load that model (s2v_model) and stub core's SamplerCustom and VAEDecode
 for the chunk loop (stubs). Standard library only at module level."""
 from names import Names, Ref, Seam, refs, seams
 

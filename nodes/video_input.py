@@ -71,17 +71,12 @@ class BCVLoadVideo:
     def IS_CHANGED(cls, video, **kwargs):
         return _file_changed(video)
 
+    # video alone: ComfyUI reports what this returns on every input it takes, and checks the inputs it
+    # does not take against their lists. A resolution of another model stops the run (video_input.plan).
     @classmethod
-    def VALIDATE_INPUTS(cls, video=None, model=None, resolution=None):
-        from ..libs import video_sizes as sizes
-
+    def VALIDATE_INPUTS(cls, video=None):
         if video is not None and (missing := _missing_file(video, "video", "video")):
             return missing
-        if model is not None and resolution is not None:
-            try:
-                sizes.model_size(model, resolution)
-            except ValueError as error:
-                return str(error)
         return True
 
 
@@ -188,6 +183,8 @@ class BCVLoadReferenceImage:
 
         import folder_paths
 
+        if image is None:  # no file chosen (_chosen_file): the run stops in load with the error naming image
+            return None
         with open(folder_paths.get_annotated_filepath(image), "rb") as file:
             return hashlib.sha256(file.read()).hexdigest()
 

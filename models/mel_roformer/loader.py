@@ -1,6 +1,7 @@
 """Kim's Mel-Band-RoFormer vocal model (KimberleyJSN/melbandroformer, MIT) from ComfyUI's
-models/separation, built once and kept, run through ComfyUI's model management. A missing file is
-downloaded there from its copy in beycanai/tts-models' separation/."""
+models/separation, built once and held by the model center (models/shared/center.py, this pack's kind KIND),
+run through ComfyUI's model management. A missing file is downloaded there from its copy in
+beycanai/tts-models' separation/."""
 import os
 
 from ...libs import log
@@ -18,34 +19,35 @@ SAMPLE_RATE = 44100
 CHANNELS = 2
 CHUNK_SIZE = 352800  # 8 s at 44.1 kHz, 800 STFT hops
 BATCH_SIZE = 4
-
-_loaded = {"model": None, "patcher": None}
+KIND = "bcvideonodes/mel_band_roformer"
 
 
 def unload():
-    """Drops the model (the next load builds it again): {file name: bytes of its weights}, {} when none
-    was loaded. The full clear calls it (nodes/full_clear.py)."""
-    held = {KIM_FILE: module_bytes(_loaded["model"])} if _loaded["model"] is not None else {}
-    _loaded["model"] = _loaded["patcher"] = None
-    return held
+    """Drops the model the model center holds (the next load builds it again): {file name: bytes of its weights},
+    {} when none was loaded. The full clear calls it (nodes/full_clear.py)."""
+    from ..shared import center
+
+    return {os.path.basename(real): module_bytes(model) for _, real, (model, _) in center.drop([KIND])}
+
+
+def _build(path):
+    """(model, patcher) of the Mel-Band-RoFormer file `path`, in eval mode."""
+    import comfy.utils
+    from comfy import model_management as mm
+    from comfy.model_patcher import ModelPatcher
+
+    from .net import MelBandRoformer
+
+    model = MelBandRoformer(**KIM_CONFIG)
+    model.load_state_dict(comfy.utils.load_torch_file(path, safe_load=True), strict=True)
+    model.eval()
+    return model, ModelPatcher(model, load_device=mm.get_torch_device(), offload_device=mm.unet_offload_device())
 
 
 def load_kim():
     """(model, patcher): Kim's vocal Mel-Band-RoFormer from models/separation/MelBandRoformer.ckpt (downloaded
-    on first use), in eval mode, built once and kept."""
-    if _loaded["model"] is None:
-        import comfy.utils
-        from comfy import model_management as mm
-        from comfy.model_patcher import ModelPatcher
+    on first use), in eval mode, built once and held by the model center."""
+    from ..common.download import TTS_MODELS, model_file
+    from ..shared import center
 
-        from ..common.download import TTS_MODELS, model_file
-        from .net import MelBandRoformer
-
-        path = model_file(FOLDER, KIM_FILE, TTS_MODELS)
-        with log.step(f"loading {os.path.basename(path)}"):
-            model = MelBandRoformer(**KIM_CONFIG)
-            model.load_state_dict(comfy.utils.load_torch_file(path, safe_load=True), strict=True)
-            model.eval()
-            patcher = ModelPatcher(model, load_device=mm.get_torch_device(), offload_device=mm.unet_offload_device())
-        _loaded["model"], _loaded["patcher"] = model, patcher
-    return _loaded["model"], _loaded["patcher"]
+    return center.load(KIND, model_file(FOLDER, KIM_FILE, TTS_MODELS), _build, step=log.step)

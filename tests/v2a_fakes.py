@@ -27,7 +27,8 @@ v2a = Names("v2a", {
            "_folder"),
     # the pack's downloader, which the beycanai files go through
     **seams("models.common.download", "download"),
-    "hvf_loaded": Ref("models.hunyuan_foley.loader", "_loaded"),
+    "hvf_family": Ref("models.hunyuan_foley.loader", "FAMILY"),
+    "center": Ref("models.shared.center"),
     **seams("models.hunyuan_foley.loader", "load"),
     **refs("models.ltx_foley.adapter", "frozen_video", "conditioning", "guided_model", "guider", "generate",
            "audio_rate", "decoded_seconds", "AUDIO_CFG", "VIDEO_CFG", "STG_SCALE", "STG_BLOCKS", "MODALITY_SCALE", "STEPS", "MODEL_FPS",

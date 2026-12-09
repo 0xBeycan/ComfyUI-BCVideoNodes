@@ -8,7 +8,7 @@ Standard library only, and it imports no model package, so every module of model
 """
 from typing import NamedTuple, Optional
 
-FAMILIES = ("architecture", "person_detector", "pose_estimator", "animate", "tts_engine")
+FAMILIES = ("person_detector", "pose_estimator", "animate", "tts_engine")
 
 
 class Entry(NamedTuple):

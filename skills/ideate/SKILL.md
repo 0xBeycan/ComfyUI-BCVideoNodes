@@ -33,15 +33,11 @@ decisions already constrained to one viable shape, reversible trivia.
    design direction is the user's pick, like a goal or the scope.
 5. **Record the rejects** once the choice is made (in the approved plan, or by
    the user's answer): an ADR when the fork was real (`write-adr`); a
-   debugging dead-end in the `progress.md` entry. Rejected alternatives are
+   debugging dead-end in the commit message. Rejected alternatives are
    the highest-signal part of the record.
 
 ## Notes
 
-- Division of labor: `clean-code` = the *shape* of code · `ponytail` = the
-  *amount* of code · `ideate` = the *option space* before the commitment.
-  They chain, never clash: ideate lays out the what and recommends one —
-  goals and scope are the user's call; ponytail minimizes the how.
 - Diverge on the WHAT, stay boring on the HOW.
 - Time-boxed: this is a step, not a session. If the options don't
   meaningfully differ, say so and move on — forced variety is noise.

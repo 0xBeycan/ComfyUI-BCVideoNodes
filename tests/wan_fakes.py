@@ -1,13 +1,14 @@
 """The `wan` Names the Wan video path's test bodies read pack names through (tests/names.py): the
 shared sampling stack, the Wan conditioning, the Wan I2V chunk loop and the T2V clip, the chunk plan,
 the frame retiming and the colour match, and their nodes. Also the recording stand-ins for the core
-nodes the pack calls, which the `core` fixture (tests/conftest.py) puts in ComfyUI's `nodes` module
-(comfy.* stays ComfyUI's own), a frame-placement faithful VAE, core's own WAN21.concat_cond to
+nodes the pack calls, which the `core` fixture (tests/unit/conftest.py) sets in ComfyUI's real node
+registry, one entry each, a frame-placement faithful VAE, core's own WAN21.concat_cond to
 compare conditionings as the model reads them, and core's own Load Latent (load_latent) to read a
 saved latent back as ComfyUI does. Standard library only at module level."""
 import functools
 import os
 import types
+from typing import Any
 
 from names import Names, Ref, Seam, refs
 
@@ -47,10 +48,13 @@ LATENT_DOWN = 8
 
 
 class Recorder:
-    """What the stubbed core nodes were called with, in call order."""
+    """What the stubbed core nodes were called with, in call order; the `core` fixture (tests/unit/conftest.py) gives
+    it `mappings` (the core node registry it sets its nodes in) and `node(node_id, run)` (a recording node)."""
 
     def __init__(self):
         self.calls = []
+        self.mappings: Any = None
+        self.node: Any = None
 
     def of(self, node_id):
         return [kwargs for name, kwargs in self.calls if name == node_id]

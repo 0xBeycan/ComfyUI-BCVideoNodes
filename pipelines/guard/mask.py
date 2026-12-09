@@ -628,7 +628,7 @@ def keypoints_out(seen, shape, poses, areas, pose_metas: list[PoseMeta], draw_th
 def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: Optional[list[Detection]],
                        draw_threshold, read, final=False, read_keypoints=None, loss_without_pose=True, grow=GROW,
                        block_size=BLOCK_SIZE) -> list[MaskRow]:
-    """One dict of raw mask measurements per frame (keys MASK_ROW); thresholds are applied
+    """One dict of raw mask measurements per frame (MaskRow); thresholds are applied
     afterwards. `masks` is [N, H, W] booleans, or reads as them (lost_regions), on the frames the
     pose was found on; without a pose (`pose_metas` None) the pose-based measurements are None
     and the lists empty. `read(f)` is what the model reads of frame f's mask and the grid it reads

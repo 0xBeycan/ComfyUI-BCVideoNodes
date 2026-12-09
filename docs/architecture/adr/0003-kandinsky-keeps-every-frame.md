@@ -22,4 +22,4 @@ Rejected: porting the official 24 fps resampling, its frame dropping and its 361
 - A clip of at most `chunk_frames` frames is one official pass, bit-identical to the official
   node.
 - Any length and any frame rate go through; memory grows with the clip
-  ([Video upscale](../../video-upscale.md)).
+  ([Video upscale](../../guide/video-upscale.md)).

@@ -32,7 +32,7 @@ def limb_spikes(kps, drawn, H, max_jump):
 
 def pose_frame_metrics(pose_metas: list[PoseMeta], detections: list[Detection], W, H, draw_threshold,
                        max_limb_spike) -> list[PoseRow]:
-    """One dict of raw pose measurements per frame (keys POSE_ROW); thresholds are applied
+    """One dict of raw pose measurements per frame (PoseRow); thresholds are applied
     afterwards, except the spike's, which decides what counts as one. W and H are the size of
     the frames the pose was found on."""
     N = len(pose_metas)

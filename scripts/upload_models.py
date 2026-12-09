@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # convert_models binds the pack as the package `bcvideonodes`
 from convert_models import MODELS
 
-from bcvideonodes.models.common import checkpoint
+from bcvideonodes.models.shared import pose_checkpoint as checkpoint
 
 REPO_ID = "beycanai/utility-models"
 FOLDER = "detection/"

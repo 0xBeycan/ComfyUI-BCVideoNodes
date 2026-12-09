@@ -1,6 +1,5 @@
 import { api } from "../../../scripts/api.js";
-import { guard } from "./player.js";
-
+import { guard, isRecord } from "./player.js";
 // The image gallery the Prompt Timeline's keyframe lane picks its images in: the image files of
 // ComfyUI's output or input folder (IMAGES_ROUTE, nodes/prompt_timeline.py: recursive, newest first,
 // the newest 1000), each as its thumbnail (THUMB_ROUTE: made on the server at THUMB_SIZE pixels, so
@@ -10,21 +9,24 @@ import { guard } from "./player.js";
 // panel over the page, not inside the node: a grid in the node's box is too small at most graph
 // zooms. Escape, a click beside the panel, × or Cancel close it. The folder and the filter last for
 // the session.
-
 const IMAGES_ROUTE = "/bcvideonodes/images";
 const THUMB_ROUTE = "/bcvideonodes/images/thumb";
 export const THUMB_SIZE = 256;
-
+function isListing(value) {
+    return (isRecord(value) &&
+        Array.isArray(value.images) &&
+        value.images.every((i) => isRecord(i) && typeof i.name === "string" && typeof i.mtime === "number") &&
+        (value.capped === undefined || typeof value.capped === "boolean") &&
+        (value.total === undefined || typeof value.total === "number"));
+}
 // The URL of the thumbnail of the image `name` (an annotated name: "a.png", "t2i/b.png [output]").
 export function thumbUrl(name, size = THUMB_SIZE) {
-	return api.apiURL(`${THUMB_ROUTE}?${new URLSearchParams({ name, size })}`);
+    return api.apiURL(`${THUMB_ROUTE}?${new URLSearchParams({ name, size: String(size) })}`);
 }
-
 // A name as the gallery shows it: its path in its folder, without the annotation.
 export function shownName(name) {
-	return name.replace(/ \[(output|input|temp)\]$/, "");
+    return name.replace(/ \[(output|input|temp)\]$/, "");
 }
-
 const STYLE = `
 .bcv-gallery-back { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.55); display:flex;
   align-items:center; justify-content:center; font:12px sans-serif; color:var(--input-text,#ddd); }
@@ -56,189 +58,210 @@ const STYLE = `
 .bcv-gallery-foot { justify-content:flex-end; }
 .bcv-gallery-foot .bcv-gallery-note { margin-right:auto; }
 `;
-
 function addStyle() {
-	if (document.getElementById("bcv-gallery-style")) return;
-	const style = document.createElement("style");
-	style.id = "bcv-gallery-style";
-	style.textContent = STYLE;
-	document.head.appendChild(style);
+    if (document.getElementById("bcv-gallery-style"))
+        return;
+    const style = document.createElement("style");
+    style.id = "bcv-gallery-style";
+    style.textContent = STYLE;
+    document.head.appendChild(style);
 }
-
-function element(tag, className, props = {}) {
-	const e = document.createElement(tag);
-	if (className) e.className = className;
-	Object.assign(e, props);
-	return e;
+function element(tag, className = "", props = {}) {
+    const e = document.createElement(tag);
+    if (className)
+        e.className = className;
+    Object.assign(e, props);
+    return e;
 }
-
 // the folder and the filter the next gallery opens with
 const remembered = { type: "output", filter: "" };
-
-// Opens the gallery. options: {title, multiple (pick several, else one), action (the confirming
-// button's verb: "Add", "Replace"), onPick(names): the picked annotated names, in the order picked}.
+// Opens the gallery.
 export function openGallery(options) {
-	return new Gallery(options);
+    return new Gallery(options);
 }
-
 class Gallery {
-	constructor({ title, multiple, action, onPick }) {
-		this.multiple = multiple;
-		this.action = action;
-		this.onPick = onPick;
-		this.images = [];
-		this.picked = []; // names, in the order picked
-		this.request = 0;
-		addStyle();
-		this.build(title);
-		this.load();
-	}
-
-	build(title) {
-		const back = element("div", "bcv-gallery-back");
-		const panel = element("div", "bcv-gallery");
-		const head = element("div", "bcv-gallery-row");
-		const button = (row, text, tip, action, className = "") => {
-			const b = element("button", className, { textContent: text, title: tip, type: "button" });
-			b.addEventListener("click", () => guard(action));
-			row.appendChild(b);
-			return b;
-		};
-		head.appendChild(element("span", "bcv-gallery-title", { textContent: title }));
-		this.folders = {
-			output: button(head, "Output", "The images of ComfyUI's output folder: referenced where they are", () => this.setType("output")),
-			input: button(head, "Input", "The images of ComfyUI's input folder (uploads go to input/keyframes)", () => this.setType("input")),
-		};
-		this.filter = element("input", "bcv-gallery-filter", { type: "search", placeholder: "Filter by name", value: remembered.filter, spellcheck: false });
-		this.filter.addEventListener("input", () => guard(() => {
-			remembered.filter = this.filter.value;
-			this.render();
-		}));
-		head.appendChild(this.filter);
-		button(head, "Refresh", "List the folder again", () => this.load());
-		button(head, "×", "Close", () => this.close());
-		this.grid = element("div", "bcv-gallery-grid");
-		const foot = element("div", "bcv-gallery-row bcv-gallery-foot");
-		this.note = element("span", "bcv-gallery-note");
-		foot.appendChild(this.note);
-		button(foot, "Cancel", "Close without picking", () => this.close());
-		this.confirm = button(foot, this.action, "", () => this.pick(), "main");
-		panel.append(head, this.grid, foot);
-		back.appendChild(panel);
-		back.addEventListener("pointerdown", (e) => e.target === back && guard(() => this.close()));
-		// the page's own keys (the graph's shortcuts) never see what is typed or pressed in the gallery
-		this.keys = (e) => {
-			if (e.key === "Escape") guard(() => this.close());
-			e.stopPropagation();
-		};
-		document.addEventListener("keydown", this.keys, true);
-		document.body.appendChild(back);
-		this.back = back;
-		this.filter.focus();
-	}
-
-	close() {
-		document.removeEventListener("keydown", this.keys, true);
-		this.back.remove();
-	}
-
-	setType(type) {
-		if (type === remembered.type) return;
-		remembered.type = type;
-		this.picked = [];
-		this.load();
-	}
-
-	async load() {
-		const request = ++this.request;
-		for (const [type, b] of Object.entries(this.folders)) b.classList.toggle("on", type === remembered.type);
-		this.images = [];
-		this.capped = 0;
-		this.message = "Listing…";
-		this.buildTiles();
-		let message = "";
-		try {
-			const resp = await api.fetchApi(`${IMAGES_ROUTE}?type=${remembered.type}`);
-			if (request !== this.request) return; // another folder was asked for since
-			if (resp.ok) {
-				const answer = await resp.json();
-				this.images = answer.images;
-				this.capped = answer.capped ? answer.total : 0;
-			} else message = `${resp.status}: ${await resp.text()}`;
-		} catch (e) {
-			message = String(e);
-		}
-		if (request !== this.request) return;
-		this.message = message;
-		this.buildTiles();
-	}
-
-	// One tile per image, made once per listing (its thumbnail is fetched once, when it scrolls into view).
-	buildTiles() {
-		this.tiles = new Map(this.images.map((image) => [image.name, this.tile(image)]));
-		this.grid.replaceChildren(...[...this.tiles.values()].map((t) => t.tile));
-		this.render();
-	}
-
-	tile(image) {
-		const tile = element("div", "bcv-gallery-tile", { title: `${shownName(image.name)}\n${new Date(image.mtime * 1000).toLocaleString()}` });
-		const img = element("img", "", { loading: "lazy", decoding: "async", draggable: false, alt: "" });
-		img.src = thumbUrl(image.name);
-		const badge = element("div", "bcv-gallery-badge");
-		tile.append(img, element("span", "", { textContent: shownName(image.name) }));
-		tile.addEventListener("click", () => guard(() => this.toggle(image.name)));
-		tile.addEventListener("dblclick", () => guard(() => {
-			if (!this.picked.includes(image.name)) this.toggle(image.name);
-			this.pick();
-		}));
-		return { tile, badge, words: image.name.toLowerCase() };
-	}
-
-	// Shows the tiles the filter keeps, the picked ones marked (with their order when several are picked).
-	render() {
-		const words = this.filter.value.toLowerCase().split(/\s+/).filter(Boolean);
-		let count = 0;
-		for (const [name, t] of this.tiles) {
-			const shown = words.every((word) => t.words.includes(word));
-			t.tile.style.display = shown ? "" : "none";
-			count += shown;
-			const order = this.picked.indexOf(name);
-			t.tile.classList.toggle("on", order >= 0);
-			if (order >= 0 && this.multiple) {
-				t.badge.textContent = String(order + 1);
-				if (!t.badge.isConnected) t.tile.appendChild(t.badge);
-			} else t.badge.remove();
-		}
-		this.paintNote(count);
-	}
-
-	paintNote(count) {
-		const folder = remembered.type;
-		let text = this.message;
-		if (!text) {
-			text = !this.images.length ? `No images in ${folder}/` : `${count === this.images.length ? count : `${count} of ${this.images.length}`} images in ${folder}/`;
-			if (this.capped) text += ` (the newest ${this.images.length} of ${this.capped})`;
-			if (this.picked.length) text += ` · ${this.picked.length} picked`;
-		}
-		this.note.textContent = text;
-		this.note.classList.toggle("error", !!this.message && this.message !== "Listing…");
-		this.confirm.disabled = !this.picked.length;
-		this.confirm.textContent = this.multiple && this.picked.length > 1 ? `${this.action} ${this.picked.length}` : this.action;
-		this.confirm.title = this.picked.length ? `${this.action}: ${this.picked.map(shownName).join(", ")}` : "Pick an image";
-	}
-
-	toggle(name) {
-		const at = this.picked.indexOf(name);
-		if (at >= 0) this.picked.splice(at, 1);
-		else if (this.multiple) this.picked.push(name);
-		else this.picked = [name];
-		this.render();
-	}
-
-	pick() {
-		if (!this.picked.length) return;
-		const names = [...this.picked];
-		this.close();
-		this.onPick(names);
-	}
+    constructor({ title, multiple, action, onPick }) {
+        this.multiple = multiple;
+        this.action = action;
+        this.onPick = onPick;
+        this.images = [];
+        this.picked = []; // names, in the order picked
+        this.request = 0;
+        this.capped = 0;
+        this.message = "";
+        this.tiles = new Map();
+        addStyle();
+        this.build(title);
+        void this.load();
+    }
+    build(title) {
+        const back = element("div", "bcv-gallery-back");
+        const panel = element("div", "bcv-gallery");
+        const head = element("div", "bcv-gallery-row");
+        const button = (row, text, tip, action, className = "") => {
+            const b = element("button", className, { textContent: text, title: tip, type: "button" });
+            b.addEventListener("click", () => guard(action));
+            row.appendChild(b);
+            return b;
+        };
+        head.appendChild(element("span", "bcv-gallery-title", { textContent: title }));
+        this.folders = {
+            output: button(head, "Output", "The images of ComfyUI's output folder: referenced where they are", () => this.setType("output")),
+            input: button(head, "Input", "The images of ComfyUI's input folder (uploads go to input/keyframes)", () => this.setType("input")),
+        };
+        this.filter = element("input", "bcv-gallery-filter", {
+            type: "search",
+            placeholder: "Filter by name",
+            value: remembered.filter,
+            spellcheck: false,
+        });
+        this.filter.addEventListener("input", () => guard(() => {
+            remembered.filter = this.filter.value;
+            this.render();
+        }));
+        head.appendChild(this.filter);
+        button(head, "Refresh", "List the folder again", () => this.load());
+        button(head, "×", "Close", () => this.close());
+        this.grid = element("div", "bcv-gallery-grid");
+        const foot = element("div", "bcv-gallery-row bcv-gallery-foot");
+        this.note = element("span", "bcv-gallery-note");
+        foot.appendChild(this.note);
+        button(foot, "Cancel", "Close without picking", () => this.close());
+        this.confirm = button(foot, this.action, "", () => this.pick(), "main");
+        panel.append(head, this.grid, foot);
+        back.appendChild(panel);
+        back.addEventListener("pointerdown", (e) => e.target === back && guard(() => this.close()));
+        // the page's own keys (the graph's shortcuts) never see what is typed or pressed in the gallery
+        this.keys = (e) => {
+            if (e.key === "Escape")
+                guard(() => this.close());
+            e.stopPropagation();
+        };
+        document.addEventListener("keydown", this.keys, true);
+        document.body.appendChild(back);
+        this.back = back;
+        this.filter.focus();
+    }
+    close() {
+        document.removeEventListener("keydown", this.keys, true);
+        this.back.remove();
+    }
+    setType(type) {
+        if (type === remembered.type)
+            return;
+        remembered.type = type;
+        this.picked = [];
+        void this.load();
+    }
+    async load() {
+        const request = ++this.request;
+        for (const [type, b] of Object.entries(this.folders))
+            b.classList.toggle("on", type === remembered.type);
+        this.images = [];
+        this.capped = 0;
+        this.message = "Listing…";
+        this.buildTiles();
+        let message = "";
+        try {
+            const resp = await api.fetchApi(`${IMAGES_ROUTE}?type=${remembered.type}`);
+            if (request !== this.request)
+                return; // another folder was asked for since
+            if (resp.ok) {
+                const answer = await resp.json();
+                if (!isListing(answer))
+                    throw new Error(`${IMAGES_ROUTE} answered ${JSON.stringify(answer)}, not a listing`);
+                this.images = answer.images;
+                this.capped = answer.capped ? (answer.total ?? 0) : 0;
+            }
+            else
+                message = `${resp.status}: ${await resp.text()}`;
+        }
+        catch (e) {
+            message = String(e);
+        }
+        if (request !== this.request)
+            return;
+        this.message = message;
+        this.buildTiles();
+    }
+    // One tile per image, made once per listing (its thumbnail is fetched once, when it scrolls into view).
+    buildTiles() {
+        this.tiles = new Map(this.images.map((image) => [image.name, this.tile(image)]));
+        this.grid.replaceChildren(...[...this.tiles.values()].map((t) => t.tile));
+        this.render();
+    }
+    tile(image) {
+        const tile = element("div", "bcv-gallery-tile", {
+            title: `${shownName(image.name)}\n${new Date(image.mtime * 1000).toLocaleString()}`,
+        });
+        const img = element("img", "", { loading: "lazy", decoding: "async", draggable: false, alt: "" });
+        img.src = thumbUrl(image.name);
+        const badge = element("div", "bcv-gallery-badge");
+        tile.append(img, element("span", "", { textContent: shownName(image.name) }));
+        tile.addEventListener("click", () => guard(() => this.toggle(image.name)));
+        tile.addEventListener("dblclick", () => guard(() => {
+            if (!this.picked.includes(image.name))
+                this.toggle(image.name);
+            this.pick();
+        }));
+        return { tile, badge, words: image.name.toLowerCase() };
+    }
+    // Shows the tiles the filter keeps, the picked ones marked (with their order when several are picked).
+    render() {
+        const words = this.filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+        let count = 0;
+        for (const [name, t] of this.tiles) {
+            const shown = words.every((word) => t.words.includes(word));
+            t.tile.style.display = shown ? "" : "none";
+            count += Number(shown);
+            const order = this.picked.indexOf(name);
+            t.tile.classList.toggle("on", order >= 0);
+            if (order >= 0 && this.multiple) {
+                t.badge.textContent = String(order + 1);
+                if (!t.badge.isConnected)
+                    t.tile.appendChild(t.badge);
+            }
+            else
+                t.badge.remove();
+        }
+        this.paintNote(count);
+    }
+    paintNote(count) {
+        const folder = remembered.type;
+        let text = this.message;
+        if (!text) {
+            text = !this.images.length
+                ? `No images in ${folder}/`
+                : `${count === this.images.length ? count : `${count} of ${this.images.length}`} images in ${folder}/`;
+            if (this.capped)
+                text += ` (the newest ${this.images.length} of ${this.capped})`;
+            if (this.picked.length)
+                text += ` · ${this.picked.length} picked`;
+        }
+        this.note.textContent = text;
+        this.note.classList.toggle("error", !!this.message && this.message !== "Listing…");
+        this.confirm.disabled = !this.picked.length;
+        this.confirm.textContent =
+            this.multiple && this.picked.length > 1 ? `${this.action} ${this.picked.length}` : this.action;
+        this.confirm.title = this.picked.length
+            ? `${this.action}: ${this.picked.map(shownName).join(", ")}`
+            : "Pick an image";
+    }
+    toggle(name) {
+        const at = this.picked.indexOf(name);
+        if (at >= 0)
+            this.picked.splice(at, 1);
+        else if (this.multiple)
+            this.picked.push(name);
+        else
+            this.picked = [name];
+        this.render();
+    }
+    pick() {
+        if (!this.picked.length)
+            return;
+        const names = [...this.picked];
+        this.close();
+        this.onPick(names);
+    }
 }

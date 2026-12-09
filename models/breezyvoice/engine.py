@@ -2,7 +2,7 @@
 CosyVoice 1 (300M) adaptation with bopomofo control (`好[:ㄏㄠ3]`), 22.05 kHz out.
 
 BreezyVoice is no pip package: the engine runs the `cosyvoice` package of its repository checkout
-(pinned at COMMIT, made importable with a .pth file, docs/speech-nodes.md), because the model
+(pinned at COMMIT, made importable with a .pth file, docs/guide/speech-nodes.md), because the model
 repository's cosyvoice.yaml builds its modules by their `cosyvoice.*` and `matcha.*` import paths.
 The ~70 lines of the repository's script that turn text into what the frontend reads are ported in
 frontend.py; the frontend, the model and their files are the repository's own.

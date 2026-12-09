@@ -16,7 +16,8 @@ ComfyUI process
 │   ▼                                                                   │
 │ pipelines/    flows that combine models                                │
 │   ▼                                                                   │
-│ models/       one package per model; common/ (registry, loader)        │
+│ models/       one package per model; common/ (registry, loader);      │
+│               shared/ (the model center, the models both BC packs load)│
 │   ▼                                                                   │
 │ libs/         model-independent code                                   │
 └───────┬───────────────────────┬───────────────────────┬───────────────┘
@@ -66,7 +67,7 @@ Kandinsky Video Upscale takes any clip.
 
 ## Single sources of truth
 
-- **The node keys, their order, display names and categories:** `tests/test_package.py` and the
+- **The node keys, their order, display names and categories:** `tests/unit/test_package.py` and the
   gate's `NODE_KEYS` (`tests/test_import_time.py`).
 - **Model sizes and frame rules:** `libs/video_sizes.MODELS`; the frontend gets them from the node
   definition (`bcv_sizes`), never a JS copy. The codec table likewise: `libs/video_encode.py`
@@ -75,6 +76,10 @@ Kandinsky Video Upscale takes any clip.
   and the loader cannot drift.
 - **Detection, pose and animate models:** the registry (`models/common/registry.py`), filled by
   `models/__init__.py`.
+- **The models the pack keeps between runs:** the model center (`models/shared/center.py`), one copy
+  per file in the process: the pack's own under its `bcvideonodes/` kinds; a model both BC packs
+  load (SAM 3, the pose detector and pose model) through `models/shared/` (its file name, its module
+  and its load), whichever pack loads it.
 
 ## Contracts
 
@@ -86,17 +91,18 @@ definitions.
 Locked, because code outside this repository reads them; keys are added, never renamed or
 removed. The detail is in the code or page named:
 
-- The guard metrics JSON: [Guards](../guards.md#metrics), [SCAIL-2 Preprocess](../scail2-preprocess.md).
+- The guard metrics JSON: [Guards](../guide/guards.md#metrics), [SCAIL-2 Preprocess](../guide/scail2-preprocess.md).
 - The log format external A/B test scripts parse: the `BCVideoNodes` logger, its `[BCVideoNodes]`
   prefix and the " done in " / " failed after " step lines (`libs/log.py`).
-- The model file format (`models/common/checkpoint.py`).
+- The model file format (`models/shared/pose_checkpoint.py`).
 - `LOGITS_SINK` (`pipelines/sam3_1_multiplex/track.py`), where an A/B dump node outside the repo
   installs its sink.
 - The stamp key `bcv_linked_heavy`, part of every heavy node's cache key
   (`nodes/unused_outputs.py`).
 - Shared with ComfyUI-BCNodes, when both are installed: the `bc_link_stamp` marker and
-  `stamps_last` (`nodes/unused_outputs.py`), and `bc_full_clear_hooks` (`nodes/full_clear.py`).
-  ComfyUI-BCNodes documents the same two in its own repository.
+  `stamps_last` (`nodes/unused_outputs.py`), `bc_full_clear_hooks` (`nodes/full_clear.py`), and the
+  model center's registry, `bc_packs_model_center` in `sys.modules` (`models/shared/center.py`).
+  ComfyUI-BCNodes documents the same in its own repository.
 
 ## Vendor isolation
 

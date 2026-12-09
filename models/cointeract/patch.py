@@ -30,7 +30,7 @@ so cond and uncond route alike (and batch).
   a reloaded copy of the model.
 
 The offline route for the 32 GB card (merge the LoRA into the bf16 S2V and re-quantise it to int8
-convrot, the MoE kept bf16) is not done here: docs/cointeract.md.
+convrot, the MoE kept bf16) is not done here: docs/guide/cointeract.md.
 
 comfy.* is imported inside the functions that use it.
 """

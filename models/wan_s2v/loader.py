@@ -12,7 +12,7 @@ its quantisation along as comfy_quant tensors (core's convert_old_quants on the 
 
 The module (MODULE_FILES: bf16, and an int8 convrot conversion of it) is downloaded on first use from
 beycanai/video-models: no core loader can attach it to a trunk. Another conversion of it (made with
-convert_to_quant: docs/wan-audio.md) is read from models/diffusion_models, listed by the word in its name
+convert_to_quant: docs/guide/wan-audio.md) is read from models/diffusion_models, listed by the word in its name
 (MODULE_WORD).
 
 comfy.* and the download (folder_paths) are imported inside the functions, so this module imports
@@ -35,7 +35,7 @@ MODULE_FILES = ("wan22_s2v_module_bf16.safetensors", "wan22_s2v_module_int8_conv
 MODULE_PATH = "diffusion_models/wan_2.2/s2v/"
 # the model folder it is read from and downloaded into: the trunk's (core's Load Diffusion Model's)
 MODULE_FOLDER = "diffusion_models"
-# what the name of a conversion of the module holds (an int8 convrot one: docs/wan-audio.md), so
+# what the name of a conversion of the module holds (an int8 convrot one: docs/guide/wan-audio.md), so
 # s2v_module lists it
 MODULE_WORD = "s2v_module"
 

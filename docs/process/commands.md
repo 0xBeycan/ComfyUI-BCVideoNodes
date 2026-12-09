@@ -1,0 +1,74 @@
+# Commands
+
+Run with the Python ComfyUI runs on, from the repo root. `.github/workflows/tests.yml` runs all of
+them on each pull request to `main` and on demand (`only_web`: the web gates alone); when a command
+changes, change both together.
+
+## What they need
+
+The pack goes into a ComfyUI checkout's `custom_nodes/` ([Install](../../README.md#install)),
+or next to a ComfyUI checkout for the tests alone. The tests and the offline scripts run on
+ComfyUI's Python, with the pack's requirements installed and these (the `dev` extra of
+`pyproject.toml`), all at the versions `uv.lock` pins, by the install command below as CI installs
+them:
+
+- `pytest` and `pytest-testmon`: the tests, and the unit tests a change affects.
+- `onnx`: `scripts/convert_models.py` (through `scripts/onnx_extract.py`) and its tests
+  (`tests/unit/models/test_models_extract.py`).
+- `transformers` 5.16 or later (with Sapiens2): the Sapiens2 parity and key-remap tests
+  (`tests/unit/models/test_sapiens2.py`). ComfyUI's own requirement is lower.
+- `huggingface_hub`: `scripts/convert_sapiens2.py` (it fetches the checkpoint) and
+  `scripts/upload_models.py`.
+- A ComfyUI checkout with its requirements, for every Python test: the unit tests import it
+  (`PYTHONPATH="$COMFYUI_DIR"`) and the execution tests start its server (`COMFYUI_DIR`, default
+  `/opt/ComfyUI`), with ComfyUI on `PYTHONPATH` too. A skip means one of the packages above is not
+  installed; a skip is red in CI.
+- Node 26 and pnpm 12, for the web tooling `package.json` and `pnpm-lock.yaml` pin: `pnpm install`
+  takes every other tool from the lockfile; the UI tests need Playwright's Chromium and a ComfyUI
+  to start (`COMFYUI_DIR`, default `/opt/ComfyUI`). How the frontend's types are kept:
+  [stack.md](../architecture/stack.md#frontend-types).
+- ty resolves the pack's relative imports only from a checkout whose folder name is a Python
+  identifier: check it out (or mount it) as `bcvideonodes`.
+
+## The commands
+
+| Command | What it does |
+|---|---|
+| `uv export --locked --no-emit-project --extra dev --quiet \| uv pip install -r -` | install, into ComfyUI's environment: the dependencies and the test dependencies at the versions `uv.lock` pins, the ones CI tests and audits |
+| `ruff check` | lint (the version `pyproject.toml` pins) |
+| `uv lock` | `uv.lock` (committed) in step with `pyproject.toml`'s dependencies, after a change to them |
+| `uv audit --locked --preview-features audit-command --python-platform <linux, macos, windows>` | `uv.lock`'s packages, for each platform, against the known vulnerabilities (OSV); a finding fails, and so does a `uv.lock` out of step |
+| `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.11` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit --testmon` | unit — affected: the tests a change can affect (per change) |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — full: every test passes, 0 skipped (not per change; when: below) |
+| `PYTHONPATH="$COMFYUI_DIR" COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution [file ...]` | execution: the real server, the prompts of the files named (all without a name); 0 skipped |
+| `PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py` | the import-time gate |
+| `python tools/check_shared_models.py /path/to/ComfyUI-BCNodes` | the two packs' shared models, against a ComfyUI-BCNodes checkout: `models/shared/` and the tool the same in both, every model file both packs name defined there (`docs/process/conventions.md`, Adding a model) |
+| `pnpm install`, `pnpm exec playwright install --with-deps chromium` | the web tooling the lockfile pins (pnpm 12, Node 26) |
+| `pnpm audit` | the lockfile's packages against the known vulnerabilities; a finding fails |
+| `pnpm typecheck` | tsc, `strict`, on `src/` and on the UI tests |
+| `pnpm lint` | oxlint, type-aware, on `src/` and `tests/`; a warning fails |
+| `pnpm format` | oxfmt `--check` on `src/` and `tests/` |
+| `pnpm build` | `src/` built into `web/js/`; the build is committed and CI fails when building it again changes `web/js/` |
+| `pnpm test:ui [file ...]` | web/js on ComfyUI's real frontend in Playwright's Chromium, both renderers; starts its own ComfyUI on port 8190 with this checkout as its one pack (`tests/ui/server.ts`) |
+
+## What a change runs
+
+A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
+the execution files of the nodes the change touches, by name (testmon cannot see the server
+process), plus the import-time gate when an import changes, plus the lockfile's audit when it
+changes `uv.lock` or `pnpm-lock.yaml`, plus `tools/check_shared_models.py` with a ComfyUI-BCNodes
+checkout when it changes `models/shared/` or a model file name; a web change runs the pnpm typecheck, lint, format and
+build, and the UI specs of the extensions it touches (every spec for `player`, which the others
+import). A docs-only change runs nothing. The full suites run in CI
+(`tests.yml`: a pull request to `main`, or on demand), so when `alpha` goes into `main` and before
+a release, never after every change. CI is not part of a change: what a change runs, it runs
+locally, and CI runs everything on the pull request into `main`.
+
+## Offline scripts
+
+Each script in `scripts/` gives its usage in its docstring: `convert_models.py` (YOLOv10x and
+ViTPose-H from the upstream ONNX exports), `upload_models.py` (those files to Hugging Face) and
+`convert_sapiens2.py` (the Sapiens2 pose files). The Sapiens2 int8 ConvRot files are made with
+convert_to_quant (`ctq`), which no test needs. Where each model file comes from and where the
+nodes download it: [Models](../guide/models.md).

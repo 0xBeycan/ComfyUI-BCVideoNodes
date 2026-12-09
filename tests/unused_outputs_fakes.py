@@ -5,6 +5,8 @@ from names import Names, Ref, Seam, refs
 unused = Names("unused", {
     **refs("nodes.unused_outputs", "STAMP", "LINK_INPUTS", "LinkStamp", "register_link_stamp", "stamps_last",
            "heavy_wanted", "wants", "drop_unwanted", "drop_unlinked_heavy"),
+    # what the root __init__ registers the link stamp for
+    "NODE_CLASS_MAPPINGS": Ref("", "NODE_CLASS_MAPPINGS"),
     "draw": Seam(Ref("pipelines.pose", "draw")),
     "render_identity": Seam(Ref("pipelines.scail2", "render_identity")),
     "driving_on_black": Seam(Ref("pipelines.scail2", "driving_on_black")),
@@ -13,8 +15,8 @@ unused = Names("unused", {
     "painted_black": Seam(Ref("libs.mask", "painted_black")),
 })
 
-# the sampler's chunk loop, under the node_module fixture's alias
-sampler_loop = Names("sampler_loop", {"generate": Seam(Ref("pipelines.long_video", "generate"))}, alias="walong")
+# the samplers' chunk loop
+sampler_loop = Names("sampler_loop", {"generate": Seam(Ref("pipelines.long_video", "generate"))})
 
 NODE = "7"
 
