@@ -12,13 +12,6 @@ they are instead of converting them.
   or (R - Y) scaled, averaged over each 2x2 block. swscale writes 10-bit levels as the 8-bit ones
   * 1023 / 255 (white at 942.8, not 940), which standard decoders show 0.3% too bright.
 
-The Video Comparer's lossless file (write_lossless, LOSSLESS) is not one of the codecs: vp9-webm's
-encoder, container and audio, but VP9 lossless in RGB (planar G, B, R), the frames rounded to 8 bits
-as above and written as they are, no YUV conversion and no chroma subsampling, so the file decodes
-to those 8-bit pixels exactly. Tagged RGB, full range, BT.709 (= sRGB) primaries, sRGB transfer:
-what the frames are. Chromium shows such a file unchanged; a transfer tag it converts from (linear)
-moves the values by about 30 levels.
-
 PyAV is imported inside the functions that use it.
 """
 
@@ -60,12 +53,6 @@ class CodecSpec(_CodecSpecBase, total=False):   # one row of CODECS; only some c
     tag: str
 
 
-class Lossless(TypedDict):
-    codec: str
-    pix_fmt: str
-    options: dict[str, str]
-
-
 # codec -> the encoder, the container, the audio encoder, the values of the crf, preset and pix_fmt
 # widgets (preset "option" is the encoder option the preset widget sets), and fixed encoder options.
 # The codec names are stored in saved workflows: add codecs, never rename or remove one.
@@ -99,14 +86,6 @@ CODECS: dict[str, CodecSpec] = {
         "options": {"row-mt": "1"},
     },
 }
-# The lossless RGB file: the codec whose encoder, container and audio it uses, its pix_fmt, and the
-# encoder options added to that codec's (row-mt). lossless=1 codes every frame exactly whatever the
-# speed; realtime at cpu-used 7 measured the fastest (12.4 fps at 3840x1080 on an M3 Pro, 8 no faster
-# and 3% larger, 5 30% slower; the good deadline is 4-5x slower for a 4% smaller file). crf (its
-# value is moot under lossless) keeps libvpx in constant-quality mode: without it FFmpeg's default
-# is constrained quality under a 256 kbit/s cap, and the realtime encoder drops frames to meet it.
-LOSSLESS: Lossless = {"codec": "vp9-webm", "pix_fmt": "gbrp",
-                      "options": {"lossless": "1", "crf": "0", "deadline": "realtime", "cpu-used": "7"}}
 WIDGETS = ("crf", "preset", "pix_fmt")  # the widgets whose values depend on the codec
 AUDIO_BIT_RATE = {"aac": 96000, "libopus": 64000}  # bits per second per channel
 SVT_LOG_LEVEL = "2"  # SVT-AV1 prints its info banner on every encode; 2 keeps warnings and errors
@@ -169,8 +148,8 @@ TV_10BIT = {"black": 64, "luma": 876, "zero": 512, "chroma": 896}  # BT.709 10-b
 class _FrameConverter:
     """IMAGE frames [H, W, C] in 0..1 -> frames of `pix_fmt` at even size, through preallocated
     buffers, odd sides padded by repeating the last row / column. 8-bit formats go through swscale
-    from RGB rounded to 8 bits (x * 255 + 0.5 truncated): YUV converted, gbrp the same values in
-    planes; yuv420p10le is computed from the float frames with the BT.709 formula."""
+    from RGB rounded to 8 bits (x * 255 + 0.5 truncated); yuv420p10le is computed from the float
+    frames with the BT.709 formula."""
 
     def __init__(self, height, width, pix_fmt):
         import numpy as np
@@ -209,10 +188,6 @@ class _FrameConverter:
         # rounded half up: x * 255 + 0.5, truncated by the cast
         self.ints.copy_(self.rgb.mul_(255.0).add_(0.5).clamp_(0.0, 255.0))
         rgb = av.VideoFrame.from_ndarray(self.ints.numpy(), format="rgb24")
-        if self.pix_fmt == "gbrp":
-            # the channels moved into planes, no colour conversion: 13x faster than PyAV's own
-            # from_ndarray(format="gbrp") at 3840x1080
-            return self.reformatter.reformat(rgb, format="gbrp")
         return self.reformatter.reformat(rgb, format=self.pix_fmt, dst_colorspace=Colorspace.ITU709,
                                          dst_color_range=ColorRange.MPEG, interpolation=Interpolation.BICUBIC)
 
@@ -261,14 +236,9 @@ def _video_stream(container, codec, height, width, fps, pix_fmt, options, keyfra
     if "tag" in spec:
         ctx.codec_tag = spec["tag"]
     ctx.color_primaries = ColorPrimaries.BT709
-    if pix_fmt == "gbrp":  # RGB as it is: sRGB
-        ctx.colorspace = 0  # AVCOL_SPC_RGB
-        ctx.color_trc = ColorTrc.IEC61966_2_1
-        ctx.color_range = ColorRange.JPEG
-    else:
-        ctx.colorspace = 1  # AVCOL_SPC_BT709
-        ctx.color_trc = ColorTrc.BT709
-        ctx.color_range = ColorRange.MPEG
+    ctx.colorspace = 1  # AVCOL_SPC_BT709
+    ctx.color_trc = ColorTrc.BT709
+    ctx.color_range = ColorRange.MPEG
     return stream
 
 
@@ -320,15 +290,6 @@ def write_video(path, frames, fps, codec, crf, preset, pix_fmt, audio=None, meta
     spec = CODECS[codec]
     options = {**spec["options"], "crf": str(crf), spec["preset"]["option"]: str(preset)}
     return _write(path, frames, fps, codec, pix_fmt, options, audio, metadata, keyframe_interval)
-
-
-def write_lossless(path, frames, fps, audio=None, keyframe_interval=None):
-    """Encodes `frames` as write_video does, but as LOSSLESS: VP9 lossless in RGB, in webm, the
-    audio Opus. The file decodes to the frames rounded to 8 bits (x * 255 + 0.5 truncated) exactly.
-    Returns the number of frames written."""
-    codec = LOSSLESS["codec"]
-    options = {**CODECS[codec]["options"], **LOSSLESS["options"]}
-    return _write(path, frames, fps, codec, LOSSLESS["pix_fmt"], options, audio, None, keyframe_interval)
 
 
 def _write(path, frames, fps, codec, pix_fmt, encoder_options, audio, metadata, keyframe_interval):

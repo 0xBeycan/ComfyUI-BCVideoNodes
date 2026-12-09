@@ -91,10 +91,10 @@ AV = {
     "BCVLoadSpeech": ("Load Speech", "BCVideoNodes/Audio", ("speech", "audio")),
 }
 
-# id -> (display name, category, output names): the output nodes that return nothing (the video and
-# speech previews and savers)
+# id -> (display name, category, output names): the output nodes (the video and speech previews and
+# savers); Save Video gives its settings to the Video Comparer, the others return nothing
 OUTPUT = {
-    "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ()),
+    "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ("BCV_SAVE_CONFIG",)),
     "BCVVideoComparer": ("Video Comparer", "BCVideoNodes/Video", ()),
     "BCVSpeechPreview": ("Speech Preview", "BCVideoNodes/Audio", ()),
     "BCVSaveSpeech": ("Save Speech", "BCVideoNodes/Audio", ()),

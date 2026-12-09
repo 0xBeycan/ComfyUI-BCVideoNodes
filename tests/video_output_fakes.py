@@ -5,11 +5,11 @@ from names import Names, Ref, refs
 
 video = Names("video_output", {
     **refs("libs.video_encode", "CODECS", "WIDGETS", "AUDIO_BIT_RATE", "widget_values", "union", "check_settings",
-           "check_encoders", "frame_rate", "even_size", "write_video", "write_lossless", "has_audio",
+           "check_encoders", "frame_rate", "even_size", "write_video", "has_audio",
            "_FrameConverter"),
     **refs("libs.video_compare", "side_by_side_geometry", "fit_into", "side_by_side_frames"),
-    **refs("nodes.video_output", "BCVSaveVideo", "BCVVideoComparer", "UI_KEY", "FPS", "VIDEO", "COMPARER_CODEC",
-           "COMPARER_CRF"),
+    **refs("nodes.video_output", "BCVSaveVideo", "BCVVideoComparer", "UI_KEY", "FPS", "VIDEO", "SAVE_CONFIG",
+           "DEFAULT_CONFIG"),
     # how many audio samples cover the frames: the one rate conversion of libs/av_timing.py
     "audio_samples": Ref("libs.av_timing", "resampled_length"),
 })
@@ -93,25 +93,6 @@ def decode(path, bt601=False):
             info.update(audio_codec=a.codec_context.name, audio_rate=a.rate, audio_channels=a.channels,
                         audio_samples=sum(f.samples for f in container.decode(a)))
     return info
-
-
-def stored(path):
-    """The frames of a gbrp file as stored, uint8 [N, H, W, 3] in R, G, B order: PyAV reorders the
-    G, B, R planes, with no swscale in between."""
-    import av
-    import torch
-
-    with av.open(path) as container:
-        frames = [frame for frame in container.decode(video=0)]
-        assert all(frame.format.name == "gbrp" for frame in frames)
-        return torch.stack([torch.from_numpy(frame.to_ndarray()) for frame in frames])
-
-
-def eight_bit(frames):
-    """The 8-bit levels the encoder writes float `frames` as: x * 255 + 0.5, truncated."""
-    import torch
-
-    return (frames * 255 + 0.5).clamp(0, 255).to(torch.uint8)
 
 
 def keyframes(path):

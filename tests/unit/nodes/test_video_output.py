@@ -1,8 +1,8 @@
 """The Save Video and Video Comparer nodes: their inputs, the file names (prefix, subfolder,
 counter), output vs temp, the workflow in the file, the ui payload the player reads; the
 comparer's clip, A | B in one file cut to the shorter clip, the smaller side letterboxed, the audio
-cut to the clip: by default VP9 lossless in RGB holding the frames' 8-bit pixels exactly, with
-quality fast H.264 as the BCNodes node wrote it. ComfyUI's folders are a test's tmp dir (comfy_folders)."""
+cut to the clip, written with Save Video's settings (its save_config output; its defaults without
+one). ComfyUI's folders are a test's tmp dir (comfy_folders)."""
 import inspect
 import json
 
@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from names import spec
-from video_output_fakes import clip, decode, eight_bit, keyframes, stored, tone, video
+from video_output_fakes import clip, decode, keyframes, tone, video
 
 REQUIRED = ["images", "fps", "filename_prefix", "codec", "crf", "preset", "pix_fmt", "save_output", "save_metadata"]
 
@@ -42,7 +42,18 @@ def test_save_video_inputs():
     assert types["required"]["preset"][0] == video.union("preset") and types["required"]["preset"][1]["default"] == "medium"
     assert types["required"]["pix_fmt"][0] == video.union("pix_fmt") and types["required"]["pix_fmt"][1]["default"] == "yuv420p"
     cls = video.BCVSaveVideo
-    assert cls.RETURN_TYPES == () and cls.OUTPUT_NODE and cls.CATEGORY == video.VIDEO == "BCVideoNodes/Video"
+    assert cls.RETURN_TYPES == (video.SAVE_CONFIG,) and cls.RETURN_NAMES == ("save_config",) and cls.OUTPUT_TOOLTIPS[0]
+    assert cls.OUTPUT_NODE and cls.CATEGORY == video.VIDEO == "BCVideoNodes/Video"
+
+
+def test_save_gives_its_settings(folders):
+    """save_config: the codec, crf, preset and pix_fmt the file was written with; Save Video's
+    defaults are the comparer's when nothing is linked."""
+    result = save(filename_prefix="c", codec="vp9-webm", crf=30, preset="2", pix_fmt="yuv420p")["result"]
+    assert result == ({"codec": "vp9-webm", "crf": 30, "preset": "2", "pix_fmt": "yuv420p"},)
+    defaults = {name: options[1]["default"] for name, options in spec("BCVSaveVideo")["required"].items()
+                if name in ("codec", "crf", "preset", "pix_fmt")}
+    assert video.DEFAULT_CONFIG == defaults == {"codec": "h264-mp4", "crf": 19, "preset": "medium", "pix_fmt": "yuv420p"}
 
 
 def test_names_counter_and_folders(folders):
@@ -122,33 +133,32 @@ def test_comparer_inputs():
     fps = types["required"]["fps"]
     assert fps[0] == "FLOAT" and {k: fps[1][k] for k in ("default", "min", "max", "step")} == {"default": 24.0, "min": 1.0, "max": 240.0, "step": 0.01}
     assert {name: t[0] for name, t in types["optional"].items()} == {"video_a": "IMAGE", "video_b": "IMAGE", "audio": "AUDIO",
-                                                                      "quality": ["lossless", "fast"]}
-    quality = types["optional"]["quality"][1]
-    assert quality["default"] == "lossless" and quality["tooltip"]
-    # quality is the last input and the last widget: the frontend fills the widgets in this order
-    # from a saved workflow's widgets_values, so an older workflow's [fps] still fills fps and
-    # leaves quality at its default, which compare() also takes for a prompt without it
-    assert list(types["optional"]) == ["video_a", "video_b", "audio", "quality"]
-    widgets = [name for section in ("required", "optional") for name, t in types[section].items() if t[0] not in ("IMAGE", "AUDIO")]
-    assert widgets == ["fps", "quality"]
+                                                                      "save_config": video.SAVE_CONFIG}
+    assert types["optional"]["save_config"][1]["tooltip"]
+    # fps is the only widget: a workflow saved with the old quality widget's value ([fps, quality])
+    # fills fps and the frontend drops the value left over
+    widgets = [name for section in ("required", "optional") for name, t in types[section].items()
+               if t[0] not in ("IMAGE", "AUDIO", video.SAVE_CONFIG)]
+    assert widgets == ["fps"]
     cls = video.BCVVideoComparer
-    assert inspect.signature(cls.compare).parameters["quality"].default == "lossless"
+    assert inspect.signature(cls.compare).parameters["save_config"].default is None
     assert cls.RETURN_TYPES == () and cls.OUTPUT_NODE and cls.CATEGORY == "BCVideoNodes/Video"
 
 
-def test_comparer_fast_writes_a_then_b_into_one_h264_file(folders):
+def test_comparer_without_save_config_writes_save_videos_defaults(folders):
     # The first input (key video_a) is the B side, the second (video_b) the A side.
     _, temp = folders
     black = torch.zeros(6, 33, 65, 3)  # odd sizes are cut to even
     white = torch.ones(4, 32, 64, 3)
-    (info,) = compare(video_a=white, video_b=black, quality="fast")
+    (info,) = compare(video_a=white, video_b=black)
     assert info["sides"] == ["A", "B"] and info["frames"] == {"A": 6, "B": 4} and info["fps"] == 12.0 and info["audio"] is False
     assert info["type"] == "temp" and info["subfolder"] == "" and info["filename"].endswith(".mp4")
     got = decode(str(temp / info["filename"]))
     assert (got["width"], got["height"]) == (128, 32) and got["frames"].shape[0] == 4 and "audio_codec" not in got
     assert got["codec"] == "h264" and got["pix_fmt"] == "yuv420p"
     assert (got["colorspace"], got["primaries"], got["trc"], got["color_range"]) == (1, 1, 1, 1)  # Save Video's h264
-    assert b" crf=18.0 " in (temp / info["filename"]).read_bytes()  # x264's settings SEI
+    settings = (temp / info["filename"]).read_bytes()  # x264's settings SEI
+    assert b" crf=19.0 " in settings and b" subme=7 " in settings  # crf 19, preset medium
     assert got["frames"][:, :, :60].max() < 0.02 and got["frames"][:, :, 68:].min() > 0.98
 
     assert compare(video_a=white)[0]["sides"] == ["B"]
@@ -156,43 +166,32 @@ def test_comparer_fast_writes_a_then_b_into_one_h264_file(folders):
     assert compare() == []
 
 
-def test_comparer_fast_audio_and_letterbox(folders):
+def test_comparer_audio_and_letterbox(folders):
     _, temp = folders
     audio = {"waveform": torch.zeros((1, 2, 48000)), "sample_rate": 16000}
-    (info,) = compare(video_a=torch.zeros((12, 8, 16, 3)), video_b=torch.ones((12, 16, 32, 3)), audio=audio, quality="fast")
+    (info,) = compare(video_a=torch.zeros((12, 8, 16, 3)), video_b=torch.ones((12, 16, 32, 3)), audio=audio)
     got = decode(str(temp / info["filename"]))
     assert info["audio"] is True and (got["width"], got["height"]) == (64, 16) and got["frames"].shape[0] == 12
     assert got["audio_codec"] == "aac" and got["audio_rate"] == 16000
     assert abs(got["audio_samples"] / 16000 - 1.0) < 0.15  # 12 frames at 12 fps: cut to 1 s
 
 
-def test_comparer_lossless_holds_the_pixels_exactly(folders):
-    """The default: A | B exactly as the side-by-side frames hold them, rounded to 8 bits. A half
-    clip of 8-bit noise (Load Video's fp16) comes back as its levels, cut to even sides; the
-    smaller B is scaled and letterboxed on exact black; Opus cut to the clip."""
+def test_comparer_writes_with_save_videos_settings(folders):
+    """save_config from Save Video: its codec, crf, preset and pix_fmt, its audio codec; Save Video's
+    own run of the same settings gives the config the comparer takes."""
     _, temp = folders
-    torch.manual_seed(0)
-    levels = torch.randint(0, 256, (5, 33, 49, 3), dtype=torch.uint8)
-    a = (levels.float() / 255).half()
-    b = clip(4, 16, 16)  # scaled x2 to 32x32, between 8-pixel bars
-    (info,) = compare(video_a=b, video_b=a, audio=tone(1.0))
-    assert info["sides"] == ["A", "B"] and info["frames"] == {"A": 5, "B": 4} and info["fps"] == 12.0 and info["audio"] is True
-    assert info["type"] == "temp" and info["subfolder"] == "" and info["filename"].endswith(".webm")
-    path = str(temp / info["filename"])
-    got = decode(path)
-    assert (got["codec"], got["pix_fmt"], got["width"], got["height"]) == ("vp9", "gbrp", 96, 32)
-    assert (got["colorspace"], got["primaries"], got["trc"], got["color_range"]) == (0, 1, 13, 2)  # RGB, BT.709, sRGB, full
-    assert got["audio_codec"] == "opus" and abs(got["audio_samples"] - video.audio_samples(4, 12.0, 48000)) <= 960
-    written = stored(path)
-    assert written.shape == (4, 32, 96, 3)
-    assert torch.equal(written[:, :, :48], levels[:4, :32, :48])
-    assert written[:, :, 48:56].max() == 0 and written[:, :, 88:].max() == 0
-    expected = torch.stack([eight_bit(frame) for frame in video.side_by_side_frames([("A", a), ("B", b)], 4, 32, 48)])
-    assert torch.equal(written, expected)
+    config = save(filename_prefix="s", save_output=False, codec="vp9-webm", crf=30, preset="2", pix_fmt="yuv420p")["result"][0]
+    (info,) = compare(video_a=clip(4, 16, 16), video_b=clip(5, 32, 48), audio=tone(1.0), save_config=config)
+    assert info["sides"] == ["A", "B"] and info["frames"] == {"A": 5, "B": 4} and info["filename"].endswith(".webm")
+    got = decode(str(temp / info["filename"]))
+    assert (got["codec"], got["pix_fmt"], got["width"], got["height"]) == ("vp9", "yuv420p", 96, 32)
+    assert got["audio_codec"] == "opus" and got["frames"].shape[0] == 4
+    with pytest.raises(ValueError, match="preset 'medium' is not one of av1-webm's"):
+        compare(video_a=clip(4, 16, 16), save_config={"codec": "av1-webm", "crf": 23, "preset": "medium", "pix_fmt": "yuv420p"})
 
 
-@pytest.mark.parametrize("quality", ["lossless", "fast"])
-def test_comparer_keyframe_every_second(folders, quality):
+def test_comparer_keyframe_every_second(folders):
     _, temp = folders
-    (info,) = compare(video_a=clip(30, 32, 48), quality=quality)
-    assert keyframes(str(temp / info["filename"])) == [0, 12, 24]
+    for config in (None, {"codec": "vp9-webm", "crf": 30, "preset": "2", "pix_fmt": "yuv420p"}):
+        (info,) = compare(video_a=clip(30, 32, 48), save_config=config)
+        assert keyframes(str(temp / info["filename"])) == [0, 12, 24], config
