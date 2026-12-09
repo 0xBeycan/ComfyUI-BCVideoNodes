@@ -97,8 +97,8 @@ the keypoints that reach Pose Detection's `draw_threshold` (also carried in
 either on the pose: the errors moved between frames rather than going away. The
 official Wan and Kijai preprocess crop the raw detector box, and with both
 switches off the pose path matches theirs except for the detector model and the
-ViTPose precision. The switches may still be revisited for SAM 3.1 Multiplex's
-box prompt (`box_keypoint` mode), which reads the same boxes.
+ViTPose precision. SAM 3.1 Multiplex's box prompt (`box_keypoint` mode) reads
+the same boxes.
 
 `box_window` (experimental; 0, off): each frame's box is widened to the union
 of the detected boxes within this many frames either side, against a detector

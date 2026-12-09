@@ -1,4 +1,4 @@
-# ADR-0004: Kandinsky long clips are joined in latent space, never blended in pixels
+# Kandinsky long clips are joined in latent space, never blended in pixels
 
 ## Status
 

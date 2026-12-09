@@ -203,8 +203,8 @@ fields, in the node's order:
 | `recondition_iou` | prompt | 0.80 | 0 to 1, step 0.01 | and its overlap with the track |
 | `fill_hole_area` | prompt | 16 | 0 to 4096 | islands and holes smaller than this many pixels of the 288 x 288 decoder output are removed |
 | `memory_gap` | prompt | 0 | 0 to 64 | frames after a fresh anchor whose memory is not encoded |
-| `anchor_matching` | prompt | `ours` | `ours`, `meta` | A6: which detection re-anchors which track (below) |
-| `unmatched_counting` | prompt | `ours` | `ours`, `meta` | A7: what counts as unmatched on probation (below) |
+| `anchor_matching` | prompt | `ours` | `ours`, `meta` | which detection re-anchors which track (below) |
+| `unmatched_counting` | prompt | `ours` | `ours`, `meta` | what counts as unmatched on probation (below) |
 | `new_object_threshold` | prompt, `max_objects` > 1 | 0.50 | 0 to 1, step 0.01 | a detection this confident that touches no track starts a further track |
 | `assoc_iou` | prompt, `max_objects` > 1 | 0.10 | 0 to 1, step 0.01 | a detection overlapping any track this much is not a new object |
 | `duplicate_frames` | prompt, `max_objects` > 1 | 8 | 1 to 120 | a track on probation sharing a detection with an older track on this many frames is a duplicate and dropped |
