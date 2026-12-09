@@ -1,4 +1,4 @@
-# ADR-0002: ViTPose flip test, SAM 3.1 Multiplex A/B switches and M4 options not adopted
+# ViTPose flip test, SAM 3.1 Multiplex A/B switches and M4 options not adopted
 
 ## Status
 

@@ -1,4 +1,4 @@
-# ADR-0003: Kandinsky Video Upscale keeps every frame at the input's rate
+# Kandinsky Video Upscale keeps every frame at the input's rate
 
 ## Status
 
@@ -14,7 +14,7 @@ frame count or the frame rate breaks every node after it that expects the clip i
 
 Kandinsky Video Upscale keeps every frame at the input's rate: the frame count and the frame rate
 never change. The tail is padded with the last frame to 1 + 8k and cut back after the pass. A clip
-longer than `chunk_frames` runs over its whole length ([ADR-0004](0004-kandinsky-latent-join.md)).
+longer than `chunk_frames` runs over its whole length ([2026-12-01-kandinsky-latent-join](2026-12-01-kandinsky-latent-join.md)).
 Rejected: porting the official 24 fps resampling, its frame dropping and its 361-frame cut.
 
 ## Consequences

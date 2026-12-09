@@ -1,4 +1,4 @@
-# ADR-0001: Load Video decodes with PyAV, in the stream's own colours
+# Load Video decodes with PyAV, in the stream's own colours
 
 ## Status
 
