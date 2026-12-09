@@ -19,23 +19,39 @@ SHARED = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.di
 
 @pytest.fixture
 def packs():
-    """bind(name) -> the center of models/shared/ imported as the package `name`.models.shared; the packages are
-    removed from sys.modules afterwards."""
+    """bind(name) -> the center of models/shared/ imported as the package `name`.models.shared, `name` "pack_a" or
+    "pack_b"; the packages are removed from sys.modules afterwards. Every write to sys.modules names its module
+    literally, so test_comfyui_stand_ins.py can read that none is ComfyUI's."""
     bound = []
 
-    def bind(name):
-        for package in (name, f"{name}.models"):
-            module = types.ModuleType(package)
-            module.__path__ = []
-            sys.modules[package] = module
-            bound.append(package)
-        spec = importlib.util.spec_from_file_location(f"{name}.models.shared", os.path.join(SHARED, "__init__.py"),
+    def package(name):
+        module = types.ModuleType(name)
+        module.__path__ = []
+        bound.append(name)
+        return module
+
+    def shared(name):
+        """(loader, module) of models/shared/ as the package `name`, not yet executed."""
+        spec = importlib.util.spec_from_file_location(name, os.path.join(SHARED, "__init__.py"),
                                                       submodule_search_locations=[SHARED])
         assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        bound.append(spec.name)
+        bound.append(name)
+        return spec.loader, importlib.util.module_from_spec(spec)
+
+    def bind(name):
+        if name == "pack_a":
+            sys.modules["pack_a"] = package("pack_a")
+            sys.modules["pack_a.models"] = package("pack_a.models")
+            loader, module = shared("pack_a.models.shared")
+            sys.modules["pack_a.models.shared"] = module
+        elif name == "pack_b":
+            sys.modules["pack_b"] = package("pack_b")
+            sys.modules["pack_b.models"] = package("pack_b.models")
+            loader, module = shared("pack_b.models.shared")
+            sys.modules["pack_b.models.shared"] = module
+        else:
+            raise ValueError(f"bind() takes pack_a or pack_b, not {name!r}")
+        loader.exec_module(module)
         center = importlib.import_module(f"{name}.models.shared.center")
         bound.append(center.__name__)
         return center
