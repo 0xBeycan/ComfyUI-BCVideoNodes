@@ -1,8 +1,9 @@
 // Video Comparer (web/js/video_comparer.js), as a user drives it, with two of core's Empty Image as the clips: before a
 // run the node asks for one; after it B (the first input, labelled video_b) fills the node, and while the pointer is
 // over the picture A (labelled video_a) is drawn from the left edge up to the pointer, with the A and B tags; clips
-// of different length say they were cut; the loupe shows A left of the pointer's pixel and B from it on; quality fast
-// plays the same way; one clip alone plays with its tag (docs/guide/video-nodes.md, Video Comparer).
+// of different length say they were cut; the loupe shows A left of the pointer's pixel and B from it on; with Save
+// Video's save_config linked the clips are written in its codec and play the same way, a codec the browser cannot
+// play says so; one clip alone plays with its tag (docs/guide/video-nodes.md, Video Comparer).
 import { expect, test } from "./fixtures.ts";
 import {
 	canvasPixel,
@@ -18,6 +19,7 @@ import {
 	recordText,
 	run,
 	waitForDrawn,
+	widgetValue,
 } from "./video.ts";
 
 const RED = [220, 40, 40] as const;
@@ -39,7 +41,7 @@ test("B fills the node, A is drawn up to the pointer, the loupe splits at the po
 	since = await pageTime(comfy);
 	const out = await run(comfy, id);
 	expect(out).toMatchObject({ sides: ["A", "B"], frames: { A: 6, B: 8 }, fps: 24 });
-	expect(out.filename).toMatch(/\.webm$/);
+	expect(out.filename).toMatch(/\.mp4$/); // Save Video's defaults: h264-mp4
 	// the note sits in the top row, cut to the node's width ("… — cut to the shorter clip")
 	await waitForDrawn(comfy, /^A 0\.25s · B 0\.33s — cut to the/, since, "#e0b060");
 
@@ -93,15 +95,24 @@ test("B fills the node, A is drawn up to the pointer, the loupe splits at the po
 		await expect(viewer).toHaveCount(0);
 	});
 
-	await test.step("quality fast: an mp4 that plays the same way", async () => {
-		await pick(comfy, id, "quality", "fast");
-		const fast = await run(comfy, id);
-		expect(fast.filename).toMatch(/\.mp4$/);
+	await test.step("Save Video's save_config: the clips in its codec, played the same way", async () => {
+		const save = await comfy.addNode("BCVSaveVideo", [420, 520]);
+		await comfy.connect(b, 0, save, await inputIndex(comfy, save, "images"));
+		await pick(comfy, save, "codec", "vp9-webm");
+		await comfy.connect(save, 0, id, await inputIndex(comfy, id, "save_config"));
+		const webm = await run(comfy, id);
+		expect(webm.filename).toMatch(/\.webm$/);
 		await comfy.page.mouse.move(1300, 900);
 		await expectColor(comfy, () => centre(picture), BLUE, "B");
 		await comfy.page.mouse.move(at(0.6).x, at(0.6).y, { steps: 4 });
 		await expectColor(comfy, () => at(0.3), RED, "A left of the pointer");
 		await expectColor(comfy, () => at(0.85), BLUE, "B right of the pointer");
+		await pick(comfy, save, "codec", "h265-mp4");
+		since = await pageTime(comfy);
+		await run(comfy, id);
+		await comfy.page.mouse.move(1300, 900);
+		await waitForDrawn(comfy, /^the browser cannot play this file$/, since);
+		await pick(comfy, save, "codec", "h264-mp4");
 	});
 
 	await test.step("one clip alone plays with its tag at the top right", async () => {
@@ -114,4 +125,72 @@ test("B fills the node, A is drawn up to the pointer, the loupe splits at the po
 		await waitForDrawn(comfy, /^B$/, since);
 		expect(near(await pixel(comfy, at(0.85)), BLUE)).toBe(true);
 	});
+});
+
+// A workflow saved before Save Video gave save_config: its Video Comparer with the former quality widget's value and
+// no save_config input, its Save Video with no output; saved by this frontend (the values by name too, which it
+// restores first) or by an older one (by position only). It loads with fps as saved and no quality widget, runs, and
+// Save Video gets its save_config output, which links to the comparer.
+test("a workflow saved with the former quality widget loads, runs and takes save_config", async ({ comfy }) => {
+	await recordText(comfy);
+	const a = await imageSource(comfy, RED, 6, [40, 60]);
+	const b = await imageSource(comfy, BLUE, 6, [40, 360]);
+	const comparer = await comfy.addNode("BCVVideoComparer", [420, 100]);
+	await comfy.connect(b, 0, comparer, await inputIndex(comfy, comparer, "video_a"));
+	await comfy.connect(a, 0, comparer, await inputIndex(comfy, comparer, "video_b"));
+	const save = await comfy.addNode("BCVSaveVideo", [420, 520]);
+	await comfy.connect(b, 0, save, await inputIndex(comfy, save, "images"));
+
+	for (const [named, fps] of [
+		[true, 30],
+		[false, 25],
+	] as const) {
+		await comfy.page.evaluate(
+			async ([save, comparer, named, fps]) => {
+				const { app } = window;
+				if (!app) throw new Error("the frontend is not loaded");
+				const graph = app.rootGraph.serialize(); // deprecated-kept: the graph as the frontend saves it (changeTracker.ts:518)
+				let found = 0;
+				for (const node of graph.nodes) {
+					if (String(node.id) === String(save)) {
+						node.outputs = [];
+						found++;
+					}
+					if (String(node.id) === String(comparer)) {
+						found++;
+						node.widgets_values = [fps, "lossless"];
+						if (named) node.widgets_values_named = { fps, quality: "lossless" };
+						else delete node.widgets_values_named;
+						node.inputs = (node.inputs ?? []).filter((input) => input.name !== "save_config");
+					}
+				}
+				if (found !== 2) throw new Error(`the saved graph holds ${found} of the two nodes`);
+				app.rootGraph.clear();
+				await app.handleFile(new File([JSON.stringify(graph)], "saved-before.json", { type: "application/json" }));
+			},
+			[save, comparer, named, fps] as const,
+		);
+		await comfy.settle();
+
+		expect(await widgetValue(comfy, comparer, "fps"), named ? "by name" : "by position").toBe(fps);
+		const widgets = await comfy.page.evaluate(
+			(id) => window.app?.rootGraph.getNodeById(id)?.widgets?.map((w) => w.name),
+			comparer,
+		);
+		expect(widgets).toEqual(["fps", "comparer"]); // the player is a widget too
+		const outputs = await comfy.page.evaluate(
+			(id) => window.app?.rootGraph.getNodeById(id)?.outputs.map((o) => o.name),
+			save,
+		);
+		expect(outputs).toEqual(["save_config"]);
+	}
+
+	const out = await run(comfy, comparer);
+	expect(out).toMatchObject({ sides: ["A", "B"], fps: 25 });
+	expect(out.filename).toMatch(/\.mp4$/);
+
+	await pick(comfy, save, "codec", "vp9-webm");
+	await comfy.connect(save, 0, comparer, await inputIndex(comfy, comparer, "save_config"));
+	const webm = await run(comfy, comparer);
+	expect(webm.filename).toMatch(/\.webm$/);
 });

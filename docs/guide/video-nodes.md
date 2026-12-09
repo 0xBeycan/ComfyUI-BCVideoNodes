@@ -276,7 +276,9 @@ Writes the frames as a video file, one frame at a time.
   temp folder, which ComfyUI empties when it starts), `save_metadata` (on: the
   workflow and the prompt are written into the file, so dropping it on
   ComfyUI loads the workflow; ComfyUI's `--disable-metadata` turns it off)
-- out: none; the node plays the saved file
+- out: `save_config` (`BCV_SAVE_CONFIG`): the `codec`, `crf`, `preset` and
+  `pix_fmt` it writes with, for the Video Comparer; the node plays the saved
+  file
 
 `codec` picks the encoder and the container. `crf`, `preset` and `pix_fmt`
 offer that codec's values; changing the codec resets them to its defaults (a
@@ -336,29 +338,21 @@ to compare".
 - in: `fps` 24; optional `video_b`, `video_a` (IMAGE; their keys stay
   `video_a` first and `video_b` second, so saved workflows keep their links),
   `audio` (played with them, cut to their length; from Get Video Info, see
-  there), `quality` `lossless` (the last widget, so a workflow saved before it
-  loads with `lossless`)
+  there), `save_config` (Save Video's)
 - out: none
 
-`quality` picks the file:
-
-- `lossless` (default): VP9 lossless in RGB (webm, Opus audio). The frames
-  are rounded to 8 bits and written as they are, with no YUV conversion and
-  no chroma subsampling, so the browser shows every pixel exactly (measured
-  bit-exact in Chromium). It costs a larger file and a slower encode: at
-  2 x 1080p about 0.5 MB a frame, up to 5 MB with film grain, and about
-  1.5-2x the encode time of `fast`. Playing a large grainy clip, the browser
-  can skip frames; paused or scrubbed, every frame is exact. It plays in
-  Chromium browsers (Chrome, Edge, the ComfyUI desktop app); in another
-  browser use `fast`. When the browser cannot play the file, the node says so
-  and suggests `fast`.
-- `fast`: H.264 at crf 18 in `yuv420p` (AAC audio), Save Video's `h264-mp4`
-  colour: about 0.1 MB a frame at 2 x 1080p, but colour at half resolution and
-  the compression soften fine colour detail, grain and texture.
+The file is written with Save Video's settings: link Save Video's
+`save_config` and the comparison is encoded with its `codec`, `crf`, `preset`
+and `pix_fmt`, so the clips look as the saved file does (the same quality,
+not the same file: the two clips are encoded side by side). Not linked, it
+takes Save Video's defaults: `h264-mp4` at crf 19, preset `medium`,
+`yuv420p`. A codec the browser cannot play does not play here either; the
+node says "the browser cannot play this file", as it does when the temporary
+file is gone (after a restart: run the workflow again). A workflow saved with
+the former `quality` widget loads: its value is dropped.
 
 Clips of different length are cut to the shorter one, and the node says so;
-a smaller frame is scaled to fit the larger and letterboxed on black. In both
-qualities an odd width or height is cut to even: the last column or row is
-dropped. Nothing
+a smaller frame is scaled to fit the larger and letterboxed on black. An odd
+width or height is cut to even: the last column or row is dropped. Nothing
 is saved into the workflow: like Preview Image, the comparison lives with the
 run.

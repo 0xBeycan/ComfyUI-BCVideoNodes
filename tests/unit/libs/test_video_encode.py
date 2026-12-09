@@ -1,8 +1,7 @@
 """The video encoder of libs/video_encode.py: the codec table against the encoders of this
 machine's PyAV, the files it writes decoded back (frame count, rate, pix_fmt, colour tags, the
-colours following the tags, the audio cut to the video), the lossless RGB file holding the frames'
-8-bit levels exactly, the conversion's rounding and 10-bit precision against the BT.709 formula,
-the metadata, and the errors. Small synthetic clips.
+colours following the tags, the audio cut to the video), the conversion's rounding and 10-bit
+precision against the BT.709 formula, the metadata, and the errors. Small synthetic clips.
 """
 import json
 import re
@@ -13,12 +12,11 @@ import numpy as np
 import pytest
 import torch
 
-from video_output_fakes import clip, decode, eight_bit, keyframes, patch_interiors, smooth, stored, tone, video
+from video_output_fakes import clip, decode, patch_interiors, smooth, tone, video
 
 FPS = 30000 / 1001
 BT709 = 1  # AVCOL_SPC_BT709, AVCOL_PRI_BT709 and AVCOL_TRC_BT709 are all 1
 TV_RANGE = 1  # AVCOL_RANGE_MPEG
-RGB, SRGB, FULL_RANGE = 0, 13, 2  # AVCOL_SPC_RGB, AVCOL_TRC_IEC61966_2_1, AVCOL_RANGE_JPEG
 PIX_FMTS = [(codec, pix_fmt) for codec, spec in video.CODECS.items() for pix_fmt in spec["pix_fmt"]["values"]]
 # colour error (8-bit levels) of a round trip at the codec's default crf, on the gradient: the mean
 # and the largest error. A wrong matrix or range is caught on the colour patches (test_round_trip).
@@ -160,24 +158,6 @@ def test_odd_sizes_are_padded_by_repeating_the_edge(tmp_path):
     assert (got["frames"][:, :33, :65] - frames).abs().max() * 255 < 3
     assert (got["frames"][:, :, 65] - got["frames"][:, :, 64]).abs().max() * 255 < 3
     assert (got["frames"][:, 33] - got["frames"][:, 32]).abs().max() * 255 < 3
-
-
-def test_lossless_holds_the_frames_rounded_to_8_bits(tmp_path):
-    """write_lossless: VP9 lossless in RGB, tagged RGB, BT.709 primaries, sRGB transfer, full range;
-    every frame kept, even noise (a realtime encoder under a bitrate cap drops frames), and stored
-    as x * 255 + 0.5 truncated, exactly; the keyframes at the interval; Opus cut to the video."""
-    torch.manual_seed(0)
-    frames = torch.rand(30, 32, 48, 3)
-    path = str(tmp_path / "lossless.webm")
-    count = video.write_lossless(path, frames, FPS, audio=tone(2.0), keyframe_interval=12)
-    got = decode(path)
-    assert count == 30 and (got["codec"], got["pix_fmt"], got["width"], got["height"]) == ("vp9", "gbrp", 48, 32)
-    assert (got["colorspace"], got["primaries"], got["trc"], got["color_range"]) == (RGB, BT709, SRGB, FULL_RANGE)
-    assert torch.equal(stored(path), eight_bit(frames))
-    assert keyframes(path) == [0, 12, 24]
-    expected = video.audio_samples(30, FPS, 48000)
-    assert got["audio_codec"] == "opus" and got["audio_rate"] == 48000
-    assert expected - 960 <= got["audio_samples"] <= expected + 960
 
 
 @pytest.mark.parametrize("codec", ["h264-mp4", "vp9-webm"])

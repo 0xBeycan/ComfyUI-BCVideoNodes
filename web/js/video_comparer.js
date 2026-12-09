@@ -9,8 +9,8 @@ import { PlayerWidget, blit, drawMessage, drawTag, installPlayer, isRecord, isVi
 // into a single video), each half painted into its own place: one decoder, one clock, nothing to
 // keep in sync. Clips of different length were cut to the shorter one and a note says so.
 //
-// The file is VP9 lossless in RGB (webm) at quality lossless, which Chromium browsers play and
-// others may not: a webm that fails says so too, beside the usual cause (a temp file gone).
+// The file is written with Save Video's settings (its save_config output), so it looks as the saved
+// file does; a codec the browser cannot play fails here as there, and so does a temp file gone.
 //
 // What is shown is the node's last output (the "bcv_video" entry). Nothing is saved into the
 // workflow file: like Preview Image, the comparison lives with the run.
@@ -37,7 +37,6 @@ class ComparerWidget extends PlayerWidget {
         this.audio = false;
         this.note = "";
         this.rate = null; // the clips' frame rate
-        this.lossless = false; // the file is quality lossless's webm
         this.hoverX = null; // local x while the pointer is over the picture
     }
     // Follow the stored output: a new run, a tab switch, a history click, a fresh workflow.
@@ -54,7 +53,6 @@ class ComparerWidget extends PlayerWidget {
         this.sides = info?.sides ?? [];
         this.audio = !!info?.audio;
         this.rate = info?.fps ?? null;
-        this.lossless = /\.webm$/i.test(info?.filename ?? "");
         const f = info?.frames ?? {};
         this.note =
             this.sides.length === 2 && f.A !== f.B && f.A !== undefined && f.B !== undefined && info?.fps
@@ -90,16 +88,11 @@ class ComparerWidget extends PlayerWidget {
         const rect = this.fit(box);
         if (rect)
             return this.drawPicture(ctx, rect, box, this.hoverX);
-        const text = this.player.failed
-            ? "not available (run the workflow again)"
-            : this.player.pending()
-                ? "loading…"
-                : "run the workflow to compare";
-        if (!this.player.failed || !this.lossless)
-            return drawMessage(ctx, text, box);
+        if (!this.player.failed)
+            return drawMessage(ctx, this.player.pending() ? "loading…" : "run the workflow to compare", box);
         const [bx, by, bw, bh] = box;
-        drawMessage(ctx, text, [bx, by - 9, bw, bh]);
-        drawMessage(ctx, "or lossless needs Chromium: set quality to fast", [bx, by + 9, bw, bh]);
+        drawMessage(ctx, "the browser cannot play this file", [bx, by - 9, bw, bh]);
+        drawMessage(ctx, "or it is gone: run the workflow again", [bx, by + 9, bw, bh]);
     }
     // B fills `rect`; with a split, A is drawn from the area's left edge up to it, with the divider
     // and the tags at the area's top corners. One side alone is drawn with its tag.

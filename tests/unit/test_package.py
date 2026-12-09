@@ -52,7 +52,7 @@ PREPROCESS = {
 
 # id -> (display name, category, output names): the video output nodes return nothing
 VIDEO_OUTPUT = {
-    "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ()),
+    "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ("BCV_SAVE_CONFIG",)),
     "BCVVideoComparer": ("Video Comparer", "BCVideoNodes/Video", ()),
 }
 
