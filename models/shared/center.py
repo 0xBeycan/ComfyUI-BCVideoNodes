@@ -7,8 +7,8 @@ other finds it there, so a file both packs load is built once and both get the s
 installed the registry is that pack's alone.
 
 An entry is keyed by (VERSION, kind, the file's real path). `kind` names what the object built from the file is:
-a kind of this folder (sam3.KIND, pose_checkpoint.kind()) when both packs load the file, or a pack's own kind,
-prefixed with the pack's name ("bcnodes/...", "bcvideonodes/..."), for a model only that pack loads. VERSION is
+a kind of this folder (sam3.KIND, pose_checkpoint.kind(), sapiens2.KIND) when both packs load the file, or a pack's
+own kind, prefixed with the pack's name ("bcnodes/...", "bcvideonodes/..."), for a model only that pack loads. VERSION is
 this folder's: two packs whose shared folders differ never share an object; each builds its own copy, and the
 second logs once why.
 

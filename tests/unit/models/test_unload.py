@@ -20,7 +20,7 @@ def test_the_pose_loader_drops_every_built_model():
     center = full_clear.center
     built = {"/m/detection/vitpose.safetensors": ("pose:vitpose", patcher(1000)),
              "/m/detection/yolo.safetensors": ("pose:yolov10", patcher(10)),
-             "/m/detection/sapiens2.safetensors": ("bcvideonodes/sapiens2_pose:float32",
+             "/m/detection/sapiens2.safetensors": ("sapiens2_pose:float32",
                                                    (patcher(100), torch.float32, False))}
     refs = [weakref.ref((value[0] if isinstance(value, tuple) else value).model.weight) for _, value in built.values()]
     for path, (kind, value) in built.items():

@@ -1,6 +1,6 @@
-"""Sapiens2 pose (models/sapiens2/, scripts/convert_sapiens2.py): the native module against
-transformers' Sapiens2ForPoseEstimation on a tiny random config, the converter's key remap round trip
-and config checks, Sapiens2's UDP crop and decode against the formula written out, the 70 -> 133 table by
+"""Sapiens2 pose (models/shared/sapiens2.py and sapiens2_net.py, models/sapiens2/, scripts/convert_sapiens2.py):
+the native module against transformers' Sapiens2ForPoseEstimation on a tiny random config, the converter's key
+remap round trip and config checks, Sapiens2's UDP crop and decode against the formula written out, the 70 -> 133 table by
 name against the COCO-WholeBody names, the wrapper's choice of operations for a plain and an int8
 ConvRot file, the model file round trip, and the registry and loader entries.
 
