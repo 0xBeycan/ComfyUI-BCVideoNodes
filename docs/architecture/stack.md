@@ -5,7 +5,7 @@ the pack's rules is accepted.
 
 | Layer | Choice | Version | SDK import module |
 | ----- | ------ | ------- | ----------------- |
-| Host | ComfyUI | 0.47.0 or later (`requires-comfyui`); CI runs the published Mac image of 0.47.0 | `comfy.*`, `folder_paths`, `nodes` where used, inside the function |
+| Host | ComfyUI | 0.47.0 or later (`requires-comfyui`); CI runs the published Mac image of 0.47.0 | `comfy.*`, `folder_paths`, `nodes` where used, inside the function; internals only as [ComfyUI's APIs](../process/conventions.md#comfyuis-apis) says |
 | Python | CPython | development and CI on 3.14; `requires-python` `>=3.11` (`pyproject.toml` says why); ty checks 3.11 and 3.14 | — |
 | Runtime libraries | torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp, PyAV (`av`) | ComfyUI's: never pinned here, a pin would fight ComfyUI's own (`pyproject.toml`) | — |
 | Runtime dependency | `opencv-python` | unpinned (`requirements.txt`) | — |

@@ -20,7 +20,7 @@ record of the work: when it is done, its user-visible result goes into
 | `architecture/stack.md`  | Locked tech stack + versions.                    |
 | `architecture/adr/`      | ADRs — one per rejected alternative.             |
 | `process/workflow.md`    | The two lanes (vibe / spec) and switching between them; multi-agent work. |
-| `process/conventions.md` | Naming / where things go / adding a node or a model / logging / the test suite / commits. |
+| `process/conventions.md` | Naming / where things go / adding a node or a model / ComfyUI's APIs (public first, internals from one tested place) / logging / the test suite / commits. |
 | `process/commands.md`    | Install, lint, typecheck, test, audit, build; what they need. |
 | `process/security.md`    | Secrets, untrusted input, dependencies, disclosure. |
 | `process/definition-of-done.md` | Quality gates.                            |
