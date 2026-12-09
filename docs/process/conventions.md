@@ -106,6 +106,10 @@ How anyone (agent or human) understands what the running node did and why it fai
   ([overview](../architecture/overview.md#contracts)).
 - **Use levels deliberately:** `debug` (dev detail) · `info` (notable events) · `warning`
   (recoverable) · `error` (needs attention). No `info`-spam in per-frame loops.
+- **A line says something new:** no line whose count is zero; a step (`log.step`) gets its closing
+  line, which names it, and a start line only once it has run `ANNOUNCE_AFTER` seconds; what a
+  feature does on every run (an unlinked output returned empty) is `debug`; a download's progress
+  through `models/common/download.ProgressLog`, never a console bar.
 
 ## Testing
 

@@ -37,8 +37,9 @@ Which node fetches which:
   for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
 
 A file already in a folder ComfyUI lists for its model folder (`extra_model_paths.yaml` included)
-is used as it is; only a missing one is downloaded, with a progress bar on the node and a
-console line (`downloading <file> from <url>`). Each model is built once per process and kept
+is used as it is; only a missing one is downloaded, with a progress bar on the node and console
+lines: the start (`downloading <file> from <url>`), a new 10% step at most every 5 seconds (none for
+a file that comes in a few seconds) and the end with the size and the time. Each model is built once per process and kept
 between runs; ComfyUI's model management moves its weights between devices, and ComfyUI-BCNodes'
 full clear drops it (the next run builds it again). The detector and the pose models are native
 torch modules stored as safetensors; `onnx` is not needed at runtime.

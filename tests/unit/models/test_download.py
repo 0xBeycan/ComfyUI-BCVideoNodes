@@ -144,6 +144,22 @@ def test_a_cut_download_resumes_where_it_stopped(tmp_path):
         stop(server)
 
 
+def test_the_console_gets_the_start_the_retries_and_the_end_once_and_no_bar(tmp_path, caplog, capsys):
+    """A download that comes in a few seconds, over three connections: the start line, a line per
+    retry, one end line with the size (ProgressLog), no 10% step, and nothing drawn on the console."""
+    server, url, _ = serve(cut=len(BODY) // 3 + 1)
+    try:
+        with caplog.at_level("INFO"):
+            dl.download(url, str(tmp_path / "model.safetensors"))
+    finally:
+        stop(server)
+    assert caplog.messages[0] == f"[BCVideoNodes] downloading model.safetensors from {url}"
+    assert [m for m in caplog.messages[1:] if "attempt" not in m] == [caplog.messages[-1]]
+    assert re.fullmatch(r"\[BCVideoNodes\] model\.safetensors downloaded: 3 MB in \d+\.\d s", caplog.messages[-1])
+    assert sum("retrying from where it stopped" in m for m in caplog.messages) == 2
+    assert capsys.readouterr().err == ""
+
+
 def test_a_server_that_ignores_the_range_starts_over(tmp_path):
     # first connection cut, second answered 200 with the whole file: the .part is rewritten,
     # not appended to
@@ -232,3 +248,35 @@ def test_a_missing_file_of_any_model_folder_lands_in_that_folder(comfy_folders, 
         str(models / "latent_upscale_models" / "lu.safetensors")
     assert (models / "latent_upscale_models").is_dir()
     assert fetched == [("https://x/lu", str(models / "latent_upscale_models" / "lu.safetensors"))]
+
+
+def test_progress_log_steps_at_most_every_5_seconds_then_the_end_once(monkeypatch, caplog):
+    """ProgressLog: no 0% line; a new 10% step logs once 5 s have passed since the previous line or the start; the end
+    (downloaded == total) logs the size and the time once."""
+    clock = [100.0]
+    monkeypatch.setattr(dl.time, "monotonic", lambda: clock[0])
+    progress = dl.ProgressLog("m.safetensors")
+    total = 1000 * 10**6
+    with caplog.at_level("INFO"):
+        for t, done in ((100.5, 1), (102.0, 150), (105.5, 240), (106.0, 390), (111.0, 420), (111.5, 990)):
+            clock[0] = t
+            progress(done * 10**6, total)
+        clock[0] = 112.0
+        progress(total, total)
+        progress(total, total)
+    assert caplog.messages == ["[BCVideoNodes] m.safetensors 20% (240/1000 MB)",
+                               "[BCVideoNodes] m.safetensors 40% (420/1000 MB)",
+                               "[BCVideoNodes] m.safetensors downloaded: 1000 MB in 12.0 s"]
+
+
+def test_progress_log_without_a_size_logs_only_the_end(monkeypatch, caplog):
+    """A server that sends no Content-Length (total 0): no step lines; _fetch's last call gives the size."""
+    clock = [0.0]
+    monkeypatch.setattr(dl.time, "monotonic", lambda: clock[0])
+    progress = dl.ProgressLog("m.safetensors")
+    with caplog.at_level("INFO"):
+        for t in (10.0, 20.0):
+            clock[0] = t
+            progress(int(t) * 10**6, 0)
+        progress(30 * 10**6, 30 * 10**6)
+    assert caplog.messages == ["[BCVideoNodes] m.safetensors downloaded: 30 MB in 20.0 s"]

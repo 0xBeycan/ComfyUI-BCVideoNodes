@@ -194,13 +194,14 @@ def test_the_record_and_the_capture_take_the_frames_tracked_again_as_frames_befo
 
 def test_best_iou_counts_every_frame_once(rig, caplog):
     """Born on 0, the gain on 11: frames 0-10 are the backward pass's, 11-39 the forward pass's, 40
-    propagated frames with the mask each selected, the birth frame's among them."""
+    propagated frames with the mask each selected, the birth frame's among them. Every one selected
+    token 0, so best_iou ran as token_0 would have, and no line says otherwise."""
     dump = {}
     with caplog.at_level("INFO"):
         rig(config(obj_ptr_token=sam3.BEST_IOU), detections=still_person(0), tracker=RegainsWithPointers(11, best={}),
             core_mux=True, logits=dump)
     assert dump["mask_index"] == [0] * N
-    assert "the decoder selected a mask other than token 0 on 0 of 40 propagated frame(s)" in caplog.text
+    assert "obj_ptr_token" not in caplog.text
 
 
 def test_where_the_rule_does_not_fire_the_run_is_as_it_was(rig, monkeypatch):

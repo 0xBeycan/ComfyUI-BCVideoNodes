@@ -322,7 +322,7 @@ def test_the_log_names_the_cut_and_never_model_none(tmp_path, caplog):
     assert not any("4n+1" in message for message in caplog.messages)
     caplog.clear()
     load(sound, model="None", resolution="source")
-    assert caplog.messages[0] == "[BCVideoNodes] loading source landscape (64x32) from a 64x32 video ..."
+    assert caplog.messages[0].startswith("[BCVideoNodes] loading source landscape (64x32) from a 64x32 video: done in ")
     assert not any("None" in message or "4n+1" in message for message in caplog.messages)
 
 

@@ -62,11 +62,38 @@ def _part_size(part):
     return os.path.getsize(part) if os.path.exists(part) else 0
 
 
-def _fetch(url, part, name):
+class ProgressLog:
+    """A download's console progress, called as _fetch(..., progress) calls it (the bytes so far, the whole file's
+    size, 0 when the server sends none): a line at a new 10% step once EVERY seconds have passed since the previous
+    line (or the start), so a file that comes in a few seconds gets none and a slow one at most ten; no 0% line (the
+    start line names the download). The end (downloaded == total) logs the size and the time once. The same lines
+    as ComfyUI-BCNodes' downloads."""
+
+    EVERY = 5.0
+
+    def __init__(self, name):
+        self.name = name
+        self.start = self.last = time.monotonic()
+        self.step, self.done = 0, False
+
+    def __call__(self, downloaded, total):
+        now = time.monotonic()
+        if total and downloaded >= total:
+            if not self.done:
+                self.done = True
+                log.info(f"{self.name} downloaded: {total / 1e6:.0f} MB in {now - self.start:.1f} s")
+            return
+        step = int(10 * downloaded / total) if total else 0
+        if step > self.step and now - self.last >= self.EVERY:
+            self.step, self.last = step, now
+            log.info(f"{self.name} {step * 10}% ({downloaded / 1e6:.0f}/{total / 1e6:.0f} MB)")
+
+
+def _fetch(url, part, progress):
     """One attempt: continue `part` from its size with a Range request, or start it over when
-    the server answers with the whole file. Raises when the connection closes early."""
+    the server answers with the whole file, reporting to `progress` (a ProgressLog) and to the
+    node's progress bar. Raises when the connection closes early."""
     from comfy.utils import ProgressBar
-    from tqdm import tqdm
     have = _part_size(part)
     headers = {"User-Agent": "ComfyUI-BCVideoNodes"}
     if have:
@@ -82,17 +109,20 @@ def _fetch(url, part, name):
             # the server ignored the range (or there was nothing to resume): start over
             have, total = 0, length
         comfy_pbar = ProgressBar(total) if total else None
-        with open(part, "ab" if have else "wb") as out, \
-                tqdm(total=total or None, initial=have, unit="B", unit_scale=True, desc=name) as pbar:
+        done = have
+        with open(part, "ab" if have else "wb") as out:
             for chunk in iter(lambda: response.read(1 << 20), b""):
                 out.write(chunk)
-                pbar.update(len(chunk))
+                done += len(chunk)
                 if comfy_pbar is not None:
-                    comfy_pbar.update_absolute(pbar.n)
-            # read() returns b"" when the server closes the connection early, so the loop
-            # above ends normally on a cut download; only the length tells
-            if total and pbar.n != total:
-                raise IOError(f"the connection closed after {pbar.n} of {total} bytes")
+                    comfy_pbar.update_absolute(done)
+                if done < total:  # the end is reported once it is checked, below
+                    progress(done, total)
+        # read() returns b"" when the server closes the connection early, so the loop
+        # above ends normally on a cut download; only the length tells
+        if total and done != total:
+            raise IOError(f"the connection closed after {done} of {total} bytes")
+        progress(done, total or done)
 
 
 def download(url, path):
@@ -105,10 +135,11 @@ def download(url, path):
     name = os.path.basename(path)
     part = path + ".part"
     log.info(f"downloading {name} from {url}" + (" (resuming)" if os.path.exists(part) else ""))
+    progress = ProgressLog(name)
     error = None
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            _fetch(url, part, name)
+            _fetch(url, part, progress)
             error = None
             break
         except urllib.error.HTTPError as e:
