@@ -4,7 +4,7 @@ module's state dict in bf16, with the pack's model-file metadata (format_version
 config, dtype; models/shared/pose_checkpoint.py) plus where it came from.
 
 Offline only (needs huggingface_hub to fetch; transformers is not needed). The file written is loaded
-back the way the node loads it (models/sapiens2/wrapper.build, strict) before the script reports it.
+back the way the node loads it (models/shared/sapiens2.build, strict) before the script reports it.
 The files the node downloads are in beycanai/sapiens2-convrot.
 
     PYTHONPATH=/path/to/ComfyUI python scripts/convert_sapiens2.py --repo facebook/sapiens2-pose-1b \\
@@ -265,6 +265,7 @@ def main():
 
     from bcvideonodes.models.shared import pose_checkpoint as checkpoint
     from bcvideonodes.models.sapiens2 import wrapper
+    from bcvideonodes.models.shared import sapiens2
 
     revision = args.revision or HfApi().model_info(args.repo).sha
     weights_path = hf_hub_download(args.repo, "model.safetensors", revision=revision)
@@ -273,15 +274,15 @@ def main():
     path = os.path.join(args.out, f"sapiens2_pose_{size}_{args.dtype}.safetensors")
     os.makedirs(args.out, exist_ok=True)
     save_file(state, path, metadata={
-        "format_version": str(checkpoint.FORMAT_VERSION), "architecture": wrapper.ARCHITECTURE,
+        "format_version": str(checkpoint.FORMAT_VERSION), "architecture": sapiens2.ARCHITECTURE,
         "config": json.dumps(config), "dtype": str(dtype).replace("torch.", ""), "source": f"{args.repo}@{revision} model.safetensors",
         "converter_version": CONVERTER_VERSION})
     # load it back the way the node does (strict: every tensor has its place)
     back = load_file(path)
     # the device the operations are picked for: core refuses a cpu device on an NVIDIA host
     device = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
-    config = checkpoint.model_config(checkpoint.read_metadata(path), path, wrapper.ARCHITECTURE, wrapper.CONVERTER)
-    wrapper.build(back, config, device, source=path)
+    config = checkpoint.model_config(checkpoint.read_metadata(path), path, sapiens2.ARCHITECTURE, wrapper.CONVERTER)
+    sapiens2.build(back, config, device, source=path)
     print(f"wrote {path} ({os.path.getsize(path) / 2**30:.2f} GiB, {len(state)} tensors)")
     if size in QUANT_RECIPES:
         print(quant_command(size))

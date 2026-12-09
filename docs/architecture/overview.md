@@ -78,8 +78,8 @@ Kandinsky Video Upscale takes any clip.
   `models/__init__.py`.
 - **The models the pack keeps between runs:** the model center (`models/shared/center.py`), one copy
   per file in the process: the pack's own under its `bcvideonodes/` kinds; a model both BC packs
-  load (SAM 3, the pose detector and pose model) through `models/shared/` (its file name, its module
-  and its load), whichever pack loads it.
+  load (SAM 3, the pose detector, the pose models ViTPose-H and Sapiens2) through `models/shared/`
+  (its file name, its module and its load), whichever pack loads it.
 
 ## Contracts
 
