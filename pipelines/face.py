@@ -26,6 +26,10 @@ FACE_BOX_SMOOTHING = ("off", "median", "size")
 DEFAULT_FACE_BOX_SMOOTHING = "size"  # owner's call after the A/B (2026-09-25)
 MEDIAN_WINDOW = 5
 SIZE_SIGMA = 2.0
+# A smoothed coordinate a float error below a whole pixel is that pixel. Equal sizes come back from
+# exp and log an ulp either side of themselves, which side depending on the CPU, and int() alone
+# truncated 26.999... to 26 (v2.1.0).
+PIXEL_SNAP = 1e-6
 
 
 def get_face_bboxes(kp2ds, scale, image_shape):
@@ -112,7 +116,7 @@ def _smooth_face_boxes(boxes, valid, smoothing, width, height):
     b[~valid] = np.asarray(boxes, dtype=np.float64)[~valid]
     b[:, [0, 2]] = b[:, [0, 2]].clip(0, width)
     b[:, [1, 3]] = b[:, [1, 3]].clip(0, height)
-    return [tuple(int(v) for v in row) for row in b]
+    return [tuple(int(v + PIXEL_SNAP) for v in row) for row in b]
 
 
 def face_bboxes_from_pose(pose_data: PoseData, width, height, face_padding=0, smoothing=DEFAULT_FACE_BOX_SMOOTHING):

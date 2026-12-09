@@ -1,6 +1,10 @@
-"""The loader the pose code calls: the person detector and the pose model, built once per process
-from the files their model packages register."""
-from ...libs import log
+"""The loader the pose code calls: the person detector and the pose model, from the files their model
+packages register. Each wrapper is built on every call; its module, in a ModelPatcher, comes from the
+model center (models/shared/center.py), one per file in the process and shared with ComfyUI-BCNodes
+when both packs are installed. ComfyUI's model management moves the weights between devices, so
+holding them costs no VRAM while another model runs."""
+import os
+
 from ...libs.tensor_bytes import module_bytes
 from . import registry
 from .download import detection_model_path
@@ -10,24 +14,24 @@ from .download import detection_model_path
 DETECTOR = "YOLOv10x"
 POSE_ESTIMATOR = "ViTPose-H"
 
-# built once per process and kept; ComfyUI's model management moves the weights between
-# devices, so holding the wrappers costs no VRAM while another model runs
-_loaded = {}
-
 
 def unload():
-    """Drops every model built so far (the next load_* call builds it again): {file name: bytes of its
-    weights}, {} when none was built. The full clear calls it (nodes/full_clear.py)."""
-    held = {filename: module_bytes(model.net) for filename, model in _loaded.items()}
-    _loaded.clear()
-    return held
+    """Drops the pose models the model center holds, whichever pack loaded them (the next load_* call
+    builds them again): {file name: bytes of its weights}, {} when none was built. The full clear
+    calls it (nodes/full_clear.py)."""
+    from ..shared import center, pose_checkpoint
+
+    # the families of every registered detector's and pose model's wrapper (NativeModel.center_family)
+    families = {getattr(registry.get(family, name).implementation, "center_family", None) or pose_checkpoint.KIND
+                for family in ("person_detector", "pose_estimator") for name in registry.names(family)}
+    # a Sapiens2 entry is (ModelPatcher, compute dtype, quantized); the others are the ModelPatcher
+    return {os.path.basename(real): module_bytes((value[0] if isinstance(value, tuple) else value).model)
+            for _, real, value in center.drop(families)}
 
 
 def _load(cls, filename, repo=None):
-    if filename not in _loaded:
-        with log.step(f"building {filename}"):
-            _loaded[filename] = cls(detection_model_path(filename, repo))
-    return _loaded[filename]
+    """The wrapper `cls` of the file `filename`: built on every call, its module from the model center."""
+    return cls(detection_model_path(filename, repo))
 
 
 def load_pose_models(detector=True):

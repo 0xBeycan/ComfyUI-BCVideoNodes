@@ -21,6 +21,8 @@ import os
 import sys
 import time
 import types
+from collections.abc import Callable
+from typing import TypedDict
 
 import cv2
 import numpy as np
@@ -36,19 +38,29 @@ if "bcvideonodes" not in sys.modules:
     _pack.__path__ = [ROOT]
     sys.modules["bcvideonodes"] = _pack
 
-from onnx_extract import OnnxGraph, extract_vitpose, extract_yolov10  # noqa: E402
+from onnx_extract import OnnxGraph, extract_vitpose, extract_yolov10
 
-from bcvideonodes.models.common import checkpoint  # noqa: E402
-from bcvideonodes.models.vitpose.decode import decode_heatmaps  # noqa: E402
-from bcvideonodes.libs.bbox import whole_frame_box  # noqa: E402
-from bcvideonodes.models.common.pose_input import pose_crop  # noqa: E402
+from bcvideonodes.models.shared import pose_checkpoint as checkpoint
+from bcvideonodes.models.vitpose.decode import decode_heatmaps
+from bcvideonodes.libs.bbox import whole_frame_box
+from bcvideonodes.models.common.pose_input import pose_crop
 
 CONVERTER_VERSION = "1"
+
+
+class ModelSpec(TypedDict):
+    onnx: str
+    source: str
+    file: str
+    dtype: torch.dtype
+    # (config, state), plus the export's anchor constant for YOLO
+    extract: Callable[[OnnxGraph], tuple]
+
 
 # name -> the upstream export, where it comes from, the file written and its precision.
 # fp16 only where it pays: ViTPose-H halves from 2.43 GB to 1.22 GB for a largest move of
 # one heatmap cell on drawn keypoints; YOLOv10x (113 MB) stays fp32.
-MODELS = {
+MODELS: dict[str, ModelSpec] = {
     "vitpose": {"onnx": "vitpose_h_wholebody_model.onnx", "source": "Kijai/vitpose_comfy (onnx/vitpose_h_wholebody_model.onnx)",
                 "file": "vitpose_h_wholebody_fp16.safetensors", "dtype": torch.float16, "extract": extract_vitpose},
     "yolov10": {"onnx": "yolov10x.onnx", "source": "onnx-community/yolov10x (onnx/model.onnx)",
@@ -174,8 +186,8 @@ def compare_boxes(ref_rows, new_rows, sizes):
             person.append(np.abs(pr[0, :4] - pn[0, :4]) * scale)
     d = np.concatenate(diffs) if diffs else np.zeros((0, 4))
     p = np.stack(person) if person else np.zeros((0, 4))
-    return (f"{len(d)} boxes >= 0.05: max {d.max() if d.size else 0:.4f} px, median {np.median(d) if d.size else 0:.4f} px; "
-            f"{count_diff} frames with a different box count; top person box max {p.max() if p.size else 0:.4f} px "
+    return (f"{len(d)} boxes >= 0.05: max {np.max(d) if d.size else 0:.4f} px, median {np.median(d) if d.size else 0:.4f} px; "
+            f"{count_diff} frames with a different box count; top person box max {np.max(p) if p.size else 0:.4f} px "
             f"over {len(p)} frames")
 
 

@@ -1,9 +1,18 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+# the tests' outputs: pytest's cache, pytest-testmon's data, Playwright's results
+tests/results/
 .venv/
 venv/
 *.egg-info/
 .DS_Store
+node_modules/
 
 test-videos
+
+# secrets (the upload script's token)
+.env
+.env.*
+# an agent tool's personal settings (.claude/settings.local.json)
+**/*.local.json

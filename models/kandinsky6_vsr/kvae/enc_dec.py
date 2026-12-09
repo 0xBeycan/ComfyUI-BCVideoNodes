@@ -45,11 +45,13 @@ class CachedEncoder3D(nn.Module):
                     fixed_stride=fix_pxs, padding_mode=padding_mode)
             self.down.append(down)
 
-        self.mid = nn.Module()
-        self.mid.block_1 = CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in,
-                                                     normalization=RMSNorm, padding_mode=padding_mode)
-        self.mid.block_2 = CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in,
-                                                     normalization=RMSNorm, padding_mode=padding_mode)
+        # a ModuleDict (the same checkpoint keys, mid.block_1.*) rather than a bare Module with
+        # attributes, so a type checker sees its members as modules
+        self.mid = nn.ModuleDict({
+            'block_1': CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in,
+                                                 normalization=RMSNorm, padding_mode=padding_mode),
+            'block_2': CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in,
+                                                 normalization=RMSNorm, padding_mode=padding_mode)})
         self.norm_out = RMSNorm(block_in)
         self.conv_out = CachedCausalConv3d(chan_in=block_in, chan_out=2 * z_channels if double_z else z_channels,
                                            kernel_size=3, padding_mode=padding_mode)
@@ -58,12 +60,12 @@ class CachedEncoder3D(nn.Module):
         h = self.conv_in(x, cache=cache_dict['conv_in'])
         for i_level in range(self.num_resolutions):
             for i_block in range(self.num_res_blocks):
-                h = self.down[i_level].block[i_block](h, layer_cache=cache_dict[i_level][i_block])
+                h = self.down[i_level].block[i_block](h, layer_cache=cache_dict[i_level][i_block])  # ty: ignore[not-callable, not-subscriptable]  a ModuleList item is typed Module and its attributes Tensor | Module; down[i].block is the ModuleList of resnet blocks __init__ sets
             if i_level != self.num_resolutions - 1:
-                h = self.down[i_level].downsample(h, cache=cache_dict[i_level]['down'])
+                h = self.down[i_level].downsample(h, cache=cache_dict[i_level]['down'])  # ty: ignore[not-callable]  a ModuleList item's attributes are typed Tensor | Module; down[i].downsample is the CachedPXSDownsample __init__ sets
 
-        h = self.mid.block_1(h, layer_cache=cache_dict['mid_1'])
-        h = self.mid.block_2(h, layer_cache=cache_dict['mid_2'])
+        h = self.mid['block_1'](h, layer_cache=cache_dict['mid_1'])
+        h = self.mid['block_2'](h, layer_cache=cache_dict['mid_2'])
 
         h = self.norm_out(h, cache=cache_dict['norm_out'])
         h = h * torch.sigmoid(h)  # the official nonlinearity
@@ -83,11 +85,13 @@ class CachedDecoder3D(nn.Module):
 
         self.conv_in = CachedCausalConv3d(chan_in=z_channels, chan_out=block_in, kernel_size=3, padding_mode=padding_mode)
 
-        self.mid = nn.Module()
-        self.mid.block_1 = CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in, zq_ch=zq_ch,
-                                                     normalization=Normalize3D, padding_mode=padding_mode)
-        self.mid.block_2 = CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in, zq_ch=zq_ch,
-                                                     normalization=Normalize3D, padding_mode=padding_mode)
+        # a ModuleDict (the same checkpoint keys, mid.block_1.*) rather than a bare Module with
+        # attributes, so a type checker sees its members as modules
+        self.mid = nn.ModuleDict({
+            'block_1': CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in, zq_ch=zq_ch,
+                                                 normalization=Normalize3D, padding_mode=padding_mode),
+            'block_2': CachedCausalResnetBlock3D(in_channels=block_in, out_channels=block_in, zq_ch=zq_ch,
+                                                 normalization=Normalize3D, padding_mode=padding_mode)})
 
         self.up = nn.ModuleList()
         for i_level in reversed(range(self.num_resolutions)):
@@ -112,14 +116,14 @@ class CachedDecoder3D(nn.Module):
         zq = z
         h = self.conv_in(z, cache_dict['conv_in'])
 
-        h = self.mid.block_1(h, layer_cache=cache_dict['mid_1'], zq=zq)
-        h = self.mid.block_2(h, layer_cache=cache_dict['mid_2'], zq=zq)
+        h = self.mid['block_1'](h, layer_cache=cache_dict['mid_1'], zq=zq)
+        h = self.mid['block_2'](h, layer_cache=cache_dict['mid_2'], zq=zq)
 
         for i_level in reversed(range(self.num_resolutions)):
             for i_block in range(self.num_res_blocks + 1):
-                h = self.up[i_level].block[i_block](h, layer_cache=cache_dict[i_level][i_block], zq=zq)
+                h = self.up[i_level].block[i_block](h, layer_cache=cache_dict[i_level][i_block], zq=zq)  # ty: ignore[not-callable, not-subscriptable]  a ModuleList item is typed Module and its attributes Tensor | Module; up[i].block is the ModuleList of resnet blocks __init__ sets
             if i_level != 0:
-                h = self.up[i_level].upsample(h, cache_dict[i_level]['up'])
+                h = self.up[i_level].upsample(h, cache_dict[i_level]['up'])  # ty: ignore[not-callable]  a ModuleList item's attributes are typed Tensor | Module; up[i].upsample is the CachedPXSUpsample __init__ sets
 
         h = self.norm_out(h, zq, cache_dict['norm_out'])
         h = h * torch.sigmoid(h)  # the official nonlinearity

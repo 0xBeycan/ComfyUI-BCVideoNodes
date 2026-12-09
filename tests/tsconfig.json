@@ -1,0 +1,19 @@
+{
+	// The UI tests and the Playwright config: type-checked only (Playwright and Node run the .ts files themselves, so
+	// only syntax that can be erased is allowed). The page's globals come from src/comfy.d.ts.
+	"compilerOptions": {
+		"target": "es2024",
+		"module": "nodenext",
+		"moduleResolution": "nodenext",
+		"lib": ["es2024", "esnext.disposable", "dom"],
+		"types": ["node"],
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"verbatimModuleSyntax": true,
+		"erasableSyntaxOnly": true,
+		"allowImportingTsExtensions": true,
+		"noEmit": true,
+		"skipLibCheck": false
+	},
+	"include": ["**/*.ts", "../src/comfy.d.ts"]
+}

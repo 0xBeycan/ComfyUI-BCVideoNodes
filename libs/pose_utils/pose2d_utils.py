@@ -4,17 +4,24 @@
 # - what the pack does not call is removed: read_img and its PIL import, the accuracy metrics
 #   (_calc_distances, _distance_acc, pose_pck_accuracy, keypoint_pck_accuracy, keypoint_auc,
 #   keypoint_nme, keypoint_epe, multilabel_classification_accuracy), _get_max_preds_3d,
-#   keypoints_from_regression, keypoints_from_heatmaps3d and load_pose_metas_from_kp2ds_seq_list.
-#   AAPoseMeta.draw_aapose still imports draw_aapose_by_meta, which the vendored
-#   human_visualization.py does not carry; nothing calls it;
-# - crop: Wan's unused `pad` line is removed;
+#   keypoints_from_regression, keypoints_from_heatmaps3d and load_pose_metas_from_kp2ds_seq_list;
+#   from AAPoseMeta, uncalled and most of them broken: draw_aapose (it imports draw_aapose_by_meta,
+#   which the vendored human_visualization.py does not carry), load_from_kp2ds and the `kp2ds`
+#   argument of __init__ (which called it without the width and height it takes),
+#   get_kps_body_with_p (its concatenate has no axis=1 and fails) and padding_resize2; uncalled and
+#   working: the `meta` argument of __init__ with load_from_meta, image_id, is_valid, get_bbox,
+#   from_kps_face, from_kps_body, from_dwpose, save_json, translate and scale;
+# - AAPoseMeta's keypoint arrays are annotated `np.ndarray | None`: None until set;
+# - crop: Wan's unused `pad` line is removed, and a copy that fails is logged as a warning
+#   (libs/log.py) where Wan prints the error;
 # - load_pose_metas_from_kp2ds_seq: Wan's `last_kp2ds_body` fallback is removed. Wan gives a frame
 #   whose every body keypoint lies left of or above the frame the previous frame's body (and fails on
 #   frame 0); here every frame keeps the model's keypoints. Kijai's port keeps the fallback.
 import warnings
 import cv2
 import numpy as np
-from typing import List
+
+from .. import log
 
 
 def box_convert_simple(box, convert_type='xyxy2xywh'):
@@ -29,40 +36,18 @@ def box_convert_simple(box, convert_type='xyxy2xywh'):
 
 
 class AAPoseMeta:
-    def __init__(self, meta=None, kp2ds=None):
-        self.image_id = ""
+    def __init__(self):
         self.height = 0
         self.width = 0
 
-        self.kps_body: np.ndarray = None
-        self.kps_lhand: np.ndarray = None
-        self.kps_rhand: np.ndarray = None
-        self.kps_face: np.ndarray = None
-        self.kps_body_p: np.ndarray = None
-        self.kps_lhand_p: np.ndarray = None
-        self.kps_rhand_p: np.ndarray = None
-        self.kps_face_p: np.ndarray = None
-
-
-        if meta is not None:
-            self.load_from_meta(meta)
-        elif kp2ds is not None:
-            self.load_from_kp2ds(kp2ds)
-
-    def is_valid(self, kp, p, threshold):
-        x, y = kp
-        if x < 0 or y < 0 or x > self.width or y > self.height or p < threshold:
-            return False
-        else:
-            return True
-
-    def get_bbox(self, kp, kp_p, threshold=0.5):
-        kps = kp[kp_p > threshold]
-        if kps.size == 0:
-            return 0, 0, 0, 0
-        x0, y0 = kps.min(axis=0)
-        x1, y1 = kps.max(axis=0)
-        return x0, y0, x1, y1
+        self.kps_body: np.ndarray | None = None
+        self.kps_lhand: np.ndarray | None = None
+        self.kps_rhand: np.ndarray | None = None
+        self.kps_face: np.ndarray | None = None
+        self.kps_body_p: np.ndarray | None = None
+        self.kps_lhand_p: np.ndarray | None = None
+        self.kps_rhand_p: np.ndarray | None = None
+        self.kps_face_p: np.ndarray | None = None
 
     def crop(self, x0, y0, x1, y1):
         all_kps = [self.kps_body, self.kps_lhand, self.kps_rhand, self.kps_face]
@@ -86,36 +71,6 @@ class AAPoseMeta:
         self.height = height
         return self
 
-
-    def get_kps_body_with_p(self, normalize=False):
-        kps_body = self.kps_body.copy()
-        if normalize:
-            kps_body = kps_body / np.array([self.width, self.height])
-
-        return np.concatenate([kps_body, self.kps_body_p[:, None]])
-
-    @staticmethod
-    def from_kps_face(kps_face: np.ndarray, height: int, width: int):
-
-        pose_meta = AAPoseMeta()
-        pose_meta.kps_face = kps_face[:, :2]
-        if kps_face.shape[1] == 3:
-            pose_meta.kps_face_p = kps_face[:, 2]
-        else:
-            pose_meta.kps_face_p = kps_face[:, 0] * 0 + 1
-        pose_meta.height = height
-        pose_meta.width = width
-        return pose_meta
-
-    @staticmethod
-    def from_kps_body(kps_body: np.ndarray, height: int, width: int):
-
-        pose_meta = AAPoseMeta()
-        pose_meta.kps_body = kps_body[:, :2]
-        pose_meta.kps_body_p = kps_body[:, 2]
-        pose_meta.height = height
-        pose_meta.width = width
-        return pose_meta
     @staticmethod
     def from_humanapi_meta(meta):
         pose_meta = AAPoseMeta()
@@ -132,140 +87,6 @@ class AAPoseMeta:
             pose_meta.kps_face = meta["keypoints_face"][:, :2] * (width, height)
             pose_meta.kps_face_p = meta["keypoints_face"][:, 2]
         return pose_meta
-
-    def load_from_meta(self, meta, norm_body=True, norm_hand=False):
-
-        self.image_id = meta.get("image_id", "00000.png")
-        self.height = meta["height"]
-        self.width = meta["width"]
-        kps_body_p = []
-        kps_body = []
-        for kp in meta["keypoints_body"]:
-            if kp is None:
-                kps_body.append([0, 0])
-                kps_body_p.append(0)
-            else:
-                kps_body.append(kp)
-                kps_body_p.append(1)
-
-        self.kps_body = np.array(kps_body)
-        self.kps_body[:, 0] *= self.width
-        self.kps_body[:, 1] *= self.height
-        self.kps_body_p = np.array(kps_body_p)
-
-        self.kps_lhand = np.array(meta["keypoints_left_hand"])[:, :2]
-        self.kps_lhand_p = np.array(meta["keypoints_left_hand"])[:, 2]
-        self.kps_rhand = np.array(meta["keypoints_right_hand"])[:, :2]
-        self.kps_rhand_p = np.array(meta["keypoints_right_hand"])[:, 2]
-
-    @staticmethod
-    def load_from_kp2ds(kp2ds: List[np.ndarray], width: int, height: int):
-        """input 133x3 numpy keypoints and output AAPoseMeta
-
-        Args:
-            kp2ds (List[np.ndarray]): _description_
-            width (int): _description_
-            height (int): _description_
-
-        Returns:
-            _type_: _description_
-        """
-        pose_meta = AAPoseMeta()
-        pose_meta.width = width
-        pose_meta.height = height
-        kps_body = (kp2ds[[0, 6, 6, 8, 10, 5, 7, 9, 12, 14, 16, 11, 13, 15, 2, 1, 4, 3, 17, 20]] + kp2ds[[0, 5, 6, 8, 10, 5, 7, 9, 12, 14, 16, 11, 13, 15, 2, 1, 4, 3, 18, 21]]) / 2
-        kps_lhand = kp2ds[91:112]
-        kps_rhand = kp2ds[112:133]
-        kps_face = np.concatenate([kp2ds[23:23+68], kp2ds[1:3]], axis=0)
-        pose_meta.kps_body = kps_body[:, :2]
-        pose_meta.kps_body_p = kps_body[:, 2]
-        pose_meta.kps_lhand = kps_lhand[:, :2]
-        pose_meta.kps_lhand_p = kps_lhand[:, 2]
-        pose_meta.kps_rhand = kps_rhand[:, :2]
-        pose_meta.kps_rhand_p = kps_rhand[:, 2]
-        pose_meta.kps_face = kps_face[:, :2]
-        pose_meta.kps_face_p = kps_face[:, 2]
-        return pose_meta
-
-    @staticmethod
-    def from_dwpose(dwpose_det_res, height, width):
-        pose_meta = AAPoseMeta()
-        pose_meta.kps_body = dwpose_det_res["bodies"]["candidate"]
-        pose_meta.kps_body_p = dwpose_det_res["bodies"]["score"]
-        pose_meta.kps_body[:, 0] *= width
-        pose_meta.kps_body[:, 1] *= height
-
-        pose_meta.kps_lhand, pose_meta.kps_rhand = dwpose_det_res["hands"]
-        pose_meta.kps_lhand[:, 0] *= width
-        pose_meta.kps_lhand[:, 1] *= height
-        pose_meta.kps_rhand[:, 0] *= width
-        pose_meta.kps_rhand[:, 1] *= height
-        pose_meta.kps_lhand_p, pose_meta.kps_rhand_p = dwpose_det_res["hands_score"]
-
-        pose_meta.kps_face = dwpose_det_res["faces"][0]
-        pose_meta.kps_face[:, 0] *= width
-        pose_meta.kps_face[:, 1] *= height
-        pose_meta.kps_face_p = dwpose_det_res["faces_score"][0]
-        return pose_meta
-
-    def save_json(self):
-        pass
-
-    def draw_aapose(self, img, threshold=0.5, stick_width_norm=200, draw_hand=True, draw_head=True):
-        from .human_visualization import draw_aapose_by_meta
-        return draw_aapose_by_meta(img, self, threshold, stick_width_norm, draw_hand, draw_head)
-
-
-    def translate(self, x0, y0):
-        all_kps = [self.kps_body, self.kps_lhand, self.kps_rhand, self.kps_face]
-        for kps in all_kps:
-            if kps is not None:
-                kps[:, 0] -= x0
-                kps[:, 1] -= y0
-
-    def scale(self, sx, sy):
-        all_kps = [self.kps_body, self.kps_lhand, self.kps_rhand, self.kps_face]
-        for kps in all_kps:
-            if kps is not None:
-                kps[:, 0] *= sx
-                kps[:, 1] *= sy
-
-    def padding_resize2(self, height=512, width=512):
-        """kps will be changed inplace
-
-        """
-
-        all_kps = [self.kps_body, self.kps_lhand, self.kps_rhand, self.kps_face]
-
-        ori_height, ori_width = self.height, self.width
-
-        if (ori_height / ori_width) > (height / width):
-            new_width = int(height / ori_height * ori_width)
-            padding = int((width - new_width) / 2)
-            padding_width = padding
-            padding_height = 0
-            scale = height / ori_height
-
-            for kps in all_kps:
-                if kps is not None:
-                    kps[:, 0] = kps[:, 0] * scale + padding
-                    kps[:, 1] = kps[:, 1] * scale
-
-        else:
-            new_height = int(width / ori_width * ori_height)
-            padding = int((height - new_height) / 2)
-            padding_width = 0
-            padding_height = padding
-            scale = width / ori_width
-            for kps in all_kps:
-                if kps is not None:
-                    kps[:, 1] = kps[:, 1] * scale + padding
-                    kps[:, 0] = kps[:, 0] * scale
-
-
-        self.width = width
-        self.height = height
-        return self
 
 
 def transform_preds(coords, center, scale, output_size, use_udp=False):
@@ -730,12 +551,14 @@ def crop(img, center, scale, res):
     # Range to sample from original image
     old_x = max(0, ul[0]), min(len(img[0]), br[0])
     old_y = max(0, ul[1]), min(len(img), br[1])
-    # A box wholly off the frame fails the copy: the error is printed and the crop stays black, a
-    # pose of nothing (Wan's behaviour, kept). Only a supplied box can lie off the frame.
-    try:
+    # A box wholly off the frame has nothing to copy: its crop stays black, a pose of nothing (Wan's
+    # behaviour, kept), and the log says so; Wan printed the copy's error only when the empty slice
+    # missed the crop's shape. Only a supplied box can lie off the frame.
+    if old_x[0] >= old_x[1] or old_y[0] >= old_y[1]:
+        log.warning("pose crop: a person box lies wholly off the frame; its crop stays black, so no pose is "
+                    "found there. Check the supplied bboxes.")
+    else:
         new_img[new_y[0]:new_y[1], new_x[0]:new_x[1]] = img[old_y[0]:old_y[1], old_x[0]:old_x[1]]
-    except Exception as e:
-        print(e)
 
     new_img = cv2.resize(new_img, (res[1], res[0]))  # (cols, rows)
     return new_img, new_shape, (old_x, old_y), (new_x, new_y)  # , ul, br

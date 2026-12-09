@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'On every coding task, from the plan through the build, follow skills/ponytail (the least code that solves the problem).'",
+            "statusMessage": "Loading skill reminder"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,318 @@
+"""The offline extractor (scripts/onnx_extract.py) on a miniature YOLOv10 graph:
+the structure they read out and the numbers the module built from it produces.
+
+The graphs are written here node for node the way the upstream exports write them, with
+tiny channels and a 32x32 input, and the reference numbers come from onnx's own reference
+evaluator, so the tests run on the CPU in seconds and need neither the model files nor a
+GPU. What they can prove without the real weights is exactly what goes wrong silently: that
+the extractor reads block counts, kernels, residuals and constants out of the graph rather
+than assuming them, that the module is wired the way the graph is, and that a graph which
+is not the model is refused instead of half-matched.
+
+Needs onnx (a conversion-time dependency, not a runtime one); skipped without it.
+
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_models_extract.py
+"""
+import numpy as np
+import pytest
+import torch
+
+onnx = pytest.importorskip("onnx")
+from onnx import TensorProto, helper, numpy_helper
+from onnx.reference import ReferenceEvaluator
+
+from bcvideonodes.models.shared import pose_checkpoint as checkpoint
+from bcvideonodes.scripts import onnx_extract
+
+
+
+class Builder:
+    """Nodes and initializers for one graph. Weights are small random values: the test is
+    about wiring, and both sides see exactly the same numbers either way."""
+
+    def __init__(self, seed=0):
+        self.nodes, self.inits, self.count = [], [], 0
+        self.rng = np.random.default_rng(seed)
+
+    def _name(self):
+        self.count += 1
+        return f"v{self.count}"
+
+    def init(self, array):
+        name = self._name()
+        self.inits.append(numpy_helper.from_array(np.asarray(array, dtype=np.float32), name))
+        return name
+
+    def ints(self, values):
+        name = self._name()
+        self.inits.append(numpy_helper.from_array(np.asarray(values, dtype=np.int64), name))
+        return name
+
+    def node(self, op, inputs, outputs=1, **attrs):
+        names = [self._name() for _ in range(outputs)]
+        self.nodes.append(helper.make_node(op, inputs, names, **attrs))
+        return names[0] if outputs == 1 else names
+
+    def random(self, *shape):
+        return self.rng.standard_normal(shape) * 0.3
+
+    def model(self, inp, outs, shape, opset=11):
+        graph = helper.make_graph(
+            self.nodes, "mini",
+            [helper.make_tensor_value_info(inp, TensorProto.FLOAT, shape)],
+            [helper.make_tensor_value_info(n, TensorProto.FLOAT, None) for n in outs],
+            self.inits)
+        return helper.make_model(graph, opset_imports=[helper.make_opsetid("", opset)])
+
+
+def conv(b, x, cin, cout, kernel=1, stride=1, groups=1, act="silu"):
+    y = b.node("Conv", [x, b.init(b.random(cout, cin // groups, kernel, kernel)), b.init(b.random(cout))],
+               kernel_shape=[kernel, kernel], strides=[stride, stride],
+               pads=[kernel // 2] * 4, dilations=[1, 1], group=groups)
+    if act == "silu":
+        return b.node("Mul", [y, b.node("Sigmoid", [y])])
+    if act == "relu":
+        return b.node("Relu", [y])
+    return y
+
+
+def upsample(b, x):
+    return b.node("Resize", [x, b.init(np.zeros(0)), b.init([1.0, 1.0, 2.0, 2.0])],
+                  mode="nearest", coordinate_transformation_mode="asymmetric", nearest_mode="floor")
+
+
+def save(model, tmp_path, name):
+    path = str(tmp_path / name)
+    onnx.save(model, path)
+    return onnx_extract.OnnxGraph(path)
+
+
+def native(architecture, extracted):
+    config, state = extracted[:2]
+    net = checkpoint.build(architecture, config)
+    checkpoint.check_state(net, state, architecture)
+    net.load_state_dict(state, strict=True, assign=True)
+    return net.eval()
+
+
+def reference(model, x):
+    return ReferenceEvaluator(model).run(None, {"input": x})
+
+
+# -- YOLOv10 -------------------------------------------------------------------------------
+
+REG_MAX, CLASSES, MAX_DET = 4, 3, 10
+STRIDES = (8, 16, 32)
+
+
+def c2f(b, x, cin, cout, n, shortcut, cib=False):
+    c = cout // 2
+    a, h = b.node("Split", [conv(b, x, cin, 2 * c), b.ints([c, c])], outputs=2, axis=1)
+    outs, cur = [a, h], h
+    for _ in range(n):
+        if cib:
+            t = conv(b, cur, c, c, kernel=3, groups=c)
+            t = conv(b, t, c, 2 * c)
+            t = conv(b, t, 2 * c, 2 * c, kernel=3, groups=2 * c)
+            t = conv(b, t, 2 * c, c)
+            t = conv(b, t, c, c, kernel=3, groups=c)
+        else:
+            t = conv(b, conv(b, cur, c, c, kernel=3), c, c, kernel=3)
+        cur = b.node("Add", [cur, t]) if shortcut else t
+        outs.append(cur)
+    return conv(b, b.node("Concat", outs, axis=1), (2 + n) * c, cout)
+
+
+def scdown(b, x, cin, cout):
+    return conv(b, conv(b, x, cin, cout), cout, cout, kernel=3, stride=2, groups=cout, act=None)
+
+
+def sppf(b, x, c):
+    h = conv(b, x, c, c // 2)
+    p1 = b.node("MaxPool", [h], kernel_shape=[5, 5], strides=[1, 1], pads=[2] * 4, ceil_mode=0, dilations=[1, 1])
+    p2 = b.node("MaxPool", [p1], kernel_shape=[5, 5], strides=[1, 1], pads=[2] * 4, ceil_mode=0, dilations=[1, 1])
+    p3 = b.node("MaxPool", [p2], kernel_shape=[5, 5], strides=[1, 1], pads=[2] * 4, ceil_mode=0, dilations=[1, 1])
+    return conv(b, b.node("Concat", [h, p1, p2, p3], axis=1), 2 * c, c)
+
+
+def psa(b, x, c, heads, size):
+    dim = c // 2
+    head_dim = dim // heads
+    key_dim = head_dim // 2
+    a, h = b.node("Split", [conv(b, x, c, c), b.ints([dim, dim])], outputs=2, axis=1)
+    qkv = conv(b, h, dim, dim + 2 * key_dim * heads, act=None)
+    q, k, v = b.node("Split", [b.node("Reshape", [qkv, b.ints([1, heads, -1, size * size])]),
+                               b.ints([key_dim, key_dim, head_dim])], outputs=3, axis=2)
+    attn = b.node("Mul", [b.node("MatMul", [b.node("Transpose", [q], perm=[0, 1, 3, 2]), k]), b.init(key_dim ** -0.5)])
+    attn = b.node("Softmax", [attn], axis=-1)
+    o = b.node("Reshape", [b.node("MatMul", [v, b.node("Transpose", [attn], perm=[0, 1, 3, 2])]),
+                           b.ints([1, -1, size, size])])
+    pe = conv(b, b.node("Reshape", [v, b.ints([1, -1, size, size])]), dim, dim, kernel=3, groups=dim, act=None)
+    h = b.node("Add", [h, conv(b, b.node("Add", [o, pe]), dim, dim, act=None)])
+    h = b.node("Add", [h, conv(b, conv(b, h, dim, 2 * dim), 2 * dim, dim, act=None)])
+    return conv(b, b.node("Concat", [a, h], axis=1), c, c)
+
+
+def anchor_constants(size):
+    points, strides = [], []
+    for s in STRIDES:
+        n = size // s
+        gy, gx = np.meshgrid(np.arange(n) + 0.5, np.arange(n) + 0.5, indexing="ij")
+        points.append(np.stack([gx.ravel(), gy.ravel()]))
+        strides.append(np.full(n * n, float(s)))
+    return np.concatenate(points, 1)[None], np.concatenate(strides)[None]
+
+
+def mini_yolov10(size=32):
+    """A 32x32 YOLOv10: the export's backbone layout, the PAFPN neck without reduce
+    convolutions and the one-to-one head with the top-k, at tiny widths. 32x32 keeps the
+    anchor count (21) under the 64 rows onnx's reference GatherElements can gather over."""
+    b = Builder(seed=3)
+    x = conv(b, "input", 3, 8, kernel=3, stride=2)
+    x = conv(b, x, 8, 8, kernel=3, stride=2)
+    x = c2f(b, x, 8, 8, 1, True)
+    x = conv(b, x, 8, 16, kernel=3, stride=2)
+    c0 = x = c2f(b, x, 16, 16, 2, True)
+    x = scdown(b, x, 16, 16)
+    c1 = x = c2f(b, x, 16, 16, 1, True, cib=True)
+    x = scdown(b, x, 16, 32)
+    x = c2f(b, x, 32, 32, 1, True, cib=True)
+    x = sppf(b, x, 32)
+    c2 = psa(b, x, 32, heads=2, size=size // 32)
+
+    p1 = c2f(b, b.node("Concat", [upsample(b, c2), c1], axis=1), 48, 16, 1, False)
+    p0 = c2f(b, b.node("Concat", [upsample(b, p1), c0], axis=1), 32, 16, 1, False)
+    n1 = c2f(b, b.node("Concat", [conv(b, p0, 16, 16, kernel=3, stride=2), p1], axis=1), 32, 16, 1, True, cib=True)
+    n2 = c2f(b, b.node("Concat", [scdown(b, n1, 16, 16), c2], axis=1), 48, 32, 1, True, cib=True)
+
+    # the export runs every level's branches first and flattens the three levels after
+    levels = []
+    for src, ch in ((p0, 16), (n1, 16), (n2, 32)):
+        box = conv(b, conv(b, conv(b, src, ch, 8, kernel=3), 8, 8, kernel=3), 8, 4 * REG_MAX, act=None)
+        cls = conv(b, src, ch, ch, kernel=3, groups=ch)
+        cls = conv(b, cls, ch, 8)
+        cls = conv(b, cls, 8, 8, kernel=3, groups=8)
+        cls = conv(b, cls, 8, 8)
+        cls = conv(b, cls, 8, CLASSES, act=None)
+        levels.append(b.node("Concat", [box, cls], axis=1))
+    flat = [b.node("Reshape", [level, b.ints([1, 4 * REG_MAX + CLASSES, -1])]) for level in levels]
+    anchors_n = sum((size // s) ** 2 for s in STRIDES)
+    dist, logits = b.node("Split", [b.node("Concat", flat, axis=2), b.ints([4 * REG_MAX, CLASSES])], outputs=2, axis=1)
+    d = b.node("Transpose", [b.node("Reshape", [dist, b.ints([1, 4, REG_MAX, anchors_n])])], perm=[0, 2, 1, 3])
+    d = b.node("Conv", [b.node("Softmax", [d], axis=1), b.init(np.arange(REG_MAX).reshape(1, REG_MAX, 1, 1))],
+               kernel_shape=[1, 1], strides=[1, 1], pads=[0, 0, 0, 0], dilations=[1, 1], group=1)
+    lt, rb = b.node("Split", [b.node("Reshape", [d, b.ints([1, 4, anchors_n])]), b.ints([2, 2])], outputs=2, axis=1)
+    points, strides = anchor_constants(size)
+    anchors = b.init(points)
+    xyxy = b.node("Concat", [b.node("Sub", [anchors, lt]), b.node("Add", [anchors, rb])], axis=1)
+    pred = b.node("Concat", [b.node("Mul", [xyxy, b.init(strides)]), b.node("Sigmoid", [logits])], axis=1)
+    boxes, scores = b.node("Split", [b.node("Transpose", [pred], perm=[0, 2, 1]), b.ints([4, CLASSES])],
+                           outputs=2, axis=-1)
+    k = b.ints([MAX_DET])
+    _, idx = b.node("TopK", [b.node("ReduceMax", [scores], axes=[-1], keepdims=0), k], outputs=2,
+                    axis=-1, largest=1, sorted=1)
+    idx = b.node("Unsqueeze", [idx, b.ints([-1])])
+    top_boxes = b.node("GatherElements", [boxes, b.node("Tile", [idx, b.ints([1, 1, 4])])], axis=1)
+    top_scores = b.node("GatherElements", [scores, b.node("Tile", [idx, b.ints([1, 1, CLASSES])])], axis=1)
+    vals, idx2 = b.node("TopK", [b.node("Flatten", [top_scores], axis=1), k], outputs=2, axis=-1, largest=1, sorted=1)
+    nc = b.ints(CLASSES)
+    labels = b.node("Mod", [idx2, nc], fmod=0)
+    which = b.node("Unsqueeze", [b.node("Div", [idx2, nc]), b.ints([-1])])
+    final = b.node("GatherElements", [top_boxes, b.node("Tile", [which, b.ints([1, 1, 4])])], axis=1)
+    out = b.node("Concat", [final, b.node("Unsqueeze", [vals, b.ints([-1])]),
+                            b.node("Cast", [b.node("Unsqueeze", [labels, b.ints([-1])])], to=TensorProto.FLOAT)],
+                 axis=-1)
+    return b.model("input", [out], [1, 3, size, size], opset=13)
+
+
+@pytest.fixture(scope="module")
+def yolo_model():
+    return mini_yolov10()
+
+
+@pytest.fixture(scope="module")
+def yolo_graph(yolo_model, tmp_path_factory):
+    return save(yolo_model, tmp_path_factory.mktemp("yolo"), "mini.onnx")
+
+
+def test_yolov10_structure_is_read_from_the_graph(yolo_graph):
+    extracted = onnx_extract.extract_yolov10(yolo_graph)
+    net = native("yolov10", extracted)
+    cfg = net.config
+    assert [layer["type"] for layer in cfg["backbone"]] == ["conv", "conv", "c2f", "conv", "c2f", "chain", "c2f",
+                                                            "chain", "c2f", "spp", "psa"]
+    assert [len(net.backbone[i].blocks) for i in (2, 4, 6, 8)] == [1, 2, 1, 1]
+    # a bottleneck is two convolutions, a CIB five; the neck's first two merges have no residual
+    assert [len(net.backbone[i].blocks[0].convs) for i in (2, 6)] == [2, 5]
+    assert [m.blocks[0].residual for m in (*net.neck.top_down, *net.neck.bottom_up)] == [False, False, True, True]
+    assert net.backbone[9].cascade and net.backbone[9].kernels == [5, 5, 5]
+    assert net.backbone[5].convs[1].groups == 16 and net.backbone[5].convs[1].act is None
+    attn = net.backbone[10].attn
+    assert (attn.heads, attn.sizes) == (2, [4, 4, 8]) and attn.scale == pytest.approx(4 ** -0.5)
+    assert all(isinstance(r, torch.nn.Identity) for r in net.neck.reduce)
+    head = net.head
+    assert (head.reg_max, head.num_classes, head.max_det, head.strides) == (REG_MAX, CLASSES, MAX_DET, [8, 16, 32])
+
+
+def test_yolov10_anchors_are_the_exported_constants(yolo_graph):
+    from bcvideonodes.scripts import convert_models
+
+    extracted = onnx_extract.extract_yolov10(yolo_graph)
+    convert_models.check_anchors(native("yolov10", extracted), extracted[2])
+
+
+def test_yolov10_same_numbers_as_the_onnx_reference(yolo_model, yolo_graph):
+    net = native("yolov10", onnx_extract.extract_yolov10(yolo_graph))
+    x = np.random.default_rng(2).random((1, 3, 32, 32)).astype(np.float32)
+    with torch.inference_mode():
+        got = net(torch.from_numpy(x)).numpy()
+    want = reference(yolo_model, x)[0]
+    assert got.shape == want.shape == (1, MAX_DET, 6)
+    assert np.array_equal(got[..., 5], want[..., 5])
+    assert np.abs(got[..., :5] - want[..., :5]).max() < 1e-4
+
+
+def test_a_rewired_yolov10_is_refused(tmp_path):
+    """C2f's closing concat takes the split halves first; swapping them keeps the shapes."""
+    model = mini_yolov10()
+    node = next(n for n in model.graph.node if n.op_type == "Concat")
+    node.input[0], node.input[1] = node.input[1], node.input[0]
+    with pytest.raises(onnx_extract.Mismatch):
+        onnx_extract.extract_yolov10(save(model, tmp_path, "swapped.onnx"))
+
+
+def test_yolov10_with_moved_anchors_is_refused(tmp_path):
+    """The module computes the anchor grid itself, so an export whose constant is anything
+    else must not convert."""
+    from bcvideonodes.scripts import convert_models
+
+    model = mini_yolov10()
+    sub = next(n for n in model.graph.node if n.op_type == "Sub")
+    init = next(t for t in model.graph.initializer if t.name == sub.input[0])
+    shifted = numpy_helper.to_array(init) + 0.25
+    init.CopyFrom(numpy_helper.from_array(shifted.astype(np.float32), init.name))
+    extracted = onnx_extract.extract_yolov10(save(model, tmp_path, "moved.onnx"))
+    with pytest.raises(ValueError):
+        convert_models.check_anchors(native("yolov10", extracted), extracted[2])
+
+
+def test_a_graph_that_is_not_yolov10_is_refused(yolo_graph, tmp_path):
+    with pytest.raises(onnx_extract.Mismatch):
+        onnx_extract.extract_vitpose(yolo_graph)
+
+    b = Builder()
+    out = b.node("Relu", [conv(b, "input", 3, 4, kernel=3)])
+    plain = save(b.model("input", [out], ["batch", 3, 32, 32]), tmp_path, "plain.onnx")
+    with pytest.raises(onnx_extract.Mismatch):
+        onnx_extract.extract_yolov10(plain)
+
+
+def test_a_graph_missing_a_node_is_refused(tmp_path):
+    """Dropping the last node leaves a graph whose other shapes are all still right; the walk
+    has to notice that it ran out of nodes rather than return a module."""
+    model = mini_yolov10()
+    last = model.graph.node[-1]
+    del model.graph.node[-1]
+    model.graph.output[0].name = last.input[0]
+    with pytest.raises(onnx_extract.Mismatch):
+        onnx_extract.extract_yolov10(save(model, tmp_path, "short.onnx"))

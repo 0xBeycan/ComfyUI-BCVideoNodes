@@ -77,7 +77,8 @@ def region_points(piece, corner, count=MAX_REFINE_POINTS):
     import cv2
     h, w = piece.shape
     depth = cv2.distanceTransform(np.pad(piece, 1).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)[1:-1, 1:-1]
-    half = float(depth.max()) / 2
+    # np.max, not depth.max(): numpy's stubs (>= 3.12 syntax) give ty's Python 3.10 check no ndarray.max overload
+    half = float(np.max(depth)) / 2
     free = depth >= half
     ys, xs = np.mgrid[:h, :w]
     points = []

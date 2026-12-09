@@ -8,14 +8,14 @@ import torch
 # At module level and above every pack import on purpose: the SAM 3.1 Multiplex nodes'
 # INPUT_TYPES import this module, so a ComfyUI without the tracker primitives fails there, before
 # the detection folder is registered. Nothing here reads these names; their users import them.
-from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores
+from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores  # noqa: F401  (the import is the check)
 
 from ...libs import log
 from ...libs.bbox import point_in_frame, supplied_boxes
 from ...libs.draw_rules import hidden_by_rules
 from ...libs.pose_data import PoseData
 # re-exported: the node loads the model through this module
-from ...models.sam3_1_multiplex.loader import load_sam3_1_multiplex
+from ...models.sam3_1_multiplex.loader import load_sam3_1_multiplex as load_sam3_1_multiplex
 from .config import TRACKER_FIELDS, SAM3_1MultiplexConfig, changed_fields
 from .pose import segment_by_pose
 from .prompt import PROMPT, segment_by_prompt_multi
@@ -282,7 +282,7 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
         coverage = torch.cat([mask[s:s + 16].float().mean(dim=(1, 2)) for s in range(0, len(mask), 16)])
         result["frames without a mask"] = int((coverage == 0).sum())
         result["mask coverage"] = f"{coverage.min() * 100:.1f}-{coverage.max() * 100:.1f}%"
-    if collected is not None:
+    if sink is not None and collected is not None:
         info = {"mode": mode, "cut": collected["cut"], "size": (H, W),
                 "threshold": 0.0, "mask_threshold": config.mask_threshold}
         if "raw" in collected:

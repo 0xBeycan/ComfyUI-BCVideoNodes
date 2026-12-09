@@ -5,13 +5,16 @@ contract only: nothing checks against these classes and no code path reads them.
 Registering a new person detector or pose estimator means a wrapper with these attributes and
 this call, registered in its package's __init__.py (see common/registry.py).
 """
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from comfy.model_patcher import ModelPatcher
+
 
 class PersonDetector(Protocol):
-    patcher: "ModelPatcher"          # comfy.model_patcher.ModelPatcher, read by wrapper.load_models
+    patcher: "ModelPatcher"          # read by wrapper.load_models
     threshold_conf: float            # the score threshold, overridden for the run by the pose pipeline
 
     def __call__(self, img: np.ndarray, shape_raw: np.ndarray) -> list[list[dict]]:
@@ -23,7 +26,7 @@ class PersonDetector(Protocol):
 
 
 class PoseEstimator(Protocol):
-    patcher: "ModelPatcher"          # comfy.model_patcher.ModelPatcher, read by wrapper.load_models
+    patcher: "ModelPatcher"          # read by wrapper.load_models
     input_shape: list[int]           # [1, 3, h, w]: the resolution the crop is sampled at
 
     def __call__(self, img: np.ndarray, center: np.ndarray, scale: np.ndarray) -> np.ndarray:

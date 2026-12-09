@@ -20,19 +20,19 @@ def cast_tuple(t, length=1):
 class SafeConv3d(nn.Conv3d):
     """nn.Conv3d that runs an input of over 2e9 elements in temporal chunks (their halo kept)."""
 
-    def forward(self, x, write_to=None):
-        memory_count = x.numel() / (10 ** 9)
+    def forward(self, input, write_to=None):  # `input`: nn.Conv3d.forward's name, so its keyword calls still work
+        memory_count = input.numel() / (10 ** 9)
         if memory_count > 2:
             kernel_size = self.kernel_size[0]
             part_num = math.ceil(memory_count / 2)
-            input_chunks = torch.chunk(x, part_num, dim=2)  # NCTHW
+            input_chunks = torch.chunk(input, part_num, dim=2)  # NCTHW
 
             if any(ch.size(2) < kernel_size for ch in input_chunks) and kernel_size > 1:
                 assert input_chunks[0].numel() * (kernel_size / input_chunks[0].size(2)) < (2 * 10 ** 9), 'frames are too big for Conv3d'
 
                 t_stride, output = self.stride[0], []
-                for i in range(0, x.size(2) - kernel_size + 1, t_stride):
-                    output.append(super().forward(x[:, :, i:i + kernel_size]))
+                for i in range(0, input.size(2) - kernel_size + 1, t_stride):
+                    output.append(super().forward(input[:, :, i:i + kernel_size]))
                 return torch.cat(output, dim=2)
 
             if write_to is None:
@@ -55,8 +55,8 @@ class SafeConv3d(nn.Conv3d):
                 time_offset += z_time
             return write_to
         if write_to is None:
-            return super().forward(x)
-        write_to[...] = super().forward(x)
+            return super().forward(input)
+        write_to[...] = super().forward(input)
         return write_to
 
 

@@ -150,7 +150,7 @@ def overlong_forearms(pose_metas, threshold, limit) -> dict[str, Overlong]:
     `limit` times that forearm's median drawn length over all of `pose_metas` on some frame, with
     that median and those frames (pass the whole clip: the median of a part of it is another
     reference). Nothing at limit 0, the rule off."""
-    out = {}
+    out: dict[str, Overlong] = {}
     if limit <= 0:
         return out
     for side, (elbow, wrist) in SIDES.items():
@@ -188,7 +188,7 @@ def hidden_parts(frame_count, duplicates: dict[str, list[int]], mirrored: dict[s
     wrist and hand of each side `mirrored` (mirrored_arms) names on it, forearm_rule's wrist and
     hand of each side `overlong` (overlong_forearms) names on it, and back_view_face's nose and eyes
     when `back_view` (back_view_faces) holds it. Nothing on any frame when all four are empty."""
-    out = []
+    out: list[Hidden] = []
     for i in range(frame_count):
         arms = [side for side, frames in mirrored.items() if i in frames]
         head = i in back_view

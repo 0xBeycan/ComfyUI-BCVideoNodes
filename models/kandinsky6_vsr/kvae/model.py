@@ -78,6 +78,7 @@ class KVAE(nn.Module):
             if layer == 'resblock':
                 return {'norm1': make_dict(f'norm_{module}'), 'norm2': make_dict(f'norm_{module}'),
                         'conv1': make_dict('conv'), 'conv2': make_dict('conv'), 'conv_shortcut': make_dict('conv')}
+            assert p is not None  # every level's make_dict call passes its resnet block count
             out_dict = {'down': [make_dict('conv'), make_dict('conv')], 'up': make_dict('conv')}
             for i in range(p):
                 out_dict[i] = make_dict(f'resblock_{module}')
@@ -108,6 +109,7 @@ class KVAE(nn.Module):
             latent[:, :, at:at + mode.shape[2]] = mode
             at += mode.shape[2]
             start += size
+        assert latent is not None  # encode_segments gives at least one segment
         return latent[:, :, :at]
 
     def decode(self, z, per_segment):

@@ -1,34 +1,16 @@
 """Pose fakes shared by the pose and node tests, and the `pose`, `loader`, `rules` and `wrappers`
 Names the test bodies read pack names through (tests/names.py).
 
-FakePose, FakeDetector and frames stand in for the models and the clip. No ComfyUI and no real
-model.
+FakePose, FakeDetector and frames stand in for the models and the clip. No real model.
 
 ScriptedDetector and RecordingPose script a clip's person boxes and keypoints
-(tests/pipelines/test_pose_data.py).
+(tests/unit/pipelines/test_pose_data.py).
 """
-import sys
-import types
-
 import numpy as np
 import pytest
+import torch
 
 from names import Names, Ref, Value, refs, seams
-
-torch = pytest.importorskip("torch")
-pytest.importorskip("cv2")
-
-try:
-    import comfy.utils  # noqa: F401
-except ImportError:
-    # only ProgressBar is used; the real one needs a running server to report to
-    comfy = types.ModuleType("comfy")
-    comfy_utils = types.ModuleType("comfy.utils")
-    comfy_utils.ProgressBar = type("ProgressBar", (), {"__init__": lambda self, total: None,
-                                                       "update_absolute": lambda self, value: None})
-    comfy.utils = comfy_utils
-    sys.modules.setdefault("comfy", comfy)
-    sys.modules.setdefault("comfy.utils", comfy_utils)
 
 pose = Names("pose", {
     **refs("pipelines.pose", "KEY_FRAME_BODY_POINTS", "PoseConfig", "asdict", "detect", "draw",
@@ -45,7 +27,7 @@ loader = Names("loader", {
     "DETECTOR_FILE": Value(lambda: "yolov10x_fp32.safetensors"),
     "Yolo": Ref("models.yolo.wrapper", "Yolo"),
     **seams("models.common.loader", "_load", "load_pose_models"),
-    **seams("models.common.loader", "_loaded", "detection_model_path"),
+    **seams("models.common.loader", "detection_model_path"),
 })
 rules = Names("rules", {
     **refs("libs.draw_rules", "RULES", "back_view_faces", "duplicate_hands", "hidden_parts", "mirrored_arms",

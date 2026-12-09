@@ -38,7 +38,9 @@ def largest_piece(mask):
     labels, count = ndimage.label(mask)
     if not count:
         return None
-    return labels == int(np.bincount(labels.ravel())[1:].argmax()) + 1
+    # np.argmax, not the method: numpy 2.5's stubs give ndarray.argmax its no-axis overload only on
+    # Python 3.12 and later (typing.override), and the typecheck covers 3.10
+    return labels == int(np.argmax(np.bincount(labels.ravel())[1:])) + 1
 
 
 def drop_islands(mask, min_fraction):

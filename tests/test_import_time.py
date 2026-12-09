@@ -105,20 +105,25 @@ CHECK3_MODULES = [
     "models.common",
     "models.common.registry",
     "models.common.interfaces",
-    "models.common.checkpoint",
     "models.common.download",
     "models.common.loader",
     "models.common.wrapper",
-    "models.common.blocks",
+    "models.shared",
+    "models.shared.center",
+    "models.shared.sam3",
+    "models.shared.pose_checkpoint",
+    "models.shared.sapiens2",
+    "models.shared.sapiens2_net",
+    "models.shared.pose_blocks",
+    "models.shared.vitpose_net",
+    "models.shared.yolo_net",
     "models.common.pose_input",
     "models.common.core_nodes",
     "models.common.animate",
     "models.vitpose",
-    "models.vitpose.net",
     "models.vitpose.decode",
     "models.vitpose.wrapper",
     "models.yolo",
-    "models.yolo.net",
     "models.yolo.wrapper",
     "models.sam3_1_multiplex",
     "models.sam3_1_multiplex.loader",
@@ -135,7 +140,6 @@ CHECK3_MODULES = [
     "models.scail2.rope",
     "pipelines.sapiens2_pose",
     "models.sapiens2",
-    "models.sapiens2.net",
     "models.sapiens2.decode",
     "models.sapiens2.keypoints",
     "models.sapiens2.wrapper",
@@ -178,7 +182,7 @@ ALLOWED = {
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
-    "models.common.checkpoint",
+    "models.shared.pose_checkpoint",
     "models.common.pose_input",
     "models.vitpose.decode",
     "libs.pose_utils.pose2d_utils",
@@ -203,6 +207,8 @@ def bind_package(execute_init):
         spec = importlib.util.spec_from_file_location(
             PKG_NAME, os.path.join(PKG_DIR, "__init__.py"), submodule_search_locations=[PKG_DIR]
         )
+        if spec is None or spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
+            raise ImportError(f"cannot load {PKG_DIR}/__init__.py")
         module = importlib.util.module_from_spec(spec)
         sys.modules[PKG_NAME] = module
         spec.loader.exec_module(module)
@@ -247,9 +253,9 @@ def probe_comfyui_free(name):
 def probe_exception_set(exception):
     before = set(sys.modules)
     if exception == "E1":
-        import folder_paths  # noqa: F401
+        import folder_paths  # noqa: F401  (imported only for the modules it loads, which heavy_since measures)
     else:
-        from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores  # noqa: F401
+        from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_mask_scores  # noqa: F401  (imported only for the modules it loads, which heavy_since measures)
     return heavy_since(before)
 
 
@@ -266,6 +272,11 @@ def run_probe(cwd, probe, *args, env=None):
     code = (
         "import importlib.util, json\n"
         "import torch, numpy\n"
+        # ComfyUI parses its command line (comfy.cli_args) long before custom nodes load; the probes run on the CPU
+        # (--cpu), as a torch built without CUDA needs. Check 4's subprocesses have no ComfyUI to set it in.
+        "if importlib.util.find_spec('comfy') is not None:\n"
+        "    from comfy.cli_args import args\n"
+        "    args.cpu = True\n"
         f"spec = importlib.util.spec_from_file_location('bcv_import_gate', {json.dumps(os.path.abspath(__file__))})\n"
         "gate = importlib.util.module_from_spec(spec)\n"
         "spec.loader.exec_module(gate)\n"

@@ -30,12 +30,31 @@ def _input_files(kind):
     return sorted(folder_paths.filter_files_content_types(files, [kind]))
 
 
-def _missing_file(name, kind):
-    """None when the file `name` exists (in the input folder, or the folder its annotation names:
-    "name [output]", "name [temp]"), else the message ComfyUI shows."""
+def _missing_file(name, kind, input_name):
+    """None when `name` is a file (of the input folder, or of the folder its annotation names:
+    "name [output]", "name [temp]"), else the message ComfyUI shows; no name says that none is chosen
+    (`input_name`: the node's input). "" names the input folder itself, which exists."""
+    import os
+
     import folder_paths
 
-    return None if folder_paths.exists_annotated_filepath(name) else f"Invalid {kind} file: {name}"
+    if not name:
+        return f"No {kind} file is chosen: choose one in {input_name}'s list or upload one."
+    if folder_paths.exists_annotated_filepath(name) and os.path.isfile(folder_paths.get_annotated_filepath(name)):
+        return None
+    return f"Invalid {kind} file: {name}"
+
+
+def _chosen_file(name, kind, input_name):
+    """The path of the file a loader's file input `name` names (core's annotated file path). A name that is
+    not a file stops with _missing_file's message: VALIDATE_INPUTS gets a linked input as None (ComfyUI's
+    execution.get_input_data), so a linked value, and null from a workflow saved before a file was chosen,
+    are first checked here."""
+    import folder_paths
+
+    if missing := _missing_file(name, kind, input_name):
+        raise ValueError(missing)
+    return folder_paths.get_annotated_filepath(name)
 
 
 class BCVLoadVideo:
@@ -77,12 +96,10 @@ class BCVLoadVideo:
 
     def load(self, video, model, resolution, orientation, force_fps, start_frame, frame_count, precision=FP16,
              seconds=None, prompt_graph=None, unique_id=None):
-        import folder_paths
-
         from ..pipelines import video_input
 
         del seconds  # frame_count's display (SECONDS): what loads is frame_count alone
-        path = folder_paths.get_annotated_filepath(video)
+        path = _chosen_file(video, "video", "video")
         return drop_unlinked_heavy(type(self), video_input.load_video(path, model, resolution, orientation, force_fps,
                                                                       start_frame, frame_count, precision),
                                    prompt_graph, unique_id)
@@ -93,19 +110,16 @@ class BCVLoadVideo:
 
         import folder_paths
 
+        if video is None:  # no file chosen (_chosen_file): the run stops in load with the error naming video
+            return None
         return os.path.getmtime(folder_paths.get_annotated_filepath(video))
 
+    # video alone: ComfyUI reports what this returns on every input it takes, and checks the inputs it
+    # does not take against their lists. A resolution of another model stops the run (video_input.plan).
     @classmethod
-    def VALIDATE_INPUTS(cls, video=None, model=None, resolution=None):
-        from ..libs import video_sizes as sizes
-
-        if video is not None and (missing := _missing_file(video, "video")):
+    def VALIDATE_INPUTS(cls, video=None):
+        if video is not None and (missing := _missing_file(video, "video", "video")):
             return missing
-        if model is not None and resolution is not None:
-            try:
-                sizes.model_size(model, resolution)
-            except ValueError as error:
-                return str(error)
         return True
 
 
@@ -141,7 +155,7 @@ async def plan_route(request):
     path = _video_path(query["video"])
     if path is None:
         return web.Response(status=400, text="video must be a file of ComfyUI's input, output or temp folder")
-    if error := _missing_file(query["video"], "video"):
+    if error := _missing_file(query["video"], "video", "video"):
         return web.json_response(video_input.LoadPreview(source=None, info=None, available=None, frame_range=None,
                                                              error=error))
     # the probe reads the whole container: off the event loop
@@ -216,12 +230,11 @@ class BCVLoadReferenceImage:
     DESCRIPTION = "Loads an image as core's Load Image does (EXIF orientation, alpha as the mask, 1 - alpha; core's 64x64 zeros without alpha). resized_image and resized_mask (the reference_image of the sampler and the preprocess): fitted to the video's loaded size by a centre crop and lanczos, the fit Load Video gives its frames at a sized resolution; at resolution source, where Load Video cuts its frames without a resize, the image is still cropped and resized to that size. source_image and source_mask: the same image at its own resolution, not resized (SCAIL-2 Preprocess's reference_source, which its face_crop cuts the face close-up from)."
 
     def load(self, image, video_info):
-        import folder_paths
         from comfy_api.latest import ui
 
         from ..pipelines import video_input
 
-        path = folder_paths.get_annotated_filepath(image)
+        path = _chosen_file(image, "image", "image")
         loaded = video_input.load_reference_image(path, video_info["loaded_width"], video_info["loaded_height"])
         return {"ui": ui.PreviewImage(loaded[0]).as_dict(), "result": loaded}
 
@@ -231,12 +244,14 @@ class BCVLoadReferenceImage:
 
         import folder_paths
 
+        if image is None:  # no file chosen (_chosen_file): the run stops in load with the error naming image
+            return None
         with open(folder_paths.get_annotated_filepath(image), "rb") as file:
             return hashlib.sha256(file.read()).hexdigest()
 
     @classmethod
     def VALIDATE_INPUTS(cls, image=None):
-        if image is not None and (missing := _missing_file(image, "image")):
+        if image is not None and (missing := _missing_file(image, "image", "image")):
             return missing
         return True
 

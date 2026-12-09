@@ -5,74 +5,74 @@ preprocess is built from small nodes that work in any video pipeline, and the sa
 fixed-size chunks into a video of the frame count you set. Every node is built to be fast and
 light on RAM and VRAM. What each node does is in the docs listed below.
 
+For image work, see the sibling pack [ComfyUI-BCNodes](https://github.com/0xBeycan/ComfyUI-BCNodes).
+
 ## Install
 
-```
-cd ComfyUI/custom_nodes
-git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes
-pip install -r ComfyUI-BCVideoNodes/requirements.txt
-```
+- **ComfyUI-Manager**: search for *ComfyUI-BCVideoNodes* and install, then restart ComfyUI.
+- **Comfy Registry**: `comfy node install comfyui-bcvideonodes`.
+- **git**: in `ComfyUI/custom_nodes/`, `git clone https://github.com/0xBeycan/ComfyUI-BCVideoNodes`, then install its
+  requirements into the Python ComfyUI runs on and restart ComfyUI:
+  `uv pip install --python /path/to/comfyui/python -r ComfyUI-BCVideoNodes/requirements.txt`
+  (`--python`: ComfyUI's venv `python`, or the portable build's `python_embeded/python.exe`; left out
+  with ComfyUI's venv active).
 
-Run `pip` with the Python ComfyUI runs on, then restart ComfyUI. Needs ComfyUI 0.44.0 or later: the
-samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the SAM
-nodes core's SAM 3.1 Multiplex tracker.
+Needs ComfyUI 0.47.0 or later on Python 3.11 or later.
+
+The samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the
+SAM nodes core's SAM 3.1 Multiplex tracker.
 
 The preprocess nodes and Kandinsky Video Upscale download their models on first use. The
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
 LoRAs) you load yourself with core's loader nodes, from
 [beycanai/video-models](https://huggingface.co/beycanai/video-models).
-[Models](docs/models.md) lists every file, where it comes from, where it goes and which node
+[Models](docs/guide/models.md) lists every file, where it comes from, where it goes and which node
 needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
 
 The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
 nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
 decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
-`sageattention` (optional; its default `comfyui` does not). The previews are plain JavaScript in
+SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/guide/video-upscale.md)
+says where to get it). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build.
-
-The tests and the offline conversion and upload scripts also need these
-([Development](docs/development.md)):
-
-```
-pip install pytest onnx huggingface_hub "transformers>=5.16"
-```
 
 ## Documentation
 
-- [Video nodes](docs/video-nodes.md): loading a video at the model's size, the video info, the
+- [Video nodes](docs/guide/video-nodes.md): loading a video at the model's size, the video info, the
   reference image, conforming, saving and comparing, and the player in the node.
-- [Video upscale](docs/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
+- [Video upscale](docs/guide/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
   2x, 2.25x or 4x, its settings, its passes and its memory.
-- [Pose and Face Crop](docs/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
+- [Pose and Face Crop](docs/guide/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
   and the face crops.
-- [SAM 3.1 Multiplex](docs/sam3-1-multiplex.md): the person mask on every frame, its modes and
+- [SAM 3.1 Multiplex](docs/guide/sam3-1-multiplex.md): the person mask on every frame, its modes and
   its settings.
-- [Guards](docs/guards.md): the pose and mask checks before sampling, their fails, warnings and
+- [Guards](docs/guide/guards.md): the pose and mask checks before sampling, their fails, warnings and
   metrics, and the reference check.
-- [WanAnimate Preprocess](docs/wan-animate-preprocess.md): the Wan Animate preprocess and its
+- [WanAnimate Preprocess](docs/guide/wan-animate-preprocess.md): the Wan Animate preprocess and its
   guard, one node each.
-- [SCAIL-2 Preprocess](docs/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
+- [SCAIL-2 Preprocess](docs/guide/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
   one node, and its guard.
-- [Long video samplers](docs/long-video-samplers.md): the three samplers, their wiring and
+- [Long video samplers](docs/guide/long-video-samplers.md): the three samplers, their wiring and
   defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
-- [Models](docs/models.md): what is downloaded, from where, into which folder and by which node,
+- [Models](docs/guide/models.md): what is downloaded, from where, into which folder and by which node,
   and the models you load yourself.
-- [Unused outputs](docs/unused-outputs.md): which outputs come out empty when nothing is
+- [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Development](docs/development.md): the tests, the import-time gate and the offline scripts.
+- [Roadmap](docs/product/roadmap.md): what comes next, multi-person among it.
 
-## Roadmap
+## Contributing
 
-- **SCAIL-2 pose-driven mode: not planned.** The pack runs SCAIL-2's end-to-end
-  mode: the raw driving video is the pose input. The pose-driven mode drives the
-  model with a rendered 3D skeleton instead.
-  [zai-org/SCAIL-Pose](https://github.com/zai-org/SCAIL-Pose/tree/519c7f54cb972e7f92684213b7ef6c3e05a8f3b2)
-  marks end-to-end "(Recommended)", "More accurate and easier than pose-driven
-  for most cases", and keeps pose-driven for extremely challenging inputs. It
-  would be added only if a need for it appears.
-- **Multi-person** (all nodes): multi-person pose and mask are on the roadmap, to be
-  implemented and tested later. Today everything is optimised for one person; future
-  multi-person changes will take effect in multi-person mode only.
+**Humans & agents start here.**
+
+1. **[`AGENTS.md`](./AGENTS.md)** — the project's rules.
+
+Everything else is read when a task needs it: [`docs/README.md`](./docs/README.md) maps it, the
+repo map included (the commands and what the tests and the offline scripts need:
+[`docs/process/commands.md`](./docs/process/commands.md); the plan:
+[`docs/product/roadmap.md`](./docs/product/roadmap.md); the recent work: `git log`). Pull requests
+go to `alpha`.
+
+The project's rules live in `AGENTS.md` — nothing is duplicated here, on purpose.
 
 ## Licences
 

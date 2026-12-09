@@ -50,6 +50,7 @@ thin limb can vanish), the share of the reference character core's center crop c
 (`cropped`), and the reference's IoU and scale against the first driving frame in both modes.
 """
 import json
+from collections.abc import Sequence
 from dataclasses import asdict
 
 import numpy as np
@@ -60,7 +61,7 @@ from ...libs import log
 from ...libs.video import requantized
 from ...models.scail2.adapter import ON, REPLACEMENT, mask_convention
 from .common import (FRAGMENT_FRACTION, LATENT_READ, SCAIL2_CHECKS, SCAIL2_DRIVING_CHECKS, SCAIL2_POSE_FREE_CHECKS,
-                     SCAIL2_ROW, WARNINGS, Scail2ExtraReference, Scail2Reference, Scail2Row, _flag, _thresholds)
+                     WARNINGS, Scail2ExtraReference, Scail2Reference, Scail2Row, _flag, _thresholds)
 from .config import MaskGuardConfig, SCAIL2GuardConfig, _config
 from .mask import mask_flags, mask_frame_metrics, mask_regions, pose_of
 from .reference import reference_fit
@@ -150,14 +151,17 @@ def latent_reading(cells, shape):
 
 
 def scail2_frame_metrics(masks, kept, cells, pose_metas=None, detections=None, draw_threshold=None) -> list[Scail2Row]:
-    """One dict of raw measurements per driving frame (keys SCAIL2_ROW): the Mask Guard's
+    """One dict of raw measurements per driving frame (Scail2Row): the Mask Guard's
     measurements of the person (`mask_frame_metrics`, the pose-based ones None without a pose),
     mask_loss and the keypoint tests judged by what the latent grid reads of her
     (`latent_reading`), and the share the half-size cut keeps. mask_loss needs a pose."""
     read = latent_reading(cells, masks.shape[1:])
     rows = mask_frame_metrics(masks, pose_metas, detections, draw_threshold, read,
                               read_keypoints=lambda f: read(f)[0], loss_without_pose=False)
-    return [{key: kept[m["frame"]] if key == "latent_kept" else m[key] for key in SCAIL2_ROW} for m in rows]
+    return [Scail2Row(frame=m["frame"], mask_area=m["mask_area"], fragments=m["fragments"], latent_kept=kept[m["frame"]],
+                      mask_loss=m["mask_loss"], mask_to_box=m["mask_to_box"], box_reliable=m["box_reliable"],
+                      mask_outside_box=m["mask_outside_box"], attached_leak=m["attached_leak"], head_out=m["head_out"],
+                      limbs_out=m["limbs_out"], box_iou_prev=m["box_iou_prev"]) for m in rows]
 
 
 def scail2_flags(rows: list[Scail2Row], t, posed):
@@ -188,13 +192,11 @@ def reference_record(reference_image_mask, width, height, first_frame, t) -> Sca
     person = _reference_person(reference_image_mask, 0)
     fit = reference_fit(person, width, height, first_frame)
     fragments = mask_regions(person, None)[1] if fit["area"] else []
-    record = {"mode": mode, "area": fit["area"], "fragments": fragments, "cropped": fit["cropped"],
-              "iou_first_frame": fit["iou_first_frame"], "scale_first_frame": fit["scale_first_frame"]}
     flags = _character_flags(fit["area"], fragments)
-    if mode == REPLACEMENT and record["iou_first_frame"] is not None and record["iou_first_frame"] < t["min_reference_iou"]:
+    if mode == REPLACEMENT and fit["iou_first_frame"] is not None and fit["iou_first_frame"] < t["min_reference_iou"]:
         flags.append("reference_misaligned")
-    record["flags"] = flags
-    return record
+    return {"mode": mode, "area": fit["area"], "fragments": fragments, "cropped": fit["cropped"],
+            "iou_first_frame": fit["iou_first_frame"], "scale_first_frame": fit["scale_first_frame"], "flags": flags}
 
 
 def _reference_person(reference_image_mask, index):
@@ -215,7 +217,7 @@ def extra_reference_records(reference_image_mask) -> list[Scail2ExtraReference]:
     """One record per extra reference, the reference mask's frames after the first (SCAIL-2
     multi-reference): its index in the batch, the character's share of the frame, its detached
     regions and its checks (reference_empty, reference_fragmented)."""
-    records = []
+    records: list[Scail2ExtraReference] = []
     for index in range(1, reference_image_mask.shape[0]):
         person = _reference_person(reference_image_mask, index)
         area = int(person.sum())
@@ -239,7 +241,7 @@ REFERENCE_LINES = {
 
 
 def scail2_report(rows: list[Scail2Row], flags, reference: Scail2Reference, enabled, posed,
-                  extras: list[Scail2ExtraReference] = ()):
+                  extras: Sequence[Scail2ExtraReference] = ()):
     """The report text and whether the enabled checks all passed: the driving-frame checks as
     the other guards report them, then the reference measurements and checks, the primary's
     (reference 0) and each extra reference's, by its index."""

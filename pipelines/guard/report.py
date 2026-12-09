@@ -2,7 +2,7 @@
 the timeline, and the stop on a failed enabled check; with a reference image, the reference
 record's lines and its place in the metrics."""
 import json
-from typing import Union
+from typing import Optional, Union
 
 from ...libs import log
 from .common import WARNINGS, GuardFailed, MaskReference, MaskRow, PoseRow, PreprocessRow, Scail2Row
@@ -72,7 +72,7 @@ def reference_report(reference: MaskReference, enabled):
 
 
 def _finish(title, guard, rows: Union[list[PoseRow], list[MaskRow], list[PreprocessRow]], flags, thresholds,
-            enabled, panels, stop_on_fail, note=None, reference: MaskReference = None):
+            enabled, panels, stop_on_fail, note=None, reference: Optional[MaskReference] = None):
     """Report, metrics and timeline of one guard run; stops the workflow on a failed enabled
     check when `stop_on_fail`. `guard` names the group in the metrics (None for the combined
     run, whose metrics keep the layout they always had); `note` is a report line after the checks.

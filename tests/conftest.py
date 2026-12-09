@@ -1,22 +1,28 @@
 """Binds the pack the way ComfyUI loads it: the repo root imported from its __init__.py as the
 package `bcvideonodes`, so the tests import pack code as `bcvideonodes.<module>` and its relative
-imports resolve. This is the root __init__'s only execution in a test process: tests/pytest.ini
-anchors pytest's rootdir at tests/, so pytest itself never imports the repo root.
+imports resolve. This is the root __init__'s only execution in a test process: the repo root is
+pytest's rootdir (pyproject.toml), so that pytest-testmon, which traces only files under the
+rootdir, sees the pack's modules, and the plugin below keeps pytest from importing it as a package.
 
-Standard library only at module level: tests/test_package.py and tests/libs/test_chunking.py run
-with nothing but pytest installed. pytest puts this directory on sys.path, which is how the tests
-import names.py and the *_fakes.py modules.
+pytest puts this directory on sys.path, which is how the tests import names.py, _prompt.py and
+the *_fakes.py modules.
 
 PyAV is imported first when it is installed, as ComfyUI does (its nodes.py imports comfy_api, which
 imports av, before any custom node): an opencv-python that bundles its own FFmpeg and x265, loaded
 before PyAV, makes PyAV's x265 crash the process at its slow presets.
+
+The fixtures of the unit tests are in tests/unit/conftest.py, those of the execution tests in
+tests/execution/conftest.py; a fixture the modules of one directory share is in that directory's
+conftest.py.
 """
 import importlib.util
 import os
 import sys
 
+import pytest
+
 try:
-    import av  # noqa: F401
+    import av  # noqa: F401  (imported only to load PyAV before opencv-python: see the docstring)
 except ImportError:
     pass
 
@@ -25,9 +31,49 @@ collect_ignore = ["test_import_time.py"]
 
 PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# The tests' outputs, pytest-testmon's data file among them, go to $TEST_RESULTS_DIR/<the checkout's folder> when it is
+# set (ComfyUI-Docker's dev service sets it to its cache volume, so nothing lands in the checkout), else to
+# tests/results/ (git-ignored); tests/playwright.config.ts follows the same rule. testmon reads TESTMON_DATAFILE when
+# it configures, after this initial conftest has loaded, and opens the file in an existing folder.
+_RESULTS = (os.path.join(os.environ["TEST_RESULTS_DIR"], os.path.basename(PACK))
+            if os.environ.get("TEST_RESULTS_DIR") else os.path.join(PACK, "tests", "results"))
+os.makedirs(_RESULTS, exist_ok=True)
+os.environ.setdefault("TESTMON_DATAFILE", os.path.join(_RESULTS, "testmondata"))
+
+# Every test runs on the CPU, as ComfyUI does under --cpu: comfy.model_management picks its device when it
+# is first imported, and on a torch built without CUDA its default device fails. Without ComfyUI on the path,
+# tests/unit/conftest.py stops the run with the command to use.
+if importlib.util.find_spec("comfy") is not None:
+    from comfy.cli_args import args as _comfy_args
+    _comfy_args.cpu = True
+
 if "bcvideonodes" not in sys.modules:
     _spec = importlib.util.spec_from_file_location("bcvideonodes", os.path.join(PACK, "__init__.py"),
                                                    submodule_search_locations=[PACK])
+    if _spec is None or _spec.loader is None:  # a .py path always gets a source loader; None means a broken checkout
+        raise ImportError(f"cannot load {PACK}/__init__.py")
     _package = importlib.util.module_from_spec(_spec)
     sys.modules["bcvideonodes"] = _package
     _spec.loader.exec_module(_package)
+
+
+class _RepoRootAsDirectory:
+    """The repo root holds the pack's __init__.py, so pytest would collect it as a Package and import
+    it before the first test, outside the binding above. This collects it as a plain directory.
+    Registered as a plugin: pytest asks only the conftest files above a directory how to collect it."""
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_collect_directory(self, path, parent):
+        if str(path) == PACK:
+            return pytest.Dir.from_parent(parent, path=path)
+
+
+def pytest_configure(config):
+    config.pluginmanager.register(_RepoRootAsDirectory())
+
+
+def pytest_addoption(parser, pluginmanager):
+    # cache_dir (pyproject.toml) is the cache provider's option: where pytest runs with its cache off
+    # (-p no:cacheprovider, as the dev image does), the key is declared here, so it is not an unknown option.
+    if pluginmanager.is_blocked("cacheprovider"):
+        parser.addini("cache_dir", "pytest's cache folder; its cache is off in this run")

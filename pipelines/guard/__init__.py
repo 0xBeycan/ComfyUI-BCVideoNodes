@@ -103,10 +103,14 @@ an optional pose (see pipelines/guard/scail2.py); it runs the Mask Guard's check
 grid. It is imported from its module, not from here: it reads the colored-mask conventions of
 models/scail2, which the pose and mask guards do not need.
 """
-from .combine import combine_guards  # noqa: F401
-from .common import (MASK_CHECKS, MASK_REFERENCE, MASK_ROW, POSE_CHECKS, POSE_FREE_MASK_CHECKS, POSE_ROW,  # noqa: F401
-                     PREPROCESS_ROW, SCAIL2_CHECKS, SCAIL2_ROW, TORSO, WARNINGS, GuardFailed)
-from .config import (FinalReferenceGuardConfig, MaskGuardConfig, PoseGuardConfig, ReferenceGuardConfig,  # noqa: F401
+from .combine import combine_guards
+from .common import MASK_CHECKS, POSE_CHECKS, POSE_FREE_MASK_CHECKS, SCAIL2_CHECKS, TORSO, WARNINGS, GuardFailed
+from .config import (FinalReferenceGuardConfig, MaskGuardConfig, PoseGuardConfig, ReferenceGuardConfig,
                      SCAIL2GuardConfig)
-from .mask import check_mask  # noqa: F401
-from .pose import check_pose  # noqa: F401
+from .mask import check_mask
+from .pose import check_pose
+
+# re-exported: the nodes and the tests read the guards and their names from the package
+__all__ = ["combine_guards", "MASK_CHECKS", "POSE_CHECKS", "POSE_FREE_MASK_CHECKS", "SCAIL2_CHECKS", "TORSO", "WARNINGS",
+           "GuardFailed", "FinalReferenceGuardConfig", "MaskGuardConfig", "PoseGuardConfig", "ReferenceGuardConfig",
+           "SCAIL2GuardConfig", "check_mask", "check_pose"]

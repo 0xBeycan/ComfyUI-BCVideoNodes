@@ -46,10 +46,10 @@ class TemporalReplicateConv3d(nn.Conv3d):
         super().__init__(in_channels, out_channels, kernel_size, padding=(0, pad_h, pad_w))
         self.temporal_pad = pad_t
 
-    def forward(self, x):
+    def forward(self, input):  # `input`: nn.Conv3d.forward's name, so its keyword calls still work
         if self.temporal_pad:
-            x = functional.pad(x, (0, 0, 0, 0, self.temporal_pad, self.temporal_pad), mode="replicate")
-        return super().forward(x)
+            input = functional.pad(input, (0, 0, 0, 0, self.temporal_pad, self.temporal_pad), mode="replicate")
+        return super().forward(input)
 
 
 class ResidualBlock(nn.Module):

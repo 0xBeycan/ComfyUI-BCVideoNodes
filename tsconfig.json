@@ -1,0 +1,20 @@
+{
+  // The web extensions: src/*.ts built into web/js/*.js, the files ComfyUI serves. The build is committed; CI builds it
+  // again and fails when the two differ.
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2024", "esnext.disposable", "dom"],
+    "types": [],
+    "rootDir": "src",
+    "outDir": "web/js",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": false,
+    "noEmitOnError": true,
+    "newLine": "lf"
+  },
+  "include": ["src"]
+}

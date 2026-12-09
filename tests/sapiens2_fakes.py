@@ -8,16 +8,16 @@ import numpy as np
 from names import Names, Ref, refs, seams
 
 sapiens2 = Names("sapiens2", {
-    **refs("models.sapiens2", "REPO", "MODELS"),
-    **refs("models.sapiens2.net", "Sapiens2PoseNet"),
-    **refs("models.sapiens2.wrapper", "ARCHITECTURE", "CONVERTER", "Sapiens2Pose", "build", "quant_compute_dtype"),
+    **refs("models.shared.sapiens2", "REPO", "FILES", "ARCHITECTURE", "build", "quant_compute_dtype"),
+    **refs("models.shared.sapiens2_net", "Sapiens2PoseNet"),
+    **refs("models.sapiens2.wrapper", "CONVERTER", "Sapiens2Pose"),
     **refs("models.sapiens2.decode", "INPUT_SIZE", "HEATMAP_SIZE", "crop_input", "udp_crop", "udp_crop_params",
            "udp_decode", "udp_warp_matrix"),
     **refs("models.sapiens2.keypoints", "COCO_FROM_SAPIENS2", "COCO_WHOLEBODY_NAMES", "FACE", "SAPIENS2_70_NAMES",
            "to_coco133"),
     **refs("pipelines.sapiens2_pose", "BATCH_SIZE", "hybrid_keypoints", "sapiens2_pose"),
     **refs("nodes.pose", "POSE_MODELS"),
-    **refs("models.common.checkpoint", "FORMAT_VERSION"),
+    **refs("models.shared.pose_checkpoint", "FORMAT_VERSION"),
     **seams("models.common.loader", "load_pose_estimator"),
     "registry": Ref("models.common.registry"),
     # the offline converter: the key remap and the config it writes
