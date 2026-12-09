@@ -100,9 +100,8 @@ its graphs and static cache) and built again, and BreezyVoice's speech
 tokenizer runs on the CPU (once per voice). They stay
 loaded between runs, one slot per model and load setting, so a graph with
 two engines never reloads either; ComfyUI-BCNodes' full clear drops them.
-Their weights are downloaded from the engines' official Hugging Face
-repositories on first use into `ComfyUI/models/tts/<engine>/` (see Models
-below).
+Their weights are downloaded on first use from the engines' copies in
+beycanai/tts-models into `ComfyUI/models/tts/<engine>/` (see Models below).
 
 Qwen3-TTS (Alibaba Qwen): Chinese, English, Japanese, Korean, German, French,
 Russian, Portuguese, Spanish, Italian (no Turkish), 24 kHz. Its three nodes
