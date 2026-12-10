@@ -33,7 +33,8 @@ The only runtime dependency beyond ComfyUI is `opencv-python`, used by the prepr
 nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
 decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
 SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/guide/video-upscale.md)
-says where to get it). The previews are plain JavaScript in
+says where to get it). With [aria2](https://aria2.github.io) installed (optional), the models
+download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build.
 
 ## Documentation
