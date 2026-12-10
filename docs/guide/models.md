@@ -114,6 +114,12 @@ How the files are made:
 - CoInteract's audio encoder: the zh-cn model's `pytorch_model.bin` without its CTC head (`lm_head`), in
   fp16, as safetensors ([CoInteract](cointeract.md#models)).
 
+## Faster downloads with aria2
+
+Where [aria2](https://aria2.github.io) is installed (`aria2c` on the `PATH`: `apt install aria2`,
+`brew install aria2`), a file of 40 MB or more is downloaded by it, over up to 8 connections.
+Without it, and for a smaller file, the download is over one connection.
+
 ## When a download fails
 
 Every download (each file of a folder too) streams into
@@ -123,8 +129,12 @@ disk with an HTTP Range request, up to 5 attempts 2 s apart; a server that ignor
 the whole file again. An HTTP 4xx answer other than 408, 416 and 429 (a wrong URL, a refused
 request) stops at once; a 416 removes the `.part` file (it is not a start of this file) before the
 next attempt. When no attempt succeeds the node stops with an error that names the URL, the folder
-and the file name to download it by hand into, and how many bytes the `.part` file keeps; running
+and the file name to download it by hand into, and where what it fetched so far is kept; running
 again continues from there.
+
+aria2 fills a file in pieces, kept in `<file>.part.pieces-<id>` until it is whole: only aria2 goes on
+from them (ComfyUI-BCNodes' too, for a model both packs use), so without it, or when the file changed
+on the host, the download starts over. A file aria2 cannot fetch is downloaded over one connection.
 
 ## Voice models of your own
 

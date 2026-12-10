@@ -1,12 +1,17 @@
 """The model download: a cut connection is resumed where it stopped, and when it cannot
-finish it fails loudly, never leaving a truncated model under the model's name. The model folders
+finish it fails loudly, never leaving a truncated model under the model's name. Where aria2 is installed it
+fetches a large file in pieces (the real aria2c), which the plain download never goes on from. The model folders
 are ComfyUI's own (folder_paths) in a temporary folder; the network is a local server.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_download.py
 """
 import http.server
+import os
+import random
 import re
+import sys
 import threading
+import time
 
 import pytest
 
@@ -203,6 +208,38 @@ def test_the_part_a_failed_run_kept_is_continued_by_the_next(tmp_path):
         stop(server)
 
 
+def test_a_file_comfyui_bcnodes_is_downloading_is_waited_for_and_not_fetched(tmp_path, caplog):
+    path = tmp_path / "model.safetensors"
+    server, url, connections = serve()
+    theirs = sys.modules["bc_packs_downloads"].locks.setdefault(os.path.realpath(path), threading.Lock())
+    theirs.acquire()
+
+    def finish():
+        path.write_bytes(b"theirs")
+        theirs.release()
+
+    threading.Timer(0.3, finish).start()
+    try:
+        with caplog.at_level("INFO"):
+            dl.download(url, str(path))
+    finally:
+        stop(server)
+    assert path.read_bytes() == b"theirs" and connections == []
+    assert "waiting for it" in caplog.text
+
+
+def test_cancel_ends_the_wait_for_another_download(tmp_path):
+    import comfy.model_management
+
+    path = tmp_path / "model.safetensors"
+    theirs = sys.modules["bc_packs_downloads"].locks.setdefault(os.path.realpath(path), threading.Lock())
+    with theirs:
+        comfy.model_management.interrupt_current_processing()
+        with pytest.raises(comfy.model_management.InterruptProcessingException):
+            dl.download("https://huggingface.co/x", str(path))
+    assert not any(tmp_path.iterdir())
+
+
 def test_a_refused_request_is_not_retried_and_leaves_no_model(tmp_path):
     class Missing(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -309,3 +346,195 @@ def test_progress_log_without_a_size_logs_only_the_end(monkeypatch, caplog):
             progress(int(t) * 10**6, 0)
         progress(30 * 10**6, 30 * 10**6)
     assert caplog.messages == ["[BCVideoNodes] m.safetensors downloaded: 30 MB in 20.0 s"]
+
+
+# --- aria2 -------------------------------------------------------------------------------------------
+
+SIZE = 64 << 20  # over dl.ARIA2_FROM
+
+
+class Host:
+    """A local server as Hugging Face is: /link redirects to /file?sig=<n>, a link of its own per request, which takes
+    ranges. `slow` paces the first link's bytes; `expire` is the number of bytes aria2 gets from the first link before it is
+    refused; `refuse` refuses aria2 outright."""
+
+    def __init__(self):
+        self.body, self.etag = random.Random(0).randbytes(SIZE), '"a"'
+        self.slow, self.expire, self.refuse = False, None, False
+        self.links, self.sent, self.aria2, self.plain = 0, 0, [], []  # the ranges each client asked the file for
+        host = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format, *args):
+                pass
+
+            def do_GET(self):
+                host.answer(self)
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/link"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def expired(self, link):
+        return self.expire is not None and link == 1 and self.sent >= self.expire
+
+    def answer(self, request):
+        if request.path == "/link":
+            self.links += 1
+            return self.reply(request, 302, Location=f"/file?sig={self.links}")
+        link = int(request.path.split("=")[1])
+        aria2 = request.headers["User-Agent"].startswith("aria2")
+        asked = request.headers.get("Range")
+        (self.aria2 if aria2 else self.plain).append(asked)
+        if aria2 and (self.refuse or self.expired(link)):
+            return self.reply(request, 403)
+        start, end = 0, SIZE
+        if asked:
+            first, last = asked.removeprefix("bytes=").split("-")
+            start, end = int(first), int(last) + 1 if last else SIZE
+            self.reply(request, 206, end - start, **{"Content-Range": f"bytes {start}-{end - 1}/{SIZE}"})
+        else:
+            self.reply(request, 200, SIZE)
+        try:
+            for at in range(start, end, 1 << 16):
+                if aria2 and self.expired(link):
+                    request.close_connection = True
+                    return
+                chunk = self.body[at:min(at + (1 << 16), end)]
+                request.wfile.write(chunk)
+                self.sent += len(chunk) if aria2 else 0
+                if self.slow and link == 1:
+                    time.sleep(0.02)
+        except OSError:  # the client has closed
+            request.close_connection = True
+
+    def reply(self, request, status, length=0, **headers):
+        request.send_response(status)
+        for name, value in {"ETag": self.etag, "Content-Length": str(length), **headers}.items():
+            request.send_header(name, value)
+        request.end_headers()
+
+
+@pytest.fixture
+def host():
+    server = Host()
+    yield server
+    stop(server.server)
+
+
+@pytest.fixture
+def no_aria2(monkeypatch):
+    return lambda: monkeypatch.setattr(dl.shutil, "which", lambda name: None)
+
+
+def cancelled(host, path, monkeypatch):
+    """A download by aria2 that ComfyUI's Cancel stops after some bytes: the names of the files it leaves."""
+    import comfy.model_management
+    import comfy.utils
+
+    def hook(value, total, preview, **kwargs):  # ComfyUI's own (main.py) raises this on Cancel
+        if value > 4 << 20:
+            raise comfy.model_management.InterruptProcessingException()
+
+    host.slow = True
+    with monkeypatch.context() as patched:
+        patched.setattr(comfy.utils, "PROGRESS_BAR_HOOK", hook)
+        with pytest.raises(comfy.model_management.InterruptProcessingException):
+            dl.download(host.url, str(path))
+    host.slow, host.sent = False, 0
+    host.aria2.clear()
+    return sorted(p.name for p in path.parent.iterdir())
+
+
+def assert_downloaded(host, path):
+    assert path.read_bytes() == host.body
+    assert [p.name for p in path.parent.iterdir()] == [path.name]
+
+
+def test_aria2_fetches_a_large_file_in_pieces_and_moves_the_nodes_bar(host, tmp_path, monkeypatch):
+    import comfy.utils
+
+    bar = []
+    monkeypatch.setattr(comfy.utils, "PROGRESS_BAR_HOOK", lambda value, total, *args, **kwargs: bar.append((value, total)))
+    path = tmp_path / "m.safetensors"
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+    assert any(r and not r.startswith("bytes=0-") for r in host.aria2)  # a connection from the middle of the file
+    assert bar[-1] == (SIZE, SIZE)
+
+
+def test_without_aria2_a_large_file_comes_over_one_connection(host, tmp_path, no_aria2):
+    no_aria2()
+    path = tmp_path / "m.safetensors"
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+    assert host.plain == [None] and host.aria2 == []
+
+
+def test_cancel_stops_aria2_and_the_next_run_goes_on_with_its_pieces(host, tmp_path, monkeypatch):
+    path = tmp_path / "m.safetensors"
+    left = cancelled(host, path, monkeypatch)
+    # the pieces and aria2's control file, by the name ComfyUI-BCNodes goes on from too, and no .part
+    assert left == ["m.safetensors.part.pieces-a", "m.safetensors.part.pieces-a.aria2"]
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+    assert host.sent < SIZE
+
+
+def test_the_plain_download_never_goes_on_from_aria2s_pieces(host, tmp_path, monkeypatch, no_aria2):
+    path = tmp_path / "m.safetensors"
+    cancelled(host, path, monkeypatch)
+    no_aria2()
+    host.plain.clear()
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+    assert host.plain == [None]
+
+
+def test_pieces_without_their_control_file_start_over(host, tmp_path, monkeypatch):
+    path = tmp_path / "m.safetensors"
+    cancelled(host, path, monkeypatch)
+    for control in tmp_path.glob("*.aria2"):
+        control.unlink()
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+
+
+def test_pieces_of_a_file_changed_on_the_host_start_over(host, tmp_path, monkeypatch):
+    path = tmp_path / "m.safetensors"
+    cancelled(host, path, monkeypatch)
+    host.body, host.etag = random.Random(1).randbytes(SIZE), '"b"'
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+
+
+def test_a_link_that_runs_out_midway_is_asked_for_again(host, tmp_path):
+    host.expire, host.slow = SIZE // 2, True  # paced: aria2 tells its progress once a second
+    path = tmp_path / "m.safetensors"
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+    assert host.links == 2 and host.sent >= SIZE  # aria2 got all of it
+
+
+def test_a_file_aria2_is_refused_comes_over_one_connection(host, tmp_path, caplog):
+    host.refuse = True
+    path = tmp_path / "m.safetensors"
+    with caplog.at_level("WARNING"):
+        dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+    assert host.aria2 and host.links == 2 and "aria2" in caplog.text
+
+
+def test_pieces_aria2_is_refused_are_kept_and_the_error_says_where(host, tmp_path, monkeypatch):
+    path = tmp_path / "m.safetensors"
+    left = cancelled(host, path, monkeypatch)
+    host.refuse = True
+    with pytest.raises(RuntimeError, match=re.escape(left[0])):
+        dl.download(host.url, str(path))
+    host.refuse = False
+    dl.download(host.url, str(path))
+    assert_downloaded(host, path)
+    assert host.sent < SIZE
