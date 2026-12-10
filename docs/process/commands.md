@@ -56,6 +56,9 @@ them:
 
 ## What a change runs
 
+The Python tests, the checks (lint, typecheck, import time, audit) and the web gates do not depend on
+each other: they run at the same time, in CI as one job each.
+
 A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
 the execution files of the nodes the change touches, by name (testmon cannot see the server
 process), plus the import-time gate when an import changes, plus the lockfile's audit when it
