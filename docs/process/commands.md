@@ -23,6 +23,8 @@ them:
   (`PYTHONPATH="$COMFYUI_DIR"`) and the execution tests start its server (`COMFYUI_DIR`, default
   `/opt/ComfyUI`), with ComfyUI on `PYTHONPATH` too. A skip means one of the packages above is not
   installed; a skip is red in CI.
+- `aria2c`: the download tests (`tests/unit/models/test_download.py`); ComfyUI-Docker's images carry it
+  from 1.4.0.
 - Node 26 and pnpm 12, for the web tooling `package.json` and `pnpm-lock.yaml` pin: `pnpm install`
   takes every other tool from the lockfile; the UI tests need Playwright's Chromium and a ComfyUI
   to start (`COMFYUI_DIR`, default `/opt/ComfyUI`). How the frontend's types are kept:

@@ -102,12 +102,16 @@ removed. The detail is in the code or page named:
 - Shared with ComfyUI-BCNodes, when both are installed: the `bc_link_stamp` marker and
   `stamps_last` (`nodes/unused_outputs.py`), `bc_full_clear_hooks` (`nodes/full_clear.py`), and the
   model center's registry, `bc_packs_model_center` in `sys.modules` (`models/shared/center.py`).
+  A model file both download: its lock, in `bc_packs_downloads` in `sys.modules`, and the files of an
+  unfinished one, `<file>.part` (its bytes from the start) and `<file>.part.pieces-<ETag>` (aria2's)
+  (`models/common/download.py`).
   ComfyUI-BCNodes documents the same in its own repository.
 
 ## Vendor isolation
 
 - **Hugging Face**, the one external service: at run time only `models/common/download.py`
-  fetches, over plain HTTP, a missing file into its ComfyUI model folder. Offline,
+  fetches a missing file into its ComfyUI model folder, over plain HTTP or with aria2 where it is
+  installed. Offline,
   `scripts/convert_sapiens2.py` and `scripts/upload_models.py` use `huggingface_hub`.
 - **ComfyUI** is the host, not a vendor: its modules are imported where they are used, inside the
   function (the import exceptions: `tests/test_import_time.py`).

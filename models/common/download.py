@@ -1,7 +1,14 @@
 """Model download used on first use by the pose loader, the SAM3 segmentation and the Kandinsky video
 upscale: a file missing from its ComfyUI model folder is fetched into it."""
+import glob
 import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -56,10 +63,24 @@ folder_paths.add_model_folder_path(DETECTION_FOLDER, _detection_path)
 ATTEMPTS = 5
 RETRY_WAIT = 2.0  # seconds between attempts
 
+# A file of this size or more is fetched by aria2 where aria2c is installed, over this many connections; a smaller one
+# it would not split either (its pieces are at least 20 MiB).
+ARIA2_FROM = 40 << 20
+ARIA2_CONNECTIONS = 8
+# One lock per file (its real path) while it downloads, ComfyUI-BCNodes' downloads too: it downloads some of the same
+# files, and finds these locks in sys.modules.
+_WRITERS = sys.modules.setdefault("bc_packs_downloads", types.ModuleType("bc_packs_downloads")).__dict__.setdefault("locks", {})
+_ARIA2_PROGRESS = re.compile(r"\[#\w+ (\d+)B?/\d+B?\b")
+
 
 def _part_size(part):
     """The bytes a previous attempt left in `part`, 0 when there is none."""
     return os.path.getsize(part) if os.path.exists(part) else 0
+
+
+def _pieces(part):
+    """The files aria2 left unfinished for `part` (_aria2), their control files included."""
+    return glob.glob(glob.escape(part) + ".pieces-*")
 
 
 class ProgressLog:
@@ -89,10 +110,51 @@ class ProgressLog:
             log.info(f"{self.name} {step * 10}% ({downloaded / 1e6:.0f}/{total / 1e6:.0f} MB)")
 
 
-def _fetch(url, part, progress):
+def _aria2(program, link, part, etag, report):
+    """aria2's download of `link`, the address a listed host answered with, into `part`: True when it is whole, False
+    when aria2 fetched nothing, so the plain download takes over, an IOError when it stopped after some. aria2 fills
+    the file in pieces, so until it is whole it has a name of its own (ComfyUI-BCNodes' name for it too), which the
+    plain download never goes on from; the ETag in it keeps the pieces of a file that changed on the host apart. The
+    next call goes on with them."""
+    folder, name = os.path.split(f"{part}.pieces-{re.sub(r'[^0-9A-Za-z]', '', etag)}")
+    pieces = os.path.join(folder, name)
+    kept = os.path.exists(pieces)
+    command = [program, "--no-conf=true", "--no-netrc=true", "--follow-torrent=false", "--follow-metalink=false",
+               f"--dir={folder}", f"--out={name}", "--file-allocation=none", "--auto-file-renaming=false",
+               "--allow-overwrite=true",  # pieces without their control file: from the start
+               f"--split={ARIA2_CONNECTIONS}", f"--max-connection-per-server={ARIA2_CONNECTIONS}",
+               f"--stop-with-process={os.getpid()}", "--human-readable=false", "--summary-interval=0",
+               "--download-result=hide", "--console-log-level=error",
+               "--stderr=true",  # into a pipe, its stdout holds the progress lines back until it ends
+               link]
+    done = 0
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, encoding="utf-8", errors="replace") as process:
+        assert process.stdout is not None
+        try:
+            for line in process.stdout:  # its progress line, once a second
+                found = _ARIA2_PROGRESS.search(line)
+                if found:
+                    done = int(found[1])
+                    report(done)
+        except BaseException:  # ComfyUI's Cancel, from the progress bar
+            process.terminate()  # it writes its control file, then ends
+            raise
+    if process.returncode == 0:
+        os.replace(pieces, part)
+        return True
+    if not (kept or done):
+        log.warning(f"aria2 could not download {os.path.basename(part).removesuffix('.part')} (exit code "
+                    f"{process.returncode}); downloading it over one connection")
+        return False
+    raise IOError(f"aria2 stopped with exit code {process.returncode}")
+
+
+def _fetch(url, part, progress, aria2=None):
     """One attempt: continue `part` from its size with a Range request, or start it over when
     the server answers with the whole file, reporting to `progress` (a ProgressLog) and to the
-    node's progress bar. Raises when the connection closes early."""
+    node's progress bar. A large file not started yet goes to `aria2` (aria2c's path, None
+    without it). Raises when the connection closes early."""
     from comfy.utils import ProgressBar
     have = _part_size(part)
     headers = {"User-Agent": "ComfyUI-BCVideoNodes"}
@@ -109,15 +171,26 @@ def _fetch(url, part, progress):
             # the server ignored the range (or there was nothing to resume): start over
             have, total = 0, length
         comfy_pbar = ProgressBar(total) if total else None
-        done = have
-        with open(part, "ab" if have else "wb") as out:
-            for chunk in iter(lambda: response.read(1 << 20), b""):
-                out.write(chunk)
-                done += len(chunk)
-                if comfy_pbar is not None:
-                    comfy_pbar.update_absolute(done)
-                if done < total:  # the end is reported once it is checked, below
-                    progress(done, total)
+
+        def report(done):
+            if comfy_pbar is not None:
+                comfy_pbar.update_absolute(done)
+            if done < total:  # the end is reported once it is checked, below
+                progress(done, total)
+
+        if aria2 and not have and total >= ARIA2_FROM:
+            response.close()
+            if not _aria2(aria2, response.url, part, response.headers.get("ETag") or "", report):
+                return _fetch(url, part, progress)
+            done = os.path.getsize(part)
+            report(done)
+        else:
+            done = have
+            with open(part, "ab" if have else "wb") as out:
+                for chunk in iter(lambda: response.read(1 << 20), b""):
+                    out.write(chunk)
+                    done += len(chunk)
+                    report(done)
         # read() returns b"" when the server closes the connection early, so the loop
         # above ends normally on a cut download; only the length tells
         if total and done != total:
@@ -126,20 +199,39 @@ def _fetch(url, part, progress):
 
 
 def download(url, path):
+    """_download, by one thread at a time per file: a file another one is downloading (ComfyUI-BCNodes' downloader)
+    is waited for, and is then there."""
+    import comfy.model_management
+
+    lock = _WRITERS.setdefault(os.path.realpath(path), threading.Lock())
+    if not lock.acquire(blocking=False):
+        log.info(f"{os.path.basename(path)} is being downloaded already: waiting for it")
+        while not lock.acquire(timeout=0.5):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+    try:
+        if not os.path.isfile(path):
+            _download(url, path)
+    finally:
+        lock.release()
+
+
+def _download(url, path):
     """Stream `url` to `path` through a .part file, so an interrupted download never leaves
-    a truncated model behind. A cut connection is resumed where it stopped, ATTEMPTS times;
+    a truncated model behind, with aria2 where it is installed (_aria2). A cut connection is
+    resumed where it stopped, ATTEMPTS times;
     after that the error says where to put the file by hand, and the .part stays for the
     next run to continue from."""
     if not listed(url):
         raise ValueError(f"{url} is not on a host the pack downloads from ({', '.join(HOSTS)}).")
     name = os.path.basename(path)
     part = path + ".part"
-    log.info(f"downloading {name} from {url}" + (" (resuming)" if os.path.exists(part) else ""))
+    log.info(f"downloading {name} from {url}" + (" (resuming)" if os.path.exists(part) or _pieces(part) else ""))
     progress = ProgressLog(name)
+    aria2 = shutil.which("aria2c")
     error = None
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            _fetch(url, part, progress)
+            _fetch(url, part, progress, aria2)
             error = None
             break
         except urllib.error.HTTPError as e:
@@ -159,13 +251,15 @@ def download(url, path):
             log.info(f"{name}: attempt {attempt} of {ATTEMPTS} stopped ({error}); retrying from where it stopped")
             time.sleep(RETRY_WAIT)
     if error is not None:
-        kept = _part_size(part)
+        kept = [part] if _part_size(part) else [p for p in _pieces(part) if not p.endswith(".aria2")]
         raise RuntimeError(
             f"Could not download {name} ({error}). Download it by hand from {url} and put it in "
             f"{os.path.dirname(path)} as {name}."
-            + (f" The {kept} bytes fetched so far are kept in {part}; running again continues from there." if kept else "")
+            + (f" What was fetched so far is kept in {kept[0]}; running again continues from there." if kept else "")
         ) from error
     os.replace(part, path)
+    for left in _pieces(part):  # of an earlier file, or of this one when the plain download finished it
+        os.remove(left)
 
 
 def model_path(folder, filename, url):
