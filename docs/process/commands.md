@@ -66,7 +66,10 @@ the pack's release.
 
 ## What a change runs
 
-Every change to code runs the quick checks before it is pushed, each in seconds, so CI never meets them first: `ruff check` and `ty check` (Python 3.11 and 3.14) for Python; `pnpm typecheck`, `pnpm lint` and `pnpm format` for `src/` and `tests/`. A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
+The Python tests, the checks (lint, typecheck, import time, audit) and the web gates do not depend on
+each other: they run at the same time, in CI as one job each.
+
+Every change to code runs the quick checks before it is pushed, each in seconds, so CI never meets them first: `ruff check` and `ty check` (Python 3.11 and 3.14, in the environment the tests run in, the pack's dependencies installed, as CI's: elsewhere ty cannot see ComfyUI's types) for Python; `pnpm typecheck`, `pnpm lint` and `pnpm format` for `src/` and `tests/`. A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
 the execution files of the nodes the change touches, by name (testmon cannot see the server
 process), plus the import-time gate when an import changes, plus the lockfile's audit when it
 changes `uv.lock` or `pnpm-lock.yaml`, plus `tools/check_shared_models.py` with a ComfyUI-BCNodes
