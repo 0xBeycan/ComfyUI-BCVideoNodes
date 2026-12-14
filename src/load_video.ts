@@ -338,15 +338,18 @@ function rangeKey(get: (name: string) => unknown) {
 	return RANGE_PARAMS.map((name) => valueText(get(name))).join("\n");
 }
 
-// Whether `value` is the change tracker's class, with the static members answerWrite reads (comfy.d.ts).
+// Whether `value` is the change tracker's class, with the static member answerWrite reads (comfy.d.ts).
 function isTrackerClass(value: unknown): value is ChangeTrackerClass {
-	return (
-		typeof value === "function" &&
-		"isLoadingGraph" in value &&
-		typeof value.isLoadingGraph === "boolean" &&
-		"graphEqual" in value &&
-		typeof value.graphEqual === "function"
-	);
+	return typeof value === "function" && "graphEqual" in value && typeof value.graphEqual === "function";
+}
+
+// Whether the tracker loads a graph, or null when neither place has the flag: a getter of the tracker from frontend
+// 1.61 (its own workflow's graph), a static member of its class up to 1.59 (comfy.d.ts).
+function isLoadingGraph(tracker: object, Tracker: object): boolean | null {
+	for (const owner of [tracker, Tracker]) {
+		if ("isLoadingGraph" in owner && typeof owner.isLoadingGraph === "boolean") return owner.isLoadingGraph;
+	}
+	return null;
 }
 
 // Runs `write`, what a plan answer sets on `node` (frame_count fitted into a new range, the slider),
@@ -360,14 +363,17 @@ function isTrackerClass(value: unknown): value is ChangeTrackerClass {
 // before the writes, that state becomes the graph with them and the history stays as it is (through
 // the tracker's own reset() while it is also the initial state: the workflow unmodified since it was
 // opened or saved); else the graph holds an edit the tracker has yet to take, and the writes go into
-// that step with it. While the tracker loads or restores a graph (ChangeTracker.isLoadingGraph,
-// _restoringState) its current state is not the graph yet, and the writes wait for it.
+// that step with it. While the tracker loads or restores a graph (isLoadingGraph, _restoringState)
+// its current state is not the graph yet, and the writes wait for it.
 function answerWrite(node: LGraphNode, write: () => void) {
 	const tracker = changeTracker();
 	if (!tracker) return write();
 	const Tracker: unknown = tracker.constructor;
-	if (!isTrackerClass(Tracker)) throw new Error("Load Video: the change tracker has no isLoadingGraph or graphEqual");
-	if (tracker._restoringState || Tracker.isLoadingGraph) {
+	const loading = isTrackerClass(Tracker) ? isLoadingGraph(tracker, Tracker) : null;
+	if (!isTrackerClass(Tracker) || loading === null) {
+		throw new Error("Load Video: the change tracker has no isLoadingGraph or graphEqual");
+	}
+	if (tracker._restoringState || loading) {
 		requestAnimationFrame(() => guard(() => answerWrite(node, write)));
 		return;
 	}

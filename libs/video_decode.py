@@ -97,7 +97,7 @@ def kept_frames(path, indices, frames, to_end):
 
     with av.open(path) as container:
         stream = _video_stream(container, path)
-        stream.thread_type = "AUTO"
+        stream.codec_context.thread_type = "AUTO"
         position, decoded = 0, 0
         for frame in container.decode(stream):
             if position < len(indices) and indices[position] == decoded:
@@ -127,9 +127,9 @@ def read_audio(path, start, duration, origin=0.0):
         if not container.streams.audio:
             return None
         stream = container.streams.audio[0]
-        rate = stream.rate
+        rate = stream.codec_context.sample_rate
         first, count = round(start * rate), round(duration * rate)
-        waveform = torch.zeros((1, stream.channels, count), dtype=torch.float32)
+        waveform = torch.zeros((1, stream.codec_context.channels, count), dtype=torch.float32)
         resampler = av.AudioResampler(format="fltp")
         position, filled = None, 0
         for frame in itertools.chain(container.decode(stream), [None]):

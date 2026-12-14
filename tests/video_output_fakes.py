@@ -88,7 +88,8 @@ def decode(path, bt601=False):
     with av.open(path) as container:
         if container.streams.audio:
             a = container.streams.audio[0]
-            info.update(audio_codec=a.codec_context.name, audio_rate=a.rate, audio_channels=a.channels,
+            ctx = a.codec_context
+            info.update(audio_codec=ctx.name, audio_rate=ctx.sample_rate, audio_channels=ctx.channels,
                         audio_samples=sum(f.samples for f in container.decode(a)))
     return info
 

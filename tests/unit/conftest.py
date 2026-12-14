@@ -89,6 +89,11 @@ class Events:
         return [data["node"] for event, data in self.events if event == "executing" and data.get("node") is not None]
 
 
+# A prompt's outcome: on the PromptExecutor before ComfyUI 0.48; from 0.48 on (concurrent prompts) on the PromptRun its
+# execute_async returns, which Runtime.run copies onto the executor.
+RUN_RESULT = ("success", "history_result", "status_messages")
+
+
 class Runtime:
     """ComfyUI in this process (the comfy_runtime fixture): prompts validated and run by core's PromptExecutor."""
 
@@ -105,8 +110,10 @@ class Runtime:
 
     def run(self, prompt, executor=None, extra_data=None):
         """Validates `prompt` and, when it is valid, runs it on `executor` (a new CLASSIC one by default), its events
-        cleared first. -> (executor, validate_prompt's tuple)."""
+        cleared first. -> (executor, validate_prompt's tuple); the run's success, history_result and status_messages
+        are the executor's, and its caches readable after the run, on every ComfyUI version (RUN_RESULT)."""
         import execution
+        import torch
 
         # The earlier prompts' unreachable models go first: core's free_memory indexes current_loaded_models while a
         # model's weakref finalizer can shrink that list, and a collection inside it raises IndexError.
@@ -116,7 +123,18 @@ class Runtime:
         valid = self.loop.run_until_complete(execution.validate_prompt(prompt_id, prompt, None))
         if valid[0]:
             executor.server.events.clear()
-            self.loop.run_until_complete(executor.execute_async(prompt, prompt_id, extra_data or {}, valid[2]))
+            # Nodes run in torch's inference mode: entered by execute_async before 0.48, by main.py's prompt worker
+            # around it from 0.48 on, as here (nested before 0.48, which changes nothing).
+            with torch.inference_mode():
+                run = self.loop.run_until_complete(executor.execute_async(prompt, prompt_id, extra_data or {}, valid[2]))
+            if run is not None:
+                from comfy_execution.utils import current_prompt_id
+
+                for name in RUN_RESULT:
+                    setattr(executor, name, getattr(run, name))
+                # 0.48 reads a cache through the prompt bound in a context variable, which execute_async set in its own
+                # task: bound here too, a test reads the cache the run left, as it reads it before 0.48.
+                current_prompt_id.set(prompt_id)
         return executor, valid
 
 
