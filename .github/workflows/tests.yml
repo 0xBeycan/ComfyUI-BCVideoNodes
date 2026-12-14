@@ -18,13 +18,12 @@ permissions:
 
 jobs:
   tests:
-    # The published ComfyUI Mac image (linux/arm64, torch on the CPU) is the job container: the ComfyUI, Python and
-    # torch the pack is built on; its tag names the ComfyUI requires-comfyui names, and a tag with another ComfyUI
-    # is a change of its own, made with every file that names that version (README.md's minimum among them). Its
-    # entrypoint does not run here.
-    runs-on: ubuntu-24.04-arm
+    # ComfyUI-Docker's ui-rc image is the job container: the production image of its newest main build, which a new
+    # ComfyUI reaches with no change here (docs/process/commands.md, A ComfyUI upgrade); linux/amd64, torch's CUDA
+    # build, run on the CPU. Its entrypoint does not run here.
+    runs-on: ubuntu-24.04
     container:
-      image: beycanai/comfyui:mac-1.4.0-comfyui0.47.0-py3.14-torch2.15.0-cpu
+      image: beycanai/comfyui:ui-rc
     env:
       COMFYUI_DIR: /opt/ComfyUI
     defaults:
@@ -109,8 +108,8 @@ jobs:
         id: playwright
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          curl -fsSL -o /tmp/pnpm.tar.gz https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-arm64.tar.gz
-          echo "321767eb7939c3d09577fed77d1c0c1b0802b690000f301382ea0b9297e01c2e  /tmp/pnpm.tar.gz" | sha256sum -c -
+          curl -fsSL -o /tmp/pnpm.tar.gz https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-x64.tar.gz
+          echo "1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402  /tmp/pnpm.tar.gz" | sha256sum -c -
           mkdir /opt/pnpm
           tar -xzf /tmp/pnpm.tar.gz -C /opt/pnpm --no-same-owner
           ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm

@@ -54,6 +54,16 @@ them:
 | `pnpm build` | `src/` built into `web/js/`; the build is committed and CI fails when building it again changes `web/js/` |
 | `pnpm test:ui [file ...]` | web/js on ComfyUI's real frontend in Playwright's Chromium, both renderers; starts its own ComfyUI on port 8190 with this checkout as its one pack (`tests/ui/server.ts`) |
 
+## A ComfyUI upgrade
+
+CI runs in ComfyUI-Docker's `ui-rc` image (`tests.yml`): the production image of ComfyUI-Docker's newest `main`
+build, linux/amd64, torch's CUDA build on the CPU (no GPU on the runner). It moves with every such build, so a new
+ComfyUI reaches CI with no change to `tests.yml`. An upgrade goes: ComfyUI-Docker raises its ComfyUI and builds
+`ui-rc`; the pack is adapted on a branch whose pull request CI runs on that image; the full gate also runs locally
+on the previous ComfyUI-Docker release's Mac image (ComfyUI-Docker's `dev/`, `BASE_IMAGE` that tag), so the
+ComfyUI the pack ran on keeps working; the pack is released; then ComfyUI-Docker releases the image, which installs
+the pack's release.
+
 ## What a change runs
 
 A change runs lint, typecheck and the tests it can affect: the affected unit tests by testmon, plus
