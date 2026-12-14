@@ -128,13 +128,14 @@ class Runtime:
             with torch.inference_mode():
                 run = self.loop.run_until_complete(executor.execute_async(prompt, prompt_id, extra_data or {}, valid[2]))
             if run is not None:
-                from comfy_execution.utils import current_prompt_id
+                import comfy_execution.utils
 
                 for name in RUN_RESULT:
                     setattr(executor, name, getattr(run, name))
                 # 0.48 reads a cache through the prompt bound in a context variable, which execute_async set in its own
                 # task: bound here too, a test reads the cache the run left, as it reads it before 0.48.
-                current_prompt_id.set(prompt_id)
+                # read by name: ComfyUI before 0.48 has no current_prompt_id (a run is None there)
+                getattr(comfy_execution.utils, "current_prompt_id").set(prompt_id)
         return executor, valid
 
 
