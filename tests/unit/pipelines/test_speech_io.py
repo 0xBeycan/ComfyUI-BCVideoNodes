@@ -113,7 +113,7 @@ def test_the_file_is_a_24_bit_flac_with_the_lines_in_its_tag(tmp_path):
     with av.open(path) as container:
         stream = container.streams.audio[0]
         assert stream.codec_context.name == "flac" and stream.codec_context.format.name == "s32"
-        assert (stream.rate, stream.channels, stream.duration) == (RATE, 2, SAMPLES)
+        assert (stream.codec_context.sample_rate, stream.codec_context.channels, stream.duration) == (RATE, 2, SAMPLES)
         tags = dict(container.metadata)
     assert json.loads(tags["workflow"]) == {"nodes": []} and tags["prompt"] == "{}"
     assert json.loads(tags[speech_io.TAG]) == {"version": 1, "lines": original["lines"]}

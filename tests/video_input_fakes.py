@@ -57,7 +57,8 @@ def write_clip(path, frames, rate=30, *, colorspace=None, color_range=None, rota
     rate = Fraction(rate)
     with av.open(str(path), "w") as container:
         stream = container.add_stream("ffv1", rate=rate)
-        stream.width, stream.height, stream.pix_fmt = frames[0].width, frames[0].height, "yuv420p"
+        ctx = stream.codec_context
+        ctx.width, ctx.height, ctx.pix_fmt = frames[0].width, frames[0].height, "yuv420p"
         if colorspace is not None:
             stream.codec_context.colorspace = colorspace
         if color_range is not None:

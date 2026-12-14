@@ -202,7 +202,8 @@ export class Comfy {
 	}
 
 	// The screen rectangle of a widget: in the node canvas the row the node draws it in; in Vue nodes its element
-	// (the canvas inside it, for a widget the node draws itself, or its button).
+	// (the canvas inside it, for a widget the node draws itself, its combobox, or its button). The combobox comes before
+	// the button: from frontend 1.61 a combo's row starts with a Previous button, which steps the value.
 	widgetRect(id: NodeId, name: string): Promise<Rect> {
 		return this.steady(`widget ${name} of node ${id}`, () =>
 			this.page.evaluate(
@@ -214,7 +215,11 @@ export class Comfy {
 					if (!node || !widget) return null;
 					const element = document.querySelector(`[data-node-id="${id}"] [data-widget-name="${name}"]`);
 					if (element) {
-						const target = element.querySelector("canvas") ?? element.querySelector("button") ?? element;
+						const target =
+							element.querySelector("canvas") ??
+							element.querySelector('[role="combobox"]') ??
+							element.querySelector("button") ??
+							element;
 						const r = target.getBoundingClientRect();
 						return { x: r.left, y: r.top, w: r.width, h: r.height };
 					}

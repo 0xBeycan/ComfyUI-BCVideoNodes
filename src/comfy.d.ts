@@ -35,9 +35,10 @@ type ComfyWorkflowJSON = NonNullable<
 	Parameters<import("@comfyorg/comfyui-frontend-types").ComfyApp["loadGraphData"]>[0]
 >;
 
-// src/scripts/changeTracker.ts:344 (isLoadingGraph), :828 (graphEqual): ChangeTracker's static members.
+// src/scripts/changeTracker.ts:828 (frontend 1.59.15), :957 (1.61.13): ChangeTracker's static graphEqual. Its
+// isLoadingGraph is a static member up to 1.59 (:344) and a getter of each tracker from 1.61 (:426, each workflow has a
+// graph of its own): read where it is (load_video.ts, isLoadingGraph).
 interface ChangeTrackerClass {
-	isLoadingGraph: boolean;
 	graphEqual(a: ComfyWorkflowJSON | null | undefined, b: ComfyWorkflowJSON | null | undefined): boolean;
 }
 

@@ -224,10 +224,11 @@ def _video_stream(container, codec, height, width, fps, pix_fmt, options, keyfra
 
     spec = CODECS[codec]
     stream = container.add_stream(spec["encoder"], rate=frame_rate(fps))
-    stream.height, stream.width = even_size(height, width)
-    stream.pix_fmt = pix_fmt
-    stream.options = options
+    # the encoder settings on the codec context, where PyAV 19.1 wants them (its stream passthroughs are deprecated)
     ctx = stream.codec_context
+    ctx.height, ctx.width = even_size(height, width)
+    ctx.pix_fmt = pix_fmt
+    ctx.options = options
     # frame and slice threads, as FFmpeg's own default: PyAV's slice-only default makes x264 cut
     # every frame into slices, which costs compression and changes the file
     ctx.thread_type = "AUTO"
@@ -259,7 +260,7 @@ class _AudioTrack:
         rates = av.codec.Codec(encoder, "w").audio_rates
         rate = self.sample_rate if not rates or self.sample_rate in rates else 48000
         self.stream = container.add_stream(encoder, rate=rate, layout=self.layout)
-        self.stream.bit_rate = AUDIO_BIT_RATE[encoder] * channels
+        self.stream.codec_context.bit_rate = AUDIO_BIT_RATE[encoder] * channels
 
     def write_until(self, container, frames):
         """Writes the samples that cover the first `frames` video frames."""

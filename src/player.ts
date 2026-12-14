@@ -762,6 +762,15 @@ export class Player {
 	}
 }
 
+// Whether the frontend is `major`.`minor` or newer, from the version it sets on the window (App.vue); false when it
+// sets none.
+function frontendFrom(major: number, minor: number): boolean {
+	const version: unknown = Reflect.get(window, "__COMFYUI_FRONTEND_VERSION__");
+	if (typeof version !== "string") return false;
+	const [ma = 0, mi = 0] = version.split(".").map(Number);
+	return ma > major || (ma === major && mi >= minor);
+}
+
 // A canvas widget that spans the node below the node's other widgets. On the node canvas litegraph
 // gives it a small row (computeSize), and `draw` paints from that row down to the node's bottom
 // edge, so the preview scales with the node and never makes the node grow. The Vue node renderer
@@ -816,9 +825,13 @@ export class PlayerWidget {
 		this.surface = null; // the canvas of the last paint: the node canvas, or the Vue renderer's own
 	}
 
-	// deprecated-kept: the node canvas reads computeSize before computeLayoutSize for the widget's small row (above)
-	computeSize(width: number): Size {
-		return [width, TOP_H];
+	// deprecated-kept: the node canvas reads computeSize before computeLayoutSize for the widget's small row (above).
+	// Under Vue nodes from frontend 1.61 there is none: 1.61 takes a widget with computeSize as a fixed row, drawn and
+	// pressed only within its height (the top row), and one with computeLayoutSize alone as a row that grows. Up to
+	// 1.59 the Vue renderer reads computeLayoutSize first, and litegraph places a press in the row computeSize gives.
+	get computeSize(): ((width: number) => Size) | undefined {
+		if (LiteGraph.vueNodesMode && frontendFrom(1, 61)) return undefined;
+		return (width: number): Size => [width, TOP_H];
 	}
 
 	computeLayoutSize() {
@@ -879,6 +892,9 @@ export class PlayerWidget {
 			// the widget, which would stick after switching back); in the Vue renderer its own canvas.
 			const own = ctx.canvas !== app.canvas.canvas;
 			const [width, bottom] = own ? fill(ctx, this) : node.size;
+			// On its own canvas the widget paints from its top (fill sets the transform): frontend 1.61 hands a
+			// grown row the y the node canvas would give it, with a translation fill drops.
+			const top = own ? 1 : y;
 			// the pointer's point is in the last canvas's coordinates: on another canvas (the renderer
 			// switched, the Vue canvas remounted) the widget starts without it, until a move there
 			if (this.surface && ctx.canvas !== this.surface) this.leave();
@@ -892,8 +908,8 @@ export class PlayerWidget {
 						fullscreen: () => openViewer(this),
 					}
 				: {};
-			this.player.drawTopRow(ctx, y, width, { ...this.controls?.(), ...views });
-			const box = this.box(y, width, bottom);
+			this.player.drawTopRow(ctx, top, width, { ...this.controls?.(), ...views });
+			const box = this.box(top, width, bottom);
 			this.shown = box;
 			this.rect = null;
 			ctx.fillStyle = "#111";
@@ -1019,8 +1035,10 @@ function fill(ctx: CanvasRenderingContext2D, widget: PlayerWidget) {
 	if (c.width !== pw || c.height !== ph) {
 		c.width = pw; // resets the context
 		c.height = ph;
-		ctx.setTransform(scale, 0, 0, scale, 0, 0);
 	}
+	// the scale alone: frontend 1.61 also translates the context to a grown row's node-canvas y, which this canvas
+	// does not use (PlayerWidget.draw paints from its top)
+	ctx.setTransform(scale, 0, 0, scale, 0, 0);
 	return size;
 }
 

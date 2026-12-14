@@ -80,7 +80,8 @@ def test_ffmpeg_reads_the_wav_files_sample_for_sample(tmp_path):
     editx.write_wav(path, samples.tobytes(), 24000)
     with av.open(path) as container:
         stream = container.streams.audio[0]
-        assert (stream.codec_context.name, stream.rate, stream.channels) == ("pcm_f32le", 24000, 1)
+        ctx = stream.codec_context
+        assert (ctx.name, ctx.sample_rate, ctx.channels) == ("pcm_f32le", 24000, 1)
         decoded = np.concatenate([frame.to_ndarray().reshape(-1) for frame in container.decode(stream)])
     assert np.array_equal(decoded, samples)
 

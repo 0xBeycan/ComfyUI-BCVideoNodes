@@ -17,8 +17,6 @@ declare global {
 	}
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
-
 // Notes every text a canvas of the page draws from now on (the newest 20000).
 export async function recordText(comfy: Comfy) {
 	await comfy.page.evaluate(() => {
@@ -276,7 +274,10 @@ export async function typeValue(comfy: Comfy, id: NodeId, name: string, text: st
 // end (the frontend's SliderWidget); in Vue nodes its track element.
 export async function slide(comfy: Comfy, id: NodeId, name: string, fraction: number) {
 	if (comfy.renderer === "vue") {
-		const track = comfy.page.locator(`[data-node-id="${id}"] [data-widget-name="${name}"] [data-slot="slider-track"]`);
+		// the slider's track: an element of its own up to frontend 1.59, the slider's root from 1.61
+		const scope = `[data-node-id="${id}"] [data-widget-name="${name}"]`;
+		const own = comfy.page.locator(`${scope} [data-slot="slider-track"]`);
+		const track = (await own.count()) > 0 ? own : comfy.page.locator(`${scope} [data-slot="slider"]`);
 		const box = await track.boundingBox();
 		if (!box) throw new Error(`slider ${name} is not on the screen`);
 		await comfy.click({ x: box.x + fraction * box.width, y: box.y + box.height / 2 });
@@ -362,9 +363,30 @@ function videoOutput(comfy: Comfy, id: NodeId): Promise<Record<string, unknown> 
 	}, id);
 }
 
+// Puts a prompt of core's nodes in the server's queue ahead of the run (a blur of an image of its own, a fraction of a
+// second on the CPU), queued without the page's client id, its node ids none of a test's. Frontend 1.61 drops
+// the outputs of a run that ends before it has taken in the server's answer to the queueing (executionStore
+// handleExecuted: an unknown job), which a workflow of a few small frames does; behind this prompt the run starts
+// after that answer.
+async function queueAhead(comfy: Comfy) {
+	await comfy.page.evaluate(async () => {
+		const prompt = {
+			ahead_image: {
+				class_type: "EmptyImage",
+				inputs: { width: 1024, height: 1024, batch_size: 4, color: Math.floor(Math.random() * 0xffffff) },
+			},
+			ahead_blur: { class_type: "ImageBlur", inputs: { image: ["ahead_image", 0], blur_radius: 31, sigma: 10 } },
+			ahead_preview: { class_type: "PreviewImage", inputs: { images: ["ahead_blur", 0] } },
+		};
+		const answer = await fetch("/api/prompt", { method: "POST", body: JSON.stringify({ prompt }) });
+		if (!answer.ok) throw new Error(`the prompt ahead was refused: ${answer.status}`);
+	});
+}
+
 // Runs the workflow with the Run button and waits for `id`'s video output (the file it wrote).
 export async function run(comfy: Comfy, id: NodeId): Promise<Record<string, unknown>> {
 	const before = await videoOutput(comfy, id);
+	await queueAhead(comfy);
 	await comfy.page.getByTestId("queue-button").click();
 	await expect
 		.poll(
@@ -376,6 +398,6 @@ export async function run(comfy: Comfy, id: NodeId): Promise<Record<string, unkn
 		)
 		.toBe(true);
 	const out = await videoOutput(comfy, id);
-	if (!isRecord(out)) throw new Error(`node ${id} gave no video`);
+	if (out === null) throw new Error(`node ${id} gave no video`);
 	return out;
 }
