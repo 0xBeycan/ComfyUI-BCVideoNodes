@@ -308,16 +308,15 @@ def test_an_unknown_crop_is_an_error():
 
 @pytest.mark.parametrize("crop, replacement_mode", [("off", False), ("off", True), ("mask", False), ("bbox", False),
                                                     ("steady_bbox", False)])
-def test_a_crop_is_allowed_outside_replacement_mode(crop, replacement_mode):
-    scail2.check_driving_crop(crop, 0.05, replacement_mode)
+def test_a_crop_is_kept_outside_replacement_mode(crop, replacement_mode):
+    assert scail2.check_driving_crop(crop, 0.05, replacement_mode) == crop
 
 
 @pytest.mark.parametrize("crop", ["mask", "bbox", "steady_bbox"])
-def test_a_crop_in_replacement_mode_is_an_error(crop):
-    with pytest.raises(ValueError, match=f"driving_crop {crop} is for animation mode: in replacement mode the result "
-                                         "keeps the driving video's background.*Set driving_crop to off, or turn "
-                                         "replacement_mode off"):
-        scail2.check_driving_crop(crop, 0.05, True)
+def test_a_crop_in_replacement_mode_is_off_and_logged_as_not_used(caplog, crop):
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    assert scail2.check_driving_crop(crop, 0.05, True) == "off"
+    assert f"driving_crop {crop} not used: replacement mode keeps the driving video's background" in caplog.text
 
 
 @pytest.mark.parametrize("crop, logged", [("off", True), ("mask", True), ("bbox", False), ("steady_bbox", False)])

@@ -72,17 +72,20 @@ CROP_MARGIN = 0.05
 
 
 def check_driving_crop(driving_crop, crop_margin, replacement_mode):
-    """Raises when the driving video is to be cropped in replacement mode, where the result keeps
-    its background; logs a crop_margin off its default that the crop does not read (off, mask).
-    Called before the tracking, so the error costs no SAM run."""
+    """The crop the driving video gets: `driving_crop`, or off in replacement mode, where the result
+    keeps the driving video's background, so it must reach the sampler whole; a crop left on there
+    is logged as not used (switching the mode needs no second switch). Logs a crop_margin off its
+    default that the crop does not read (off, mask). Called before the tracking, so an unknown crop
+    costs no SAM run."""
     if driving_crop not in DRIVING_CROPS:
         raise ValueError(f"driving_crop {driving_crop!r} is not one of {', '.join(DRIVING_CROPS)}")
     if driving_crop != "off" and replacement_mode:
-        raise ValueError(f"driving_crop {driving_crop} is for animation mode: in replacement mode the result keeps the "
-                         "driving video's background, so it must reach the sampler. Set driving_crop to off, or turn "
-                         "replacement_mode off to animate the reference character instead.")
+        log.info(f"driving_crop {driving_crop} not used: replacement mode keeps the driving video's background, "
+                 "so pose_video is the driving video unchanged")
+        driving_crop = "off"
     if driving_crop in ("off", "mask") and crop_margin != CROP_MARGIN:
         log.info(f"driving_crop is {driving_crop}; crop_margin not used")
+    return driving_crop
 
 
 def check_face_crop(face_crop, reference_source, reference_image, reference_mask=None, upscale_changed=False):

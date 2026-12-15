@@ -147,11 +147,13 @@ def test_driving_crop_crops_the_driving_video_around_the_tracked_person(fake_mod
 
 
 @pytest.mark.parametrize("driving_crop", ["mask", "bbox", "steady_bbox"])
-def test_a_driving_crop_in_replacement_mode_raises_before_any_tracking(fake_models, driving_crop):
-    with pytest.raises(ValueError, match=f"driving_crop {driving_crop} is for animation mode"):
-        nodes.BCVSCAIL2Preprocess().process(clip_frames(), clip_frames(1, seed=1), True, "prompt", "person",
-                                            driving_crop=driving_crop)
-    assert fake_models.calls == []
+def test_a_driving_crop_in_replacement_mode_is_not_used_and_the_output_is_off_s(fake_models, driving_crop):
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    out = nodes.BCVSCAIL2Preprocess().process(images, reference, True, "prompt", "person", driving_crop=driving_crop)
+    plain = nodes.BCVSCAIL2Preprocess().process(images, reference, True, "prompt", "person")
+    assert out[0] is images  # pose_video is the driving video unchanged
+    for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, out, plain):
+        assert same(a, b), name
 
 
 def test_the_preprocess_widgets_mode_before_prompt_then_driving_crop_its_margin_face_crop_and_its_upscale():

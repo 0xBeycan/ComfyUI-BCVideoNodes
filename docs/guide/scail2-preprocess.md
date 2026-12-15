@@ -133,8 +133,10 @@ interactions. `mask` behaves between pose-driven and `bbox`; `steady_bbox` is
 usually not needed unless a behaviour between `off` and `bbox` is wanted.
 Those notes were made at 50 steps and cfg 4.0; with a distillation LoRA such
 as lightx2v the results may differ. In replacement mode the result keeps the
-driving video's background, so any crop but `off` with `replacement_mode` on
-is an error, raised before any tracking. `crop_margin` off its default with
+driving video's background, so with `replacement_mode` on the crop is not
+used: `pose_video` is the driving video unchanged, and a crop left on is
+logged as not used, so switching the mode needs no second switch. `crop_margin`
+off its default with
 `off` or `mask` is logged as not used.
 
 ## `BCVSCAIL2PreprocessGuard` — SCAIL-2 Preprocess Guard
