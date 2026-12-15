@@ -516,19 +516,3 @@ def test_a_new_reference_image_tracks_the_reference_again_and_reuses_the_driving
     assert same(out[5], nodes.BCVSAM3VideoTrack().track(clip_frames(1, seed=3), "prompt", "person", 1, -1)[0])
 
 
-def test_a_kept_mask_written_into_is_not_reused(fake_models):
-    images, reference = clip_frames(), clip_frames(1, seed=1)
-    out = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
-    out[4].fill_(1.0)   # a downstream node writing into the mask output
-    out[5].fill_(1.0)
-    again = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
-    assert len(fake_models.calls) == 4
-    assert same(again[4], fresh(images, reference, False, "prompt", "person")[4])
-
-
-def test_frames_written_into_are_tracked_again(fake_models):
-    images, reference = clip_frames(), clip_frames(1, seed=1)
-    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
-    images[0] = 1.0
-    out = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
-    assert len(fake_models.calls) == 3 and bool((out[4][0] == 1.0).all())

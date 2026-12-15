@@ -174,6 +174,9 @@ unchanged)`, and one for the reference). The outputs are a fresh run's.
 (`face_crop`) is segmented on every run. An image counts as unchanged when it
 is the same upstream output (ComfyUI passes an unchanged output as the same
 tensor), not by its frames: a new output with the same frames segments again.
+Like ComfyUI's own output cache, the reuse relies on no node writing into a
+tensor it was given (ComfyUI runs nodes in inference mode, whose tensors keep
+no version counter to tell).
 Only the last of each is kept, held in RAM until the next segmentation
 replaces it (the driving one is one float per pixel per frame).
 

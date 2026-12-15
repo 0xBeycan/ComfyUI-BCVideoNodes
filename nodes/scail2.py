@@ -151,9 +151,10 @@ class BCVSCAIL2Preprocess:
 
 
 def _tensor_key(tensor):
-    """An image input's identity, its frames never read: ComfyUI hands an unchanged upstream
-    output to the node as the same tensor object; the version counter moves with an in-place write."""
-    return id(tensor), tensor.data_ptr(), tuple(tensor.shape), tensor.dtype, tensor.device, tensor._version
+    """An image input's identity: ComfyUI hands an unchanged upstream output to the node as the same
+    tensor object, and relies, as its own output cache does, on no node writing into a tensor it was
+    given."""
+    return id(tensor), tensor.data_ptr(), tuple(tensor.shape), tensor.dtype, tensor.device
 
 
 class _LastSegmentation:
@@ -167,15 +168,12 @@ class _LastSegmentation:
         self._image = None
         self._key = None
         self._result = None
-        self._version = None
 
     def reused(self, image, key):
-        """The kept result when `image` and `key` decided it and nothing wrote into it since; else None."""
+        """The kept result when `image` and `key` decided it; else None."""
         if self._result is None or self._image is None or self._image() is not image:
             return None
-        if self._key != (_tensor_key(image), key) or self._result._version != self._version:
-            return None
-        return self._result
+        return self._result if self._key == (_tensor_key(image), key) else None
 
     def keep(self, image, key, result):
         import weakref
@@ -183,7 +181,6 @@ class _LastSegmentation:
         self._image = weakref.ref(image)
         self._key = (_tensor_key(image), key)
         self._result = result
-        self._version = result._version
 
 
 # held at module level, so the next run of the node reuses them
