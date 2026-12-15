@@ -87,7 +87,7 @@ def test_mask_dying_mid_clip():
 
 
 def test_lower_legs_outside_the_mask_fail_and_name_the_limbs():
-    # the mask stops 20 px above the knees on frames 20-24 (her rectangle's rows 0-165): each knee,
+    # the mask stops 20 px above the knees on frames 20-24 (the person's rectangle's rows 0-165): each knee,
     # ankle and foot lies outside it, 20 px or more from it (0.07 of the 240 px shorter side is
     # 16.8), the whole lower leg - prompt_pose's rule for a limb the mask lost
     masks, pose_data = clip()
@@ -111,7 +111,7 @@ def test_a_foot_past_the_mask_is_no_limb_out():
 
 
 def test_a_forearm_and_hand_outside_the_mask_is_limb_out():
-    # the right forearm held out beside her (elbow 30 px left of her side, wrist 30 px further,
+    # the right forearm held out beside the person (elbow 30 px left of the person's side, wrist 30 px further,
     # a drawn hand around it) with none of it in the mask: a whole forearm-and-hand lost
     masks, pose_data = clip()
     for i in range(10, 15):
@@ -134,7 +134,7 @@ def test_a_split_off_piece_holding_keypoints_is_not_a_second_object():
 def test_a_hand_the_frame_edge_cut_off_is_not_a_second_object():
     masks, pose_data = clip()
     masks[30, 40:, 90:190] = 1.0      # the body runs off the bottom edge
-    masks[30, 0:20, W - 30:] = 1.0    # her hand comes back in at the top right corner
+    masks[30, 0:20, W - 30:] = 1.0    # the person's hand comes back in at the top right corner
     pts = pose_data["pose_metas_original"][30]["keypoints_body"].copy()
     pts[4] = ((W - 15) / W, 10 / H, 0.9)   # the wrist is in that corner, and confident
     pose_data["pose_metas_original"][30]["keypoints_body"] = pts
@@ -147,7 +147,7 @@ def test_an_object_at_the_frame_edge_is_still_a_second_object():
     # the annexed-object case, and the guard has to keep reporting it
     masks, pose_data = clip()
     masks[30, 40:, 90:190] = 1.0      # the body runs off the bottom edge
-    masks[30, 170:250, 0:30] = 1.0    # an object beside her, against the left edge
+    masks[30, 170:250, 0:30] = 1.0    # an object beside the person, against the left edge
     passed, flags, report = run(masks, pose_data)
     assert not passed and 30 in flags["mask_fragmented"], report
 
@@ -158,9 +158,9 @@ def pose_free_record(masks):
 
 
 def test_a_speck_is_data_not_a_check():
-    # a 30 px arm held out on frame 20 only, a 4 px cut at her side splitting it off: a 26 x 30 px
-    # piece, 3.25% of her rectangle - measured, never flagged. The same piece held out on every
-    # frame is hers (her part holds it on the frames around) and is not even measured
+    # a 30 px arm held out on frame 20 only, a 4 px cut at the person's side splitting it off: a 26 x 30 px
+    # piece, 3.25% of the person's rectangle - measured, never flagged. The same piece held out on every
+    # frame is the person's (the person's part holds it on the frames around) and is not even measured
     masks, _ = clip()
     arm(masks, [20], (60, 90), 30)
     block(masks, [20], (60, 90), (100, 104))
@@ -172,9 +172,9 @@ def test_a_speck_is_data_not_a_check():
     assert pose_free_record(masks)["frames"][20]["fragments"] == []
 
 
-def test_a_big_piece_of_her_the_mask_tore_off_is_still_a_second_object():
-    # the arm of the first test 60 px tall: the 26 x 60 px piece is 6.5% of her rectangle, the
-    # mask torn in two however much of it her part holds on the frames around
+def test_a_big_piece_of_the_person_the_mask_tore_off_is_still_a_second_object():
+    # the arm of the first test 60 px tall: the 26 x 60 px piece is 6.5% of the person's rectangle, the
+    # mask torn in two however much of it the person's part holds on the frames around
     masks, _ = clip()
     arm(masks, range(N), (60, 120), 30)
     block(masks, [20], (60, 120), (100, 104))
@@ -182,14 +182,14 @@ def test_a_big_piece_of_her_the_mask_tore_off_is_still_a_second_object():
 
 
 def head_off(masks, frames):
-    """The mask leaves out her head (the top 30 px of her rectangle: nose, eyes, ears) on `frames`."""
+    """The mask leaves out the person's head (the top 30 px of the person's rectangle: nose, eyes, ears) on `frames`."""
     for i in frames:
         x1, y1 = origin(i)
         masks[i, y1:y1 + 30, x1:x1 + 100] = 0
 
 
 def test_the_head_outside_the_mask_fails():
-    # from frame 20 on the mask leaves out her head for good (no dropout: it never comes back)
+    # from frame 20 on the mask leaves out the person's head for good (no dropout: it never comes back)
     masks, pose_data = clip()
     head_off(masks, range(20, N))
     passed, flags, report = run(masks, pose_data)
@@ -198,7 +198,7 @@ def test_the_head_outside_the_mask_fails():
 
 
 def test_the_nose_or_two_of_the_eyes_and_ears_outside_the_mask_are_the_head_out():
-    # keypoints drawn 15 px left of her rectangle from frame 20 on, the mask as it is. One ear alone
+    # keypoints drawn 15 px left of the person's rectangle from frame 20 on, the mask as it is. One ear alone
     # is the mask's outline at the hair, not the head, and raises nothing
     for out, flags in (([0], {"mask_head_out": list(range(20, N))}), ([14, 16], {"mask_head_out": list(range(20, N))}),
                        ([16], {})):
@@ -212,7 +212,7 @@ def test_the_nose_or_two_of_the_eyes_and_ears_outside_the_mask_are_the_head_out(
 
 
 def test_how_many_eyes_and_ears_outside_the_mask_fail_is_the_config_s():
-    # keypoints drawn 15 px left of her rectangle from frame 20 on, the mask as it is: one ear alone
+    # keypoints drawn 15 px left of the person's rectangle from frame 20 on, the mask as it is: one ear alone
     # fails at head_out_eyes_ears 1; an eye and an ear fail at the default 2 and at 3 are nothing;
     # the nose fails at any count, 4 included
     head_out = {"mask_head_out": list(range(20, N))}
@@ -228,9 +228,9 @@ def test_how_many_eyes_and_ears_outside_the_mask_fail_is_the_config_s():
         assert record["flags"] == flags and record["thresholds"]["head_out_eyes_ears"] == count, (out, count, record)
 
 
-def test_a_face_drawn_on_the_back_of_her_head_is_inside_the_mask():
-    # her back to the camera: the pose model mirrors her, right side on the image's right, and still
-    # draws a face - on the back of her head, which the mask covers. Only a mask that leaves the
+def test_a_face_drawn_on_the_back_of_the_head_is_inside_the_mask():
+    # the person's back to the camera: the pose model mirrors the person, right side on the image's right, and still
+    # draws a face - on the back of the person's head, which the mask covers. Only a mask that leaves the
     # head out fails
     masks, pose_data = clip()
     for i in range(N):
@@ -326,23 +326,23 @@ def gone_on(*frames):
     return [i for i in range(N) if i not in frames]
 
 
-# An 84 x 84 hole in her legs (rows, columns of her rectangle): the grow leaves its 64 x 64 core.
+# An 84 x 84 hole in the person's legs (rows, columns of the person's rectangle): the grow leaves its 64 x 64 core.
 # BlockifyMask cuts the grown box (rows 30-289, columns x1 - 10 to x1 + 110) into 8 x 3 blocks of 32 x
 # 40 px; on frame 20 (x1 = 80) the block at rows 222-253, columns 110-149 lies inside the core, holds
-# no grown pixel and stays off: 1280 px of her 24000 px rectangle, 5.3%, and both her shins cross it.
+# no grown pixel and stays off: 1280 px of the person's 24000 px rectangle, 5.3%, and both the person's shins cross it.
 HOLE = ((150, 234), (8, 92))
 
 
 def legs_aside(pose_data, frames):
-    """Her hips, knees, ankles and feet drawn down her rectangle's right edge on `frames`: no limb
-    of hers crosses HOLE."""
+    """The person's hips, knees, ankles and feet drawn down the person's rectangle's right edge on `frames`: no limb
+    of the person's crosses HOLE."""
     for i in frames:
         x1, y1 = origin(i)
         for j, y in ((8, 140), (11, 140), (9, 185), (12, 185), (10, 222), (13, 222), (18, 234), (19, 234)):
             place_keypoints(pose_data, [i], j, x1 + 97, y1 + y)
 
 
-def test_a_hand_sized_part_of_her_the_final_mask_leaves_out_is_mask_loss():
+def test_a_hand_sized_part_of_the_person_the_final_mask_leaves_out_is_mask_loss():
     masks, pose_data = clip()
     block(masks, [20], *HOLE)
     passed, flags, report = run(masks, pose_data)
@@ -380,7 +380,7 @@ def test_a_region_the_final_leaves_out_without_a_whole_block_is_not_mask_loss():
 
 def test_only_a_hand_sized_loss_counts():
     # a 100 x 100 person read on a grid of 4 px cells: a 12 x 12 region dropped on frame 5 (1.44% of
-    # her, under LOSS_HAND) is nothing, a 14 x 14 one (1.96%) is a loss
+    # the person, under LOSS_HAND) is nothing, a 14 x 14 one (1.96%) is a loss
     grid = (np.arange(0, 121, 4), np.arange(0, 121, 4))
     for side, share in ((12, 0.0), (14, 196 / 10000)):
         masks = np.zeros((10, 120, 120), bool)
@@ -391,8 +391,8 @@ def test_only_a_hand_sized_loss_counts():
 
 
 def arm_clip(frames, place=None, N=12):
-    """A 100 x 80 person with a 20 x 20 hand held out at her right on `frames` (at column `place`,
-    beside her, when given), read on a grid of 4 px cells; returns (masks, dropouts)."""
+    """A 100 x 80 person with a 20 x 20 hand held out at the person's right on `frames` (at column `place`,
+    beside the person, when given), read on a grid of 4 px cells; returns (masks, dropouts)."""
     masks = np.zeros((N, 160, 160), bool)
     masks[:, 20:120, 20:100] = True
     for i in frames:
@@ -406,7 +406,7 @@ def arm_clip(frames, place=None, N=12):
 def test_a_hand_that_moves_away_and_back_is_not_mask_loss():
     # the hand is 22 px further out on frame 5 and back on frame 6: the spot it left is held on
     # both ends and on none of the frames between, as a dropout would be, but the hand is right
-    # there (a third of its area within reach). Gone from frame 5 it is 400 px of her 8400: a loss
+    # there (a third of its area within reach). Gone from frame 5 it is 400 px of the person's 8400: a loss
     _, loss = arm_clip([i for i in range(12) if i != 5], {5: 122})
     assert loss[5] == 0.0
     _, loss = arm_clip([i for i in range(12) if i != 5])
@@ -415,7 +415,7 @@ def test_a_hand_that_moves_away_and_back_is_not_mask_loss():
 
 def test_a_leak_that_blinks_off_is_not_mask_loss():
     # the hand held on frames 4 and 6 only: the region frame 5 drops is held next to it and nowhere
-    # beyond, background blinking off. Held on frames 2-4 and 6-8 it is a part of her the mask dropped
+    # beyond, background blinking off. Held on frames 2-4 and 6-8 it is a part of the person the mask dropped
     assert arm_clip([4, 6])[1][5] == 0.0
     assert arm_clip([2, 3, 4, 6, 7, 8])[1][5] == pytest.approx(400 / 8400)
 
@@ -427,8 +427,8 @@ def test_a_dropout_longer_than_the_window_is_not_mask_loss_without_a_pose():
 
 
 def test_with_a_pose_the_body_has_to_be_in_the_region():
-    # the same hole with her legs drawn down her right edge: the pose puts no limb in it on frame
-    # 20, so it is the background between her legs, not her; without pose_data it is a loss
+    # the same hole with the person's legs drawn down the person's right edge: the pose puts no limb in it on frame
+    # 20, so it is the background between the person's legs, not the person; without pose_data it is a loss
     masks, pose_data = clip()
     block(masks, [20], *HOLE)
     legs_aside(pose_data, range(N))
@@ -437,7 +437,7 @@ def test_with_a_pose_the_body_has_to_be_in_the_region():
 
 
 def test_a_limb_the_pose_loses_with_the_mask_still_counts():
-    # the pose loses her legs on frame 20 too (the shins that cross the hole on frames 19 and 21 are
+    # the pose loses the person's legs on frame 20 too (the shins that cross the hole on frames 19 and 21 are
     # not drawn on it, and they are in the shot): the pose cannot say where they went, so the frames
     # around it stand
     masks, pose_data = clip()
@@ -448,7 +448,7 @@ def test_a_limb_the_pose_loses_with_the_mask_still_counts():
 
 def test_a_loss_from_the_clip_s_start_or_to_its_end_counts_with_a_pose():
     # the hole on the last frame (no frame after it to hold the region again) or the first: an
-    # open run, judged with the pose only - her shins cross it; drawn aside, nothing
+    # open run, judged with the pose only - the person's shins cross it; drawn aside, nothing
     for frame in (N - 1, 0):
         masks, pose_data = clip()
         block(masks, [frame], *HOLE)
@@ -467,7 +467,7 @@ def final_record(masks, pose_data, final=True):
 
 
 def test_on_the_final_mask_a_block_the_grid_moves_is_no_loss():
-    # her left forearm reaches out of the body to the wrist 150 px right of her rectangle's left
+    # the person's left forearm reaches out of the body to the wrist 150 px right of the person's rectangle's left
     # edge; the final mask's moving block grid turns a 32 px block above it on and off (on frames
     # 18-19 and 21-22, off on 20). No keypoint lies in it: the grid, not a lost part
     masks, pose_data = clip()
@@ -482,8 +482,8 @@ def test_on_the_final_mask_a_block_the_grid_moves_is_no_loss():
 
 
 def test_on_the_final_mask_a_hand_it_drops_is_mask_loss():
-    # a 60 x 60 hand held out at her right, the wrist keypoint in it, dropped from frame 20's final:
-    # it holds the keypoint on the frame and whole blocks of the grid, 4800 px of her 37400 on frame 19
+    # a 60 x 60 hand held out at the person's right, the wrist keypoint in it, dropped from frame 20's final:
+    # it holds the keypoint on the frame and whole blocks of the grid, 4800 px of the person's 37400 on frame 19
     masks, pose_data = clip()
     for i in range(N):
         x1, y1 = origin(i)
@@ -498,7 +498,7 @@ def test_on_the_final_mask_a_hand_it_drops_is_mask_loss():
 
 def test_on_the_final_mask_a_block_the_grid_adds_on_one_frame_is_no_attached_leak():
     # the final's outline moves by up to a block from frame to frame with no change in the raw
-    # mask: a 32 px column beside her on one frame is that, 60 px is background taken in
+    # mask: a 32 px column beside the person on one frame is that, 60 px is background taken in
     masks, pose_data = clip()
     x2 = origin(20)[0] + 100
     masks[20, 200:280, x2:x2 + 32] = 1.0
@@ -510,7 +510,7 @@ def test_on_the_final_mask_a_block_the_grid_adds_on_one_frame_is_no_attached_lea
 
 def test_on_the_final_mask_a_piece_is_measured_without_its_padding():
     # a detached 32 px block is what the final makes of a speck of a few pixels; a 64 px piece
-    # keeps 12 x 12 px once the padding is off, 1.6% of her rectangle's 48 x 188 core: a speck
+    # keeps 12 x 12 px once the padding is off, 1.6% of the person's rectangle's 48 x 188 core: a speck
     masks, pose_data = clip()
     masks[20, 20:52, 4:36] = 1.0
     assert final_record(masks, pose_data, final=False)["frames"][20]["fragments"] == [round(1024 / 24000, 4)]
@@ -535,10 +535,10 @@ def test_the_guard_reads_the_final_mask_the_preprocess_makes(grow, block_size):
 
 
 def test_a_hole_the_default_final_fills_is_lost_by_a_final_not_grown_in_small_blocks():
-    # a 30 x 30 hole on her left thigh on frame 20 (rows 190-219, columns 130-159), filled by the
+    # a 30 x 30 hole on the person's left thigh on frame 20 (rows 190-219, columns 130-159), filled by the
     # default final as the one of test_a_hole_the_final_mask_fills_is_not_mask_loss is. Not grown and
-    # cut into 8 px blocks from her box (columns 80, 88, ...), the final leaves 3 x 3 blocks of it
-    # out, rows 192-215 and columns 136-159: the region lost, 576 px of her 24000, the thigh across it
+    # cut into 8 px blocks from the person's box (columns 80, 88, ...), the final leaves 3 x 3 blocks of it
+    # out, rows 192-215 and columns 136-159: the region lost, 576 px of the person's 24000, the thigh across it
     masks, pose_data = clip()
     block(masks, [20], (150, 180), (50, 80))
     for kwargs, loss in (({}, 0.0), ({"grow": 0, "block_size": 8}, 576 / 24000)):
@@ -579,8 +579,8 @@ def hole_clip():
 
 def test_block_size_0_models_a_final_without_blocks():
     # the hole: with blocks the final fills it; grown by 10 without blocks, a 10 x 10 core is left,
-    # 0.4% of her, under LOSS_HAND; not grown either, the raw mask drops all 900 px of it, 3.75% of
-    # her 24000, the thigh across it: any part counts, no whole block needed
+    # 0.4% of the person, under LOSS_HAND; not grown either, the raw mask drops all 900 px of it, 3.75% of
+    # the person's 24000, the thigh across it: any part counts, no whole block needed
     masks, pose_data = hole_clip()
     for kwargs, loss in (({}, 0.0), ({"grow": 10, "block_size": 0}, 0.0), ({"grow": 0, "block_size": 0}, 900 / 24000)):
         for posed in (pose_data, None):
@@ -602,7 +602,7 @@ def test_the_final_mask_takes_no_block_size_0():
 def test_on_the_final_mask_the_padding_follows_grow_and_block_size():
     # the 64 px piece of test_on_the_final_mask_a_piece_is_measured_without_its_padding: grown by 4 and
     # cut into 16 px blocks, the final's padding is 4 + 16 / 2 = 12 px, so 40 x 40 px of the piece
-    # are left against her rectangle's 76 x 216 core: 9.7%, torn
+    # are left against the person's rectangle's 76 x 216 core: 9.7%, torn
     masks, pose_data = clip()
     masks[20, 20:84, 4:68] = 1.0
     record = json.loads(guard.check_mask(masks, pose_data, MASK, stop_on_fail=False, final=True, grow=4,
@@ -620,13 +620,13 @@ def test_the_final_mask_needs_its_pose():
 def test_background_attached_to_the_body_on_one_frame_is_a_warning():
     masks, pose_data = clip()
     x2 = 60 + 20 + 100
-    masks[20, 200:280, x2:x2 + 40] = 1.0   # a patch of background joined to her side
+    masks[20, 200:280, x2:x2 + 40] = 1.0   # a patch of background joined to the person's side
     passed, flags, report = run(masks, pose_data)
     assert passed and flags["mask_attached_leak"] == [20], report
 
 
 def test_a_hand_holds_its_piece_of_mask():
-    # the hand the text banner cut off the arm: no body keypoint in it, but her hand keypoints
+    # the hand the text banner cut off the arm: no body keypoint in it, but the person's hand keypoints
     masks, pose_data = clip()
     masks[30, 40:, 90:190] = 1.0
     masks[30, 0:20, W - 30:] = 1.0
@@ -734,7 +734,7 @@ def test_the_mask_is_cut_to_booleans_a_window_of_frames_at_a_time():
 
 def with_faults():
     """clip() with a fault of each kind the mask measures: a hand-sized hole on frame 20, an arm
-    held out on frames 5-14 and gone on 9, a speck beside her on 30, a piece torn off on 33 (60 x
+    held out on frames 5-14 and gone on 9, a speck beside the person on 30, a piece torn off on 33 (60 x
     120 px, a piece of the final too once its padding is off)."""
     masks, pose_data = clip()
     block(masks, [20], *HOLE)

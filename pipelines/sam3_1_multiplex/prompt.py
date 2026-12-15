@@ -31,7 +31,7 @@ defaults (input range, pointer token, memory_gap, thresholds), and Meta's multi-
 decide between the tracks (`segment_by_prompt_multi`); at 1 none of that code runs.
 
 This is the track. At max_objects 1 prompt mode repairs it afterwards where its mask alone shows a
-part of her lost (refine.segment_by_prompt_repaired, reading `lost_for_good`); prompt_pose runs the
+part of the person lost (refine.segment_by_prompt_repaired, reading `lost_for_good`); prompt_pose runs the
 track alone.
 """
 from typing import Optional, TypedDict
@@ -314,7 +314,7 @@ BACK_AREA = 0.92
 
 
 def lost_for_good(masks, birth):
-    """[(t, e, share)]: the frames t on which the track lost a part of her for good, each with the
+    """[(t, e, share)]: the frames t on which the track lost a part of the person for good, each with the
     last frame e of its stretch and the lost piece's share of frame t - 1's mask, in frame order.
     `masks` [N, H, W] are the output masks of a track born on frame `birth` (-1: none); only frames
     whose frame before is the birth or later count (the frames before are the backward pass's).

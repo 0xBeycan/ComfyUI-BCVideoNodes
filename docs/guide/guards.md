@@ -68,8 +68,8 @@ The fails, damage the models cannot restore:
   with no person, a black fade, is no fail).
 - `mask_fragmented`: a detached region at least 5% of the largest one (a
   ghost, a second person, a limb torn off the mask). A piece holding the
-  person's own drawn keypoints is her; so is a speck-sized piece most of which
-  her part holds on two of the frames around. Smaller pieces are data only.
+  person's own drawn keypoints is the person; so is a speck-sized piece most of which
+  the person's part holds on two of the frames around. Smaller pieces are data only.
 - `mask_head_out`: the drawn nose, or `head_out_eyes_ears` or more of the
   drawn eyes and ears, inside the frame and outside the (slightly grown)
   mask: a head the model redraws from nothing.
@@ -78,7 +78,7 @@ The fails, damage the models cannot restore:
   limb's drawn keypoints outside the mask, each at least 0.07 of the frame's
   shorter side from it, and the limb's distal part at least 90% outside - a
   whole limb lost, not a fingertip past the edge.
-- `mask_loss`: a region of her the model loses. The mask holds it on the
+- `mask_loss`: a region of the person the model loses. The mask holds it on the
   frame before a run and drops it on every frame of the run: a run of up to 8
   frames that the frame after holds again, or, with `pose_data`, a run from
   the clip's start or to its end. It counts only as the model reads it: the
@@ -87,14 +87,14 @@ The fails, damage the models cannot restore:
   which the guard's widgets of the same names must equal) before any model
   reads it, so the region has to be missing from the final of every frame of
   the run and hold a whole block of it (with `block_size` 0, any hand-sized
-  part, no whole block); it is hers (the pose has her body in it next to the
+  part, no whole block); it is the person's (the pose has the person's body in it next to the
   run, or the mask holds it beyond the run), not a limb that moved away and
   came back (the mask shows that nearby meanwhile); with `pose_data` the
   drawn skeleton crosses it on every frame of the run (or a limb that crosses
   it next to the run is lost by the pose too, so the pose cannot say where it
-  went); and it is hand-sized: at least 1.5% of her mask (`LOSS_HAND` in
+  went); and it is hand-sized: at least 1.5% of the person's mask (`LOSS_HAND` in
   `pipelines/guard/common.py`, set on the test clips: the smallest real loss
-  2.1% of her, the largest piece under it that passed every other test 1.15%).
+  2.1% of the person, the largest piece under it that passed every other test 1.15%).
 
 The warnings, which never stop:
 
@@ -121,9 +121,9 @@ eyes and ears were out.
 `pose_data` gives the best result: without it the guard runs only
 `mask_fragmented` and `mask_loss` (runs between two frames that hold the
 region), and the report names the checks it did not run. Without it a
-detached piece is the person only when it runs off a side of the frame her
-largest region also runs off (the frame edge cut it from her); with it, a
-piece holding her own drawn keypoints is her.
+detached piece is the person only when it runs off a side of the frame the person's
+largest region also runs off (the frame edge cut it from the person); with it, a
+piece holding the person's own drawn keypoints is the person.
 
 ## Thresholds
 
@@ -159,7 +159,7 @@ Fixed in the code (`pipelines/guard/common.py`, `pipelines/guard/pose.py`;
 | the masks of 2 frames either side (`LEAK_WINDOW`), 0.25 body scales around the skeleton (`LEAK_REACH`) | `mask_attached_leak` |
 | a detached region of 5% of the largest (`FRAGMENT_FRACTION`); pieces from 1% are reported (`SPECK_FRACTION`) | `mask_fragmented` |
 | 3 drawn keypoints, 0.07 of the shorter side out, 90% of the distal part outside | `mask_limb_out` |
-| runs of up to 8 frames (`LOSS_WINDOW`), 1.5% of her mask (`LOSS_HAND`) | `mask_loss` |
+| runs of up to 8 frames (`LOSS_WINDOW`), 1.5% of the person's mask (`LOSS_HAND`) | `mask_loss` |
 
 ## Metrics
 
@@ -196,7 +196,7 @@ agree on the frame), `mask_outside_box`, `attached_leak` (the measures
 detached regions of 1% of the largest or more, as shares of it, largest
 first), `head_out` (the head keypoints outside the mask), `limbs_out` (the
 limbs wholly outside it), `box_iou_prev`, `mask_loss` (the largest share of
-her mask the model loses on the frame). Without `pose_data` the pose-based
+the person's mask the model loses on the frame). Without `pose_data` the pose-based
 values are null (`box_reliable` false) and the lists empty.
 
 The WanAnimate Preprocess Guard's rows hold both, in `PreprocessRow`'s order.

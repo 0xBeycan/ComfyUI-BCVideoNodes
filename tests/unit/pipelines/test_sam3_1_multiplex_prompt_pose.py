@@ -243,13 +243,13 @@ def test_the_draw_rules_are_read_from_pose_config():
 
 
 # --- the mask-driven trigger: a region the mask drops for a few frames ---------------------------
-# Her rectangle (400 x 200 by default, rows and columns from 40) and an 80 x 80 square held out at
+# The person's rectangle (400 x 200 by default, rows and columns from 40) and an 80 x 80 square held out at
 # its right (rows 100-180) on every frame but the lost ones. On a frame without the square the Wan
-# Animate workflow's final covers her rectangle grown by 10 px, so the region it loses is the
-# square's part more than 10 px from her: on the default scene rows 100-180, columns 250-320, 5600
-# px of her 86400 (6.5%), and the final's grid on the frames around (the grown box, columns 30-330
+# Animate workflow's final covers the person's rectangle grown by 10 px, so the region it loses is the
+# square's part more than 10 px from the person: on the default scene rows 100-180, columns 250-320, 5600
+# px of the person's 86400 (6.5%), and the final's grid on the frames around (the grown box, columns 30-330
 # in 9 blocks of 33, rows 30-450 in 13 of 32) has a whole block in it: columns 261-294, rows 126-158.
-# Her right elbow is drawn on her rectangle and her right wrist on the square, so her forearm
+# The person's right elbow is drawn on the person's rectangle and the person's right wrist on the square, so the person's forearm
 # crosses the region on the frames that hold it; on a lost frame the pose loses the wrist too (under
 # the draw threshold where it was), as on the clip the trigger was made for.
 
@@ -313,7 +313,7 @@ def test_region_points_on_a_strip_go_along_its_middle_row_capped():
 
 
 def test_a_region_under_the_hand_floor_is_not_refined():
-    # the same 5600 px region: 1.43% of her 640 x 600 rectangle and the square (under LOSS_HAND,
+    # the same 5600 px region: 1.43% of the person's 640 x 600 rectangle and the square (under LOSS_HAND,
     # 1.5%), 1.64% of a 600 x 560 one; each holds a whole block of its grid
     assert dropped(*dropout_scene(body=(640, 600))) == {}
     assert list(dropped(*dropout_scene(body=(600, 560)))) == [3]
@@ -337,7 +337,7 @@ def test_a_run_of_up_to_eight_frames_is_refined_on_each():
 
 
 def test_without_the_body_in_the_region_nothing_is_refined():
-    # her wrist drawn on her rectangle: no limb of hers crosses the region, which could be background
+    # the person's wrist drawn on the person's rectangle: no limb of the person's crosses the region, which could be background
     assert dropped(*dropout_scene(wrist=(100.5, 140.5))) == {}
 
 
@@ -887,7 +887,7 @@ def test_the_sink_names_the_mode_and_gets_the_record(pp_rig):
 
 # The mask-driven trigger on the tracked clip, on 512 x 512 frames (32 px per low-res pixel), where
 # the final's 32 px blocks fit: on LOSES the tracker drops the person's low-res columns from x + 4
-# on, and the frames around it hold them. Her right elbow and wrist are drawn on her box, the wrist
+# on, and the frames around it hold them. The person's right elbow and wrist are drawn on the person's box, the wrist
 # on the columns dropped; on LOSES the pose loses the wrist too.
 BIG = (512, 512)
 
@@ -897,7 +897,7 @@ class DropsTheHand(LosesTheArm):
 
 
 def forearm_on_the_person(real, lost=()):
-    """Her right elbow and wrist on frame `real` in 512 x 512 pixels, the wrist under the draw
+    """The person's right elbow and wrist on frame `real` in 512 x 512 pixels, the wrist under the draw
     threshold on `lost`."""
     y, x = position(real)
     elbow, wrist = ((x + 2) * 32 + 16, 200.5), ((x + 6) * 32 + 16, 200.5)
@@ -944,7 +944,7 @@ def test_the_mask_trigger_on_a_tracked_clip_refines_the_frame_that_dropped_the_r
 
 def test_the_two_triggers_join_their_frames_and_a_frame_both_pick_gets_the_pose_points_first(pp_rig, caplog):
     metas = [forearm_on_the_person(f, lost=(LOSES,)) for f in range(RIG_N)]
-    # three right-hand keypoints on the part of her the mask keeps: the pose rule alone picks nothing
+    # three right-hand keypoints on the part of the person the mask keeps: the pose rule alone picks nothing
     metas[LOSES] = meta({**{right_hand(j): (200.5 + j, 300.5) for j in range(3)}, sam3.R_ELBOW: (208.5, 200.5),
                          sam3.R_WRIST: (336.5, 200.5, 0.1)}, *BIG[::-1])
     (alone,) = pp_rig(config(), metas=metas, make=DropsTheHand, size=BIG).refines

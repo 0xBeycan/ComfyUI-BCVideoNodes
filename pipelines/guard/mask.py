@@ -126,23 +126,23 @@ def mask_regions(mask, person_kps, pad=0, around=()):
     largest region, each region measured with `pad` px taken off its outline (the final mask's
     padding, common.final_pad; 0 on a raw mask).
 
-    The person is the largest region and every region holding one of her own drawn keypoints
+    The person is the largest region and every region holding one of the person's own drawn keypoints
     (`person_kps`, [K, 2+] pixels inside the frame): a piece the frame edge or a gap in the
     mask has split off - a hand that leaves the shot and comes back at the corner, a hand the
-    burned-in text cuts off the arm - is still her. Asking only whether a piece touches the
+    burned-in text cuts off the arm - is still the person. Asking only whether a piece touches the
     frame border is not enough to say the border is what separates it: on a clip where the body
     runs off the bottom of every frame, that excuses anything at any edge, including the objects
-    beside her that the decoder took in.
+    beside the person that the decoder took in.
 
-    Without a pose (`person_kps` None) nothing on the frame itself says which piece is hers but
+    Without a pose (`person_kps` None) nothing on the frame itself says which piece is the person's but
     the frame edge: a piece that runs off a side of the frame the largest region also runs off is
-    a part of her that side cut away (an arm that leaves the shot and comes back further along
-    it). A piece off the edges, or at a side she does not reach, is not.
+    a part of the person that side cut away (an arm that leaves the shot and comes back further along
+    it). A piece off the edges, or at a side the person does not reach, is not.
 
     `around` holds the person's parts of the frames around this one (LEAK_WINDOW either side,
     each by its own frame alone). A speck-sized piece (under FRAGMENT_FRACTION) most of which
-    the person's part holds on at least two of them is hers, split off on this frame: a hair tip
-    or a shoe the mask cut from the body. A leak island is not: an object beside her joins her
+    the person's part holds on at least two of them is the person's, split off on this frame: a hair tip
+    or a shoe the mask cut from the body. A leak island is not: an object beside the person joins the person's
     part for a frame at most before it is detached or gone. A bigger piece is the mask torn in
     two, whoever it belongs to."""
     import cv2
@@ -250,7 +250,7 @@ def _holds_unit(grid, piece, corner):
     return False
 
 
-# --- mask_loss: a region of her the model loses ------------------------------------------------
+# --- mask_loss: a region of the person the model loses ------------------------------------------------
 
 def _piece(labels, stats, i):
     """Piece `i` of cv2 connected-component `labels` and `stats`, as (piece, top-left corner (y, x))."""
@@ -286,8 +286,8 @@ def _gain(masks, anchors, run, piece, corner, reach):
 
 
 class _LimbEvidence:
-    """The body test of a raw or a SCAIL-2 driving mask: whether the pose puts her body in a piece
-    the mask drops. On a frame at the run's ends her drawn limbs cross it (`at_end`); on a frame of
+    """The body test of a raw or a SCAIL-2 driving mask: whether the pose puts the person's body in a piece
+    the mask drops. On a frame at the run's ends the person's drawn limbs cross it (`at_end`); on a frame of
     the run (`on_run`) they cross it too, or a limb that crosses it on an end frame is lost by the
     pose as well - not drawn, and no undrawn end of it out of the shot - so the pose cannot say
     where the limb went (a limb that moved away is drawn elsewhere; one that left the shot is
@@ -346,7 +346,7 @@ class _KeypointEvidence:
 
 class _Reading:
     """What the model reads of each frame of `masks` (`read`, see lost_regions), frame by frame and kept
-    in `kept` while a run may ask for it: reading(f) is (where the mask and its reading both hold her,
+    in `kept` while a run may ask for it: reading(f) is (where the mask and its reading both hold the person,
     where either does, the grid the reading is laid on, the box of where either does: bounding_box).
     `areas` is each frame's mask area in pixels, at least 1; `present` says which frames have a mask."""
 
@@ -401,15 +401,15 @@ def _closed_runs(view):
 
 
 def lost_regions(masks, read, evidence=None, open_runs=True):
-    """mask_loss's detection: every region of her the model loses, as (run, anchors, piece, corner,
+    """mask_loss's detection: every region of the person the model loses, as (run, anchors, piece, corner,
     share) - the frames of the run (a range), the frames that hold the region around it (the frame
     before and the frame after a closed run; the one end an open run has), the region as a connected
-    piece ([h, w] booleans) with its top-left pixel `corner` (y, x), and its share of her mask.
+    piece ([h, w] booleans) with its top-left pixel `corner` (y, x), and its share of the person's mask.
 
     A dropout is a region the mask holds on the frame before a run and drops on every frame of the
     run: a closed run of up to LOSS_WINDOW frames the frame after holds again, or, with a pose and
     `open_runs`, an open run to the last frame of a stretch of frames with a mask (the clip's end, or
-    before an empty stretch) or from its first. Each connected piece of it is her body the model
+    before an empty stretch) or from its first. Each connected piece of it is the person's body the model
     loses when:
 
     - the model reads it as lost: `read(f)` is (what the model reads of frame f's mask, [H, W]
@@ -419,16 +419,16 @@ def lost_regions(masks, read, evidence=None, open_runs=True):
       and its cell grid. The piece is where the mask and its reading both hold the region on the
       run's ends and neither holds it on any frame of the run, and it holds a whole unit of the
       grid: the model reads the mask a block or a cell at a time, so what it loses is a whole one,
-      one it read as her on a frame at the run's ends or one the run's own grid leaves off (a
+      one it read as the person on a frame at the run's ends or one the run's own grid leaves off (a
       block grid is laid from each frame's own box, so a unit of either counts);
-    - it is hers: `evidence` (a _LimbEvidence or _KeypointEvidence; None without a pose) puts the
+    - it is the person's: `evidence` (a _LimbEvidence or _KeypointEvidence; None without a pose) puts the
       body in it on a frame at the run's ends, or the mask holds it on another frame within
       LOSS_WINDOW beyond each end - not background blinking off (at the clip's first or last frame
       there is no frame beyond to ask);
     - it is not a limb that moved away and came back (`_gain` under LOSS_GAIN);
     - with a pose, the body is in it on every frame of the run (`evidence.on_run`). Without one,
       only closed runs count: an open run is a limb leaving the shot as often as a lost one;
-    - it is hand-sized or bigger: LOSS_HAND of her mask or more.
+    - it is hand-sized or bigger: LOSS_HAND of the person's mask or more.
 
     `masks` is [N, H, W] booleans, or anything that gives a frame's booleans by the same indexing
     (masks[f], masks[f, y0:y1, x0:x1]) and has their `shape`. The share is the piece's area over the
@@ -442,7 +442,7 @@ def lost_regions(masks, read, evidence=None, open_runs=True):
         (py, px), (ph, pw) = corner, piece.shape
         return 2 * int((view(f)[0][py:py + ph, px:px + pw] & piece).sum()) > int(piece.sum())
 
-    def hers(anchors, beyond, piece, corner):
+    def holds_the_person(anchors, beyond, piece, corner):
         if evidence is not None and any(evidence.at_end(f, piece, corner) for f in anchors):
             return True
         return all(any(held(f, piece, corner) for f in frames) for frames in beyond if len(frames))
@@ -461,7 +461,7 @@ def lost_regions(masks, read, evidence=None, open_runs=True):
                 continue
             if evidence is not None and not evidence.on_run(run, anchors, piece, corner):
                 continue
-            if not hers(anchors, beyond, piece, corner) or _gain(masks, anchors, run, piece, corner, reach) >= LOSS_GAIN:
+            if not holds_the_person(anchors, beyond, piece, corner) or _gain(masks, anchors, run, piece, corner, reach) >= LOSS_GAIN:
                 continue
             yield run, anchors, piece, corner, share
 
@@ -505,7 +505,7 @@ def lost_regions(masks, read, evidence=None, open_runs=True):
 
 
 def dropouts(masks, read, evidence=None):
-    """mask_loss: per frame, the largest share of her mask the model loses on it (0.0 without one),
+    """mask_loss: per frame, the largest share of the person's mask the model loses on it (0.0 without one),
     over every region `lost_regions` finds."""
     loss = [0.0] * masks.shape[0]
     for run, _, _, _, share in lost_regions(masks, read, evidence):
@@ -518,7 +518,7 @@ def closed_losses(masks, pose_metas: list[PoseMeta], draw_threshold):
     """prompt_pose's mask-driven trigger (sam3_1_multiplex.prompt_pose): `lost_regions` of the raw
     `masks` as the Wan Animate workflow's final reads them (grown and blockified at the defaults,
     libs.mask.GROW and BLOCK_SIZE), the body evidence of `pose_metas` at `draw_threshold` (a raw
-    mask's), closed runs only - a region of her the mask drops for up to LOSS_WINDOW frames and holds
+    mask's), closed runs only - a region of the person the mask drops for up to LOSS_WINDOW frames and holds
     on both sides. A generator, as lost_regions."""
     _, H, W = masks.shape
     evidence = _LimbEvidence(pose_metas, W, H, draw_threshold)
@@ -527,7 +527,7 @@ def closed_losses(masks, pose_metas: list[PoseMeta], draw_threshold):
 
 def dropped_parts(masks):
     """prompt mode's trigger (sam3_1_multiplex.refine.segment_by_prompt_repaired), from the mask alone:
-    a part of her the raw `masks` hold on both sides of a closed run of up to LOSS_WINDOW frames and
+    a part of the person the raw `masks` hold on both sides of a closed run of up to LOSS_WINDOW frames and
     drop on every frame of it, as the Wan Animate workflow's final reads them (grown and blockified at
     the defaults, libs.mask.GROW and BLOCK_SIZE). The runs are lost_regions' closed runs; the part is
     judged on each side:
@@ -635,7 +635,7 @@ def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: 
     it on (see `dropouts`). `final` says the masks are the final masks of the Wan Animate
     workflow, grown by `grow` and blockified by `block_size`, measured as common.final_pad
     describes (it needs a pose). `read_keypoints(f)`, when given, is a reading the keypoint tests
-    count as the mask too: a drawn keypoint SCAIL-2's latent grid reads as her is inside the mask.
+    count as the mask too: a drawn keypoint SCAIL-2's latent grid reads as the person is inside the mask.
     With `loss_without_pose` False, mask_loss is not measured without a pose (None)."""
     N, H, W = masks.shape
     assert (pose_metas is None) == (detections is None)  # pose_of gives both or neither
@@ -669,7 +669,7 @@ def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: 
             del alone[f]
 
         # the person's part of the mask and the regions detached from it; a speck-sized piece that
-        # is hers on the frames around it is hers on this one too
+        # is the person's on the frames around it is the person's on this one too
         person, fragments = regions(i) if area else (mask, [])
         if any(f < FRAGMENT_FRACTION for f in fragments):
             person, fragments = mask_regions(mask, whole[i] if posed else None, pad, [regions(j)[0] for j in near])

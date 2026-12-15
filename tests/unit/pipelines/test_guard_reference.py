@@ -70,7 +70,7 @@ def test_a_shifted_reference_is_misaligned_and_never_stops():
 
 
 def test_a_scaled_reference_is_misaligned():
-    # the character at half her height and width, top-left at frame 0's: a quarter of her area
+    # the character at half the person's height and width, top-left at frame 0's: a quarter of the person's area
     masks, pose_data = clip()
     _, record = mask_run(masks, pose_data, person(width=50, height=120))
     assert record["reference"]["iou_first_frame"] == pytest.approx(0.25)

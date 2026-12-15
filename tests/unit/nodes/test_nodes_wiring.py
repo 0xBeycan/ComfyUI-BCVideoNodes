@@ -135,7 +135,7 @@ def test_the_guard_wrapper_reads_the_spike_threshold_of_its_pose_guard():
 
 @pytest.mark.parametrize("key", ["BCVMaskGuard", "BCVWanAnimatePreprocessGuard"])
 def test_the_guard_nodes_read_the_head_out_widget(key):
-    # her right ear drawn 60 px left of her rectangle from frame 20 on, beyond the final mask too:
+    # the person's right ear drawn 60 px left of the person's rectangle from frame 20 on, beyond the final mask too:
     # one ear alone is no check at the default head_out_eyes_ears 2, and fails at 1
     masks, pose_data = clip()
     for i in range(20, masks.shape[0]):
@@ -276,7 +276,7 @@ def test_the_final_mask_widgets_are_the_preprocess_s_on_both_guards():
 
 
 def test_the_guard_nodes_judge_the_final_their_widgets_give():
-    # a 30 x 30 hole on her thigh on frame 20 that the default final fills; not grown and cut into
+    # a 30 x 30 hole on the person's thigh on frame 20 that the default final fills; not grown and cut into
     # 8 px blocks, the final loses it (tests/unit/pipelines/test_guard.py)
     masks, pose_data = clip()
     x1, y1 = origin(20)

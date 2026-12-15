@@ -18,7 +18,7 @@ from scail2_fakes import scail2
 
 def rendered(replacement_mode, driving=None, reference=None):
     """(pose_video_mask, reference_image_mask) as SCAIL-2 Colored Mask renders them: the clip's
-    person, and her first frame as the reference, unless given."""
+    person, and the person's first frame as the reference, unless given."""
     masks = clip()[0]
     driving = masks if driving is None else driving
     reference = masks[:1] if reference is None else reference
@@ -193,11 +193,11 @@ def latent_loss(replacement_mode, masks):
 
 
 @pytest.mark.parametrize("replacement_mode", [False, True])
-def test_what_the_latent_grid_loses_is_whole_cells_of_her(replacement_mode):
+def test_what_the_latent_grid_loses_is_whole_cells_of_the_person(replacement_mode):
     # a 40 x 40 hole on frame 20 (rows 190-229, columns 120-159 of the frame). SCAIL-2 reads the mask
     # on 16 x 16 px cells, a cell on where the person fills half of it: the hole empties the four
     # cells at rows 192-223, columns 128-159 whole, and what the mask and that grid both drop there
-    # holds them: 1216 px (32 x 32 + the 6 rows under them the next cells lose too) of her 24000
+    # holds them: 1216 px (32 x 32 + the 6 rows under them the next cells lose too) of the person's 24000
     masks = clip()[0]
     x1, y1 = origin(20)
     masks[20, y1 + 150:y1 + 190, x1 + 40:x1 + 80] = 0
@@ -218,7 +218,7 @@ def test_a_hole_the_latent_grid_reads_over_is_not_mask_loss(replacement_mode):
 @pytest.mark.parametrize("replacement_mode", [False, True])
 def test_a_part_the_latent_grid_never_reads_is_not_mask_loss_when_it_drops(replacement_mode):
     # a still person whose outline runs along the grid (columns 64-175), with a 12 x 20 px bump on
-    # her right side (rows 134-153, columns 176-187) that frame 2 drops. The bump fills 120 px of
+    # the person's right side (rows 134-153, columns 176-187) that frame 2 drops. The bump fills 120 px of
     # each of the two cells it lies in, under half, so the model never had it
     masks = torch.zeros(5, H, W)
     masks[:, 48:272, 64:176] = 1.0
@@ -226,13 +226,13 @@ def test_a_part_the_latent_grid_never_reads_is_not_mask_loss_when_it_drops(repla
     assert latent_loss(replacement_mode, masks)[2] == 0.0
 
 
-HOLE = ((150, 234), (8, 92))   # an 84 x 84 hole in her legs, rows and columns of her rectangle
+HOLE = ((150, 234), (8, 92))   # an 84 x 84 hole in the person's legs, rows and columns of the person's rectangle
 
 
 @pytest.mark.parametrize("replacement_mode", [False, True])
-def test_with_pose_data_a_hand_sized_part_of_her_the_grid_loses_is_mask_loss(replacement_mode):
-    # the hole on frame 20 empties whole cells of her legs, which her drawn shins cross: a loss. Her
-    # legs drawn down her right edge, the pose puts no body in it; without pose_data it is not checked
+def test_with_pose_data_a_hand_sized_part_of_the_person_the_grid_loses_is_mask_loss(replacement_mode):
+    # the hole on frame 20 empties whole cells of the person's legs, which the person's drawn shins cross: a loss. The person's
+    # legs drawn down the person's right edge, the pose puts no body in it; without pose_data it is not checked
     masks, pose_data = clip()
     x1, y1 = origin(20)
     masks[20, y1 + HOLE[0][0]:y1 + HOLE[0][1], x1 + HOLE[1][0]:x1 + HOLE[1][1]] = 0
@@ -249,10 +249,10 @@ def test_with_pose_data_a_hand_sized_part_of_her_the_grid_loses_is_mask_loss(rep
 
 
 @pytest.mark.parametrize("replacement_mode", [False, True])
-def test_a_keypoint_in_a_cell_the_latent_grid_reads_as_her_is_inside_the_mask(replacement_mode):
-    # frames 8-12 draw the nose 4 px left of her head, in the cell at columns 64-79 that her side
-    # fills 8 to 12 of 16 columns of (her left edge is at column 68-72). At the mask's own pixels it
-    # is the head outside the mask - the Mask Guard fails it - but SCAIL-2 reads that cell as her
+def test_a_keypoint_in_a_cell_the_latent_grid_reads_as_the_person_is_inside_the_mask(replacement_mode):
+    # frames 8-12 draw the nose 4 px left of the person's head, in the cell at columns 64-79 that the person's side
+    # fills 8 to 12 of 16 columns of (the person's left edge is at column 68-72). At the mask's own pixels it
+    # is the head outside the mask - the Mask Guard fails it - but SCAIL-2 reads that cell as the person
     masks, pose_data = clip()
     for i in range(8, 13):
         x1, y1 = origin(i)
@@ -266,9 +266,9 @@ def test_a_keypoint_in_a_cell_the_latent_grid_reads_as_her_is_inside_the_mask(re
 
 @pytest.mark.parametrize("replacement_mode", [False, True])
 def test_with_pose_data_the_driving_mask_gets_the_mask_guard_s_fails(replacement_mode):
-    # her nose drawn 20 px left of her head from frame 10 on, and the mask stopping above her knees
-    # on frames 20-24: the head and both lower legs outside the mask, and her lower legs a part of
-    # her the grid loses for five frames, failed as the Mask Guard does
+    # the person's nose drawn 20 px left of the person's head from frame 10 on, and the mask stopping above the person's knees
+    # on frames 20-24: the head and both lower legs outside the mask, and the person's lower legs a part of
+    # the person the grid loses for five frames, failed as the Mask Guard does
     masks, pose_data = clip()
     for i in range(10, N):
         x1, y1 = origin(i)
@@ -287,10 +287,10 @@ def test_with_pose_data_the_driving_mask_gets_the_mask_guard_s_fails(replacement
     assert all(tuple(row) == scail2.SCAIL2_ROW for row in record["frames"])
 
 
-def test_with_pose_data_a_piece_holding_her_keypoints_is_her():
+def test_with_pose_data_a_piece_holding_the_person_s_keypoints_is_the_person():
     masks, pose_data = clip()
     masks[30, 40:, 90:190] = 1.0      # the body runs off the bottom edge
-    masks[30, 0:40, W - 40:] = 1.0    # her hand comes back in at the top right corner, 1600 px
+    masks[30, 0:40, W - 40:] = 1.0    # the person's hand comes back in at the top right corner, 1600 px
     pts = pose_data["pose_metas_original"][30]["keypoints_body"].copy()
     pts[4] = ((W - 15) / W, 10 / H, 0.9)
     pose_data["pose_metas_original"][30]["keypoints_body"] = pts
@@ -349,7 +349,7 @@ def test_the_latent_cells_are_the_person_core_s_28_channel_extraction_reads(repl
     masks = clip()[0][:9]
     masks[3, 101:104, :] = 1.0                 # a 3 px limb across the frame
     masks[5, 151:162, 97:121] = 0              # an odd-sized hole off the grid
-    masks[7, 40:280, 60:67] = 0                # her side cut back by 7 px
+    masks[7, 40:280, 60:67] = 0                # the person's side cut back by 7 px
     driving, _ = rendered(replacement_mode, driving=masks)
     half = comfy.utils.common_upscale(driving.movedim(-1, 1), W // 2, H // 2, "area", "center").movedim(1, -1)
     core = _extract_mask_to_28ch(half)[0]

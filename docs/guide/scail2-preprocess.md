@@ -184,8 +184,8 @@ the sampler reads it (blue above 225/255). End-to-end SCAIL-2 draws no pose,
 so `pose_data` is optional: connected (Pose Detection on the driving frames
 at the generation size), the driving mask also gets the Mask Guard's
 pose-based checks with their levels, and a detached piece holding the
-person's keypoints is her (without it, only a piece that runs off a side of
-the frame she runs off is). The mode is read from the border of the primary
+person's keypoints is the person (without it, only a piece that runs off a side of
+the frame the person runs off is). The mode is read from the border of the primary
 reference mask (the first frame), as the sampler reads it; the driving mask
 is taken to be at the generation size. Every further frame of
 `reference_image_mask` is an extra reference (`face_crop`'s close-up), on
@@ -210,12 +210,12 @@ The driving mask is judged the way SCAIL-2 reads it. The core node
 area-resizes it to half size and cuts each colour at 225/255, then
 area-pools that to the latent grid, one cell per 16 x 16 px of the
 generation; it grows nothing and uses no noise mask. A cell reads as the
-person when she fills at least half of it. So a region of her the model
+person when the person fills at least half of it. So a region of the person the model
 loses (`mask_loss`) is one the mask and that reading both drop, holding a
 whole cell of the grid, and a drawn keypoint the reading holds is inside the
 mask (`mask_head_out`, `mask_limb_out`). `mask_loss` needs `pose_data`: on
 that grid a limb in motion empties whole cells of a correct mask, which only
-the pose tells from a dropped part of her. Measured as data: the mask area,
+the pose tells from a dropped part of the person. Measured as data: the mask area,
 the share of the mask the sampler's half-size latent cut keeps
 (`latent_kept`: a thin limb can vanish there), the share of the reference
 character that crop cuts off (`cropped`: the core node crops the reference

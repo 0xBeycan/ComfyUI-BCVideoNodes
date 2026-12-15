@@ -13,13 +13,13 @@ The checks that stop the workflow:
 
   no_driving_person     no driving frame has the person
   driving_fragmented    a detached region at least 5% of the largest one on a driving frame
-                        (without a pose only a piece the frame edge cut from her - one that runs
-                        off a side of the frame she runs off - is told from another object; with
-                        one, a piece holding her own drawn keypoints is her)
+                        (without a pose only a piece the frame edge cut from the person - one that runs
+                        off a side of the frame the person runs off - is told from another object; with
+                        one, a piece holding the person's own drawn keypoints is the person)
   reference_empty       the reference mask has no character (the primary, or an extra reference)
 
 and with pose_data the Mask Guard's fails on the driving mask: mask_empty, mask_head_out,
-mask_limb_out and mask_loss, judged by what the latent grid reads of her (below). The warnings:
+mask_limb_out and mask_loss, judged by what the latent grid reads of the person (below). The warnings:
 
   driving_empty         without pose_data, a driving frame without the person: normal where the
                         person leaves the shot, and only a pose tells (with it, mask_empty)
@@ -33,10 +33,10 @@ and with pose_data mask_leak and mask_attached_leak.
 
 SCAIL-2 reads the driving mask coarsely and grows nothing (common.LATENT_READ): core area-resizes
 it to half size and cuts it at 225/255, then area-pools that to the latent grid, one cell per
-16 x 16 px of the generation. So a region of her the model loses is a whole cell of that grid
-(mask_loss; `latent_reading`), and a drawn keypoint in a cell the grid reads as her is inside the
+16 x 16 px of the generation. So a region of the person the model loses is a whole cell of that grid
+(mask_loss; `latent_reading`), and a drawn keypoint in a cell the grid reads as the person is inside the
 mask (mask_head_out, mask_limb_out). mask_loss needs pose_data: on that grid a limb in motion
-empties whole cells of a correct mask, which only the pose tells from a part of her dropped.
+empties whole cells of a correct mask, which only the pose tells from a part of the person dropped.
 
 The reference mask's first frame is the primary reference; its other frames are extra references
 (SCAIL-2 multi-reference, SCAIL-2 Preprocess's face close-up), the character in blue on black in
@@ -102,7 +102,7 @@ def _latent_kept(half, person, area):
 def _latent_cells(half):
     """The cells of the latent grid that read as the person, from the half-size cut `half`: core's
     _extract_mask_to_28ch area-pools it 8x (each side halved three times, rounding up), and a
-    cell reads as her when she fills at least LATENT_READ of it."""
+    cell reads as the person when the person fills at least LATENT_READ of it."""
     h, w = half.shape
     for _ in range(3):
         h, w = (h + 1) // 2, (w + 1) // 2
@@ -110,9 +110,9 @@ def _latent_cells(half):
 
 
 def driving_person(pose_video_mask):
-    """The person on every driving frame as [T, H, W] booleans, the share of her each frame
+    """The person on every driving frame as [T, H, W] booleans, the share of the person each frame
     keeps through the half-size cut (`_latent_kept`), and the cells of the latent grid each frame
-    reads as her ([T, h, w] booleans, `_latent_cells`)."""
+    reads as the person ([T, h, w] booleans, `_latent_cells`)."""
     T, H, W = pose_video_mask.shape[:3]
     masks = np.zeros((T, H, W), dtype=bool)
     kept, cells = [], []
@@ -153,7 +153,7 @@ def latent_reading(cells, shape):
 def scail2_frame_metrics(masks, kept, cells, pose_metas=None, detections=None, draw_threshold=None) -> list[Scail2Row]:
     """One dict of raw measurements per driving frame (Scail2Row): the Mask Guard's
     measurements of the person (`mask_frame_metrics`, the pose-based ones None without a pose),
-    mask_loss and the keypoint tests judged by what the latent grid reads of her
+    mask_loss and the keypoint tests judged by what the latent grid reads of the person
     (`latent_reading`), and the share the half-size cut keeps. mask_loss needs a pose."""
     read = latent_reading(cells, masks.shape[1:])
     rows = mask_frame_metrics(masks, pose_metas, detections, draw_threshold, read,
