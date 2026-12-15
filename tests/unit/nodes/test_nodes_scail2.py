@@ -220,13 +220,15 @@ def test_face_crop_appends_the_face_close_up_and_its_mask_on_black(fake_models, 
     face, covered = scail2.face_reference(source, scail2.face_box(pose_data, 150, 200), 32, 64, 2)
     (face_mask,) = nodes.BCVSAM3VideoTrack().track(face, "prompt", "person", 1, -1)
     assert out[3].shape == (2, 64, 32, 3) and out[2].shape == (2, 64, 32, 3)
-    assert same(out[3][:1], reference) and same(out[3][1:], face)
+    # the primary unchanged, its scene kept; the close-up the character's pixels on black, in both modes
+    assert same(out[3][:1], reference)
     # the primary mask as without face_crop (the mode's background), the face mask blue on black
     assert same(out[2][:1], plain[2])
     blue, black = torch.tensor(scail2.PALETTE[0]), torch.tensor(scail2.BLACK)
     on = (face_mask[0] > 0.5) & covered[0]
     assert on.any() and not on.all()
     assert (out[2][1][on] == blue).all() and (out[2][1][~on] == black).all()
+    assert torch.equal(out[3][1][on], face[0][on].to(out[3].dtype)) and (out[3][1][~on] == 0).all()
     # everything else as without face_crop
     for index in (0, 1, 4, 5, 6):
         assert same(out[index], plain[index]), nodes.BCVSCAIL2Preprocess.RETURN_NAMES[index]
@@ -242,7 +244,7 @@ def test_face_crop_upscale_sets_the_close_up_s_window(fake_models, factor):
                                               reference_source=source, face_crop=True, face_crop_upscale=factor)
     pose_data = nodes.BCVPoseDetection().detect(source, -1, -1, True, 0.5)[1]
     face, _ = scail2.face_reference(source, scail2.face_box(pose_data, 150, 200), 32, 64, factor)
-    assert same(out[3][1:], face)
+    assert same(out[3][1:], scail2.character_on_black(face, out[2][1:]))
 
 
 def test_face_crop_runs_pose_detection_with_pose_model_in_prompt_mode(fake_models, monkeypatch, caplog):

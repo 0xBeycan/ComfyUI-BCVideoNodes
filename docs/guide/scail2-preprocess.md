@@ -93,7 +93,14 @@ source is still smaller than the window, the part past its edges is black in
 the close-up and black (no character) in its colored mask. SAM 3.1 Multiplex
 finds the character on it with `prompt` (prompt mode), and its colored mask
 is the character in blue on black in both modes, as the official
-multi-reference example renders extra references. Then `reference_images` =
+multi-reference example renders extra references. The close-up itself keeps
+only the character's pixels, on black (where its colored mask has no
+character), as that example's extra character references are drawn
+(`examples/animation_003_multi_ref`): the primary reference carries the
+scene, and a close-up with its background is a second, closer framing of it.
+Core's WanSCAILToVideo does the same to every reference in replacement mode;
+in animation mode it keeps the pixels, so this node does it for the close-up
+(never for the primary). Then `reference_images` =
 [primary, face] and `reference_image_mask` = [the primary's mask on the
 mode's background, the face's on black]. Example: a 1280 x 1920 source with a
 180 x 200 face box at (550, 300) and a 704 x 1280 generation: factor 1, a
