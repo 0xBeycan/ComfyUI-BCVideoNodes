@@ -7,7 +7,7 @@ from .nodes.guard import BCVMaskGuard, BCVPoseGuard
 from .nodes.preprocess import BCVWanAnimatePreprocess, BCVWanAnimatePreprocessGuard
 from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2PreprocessGuard
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
-from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
+from .nodes.video_output import BCVPreviewVideo, BCVSaveVideo, BCVVideoComparer
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
@@ -34,6 +34,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVConformVideo": BCVConformVideo,
     "BCVSaveVideo": BCVSaveVideo,
     "BCVVideoComparer": BCVVideoComparer,
+    "BCVPreviewVideo": BCVPreviewVideo,
     "BCVKandinskyVideoUpscale": BCVKandinskyVideoUpscale,
 }
 
@@ -59,6 +60,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVConformVideo": "Conform Video",
     "BCVSaveVideo": "Save Video",
     "BCVVideoComparer": "Video Comparer",
+    "BCVPreviewVideo": "Preview Video",
     "BCVKandinskyVideoUpscale": "Kandinsky Video Upscale",
 }
 
@@ -70,7 +72,7 @@ register_full_clear_hook()
 # what Load Video will load, for its preview (nodes/video_input.py)
 register_plan_route()
 
-# the frontend: the video player of Save Video, Video Comparer and Load Video, and the output
+# the frontend: the video player of Save Video, Video Comparer, Preview Video and Load Video, and the output
 # groups of Get Video Info
 WEB_DIRECTORY = "./web"
 

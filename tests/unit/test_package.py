@@ -54,6 +54,7 @@ PREPROCESS = {
 VIDEO_OUTPUT = {
     "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ("BCV_SAVE_CONFIG",)),
     "BCVVideoComparer": ("Video Comparer", "BCVideoNodes/Video", ()),
+    "BCVPreviewVideo": ("Preview Video", "BCVideoNodes/Video", ()),
 }
 
 # id -> (display name, category, output names): the diffusion video nodes

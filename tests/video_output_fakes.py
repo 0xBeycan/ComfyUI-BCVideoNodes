@@ -1,4 +1,4 @@
-"""The `video` Names the Save Video / Video Comparer test bodies read pack names through
+"""The `video` Names the Save Video / Video Comparer / Preview Video test bodies read pack names through
 (tests/names.py), and the synthetic clips and the decoder they check the files with. Standard
 library only at module level; torch, numpy and PyAV are imported inside the helpers."""
 from names import Names, refs
@@ -8,8 +8,8 @@ video = Names("video_output", {
            "check_encoders", "frame_rate", "even_size", "audio_samples", "write_video", "has_audio",
            "_FrameConverter"),
     **refs("libs.video_compare", "side_by_side_geometry", "fit_into", "side_by_side_frames"),
-    **refs("nodes.video_output", "BCVSaveVideo", "BCVVideoComparer", "UI_KEY", "FPS", "VIDEO", "SAVE_CONFIG",
-           "DEFAULT_CONFIG"),
+    **refs("nodes.video_output", "BCVSaveVideo", "BCVVideoComparer", "BCVPreviewVideo", "UI_KEY", "FPS", "VIDEO",
+           "SAVE_CONFIG", "DEFAULT_CONFIG", "PREVIEW_CONFIG"),
 })
 
 # colour patches, strong but inside the gamut (decoding them does not clip): where decoding with the

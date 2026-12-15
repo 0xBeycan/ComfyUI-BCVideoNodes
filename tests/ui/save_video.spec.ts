@@ -1,6 +1,7 @@
 // Save Video (web/js/save_video.js), as a user drives it: the codec narrows crf, preset and pix_fmt to its values
 // and resets them to its defaults while a loaded workflow keeps its own; after a run (core's Empty Image as the
 // source) the node plays the file it saved, or says the browser cannot play it (docs/guide/video-nodes.md, Save Video).
+// Preview Video plays its temporary file with the same player.
 import { expect, test } from "./fixtures.ts";
 import {
 	centre,
@@ -127,4 +128,21 @@ test("a saved file with sound whose picture the browser cannot play says so", as
 	expect(saved).toMatchObject({ audio: true });
 	await waitForDrawn(comfy, /^the browser cannot play this file \(it is saved\)$/, since);
 	await expectNoTopRow(comfy, id, "preview");
+});
+
+test("Preview Video plays the temporary file it wrote", async ({ comfy }) => {
+	await recordText(comfy);
+	const source = await imageSource(comfy, GREEN, 8, [40, 100]);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVPreviewVideo", [400, 100]);
+	await waitForDrawn(comfy, /^run the workflow to see the video$/, since);
+	await comfy.connect(source, 0, id, await inputIndex(comfy, id, "images"));
+
+	since = await pageTime(comfy);
+	const written = await run(comfy, id);
+	expect(written).toMatchObject({ subfolder: "", type: "temp", fps: 24, frames: 8, audio: false });
+	expect(written.filename).toMatch(/^bcv\.preview\.[0-9a-f]{8}\.mp4$/);
+	const area = await playerArea(comfy, id, "preview");
+	await expectColor(comfy, () => centre(area.box), GREEN, "the preview's frame");
+	await waitForDrawn(comfy, /^0\.00 \/ 0\.33$/, since);
 });

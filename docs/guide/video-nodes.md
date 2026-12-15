@@ -2,9 +2,9 @@
 
 Load a video at the generation size of the model it is for, fit the reference
 image to it, save the result, compare two videos. Decoding and encoding use
-PyAV, which comes with ComfyUI. Load Video, Save Video and the Video Comparer
-play in the node: the pack's player, drawn on the node, with a play button, a
-seek bar and, when the clip has sound, a mute button. Nothing plays until
+PyAV, which comes with ComfyUI. Load Video, Save Video, the Video Comparer and
+Preview Video play in the node: the pack's player, drawn on the node, with a
+play button, a seek bar and, when the clip has sound, a mute button. Nothing plays until
 asked, the clip loops, and the node keeps the size you give it. A press on
 the seek bar pauses the clip and seeks, a drag that starts on it scrubs
 (the picture stays on screen while each seek lands), and the clip plays on
@@ -356,3 +356,20 @@ a smaller frame is scaled to fit the larger and letterboxed on black. An odd
 width or height is cut to even: the last column or row is dropped. Nothing
 is saved into the workflow: like Preview Image, the comparison lives with the
 run.
+
+## `BCVPreviewVideo` — Preview Video
+
+Plays an intermediate layer in the node, such as a mask or a pose video,
+written as fast as it can be. Quality is not its job: look at the final video
+with Save Video or the Video Comparer.
+
+- in: `images`; optional `audio` (muxed in and cut to the video's length;
+  from Get Video Info, see there)
+- widgets: `fps` 24 (as Save Video's: wire Get Video Info's `loaded_fps`)
+- out: none
+
+The settings are fixed: `h264-mp4` at crf 28, preset `ultrafast`, `yuv420p`,
+a keyframe every second, into ComfyUI's temp folder (emptied when ComfyUI
+starts), with no workflow in the file. The frames keep their size, so a thin
+limb in a mask stays visible. When the temporary file is gone (after a
+restart), the node says "the file is gone: run the workflow again".
