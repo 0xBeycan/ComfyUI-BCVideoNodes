@@ -156,6 +156,27 @@ logged as not used, so switching the mode needs no second switch. `crop_margin`
 off its default with
 `off` or `mask` is logged as not used.
 
+### Segmentation reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps its
+last driving segmentation and its last reference segmentation and reuses each
+while the inputs that decide it are unchanged, with a log line
+(`SCAIL-2 Preprocess: driving segmentation reused (453 frames, inputs
+unchanged)`, and one for the reference). The outputs are a fresh run's.
+
+| Segmentation | Run again when one of these changes |
+|---|---|
+| driving (Pose Detection where the mode reads the pose, then the track) | `images`, `mode`, `prompt`, `sam3_config`; in `box_keypoint` and `prompt_pose` also `pose_config` and `pose_model` |
+| reference (not run with `reference_mask` connected) | `reference_image`, `prompt`, `sam3_config` |
+
+`replacement_mode`, `driving_crop`, `crop_margin`, `face_crop`,
+`face_crop_upscale` and `reference_source` reuse both; the face close-up
+(`face_crop`) is segmented on every run. An image counts as unchanged when it
+is the same upstream output (ComfyUI passes an unchanged output as the same
+tensor), not by its frames: a new output with the same frames segments again.
+Only the last of each is kept, held in RAM until the next segmentation
+replaces it (the driving one is one float per pixel per frame).
+
 ## `BCVSCAIL2PreprocessGuard` — SCAIL-2 Preprocess Guard
 
 Checks the two colored masks before the SCAIL-2 sampler, on the person as

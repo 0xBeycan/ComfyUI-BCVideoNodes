@@ -433,7 +433,8 @@ def test_scail2_preprocess_drops_what_is_not_linked(fake_models, monkeypatch, dr
     fake_models.calls.clear()
     cropped = calls(monkeypatch, "crop_driving")
     rendered = calls(monkeypatch, "render_identity")
-    out = cls().process(images, reference, False, "prompt", "person", driving_crop=driving_crop,
+    # new upstream outputs with the same frames: the node segments again instead of reusing the full run's
+    out = cls().process(images.clone(), reference.clone(), False, "prompt", "person", driving_crop=driving_crop,
                         **hidden(cls, ["pose_video_mask"]))
     check_outputs(cls, out, full, {"pose_video", "mask"})
     # the driving video is not cropped, the masks are rendered, the SAM track runs (mask is

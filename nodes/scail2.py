@@ -114,18 +114,29 @@ class BCVSCAIL2Preprocess:
         scail2.check_face_crop(face_crop_on, reference_source, reference_image, reference_mask,
                                face_crop_upscale != FACE_CROP_UPSCALE)
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
-        pose_data = None
-        if mode != sam3.MODE_PROMPT:
-            pose_data = _pose_data(images, pose_config, pose_model)
-        else:
+        if mode == sam3.MODE_PROMPT:
             unused = [name for name, changed in (("pose_config", pose_config is not None),
                                                  ("pose_model", pose_model != VITPOSE and not face_crop_on)) if changed]
             if unused:
                 log.info(f"prompt mode runs no pose; {' and '.join(unused)} not used")
-        tracker = BCVSAM3VideoTrack()
-        (mask,) = tracker.track(images, mode, prompt, 1, -1, pose_data=pose_data, sam3_config=sam3_config)
+        # the driving track reads the pose only in the pose modes, so only there do the pose inputs decide it
+        pose_inputs = () if mode == sam3.MODE_PROMPT else (pose_config, pose_model)
+        driving_key = (mode, prompt, sam3_config, *pose_inputs)
+        mask = _LAST_DRIVING.reused(images, driving_key)
+        if mask is None:
+            pose_data = None if mode == sam3.MODE_PROMPT else _pose_data(images, pose_config, pose_model)
+            (mask,) = BCVSAM3VideoTrack().track(images, mode, prompt, 1, -1, pose_data=pose_data, sam3_config=sam3_config)
+            _LAST_DRIVING.keep(images, driving_key, mask)
+        else:
+            log.info(f"SCAIL-2 Preprocess: driving segmentation reused ({mask.shape[0]} frames, inputs unchanged)")
         if reference_mask is None:
-            reference_mask = track_reference(reference_image, prompt, sam3_config)
+            reference_key = (prompt, sam3_config)
+            reference_mask = _LAST_REFERENCE.reused(reference_image, reference_key)
+            if reference_mask is None:
+                reference_mask = track_reference(reference_image, prompt, sam3_config)
+                _LAST_REFERENCE.keep(reference_image, reference_key, reference_mask)
+            else:
+                log.info("SCAIL-2 Preprocess: reference segmentation reused (inputs unchanged)")
         pose_video_mask, reference_image_mask = BCVSCAIL2ColoredMask().render(mask, replacement_mode, reference_mask=reference_mask,
                                                                               wanted=wanted)
         reference_images = reference_image
@@ -137,6 +148,47 @@ class BCVSCAIL2Preprocess:
         pose_video = scail2.crop_driving(images, mask, driving_crop, crop_margin) if wants(wanted, "pose_video") else images
         return drop_unwanted(type(self), (pose_video, pose_video_mask, reference_image_mask, reference_images, mask, reference_mask,
                                           bool(replacement_mode)), wanted)
+
+
+def _tensor_key(tensor):
+    """An image input's identity, its frames never read: ComfyUI hands an unchanged upstream
+    output to the node as the same tensor object; the version counter moves with an in-place write."""
+    return id(tensor), tensor.data_ptr(), tuple(tensor.shape), tensor.dtype, tensor.device, tensor._version
+
+
+class _LastSegmentation:
+    """The last result of one of SCAIL-2 Preprocess's segmentations and what decided it: the image
+    tensor (held weakly, so a dropped input is never kept alive; its identity, _tensor_key) and the
+    scalar inputs. A widget that does not decide the segmentation (replacement_mode, driving_crop,
+    crop_margin, face_crop, face_crop_upscale) re-runs the node, and the segmentation is reused.
+    One entry: the next segmentation replaces it."""
+
+    def __init__(self):
+        self._image = None
+        self._key = None
+        self._result = None
+        self._version = None
+
+    def reused(self, image, key):
+        """The kept result when `image` and `key` decided it and nothing wrote into it since; else None."""
+        if self._result is None or self._image is None or self._image() is not image:
+            return None
+        if self._key != (_tensor_key(image), key) or self._result._version != self._version:
+            return None
+        return self._result
+
+    def keep(self, image, key, result):
+        import weakref
+
+        self._image = weakref.ref(image)
+        self._key = (_tensor_key(image), key)
+        self._result = result
+        self._version = result._version
+
+
+# held at module level, so the next run of the node reuses them
+_LAST_DRIVING = _LastSegmentation()
+_LAST_REFERENCE = _LastSegmentation()
 
 
 def _pose_data(images, pose_config, pose_model):
