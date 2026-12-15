@@ -52,7 +52,9 @@ is not read.
   Reference Image's `source_image`, for `face_crop`), `reference_mask`,
   `pose_config`, `sam3_config`
 - widgets: `replacement_mode` (SCAIL-2 Colored Mask's, above), `mode`,
-  `prompt`, `black_background` (default off), `face_crop` (default off),
+  `prompt`, `driving_crop` (`off` default, `mask`, `bbox`, `steady_bbox`),
+  `crop_margin` (default 0.05, 0 to 1, read by `bbox` and `steady_bbox`),
+  `face_crop` (default off),
   `face_crop_upscale` (default 2, 1 to 5, read with `face_crop` on),
   `pose_model` (last; `ViTPose-H` default, or `Sapiens2 <model>`; read in the
   pose modes, and with `face_crop` on in every mode)
@@ -102,13 +104,38 @@ mode's background, the face's on black]. Example: a 1280 x 1920 source with a
 704 x 1280. With `reference_mask` connected it must be `reference_image`'s
 size, since each batch holds one size.
 
-`black_background` (animation mode only): `pose_video` becomes the driving
-video with every pixel outside the person's mask black, as SCAIL-2's training
-pose videos were (zai-org/SCAIL-2 issue #17; SCAIL-Pose's `--crop_e2e_mask`),
-so the driving video's background and camera do not reach the result. Off,
-`pose_video` is the driving video unchanged. In replacement mode the result
-keeps the driving video's background, so `black_background` on with
-`replacement_mode` on is an error, raised before any tracking.
+`driving_crop` (animation mode only): the optional crops of the driving video
+that SCAIL-Pose's end-to-end mode offers (zai-org/SCAIL-Pose,
+`NLFPoseExtract/process_animation_aio.py`, `--crop_e2e_mask`,
+`--crop_e2e_bbox`, `--crop_e2e_steady_bbox` and `--crop_margin`;
+`NLFPoseExtract/v2_helper.py`, `write_kept_driving_video`), each keeping part
+of every frame at its own size and blacking out the rest:
+
+- `off`: `pose_video` is the driving video unchanged, the full end-to-end
+  input.
+- `mask`: the pixels inside the person's mask (`--crop_e2e_mask`).
+- `bbox`: per frame, the person's mask box, grown on each side by
+  `crop_margin` times its width (left and right) and height (top and bottom),
+  each rounded to whole pixels as SCAIL-Pose rounds it, clipped to the frame;
+  overlapping boxes of several persons are merged into their bounding box
+  (`--crop_e2e_bbox`). A frame without the person is black.
+- `steady_bbox`: one box over the person's mask in every frame, grown by
+  `crop_margin` the same way, the same rectangle in each frame
+  (`--crop_e2e_steady_bbox`).
+
+The crop is optional: the official help texts recommend the full end-to-end
+input by default. For 512p end-to-end runs or portrait videos, the resolution
+most of the training ran under, a crop is typically not needed; for 704p
+horizontal videos, above all with several people (multi-person is
+zero-shot), the authors find that a crop can reduce artifacts; otherwise the
+full end-to-end input is usually better, above all for human-object
+interactions. `mask` behaves between pose-driven and `bbox`; `steady_bbox` is
+usually not needed unless a behaviour between `off` and `bbox` is wanted.
+Those notes were made at 50 steps and cfg 4.0; with a distillation LoRA such
+as lightx2v the results may differ. In replacement mode the result keeps the
+driving video's background, so any crop but `off` with `replacement_mode` on
+is an error, raised before any tracking. `crop_margin` off its default with
+`off` or `mask` is logged as not used.
 
 ## `BCVSCAIL2PreprocessGuard` — SCAIL-2 Preprocess Guard
 

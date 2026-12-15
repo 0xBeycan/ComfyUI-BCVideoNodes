@@ -49,12 +49,16 @@ REFERENCE_SOURCE_TOOLTIP = "face_crop only: the reference image at its own resol
 FACE_CROP_TOOLTIP = "Off: the primary reference alone. On: a face close-up as a second reference (SCAIL-2 multi-reference). Needs reference_source (Load Reference Image's source_image). Pose Detection with pose_model finds the face on it, in every mode; the close-up is a window of reference_source in the generation's aspect, its size set by face_crop_upscale, the face box centred, the head in the upper part, resized to reference_image's size; SAM 3.1 Multiplex finds the character on it with the prompt, and its colored mask is the character in blue on black, in both modes. reference_images and reference_image_mask then have two frames, the primary first: link the sampler's reference_image from reference_images."
 FACE_CROP_UPSCALE = 2
 FACE_CROP_UPSCALE_TOOLTIP = "face_crop only: how much the face close-up enlarges the face. The window cut from reference_source is the generation's size (reference_image's width x height) divided by this factor, at reference_source's resolution, then resized by lanczos by the factor to the generation's size, so the face is the face box's width times the factor. Example, a 1280x1920 source with a ~180 px face box, a 704x1280 generation: 1 -> a 704x1280 window, no resize, the face ~180 px; 2 -> 352x640, the face ~360 px; 3 -> 235x427, the face ~540 px; 4 and 5 -> capped at ~3.9, the face box filling the width (a factor that would cut the face box is lowered to the largest that keeps it, with a log line). A window larger than reference_source is padded with black, in the image and its mask. Ignored with face_crop off."
+DRIVING_CROP_TOOLTIP = "Animation mode only: how much of the driving video pose_video keeps, SCAIL-Pose's end-to-end crops (NLFPoseExtract/process_animation_aio.py). off: the driving video unchanged, the full end-to-end input. mask: the pixels inside the person's mask, the rest black (--crop_e2e_mask); its behaviour is between pose-driven and bbox. bbox: per frame, the person's mask box padded by crop_margin, the rest black (--crop_e2e_bbox). steady_bbox: one box over the person's mask in every frame, padded by crop_margin, the same in each frame, the rest black (--crop_e2e_steady_bbox); usually not needed unless you want a behaviour between off and bbox. The official notes: for 512p or portrait videos a crop is typically not needed; for 704p horizontal videos, above all with several people, it can reduce artifacts; otherwise off is usually better, above all for human-object interaction. Any crop with replacement_mode is an error: replacement mode keeps the driving video's background."
+CROP_MARGIN_TOOLTIP = "bbox and steady_bbox only: the padding added on each side of the box, as a fraction of its width (left and right) and height (top and bottom), rounded to whole pixels and clipped to the frame (SCAIL-Pose's --crop_margin, default 0.05). Ignored with driving_crop off or mask."
 POSE_CONFIG_TOOLTIP = "[box_keypoint, prompt_pose] Overrides from Pose Config for the Pose Detection the node runs on the driving frames in these modes; the measured defaults without it. Ignored in prompt mode, which runs no pose."
 
 
 class BCVSCAIL2Preprocess:
     @classmethod
     def INPUT_TYPES(cls):
+        from ..pipelines import scail2
+
         sam3_types = BCVSAM3VideoTrack.INPUT_TYPES()
         colored = BCVSCAIL2ColoredMask.INPUT_TYPES()
         prompt_kind, prompt_options = sam3_types["required"]["prompt"]
@@ -68,7 +72,9 @@ class BCVSCAIL2Preprocess:
                 "replacement_mode": colored["required"]["replacement_mode"],
                 "mode": sam3_types["required"]["mode"],
                 "prompt": (prompt_kind, {**prompt_options, "tooltip": PROMPT_TOOLTIP}),
-                "black_background": ("BOOLEAN", {"default": False, "tooltip": "Animation mode only. On: pose_video is the driving video with every pixel outside the person's mask black, as SCAIL-2's training pose videos were (zai-org/SCAIL-2 issue #17; SCAIL-Pose's --crop_e2e_mask), so the driving video's background and camera do not reach the result. Off: the driving video unchanged. On with replacement_mode is an error: replacement mode keeps the driving video's background."}),
+                "driving_crop": (list(scail2.DRIVING_CROPS), {"default": "off", "tooltip": DRIVING_CROP_TOOLTIP}),
+                "crop_margin": ("FLOAT", {"default": scail2.CROP_MARGIN, "min": 0.0, "max": 1.0, "step": 0.01,
+                                          "tooltip": CROP_MARGIN_TOOLTIP}),
                 "face_crop": ("BOOLEAN", {"default": False, "tooltip": FACE_CROP_TOOLTIP}),
                 "face_crop_upscale": ("INT", {"default": FACE_CROP_UPSCALE, "min": 1, "max": 5, "step": 1,
                                               "tooltip": FACE_CROP_UPSCALE_TOOLTIP}),
@@ -87,22 +93,23 @@ class BCVSCAIL2Preprocess:
     RETURN_TYPES = ("IMAGE", "IMAGE", "IMAGE", "IMAGE", "MASK", "MASK", "BOOLEAN")
     RETURN_NAMES = ("pose_video", "pose_video_mask", "reference_image_mask", "reference_images", "mask", "reference_mask",
                     "replacement_mode")
-    # nodes/unused_outputs.py: pose_video (a new clip with black_background, else the input) and
+    # nodes/unused_outputs.py: pose_video (a new clip with a driving_crop, else the input) and
     # pose_video_mask are not computed when nothing links them; mask, which both are cut by, is
     # dropped at return. The references and their masks are one or two frames.
     HEAVY_OUTPUTS = ("pose_video", "pose_video_mask", "mask")
     FUNCTION = "process"
     CATEGORY = SCAIL
-    DESCRIPTION = "The SCAIL-2 preprocess in one node, one person: SAM 3.1 Multiplex Video Track in the chosen mode on the whole driving video once, so the mask keeps its shape and colour across the sampler's chunks; box_keypoint and prompt_pose read the pose, so in those modes the node first runs Pose Detection on the driving frames (its default widgets, pose_config when connected, and pose_model) and hands its pose_data to the track, while prompt mode runs no pose. The reference image is tracked in prompt mode in every mode, unless reference_mask is connected: the pose modes are video modes, and the reference is one image. Then SCAIL-2 Colored Mask. SCAIL-2 draws no pose; the pose only shapes the mask. pose_video is the driving video, SCAIL-2's end-to-end pose input in animation and replacement mode alike: unchanged, or in animation mode with black_background on, with everything outside the person's mask black. face_crop adds a face close-up as a second reference (SCAIL-2 multi-reference), cut from reference_source around the face Pose Detection finds there, its colored mask the character in blue on black; reference_images is the reference_image the sampler takes (the primary alone with face_crop off, the primary and the close-up with it on), paired frame by frame with reference_image_mask."
+    DESCRIPTION = "The SCAIL-2 preprocess in one node, one person: SAM 3.1 Multiplex Video Track in the chosen mode on the whole driving video once, so the mask keeps its shape and colour across the sampler's chunks; box_keypoint and prompt_pose read the pose, so in those modes the node first runs Pose Detection on the driving frames (its default widgets, pose_config when connected, and pose_model) and hands its pose_data to the track, while prompt mode runs no pose. The reference image is tracked in prompt mode in every mode, unless reference_mask is connected: the pose modes are video modes, and the reference is one image. Then SCAIL-2 Colored Mask. SCAIL-2 draws no pose; the pose only shapes the mask. pose_video is the driving video, SCAIL-2's end-to-end pose input in animation and replacement mode alike: unchanged, or in animation mode cropped by driving_crop (SCAIL-Pose's optional end-to-end crops: the person's mask, its box per frame, or one steady box, the rest black). face_crop adds a face close-up as a second reference (SCAIL-2 multi-reference), cut from reference_source around the face Pose Detection finds there, its colored mask the character in blue on black; reference_images is the reference_image the sampler takes (the primary alone with face_crop off, the primary and the close-up with it on), paired frame by frame with reference_image_mask."
 
-    def process(self, images, reference_image, replacement_mode, mode, prompt, black_background=False, reference_source=None,
-                reference_mask=None, pose_config=None, sam3_config=None, pose_model=VITPOSE, face_crop=False,
-                face_crop_upscale=FACE_CROP_UPSCALE, prompt_graph=None,
+    def process(self, images, reference_image, replacement_mode, mode, prompt, driving_crop="off", crop_margin=None,
+                reference_source=None, reference_mask=None, pose_config=None, sam3_config=None, pose_model=VITPOSE,
+                face_crop=False, face_crop_upscale=FACE_CROP_UPSCALE, prompt_graph=None,
                 unique_id=None):
         from ..pipelines import scail2
         from ..pipelines.sam3_1_multiplex import track as sam3
 
-        scail2.check_black_background(black_background, replacement_mode)
+        crop_margin = scail2.CROP_MARGIN if crop_margin is None else crop_margin
+        scail2.check_driving_crop(driving_crop, crop_margin, replacement_mode)
         scail2.check_face_crop(face_crop, reference_source, reference_image, reference_mask,
                                face_crop_upscale != FACE_CROP_UPSCALE)
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
@@ -124,7 +131,7 @@ class BCVSCAIL2Preprocess:
         if face_crop:
             reference_images, reference_image_mask = _with_face_reference(reference_image, reference_image_mask, reference_source,
                                                                           face_crop_upscale, prompt, sam3_config, pose_model)
-        pose_video = scail2.driving_on_black(images, mask) if black_background and wants(wanted, "pose_video") else images
+        pose_video = scail2.crop_driving(images, mask, driving_crop, crop_margin) if wants(wanted, "pose_video") else images
         return drop_unwanted(type(self), (pose_video, pose_video_mask, reference_image_mask, reference_images, mask, reference_mask,
                                           bool(replacement_mode)), wanted)
 

@@ -275,9 +275,10 @@ SCAIL-2 in either of its two modes, from the same node:
   animated by the driving video. Needs the reference image with its own
   background, the driving video as `pose_video`, and the colored masks
   rendered for animation mode (driving mask on black, reference mask on
-  white). For a stable background, black out the driving video's background
-  (SCAIL-2 Preprocess's `black_background`): SCAIL-2's training pose videos
-  had black backgrounds (zai-org/SCAIL-2 issue #17).
+  white). The driving video can be cropped to the person (SCAIL-2
+  Preprocess's `driving_crop`, SCAIL-Pose's optional end-to-end crops): the
+  full driving video is the official default, and a crop can reduce artifacts
+  in some cases ([SCAIL-2 Preprocess](scail2-preprocess.md)).
 - **Replacement mode** (`replacement_mode` on): the character replaces the
   person in the driving video, which keeps its background. Needs the colored
   masks rendered for replacement mode (driving mask on white, reference mask

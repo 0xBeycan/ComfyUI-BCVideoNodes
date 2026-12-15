@@ -29,6 +29,15 @@ def clip_frames(n=4, seed=0):
     return torch.rand(n, 64, 32, 3, generator=torch.Generator().manual_seed(seed))
 
 
+def person_frames(n=4):
+    """Driving frames the fake track finds a moving block in (red above 0.5 there alone), so every
+    crop leaves pixels black."""
+    images = torch.rand(n, 64, 32, 3, generator=torch.Generator().manual_seed(5)) * 0.4 + 0.01
+    for f in range(n):
+        images[f, 20:40, 8 + f:18 + f, 0] = 0.9
+    return images
+
+
 def spy(monkeypatch, cls, name):
     """Records each call of `cls.name`, its arguments by name (defaults filled in) and what it
     returned, and calls through."""
@@ -119,27 +128,37 @@ def test_a_connected_reference_mask_is_not_tracked(fake_models):
     assert same(out[2], nodes.BCVSCAIL2ColoredMask().render(out[4], False, reference_mask)[1])
 
 
-def test_black_background_blacks_out_the_driving_video_around_the_tracked_person(fake_models):
+def test_driving_crop_off_hands_the_driving_video_through_unchanged(fake_models):
     images, reference = clip_frames(), clip_frames(1, seed=1)
-    out = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person", black_background=True)
+    out = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
+    assert out[0] is images
+
+
+@pytest.mark.parametrize("driving_crop, crop_margin", [("mask", 0.05), ("bbox", 0.05), ("bbox", 0.2), ("steady_bbox", 0.1)])
+def test_driving_crop_crops_the_driving_video_around_the_tracked_person(fake_models, driving_crop, crop_margin):
+    images, reference = person_frames(), clip_frames(1, seed=1)
+    out = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person", driving_crop=driving_crop,
+                                              crop_margin=crop_margin)
     plain = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
-    assert same(out[0], scail2.driving_on_black(images, out[4]))
+    assert same(out[0], scail2.crop_driving(images, out[4], driving_crop, crop_margin))
     assert not same(out[0], images)
     for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES[1:], out[1:], plain[1:]):
         assert same(a, b), name  # the masks do not change
 
 
-def test_black_background_in_replacement_mode_raises_before_any_tracking(fake_models):
-    with pytest.raises(ValueError, match="black_background is for animation mode"):
-        nodes.BCVSCAIL2Preprocess().process(clip_frames(), clip_frames(1, seed=1), True, "prompt", "person", black_background=True)
+@pytest.mark.parametrize("driving_crop", ["mask", "bbox", "steady_bbox"])
+def test_a_driving_crop_in_replacement_mode_raises_before_any_tracking(fake_models, driving_crop):
+    with pytest.raises(ValueError, match=f"driving_crop {driving_crop} is for animation mode"):
+        nodes.BCVSCAIL2Preprocess().process(clip_frames(), clip_frames(1, seed=1), True, "prompt", "person",
+                                            driving_crop=driving_crop)
     assert fake_models.calls == []
 
 
-def test_the_preprocess_widgets_mode_before_prompt_then_black_background_face_crop_and_its_upscale():
+def test_the_preprocess_widgets_mode_before_prompt_then_driving_crop_its_margin_face_crop_and_its_upscale():
     spec = nodes.BCVSCAIL2Preprocess.INPUT_TYPES()
     required, optional = spec["required"], spec["optional"]
-    assert list(required) == ["images", "reference_image", "replacement_mode", "mode", "prompt", "black_background",
-                              "face_crop", "face_crop_upscale"]
+    assert list(required) == ["images", "reference_image", "replacement_mode", "mode", "prompt", "driving_crop",
+                              "crop_margin", "face_crop", "face_crop_upscale"]
     # reference_source first, its socket right below reference_image's; pose_model the last widget
     assert list(optional) == ["reference_source", "reference_mask", "pose_config", "sam3_config", "pose_model"]
     # mode is SAM 3.1 Multiplex Video Track's widget, as on WanAnimate Preprocess
@@ -154,8 +173,10 @@ def test_the_preprocess_widgets_mode_before_prompt_then_black_background_face_cr
     assert optional["pose_config"][1]["tooltip"].startswith("[box_keypoint, prompt_pose] ")
     assert "Ignored in prompt mode, which runs no pose" in optional["pose_config"][1]["tooltip"]
     assert "The reference image is tracked in prompt mode in every mode" in nodes.BCVSCAIL2Preprocess.DESCRIPTION
-    assert required["black_background"] == ("BOOLEAN", required["black_background"][1])
-    assert required["black_background"][1]["default"] is False
+    # SCAIL-Pose's crops and --crop_margin's default (NLFPoseExtract/process_animation_aio.py)
+    assert required["driving_crop"][0] == ["off", "mask", "bbox", "steady_bbox"]
+    assert required["driving_crop"][1]["default"] == "off"
+    assert required["crop_margin"][0] == "FLOAT" and required["crop_margin"][1]["default"] == 0.05
 
 
 # --- face_crop: the face close-up as a second reference ------------------------------------------

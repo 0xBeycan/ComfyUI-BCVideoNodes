@@ -9,7 +9,7 @@ unused = Names("unused", {
     "NODE_CLASS_MAPPINGS": Ref("", "NODE_CLASS_MAPPINGS"),
     "draw": Seam(Ref("pipelines.pose", "draw")),
     "render_identity": Seam(Ref("pipelines.scail2", "render_identity")),
-    "driving_on_black": Seam(Ref("pipelines.scail2", "driving_on_black")),
+    "crop_driving": Seam(Ref("pipelines.scail2", "crop_driving")),
     "load_video": Seam(Ref("pipelines.video_input", "load_video")),
     "final_mask": Seam(Ref("libs.mask", "final_mask")),
     "painted_black": Seam(Ref("libs.mask", "painted_black")),

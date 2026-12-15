@@ -1,4 +1,5 @@
-"""SCAIL-2's colored masks against core's own reading of them, the SAM 3.1 Multiplex track on
+"""SCAIL-2's colored masks against core's own reading of them, the driving video's crops on
+synthetic masks (SCAIL-Pose's, pixel for pixel), the SAM 3.1 Multiplex track on
 the one-frame reference SCAIL-2 Preprocess hands it, and the face close-up of its face_crop (the
 crop's geometry on synthetic boxes, its resize, its mask):
 
@@ -107,22 +108,51 @@ def test_the_adapter_reads_the_mode_the_masks_were_rendered_for(replacement_mode
     assert scail2.mask_convention(reference_image_mask) == (scail2.REPLACEMENT if replacement_mode else scail2.ANIMATION)
 
 
-# --- the driving video on black ------------------------------------------------------------
+# --- the driving video's crops (SCAIL-Pose's --crop_e2e_*) ----------------------------------------
 
-def test_the_driving_video_on_black_keeps_the_person_and_blacks_out_the_rest():
-    images = torch.rand(5, 64, 32, 3, generator=torch.Generator().manual_seed(0)) + 0.01  # no pixel black already
+def driving(frames=5, height=64, width=32, seed=0):
+    """Driving frames with no pixel black already, so every black pixel of a crop is one it cut."""
+    return torch.rand(frames, height, width, 3, generator=torch.Generator().manual_seed(seed)) + 0.01
+
+
+def kept(images, keep):
+    """`images` with the pixels of `keep` ([T, H, W] or [H, W] bool) unchanged and the rest black."""
+    return torch.where(keep.unsqueeze(-1), images, torch.zeros(()))
+
+
+def boxes_keep(frames, height, width, *boxes):
+    """[frames, H, W] bool, True inside the (x0, y0, x1, y1) boxes, end exclusive."""
+    keep = torch.zeros(frames, height, width, dtype=torch.bool)
+    for x0, y0, x1, y1 in boxes:
+        keep[:, y0:y1, x0:x1] = True
+    return keep
+
+
+def test_the_crops_are_scail_poses_and_the_margin_its_default():
+    assert scail2.DRIVING_CROPS == ("off", "mask", "bbox", "steady_bbox")
+    assert scail2.CROP_MARGIN == 0.05
+
+
+@pytest.mark.parametrize("margin", [0.05, 0.5])
+def test_crop_off_is_the_driving_video_itself(margin):
+    images = driving()
+    assert scail2.crop_driving(images, person(), "off", margin) is images
+
+
+def test_crop_mask_keeps_the_person_and_blacks_out_the_rest():
+    images = driving()
     mask = person() * 0.8  # on above 0.5, whatever the value
     mask[2, 0, 0] = 0.5    # the cut: 0.5 is off
-    out = scail2.driving_on_black(images, mask)
+    out = scail2.crop_driving(images, mask, "mask")
     assert out.shape == images.shape and out.dtype == images.dtype
     on = mask > 0.5
     assert torch.equal(out[on], images[on])
     assert (out[~on] == 0).all()
 
 
-def test_the_driving_video_on_black_takes_a_single_frame_mask():
+def test_crop_mask_takes_a_single_frame_mask():
     images = torch.rand(1, 64, 32, 3, generator=torch.Generator().manual_seed(0))
-    assert torch.equal(scail2.driving_on_black(images, person(1)[0]), scail2.driving_on_black(images, person(1)))
+    assert torch.equal(scail2.crop_driving(images, person(1)[0], "mask"), scail2.crop_driving(images, person(1), "mask"))
 
 
 def clip(frames=37, height=12, width=10):
@@ -135,32 +165,168 @@ def clip(frames=37, height=12, width=10):
 
 @pytest.mark.parametrize("replacement_mode", [False, True])
 def test_the_colored_driving_mask_is_the_whole_clip_cut_and_coloured_at_once(replacement_mode):
-    driving = clip()
-    pose_video_mask, _ = scail2.colored_masks(driving, replacement_mode, driving[:1])
+    driving_mask = clip()
+    pose_video_mask, _ = scail2.colored_masks(driving_mask, replacement_mode, driving_mask[:1])
     background = scail2.backgrounds(replacement_mode)[0]
-    expected = torch.where((driving > 0.5).unsqueeze(-1), torch.tensor(scail2.PALETTE[0]), torch.tensor(background))
+    expected = torch.where((driving_mask > 0.5).unsqueeze(-1), torch.tensor(scail2.PALETTE[0]), torch.tensor(background))
     assert pose_video_mask.dtype == torch.float32 and torch.equal(pose_video_mask, expected)
 
 
-def test_the_driving_video_on_black_is_the_whole_clip_cut_at_once():
+def test_crop_mask_is_the_whole_clip_cut_at_once():
+    # the driving video on black the node wrote before the crops came in, as one whole-clip select
     images = torch.rand(37, 12, 10, 3, generator=torch.Generator().manual_seed(4))
-    driving = clip()
-    black = torch.zeros(())
-    assert torch.equal(scail2.driving_on_black(images, driving), torch.where((driving > 0.5).unsqueeze(-1), images, black))
+    driving_mask = clip()
+    assert torch.equal(scail2.crop_driving(images, driving_mask, "mask"), kept(images, driving_mask > 0.5))
     # a single mask is every frame's, as the whole-clip select broadcasts it
-    assert torch.equal(scail2.driving_on_black(images, driving[0]), torch.where((driving[0] > 0.5).unsqueeze(-1), images, black))
+    assert torch.equal(scail2.crop_driving(images, driving_mask[0], "mask"), kept(images, driving_mask[0] > 0.5))
 
 
-@pytest.mark.parametrize("black_background, replacement_mode", [(False, False), (False, True), (True, False)])
-def test_black_background_is_allowed_outside_replacement_mode(black_background, replacement_mode):
-    scail2.check_black_background(black_background, replacement_mode)
+def test_crop_mask_keeps_the_union_of_the_persons():
+    images, a, b = driving(1, 8, 8), torch.zeros(1, 8, 8), torch.zeros(1, 8, 8)
+    a[0, 1:3, 1:3], b[0, 5:7, 4:8] = 1.0, 1.0
+    assert torch.equal(scail2.crop_driving(images, [a, b], "mask"), kept(images, (a + b) > 0.5))
 
 
-def test_black_background_in_replacement_mode_is_an_error():
-    with pytest.raises(ValueError, match="black_background is for animation mode: in replacement mode the result keeps "
-                                         "the driving video's background.*Turn black_background off, or turn "
+def test_the_padded_box_rounds_each_margin_as_python_does_and_clips_to_the_frame():
+    rows, cols = torch.zeros(40, dtype=torch.bool), torch.zeros(60, dtype=torch.bool)
+    rows[10:20], cols[5:35] = True, True  # a 30 x 10 box
+    # 30 * 0.05 = 1.5 -> 2, 10 * 0.05 = 0.5 -> 0 (round half to even, as SCAIL-Pose's int(round()))
+    assert scail2.padded_box(rows, cols, 0.05) == (3, 10, 37, 20)
+    # 30 * 0.25 = 7.5 -> 8, 10 * 0.25 = 2.5 -> 2
+    assert scail2.padded_box(rows, cols, 0.25) == (0, 8, 43, 22)  # 5 - 8 clipped to 0
+    assert scail2.padded_box(rows, cols, 0.0) == (5, 10, 35, 20)
+    assert scail2.padded_box(rows, cols, 2.0) == (0, 0, 60, 40)  # clipped on every side
+    assert scail2.padded_box(rows, torch.zeros(60, dtype=torch.bool), 0.05) is None
+
+
+def test_crop_bbox_keeps_the_padded_box_of_the_person_in_each_frame():
+    height, width = 40, 60
+    mask = torch.zeros(3, height, width)
+    mask[0, 10:20, 5:35] = 1.0               # a 30 x 10 box: 1.5 -> 2 in x, 0.5 -> 0 in y
+    mask[1, 10, 20] = mask[1, 29, 39] = 1.0  # two pixels: the 20 x 20 box spanning them, 1 on each side
+    mask[2, 0:4, 50:60] = 0.9                # a 10 x 4 box: 0.5 -> 0 and 0.2 -> 0, no pad
+    images = driving(3, height, width)
+    out = scail2.crop_driving(images, mask, "bbox", 0.05)
+    keep = torch.cat([boxes_keep(1, height, width, box) for box in ((3, 10, 37, 20), (19, 9, 41, 31), (50, 0, 60, 4))])
+    assert torch.equal(out, kept(images, keep))
+
+
+def test_crop_bbox_with_a_wide_margin_clips_to_the_frame():
+    height, width = 20, 20
+    mask = torch.zeros(1, height, width)
+    mask[0, 0:4, 16:20] = 1.0  # 4 x 4 at the top-right: 4 * 0.5 = 2 on each side
+    images = driving(1, height, width)
+    assert torch.equal(scail2.crop_driving(images, mask, "bbox", 0.5), kept(images, boxes_keep(1, height, width, (14, 0, 20, 6))))
+
+
+def test_crop_bbox_blacks_out_a_frame_without_the_person():
+    images, mask = driving(2, 8, 8), torch.zeros(2, 8, 8)
+    mask[1, 2:4, 2:4] = 1.0
+    out = scail2.crop_driving(images, mask, "bbox", 0.0)
+    assert (out[0] == 0).all() and torch.equal(out[1], kept(images[1:], boxes_keep(1, 8, 8, (2, 2, 4, 4)))[0])
+
+
+def test_overlapping_boxes_merge_into_their_bounding_box_until_none_overlaps():
+    merge = scail2.merge_overlapping_boxes
+    assert merge([]) == []
+    assert merge([(0, 0, 10, 10), (5, 5, 15, 15), (20, 20, 30, 30)]) == [(0, 0, 15, 15), (20, 20, 30, 30)]
+    assert merge([(0, 0, 10, 10), (10, 0, 20, 10)]) == [(0, 0, 10, 10), (10, 0, 20, 10)]  # touching is no overlap
+    # a chain: the first and the second overlap only once the third is merged into the first
+    assert merge([(0, 0, 10, 10), (20, 0, 30, 10), (8, 0, 22, 10)]) == [(0, 0, 30, 10)]
+    # a merge that makes the first box overlap one it was checked against before
+    assert merge([(0, 0, 4, 4), (10, 10, 14, 14), (3, 3, 11, 11)]) == [(0, 0, 14, 14)]
+
+
+def test_crop_bbox_keeps_the_merged_box_of_overlapping_persons_and_both_boxes_of_apart_ones():
+    height, width = 32, 32
+    a, b, c = (torch.zeros(1, height, width) for _ in range(3))
+    a[0, 0:10, 0:10], b[0, 5:15, 5:15], c[0, 20:30, 20:30] = 1.0, 1.0, 1.0
+    images = driving(1, height, width)
+    # a and b overlap: one box (0, 0, 15, 15), its corners in neither person's box kept too; c apart
+    out = scail2.crop_driving(images, [a, b, c], "bbox", 0.0)
+    assert torch.equal(out, kept(images, boxes_keep(1, height, width, (0, 0, 15, 15), (20, 20, 30, 30))))
+    assert torch.equal(out[0, 12, 2], images[0, 12, 2]) and (out[0, 17, 17] == 0).all()
+
+
+def test_crop_steady_bbox_keeps_one_padded_box_over_every_frame():
+    height, width = 40, 40
+    mask = torch.zeros(4, height, width)
+    mask[0, 10:20, 5:10] = 1.0
+    mask[1, 15:30, 20:25] = 1.0
+    # frame 2 holds no person: the box is still kept; frame 3 at 0.5 is off
+    mask[3, 0:40, 0:40] = 0.5
+    images = driving(4, height, width)
+    # the union spans x 5..25 (20 -> 1 pad), y 10..30 (20 -> 1 pad)
+    assert scail2.steady_box(mask, 4, 0.05) == (4, 9, 26, 31)
+    out = scail2.crop_driving(images, mask, "steady_bbox", 0.05)
+    assert torch.equal(out, kept(images, boxes_keep(4, height, width, (4, 9, 26, 31))))
+
+
+def test_crop_steady_bbox_reads_every_chunk_and_every_person():
+    height, width = 24, 24
+    a, b = torch.zeros(37, height, width), torch.zeros(37, height, width)
+    a[3, 2:4, 2:4] = 1.0    # the first chunk
+    a[36, 8:10, 8:10] = 1.0  # the last, partial chunk
+    b[20, 18:22, 1:3] = 1.0  # the second person, in the second chunk
+    assert scail2.steady_box([a, b], 37, 0.0) == (1, 2, 10, 22)
+    images = driving(37, height, width)
+    expected = kept(images, boxes_keep(37, height, width, (1, 2, 10, 22)))
+    for chunk in (16, 5, 1):
+        assert torch.equal(scail2.crop_driving(images, [a, b], "steady_bbox", 0.0, chunk=chunk), expected)
+
+
+def test_crop_steady_bbox_takes_a_single_frame_mask():
+    images, mask = driving(3, 8, 8), torch.zeros(8, 8)
+    mask[2:4, 2:6] = 1.0
+    assert torch.equal(scail2.crop_driving(images, mask, "steady_bbox", 0.0), kept(images, boxes_keep(3, 8, 8, (2, 2, 6, 4))))
+
+
+@pytest.mark.parametrize("crop", ["mask", "bbox", "steady_bbox"])
+def test_a_crop_without_any_person_is_black(crop):
+    images = driving(3, 8, 8)
+    assert scail2.steady_box(torch.zeros(3, 8, 8), 3, 0.05) is None
+    out = scail2.crop_driving(images, torch.zeros(3, 8, 8), crop)
+    assert out.shape == images.shape and (out == 0).all()
+
+
+@pytest.mark.parametrize("crop", ["bbox", "steady_bbox"])
+def test_the_box_crops_cut_chunk_by_chunk_as_at_once(crop):
+    images, mask = torch.rand(37, 12, 10, 3, generator=torch.Generator().manual_seed(4)), torch.zeros(37, 12, 10)
+    for f in range(37):
+        mask[f, f % 6:f % 6 + 4, f % 5:f % 5 + 3] = 1.0
+    whole = scail2.crop_driving(images, mask, crop, 0.3, chunk=37)
+    assert torch.equal(scail2.crop_driving(images, mask, crop, 0.3), whole)
+    assert torch.equal(scail2.crop_driving(images, mask, crop, 0.3, chunk=1), whole)
+
+
+def test_an_unknown_crop_is_an_error():
+    with pytest.raises(ValueError, match="not one of off, mask, bbox, steady_bbox"):
+        scail2.crop_driving(driving(1, 4, 4), torch.zeros(1, 4, 4), "box")
+    with pytest.raises(ValueError, match="not one of off, mask, bbox, steady_bbox"):
+        scail2.check_driving_crop("box", 0.05, False)
+
+
+@pytest.mark.parametrize("crop, replacement_mode", [("off", False), ("off", True), ("mask", False), ("bbox", False),
+                                                    ("steady_bbox", False)])
+def test_a_crop_is_allowed_outside_replacement_mode(crop, replacement_mode):
+    scail2.check_driving_crop(crop, 0.05, replacement_mode)
+
+
+@pytest.mark.parametrize("crop", ["mask", "bbox", "steady_bbox"])
+def test_a_crop_in_replacement_mode_is_an_error(crop):
+    with pytest.raises(ValueError, match=f"driving_crop {crop} is for animation mode: in replacement mode the result "
+                                         "keeps the driving video's background.*Set driving_crop to off, or turn "
                                          "replacement_mode off"):
-        scail2.check_black_background(True, True)
+        scail2.check_driving_crop(crop, 0.05, True)
+
+
+@pytest.mark.parametrize("crop, logged", [("off", True), ("mask", True), ("bbox", False), ("steady_bbox", False)])
+def test_a_margin_off_its_default_is_logged_where_the_crop_does_not_read_it(caplog, crop, logged):
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    scail2.check_driving_crop(crop, 0.05, False)
+    assert "crop_margin not used" not in caplog.text
+    scail2.check_driving_crop(crop, 0.2, False)
+    assert ("crop_margin not used" in caplog.text) == logged
 
 
 # --- the one-frame SAM 3.1 Multiplex track ---------------------------------------------------

@@ -425,24 +425,24 @@ def test_scail2_colored_mask_does_not_render_an_unlinked_driving_mask(monkeypatc
     assert [len(args[0]) for args, _ in rendered] == [0, 1]  # the driving mask's render covers no frame
 
 
-@pytest.mark.parametrize("black_background", [False, True])
-def test_scail2_preprocess_drops_what_is_not_linked(fake_models, monkeypatch, black_background):
+@pytest.mark.parametrize("driving_crop", ["off", "mask", "bbox", "steady_bbox"])
+def test_scail2_preprocess_drops_what_is_not_linked(fake_models, monkeypatch, driving_crop):
     cls = nodes.BCVSCAIL2Preprocess
     images, reference = frames(), frames()[:1]
-    full = cls().process(images, reference, False, "prompt", "person", black_background=black_background)
+    full = cls().process(images, reference, False, "prompt", "person", driving_crop=driving_crop)
     fake_models.calls.clear()
-    blacked = calls(monkeypatch, "driving_on_black")
+    cropped = calls(monkeypatch, "crop_driving")
     rendered = calls(monkeypatch, "render_identity")
-    out = cls().process(images, reference, False, "prompt", "person", black_background=black_background,
+    out = cls().process(images, reference, False, "prompt", "person", driving_crop=driving_crop,
                         **hidden(cls, ["pose_video_mask"]))
     check_outputs(cls, out, full, {"pose_video", "mask"})
-    # the driving video is not blacked out, the masks are rendered, the SAM track runs (mask is
+    # the driving video is not cropped, the masks are rendered, the SAM track runs (mask is
     # what the colored mask is cut by): mask is dropped at return
-    assert blacked == [] and len(rendered) == 2 and len(fake_models.calls) == 2
-    out = cls().process(images, reference, False, "prompt", "person", black_background=black_background,
+    assert cropped == [] and len(rendered) == 2 and len(fake_models.calls) == 2
+    out = cls().process(images, reference, False, "prompt", "person", driving_crop=driving_crop,
                         **hidden(cls, ["pose_video"]))
     check_outputs(cls, out, full, {"pose_video_mask", "mask"})
-    assert len(blacked) == black_background
+    assert len(cropped) == 1
 
 
 def test_load_video_drops_unlinked_frames(input_folder):
