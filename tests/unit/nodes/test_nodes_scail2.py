@@ -196,7 +196,7 @@ def test_face_crop_off_is_today_s_output_with_a_source_connected(fake_models, re
     plain = nodes.BCVSCAIL2Preprocess().process(images, reference, replacement_mode, mode, "person")
     calls = len(fake_models.calls)
     off = nodes.BCVSCAIL2Preprocess().process(images, reference, replacement_mode, mode, "person",
-                                              reference_source=source_image(), face_crop=False, face_crop_upscale=4)
+                                              reference_source=source_image(), face_crop="off", face_crop_upscale=4)
     assert "face_crop is off; reference_source and face_crop_upscale not used" in caplog.text
     for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, off, plain):
         assert same(a, b), name
@@ -211,7 +211,7 @@ def test_face_crop_appends_the_face_close_up_and_its_mask_on_black(fake_models, 
     plain = nodes.BCVSCAIL2Preprocess().process(images, reference, replacement_mode, mode, "person")
     fake_models.calls.clear()
     out = nodes.BCVSCAIL2Preprocess().process(images, reference, replacement_mode, mode, "person",
-                                              reference_source=source, face_crop=True)
+                                              reference_source=source, face_crop="on")
 
     # the face box of Pose Detection on the source (its default widgets), a window of reference_image's
     # 32 x 64 over face_crop_upscale's default 2 cut from the source and resized to it; the character
@@ -241,7 +241,7 @@ def test_face_crop_appends_the_face_close_up_and_its_mask_on_black(fake_models, 
 def test_face_crop_upscale_sets_the_close_up_s_window(fake_models, factor):
     source = source_image()
     out = nodes.BCVSCAIL2Preprocess().process(clip_frames(), clip_frames(1, seed=1), False, "prompt", "person",
-                                              reference_source=source, face_crop=True, face_crop_upscale=factor)
+                                              reference_source=source, face_crop="on", face_crop_upscale=factor)
     pose_data = nodes.BCVPoseDetection().detect(source, -1, -1, True, 0.5)[1]
     face, _ = scail2.face_reference(source, scail2.face_box(pose_data, 150, 200), 32, 64, factor)
     assert same(out[3][1:], scail2.character_on_black(face, out[2][1:]))
@@ -252,7 +252,7 @@ def test_face_crop_runs_pose_detection_with_pose_model_in_prompt_mode(fake_model
     caplog.set_level("INFO")
     source = source_image()
     nodes.BCVSCAIL2Preprocess().process(clip_frames(), clip_frames(1, seed=1), False, "prompt", "person",
-                                        reference_source=source, face_crop=True, pose_model="ViTPose-H",
+                                        reference_source=source, face_crop="on", pose_model="ViTPose-H",
                                         pose_config=pose.PoseConfig(detection_threshold=0.3))
     # the source only: prompt mode runs no pose on the driving frames; pose_config is the driving frames'
     [(detected, _)] = detections
@@ -265,7 +265,7 @@ def test_face_crop_without_reference_source_raises_before_any_model(fake_models,
     with pytest.raises(ValueError, match="face_crop is on but reference_source is not connected: connect Load Reference "
                                          "Image's source_image"):
         nodes.BCVSCAIL2Preprocess().process(clip_frames(), clip_frames(1, seed=1), False, "box_keypoint", "person",
-                                            face_crop=True)
+                                            face_crop="on")
     assert fake_models.calls == [] and detections == []
 
 
@@ -279,7 +279,52 @@ def test_face_crop_with_no_person_on_the_source_raises(fake_models, monkeypatch)
     monkeypatch.setattr(loader, "load_pose_models", lambda detector=True: (NoPerson() if detector else None, FakePose()))
     with pytest.raises(ValueError, match="face_crop: Pose Detection found no person on reference_source"):
         nodes.BCVSCAIL2Preprocess().process(clip_frames(), clip_frames(1, seed=1), False, "prompt", "person",
-                                            reference_source=source_image(), face_crop=True)
+                                            reference_source=source_image(), face_crop="on")
+
+
+@pytest.mark.parametrize("mode", ["prompt", "box_keypoint"])
+def test_face_crop_auto_is_off_in_animation_mode(fake_models, mode):
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    off = nodes.BCVSCAIL2Preprocess().process(images, reference, False, mode, "person", reference_source=source_image(),
+                                              face_crop="off")
+    auto = nodes.BCVSCAIL2Preprocess().process(images, reference, False, mode, "person", reference_source=source_image())
+    for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, auto, off):
+        assert same(a, b), name
+    assert auto[3] is reference
+
+
+def test_face_crop_auto_is_on_in_replacement_mode(fake_models):
+    images, reference, source = clip_frames(), clip_frames(1, seed=1), source_image()
+    on = nodes.BCVSCAIL2Preprocess().process(images, reference, True, "prompt", "person", reference_source=source,
+                                             face_crop="on")
+    auto = nodes.BCVSCAIL2Preprocess().process(images, reference, True, "prompt", "person", reference_source=source)
+    assert auto[3].shape[0] == 2
+    for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, auto, on):
+        assert same(a, b), name
+
+
+def test_face_crop_auto_without_reference_source_is_not_used_and_logged(fake_models, caplog):
+    caplog.set_level("INFO")
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    auto = nodes.BCVSCAIL2Preprocess().process(images, reference, True, "prompt", "person")
+    assert "face_crop auto: reference_source is not connected; face_crop not used" in caplog.text
+    assert auto[3] is reference and auto[2].shape[0] == 1
+
+
+def test_face_crop_auto_with_no_person_on_the_source_is_not_used_and_logged(fake_models, monkeypatch, caplog):
+    class NoPerson:
+        threshold_conf = 0.05
+
+        def __call__(self, img, shape):
+            return [[{"bbox": np.array([0.0, 0.0, 0.0, 0.0, 0.0]), "track_id": -1, "person_count": 0}]]
+
+    caplog.set_level("INFO")
+    reference = clip_frames(1, seed=1)
+    monkeypatch.setattr(loader, "load_pose_models", lambda detector=True: (NoPerson() if detector else None, FakePose()))
+    auto = nodes.BCVSCAIL2Preprocess().process(clip_frames(), reference, True, "prompt", "person",
+                                               reference_source=source_image())
+    assert "face_crop auto: Pose Detection found no person on reference_source; face_crop not used" in caplog.text
+    assert auto[3] is reference and auto[2].shape[0] == 1
 
 
 def test_the_face_crop_inputs_and_outputs():
@@ -287,9 +332,10 @@ def test_the_face_crop_inputs_and_outputs():
     spec = {**types["required"], **types["optional"]}
     assert spec["reference_source"][0] == "IMAGE"
     assert "Load Reference Image's source_image" in spec["reference_source"][1]["tooltip"]
-    assert spec["face_crop"] == ("BOOLEAN", spec["face_crop"][1]) and spec["face_crop"][1]["default"] is False
+    assert spec["face_crop"][0] == ["auto", "on", "off"] and spec["face_crop"][1]["default"] == "auto"
     tooltip = spec["face_crop"][1]["tooltip"]
-    assert "Needs reference_source (Load Reference Image's source_image)" in tooltip
+    assert "auto (default): on in replacement mode, off in animation mode" in tooltip
+    assert "needs reference_source (Load Reference Image's source_image)" in tooltip
     assert "link the sampler's reference_image from reference_images" in tooltip
     upscale = spec["face_crop_upscale"]
     assert upscale[0] == "INT" and {k: upscale[1][k] for k in ("default", "min", "max", "step")} == {

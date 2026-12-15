@@ -45,8 +45,8 @@ class BCVSCAIL2ColoredMask:
 
 
 PROMPT_TOOLTIP = "What to segment: the person in the driving video (prompt and prompt_pose modes) and the character on the reference image (every mode, unless reference_mask is connected). The defaults were validated with this prompt."
-REFERENCE_SOURCE_TOOLTIP = "face_crop only: the reference image at its own resolution, not resized (Load Reference Image's source_image), which the face close-up is cut from. Needed when face_crop is on; not used when it is off."
-FACE_CROP_TOOLTIP = "Off: the primary reference alone. On: a face close-up as a second reference (SCAIL-2 multi-reference). Needs reference_source (Load Reference Image's source_image). Pose Detection with pose_model finds the face on it, in every mode; the close-up is a window of reference_source in the generation's aspect, its size set by face_crop_upscale, the face box centred, the head in the upper part, resized to reference_image's size; SAM 3.1 Multiplex finds the character on it with the prompt, and its colored mask is the character in blue on black, in both modes; the close-up keeps the character's pixels on black, its background not drawn (the official multi-reference example's extra references), so it brings the face and not a second framing of the scene. reference_images and reference_image_mask then have two frames, the primary first: link the sampler's reference_image from reference_images."
+REFERENCE_SOURCE_TOOLTIP = "face_crop only: the reference image at its own resolution, not resized (Load Reference Image's source_image), which the face close-up is cut from. Needed when face_crop is on; with auto, read in replacement mode (without it auto leaves the close-up out, logged); not used when face_crop is off."
+FACE_CROP_TOOLTIP = "auto (default): on in replacement mode, off in animation mode, and not used (logged, no error) when reference_source is not connected or no person or character is found on it. Replacement mode lets the driving person's face take over the character; the close-up holds the identity there. In animation mode it brought no visible gain and moved the framing closer, softer and paler. off: the primary reference alone. on: the close-up in both modes; an error without reference_source or without a person on it. The close-up is a face close-up as a second reference (SCAIL-2 multi-reference). It needs reference_source (Load Reference Image's source_image). Pose Detection with pose_model finds the face on it, in every mode; the close-up is a window of reference_source in the generation's aspect, its size set by face_crop_upscale, the face box centred, the head in the upper part, resized to reference_image's size; SAM 3.1 Multiplex finds the character on it with the prompt, and its colored mask is the character in blue on black, in both modes; the close-up keeps the character's pixels on black, its background not drawn (the official multi-reference example's extra references), so it brings the face and not a second framing of the scene. reference_images and reference_image_mask then have two frames, the primary first: link the sampler's reference_image from reference_images."
 FACE_CROP_UPSCALE = 2
 FACE_CROP_UPSCALE_TOOLTIP = "face_crop only: how much the face close-up enlarges the face. The window cut from reference_source is the generation's size (reference_image's width x height) divided by this factor, at reference_source's resolution, then resized by lanczos by the factor to the generation's size, so the face is the face box's width times the factor. Example, a 1280x1920 source with a ~180 px face box, a 704x1280 generation: 1 -> a 704x1280 window, no resize, the face ~180 px; 2 -> 352x640, the face ~360 px; 3 -> 235x427, the face ~540 px; 4 and 5 -> capped at ~3.9, the face box filling the width (a factor that would cut the face box is lowered to the largest that keeps it, with a log line). A window larger than reference_source is padded with black, in the image and its mask. Ignored with face_crop off."
 DRIVING_CROP_TOOLTIP = "Animation mode only: how much of the driving video pose_video keeps, SCAIL-Pose's end-to-end crops (NLFPoseExtract/process_animation_aio.py). off: the driving video unchanged, the full end-to-end input. mask: the pixels inside the person's mask, the rest black (--crop_e2e_mask); its behaviour is between pose-driven and bbox. bbox: per frame, the person's mask box padded by crop_margin, the rest black (--crop_e2e_bbox). steady_bbox: one box over the person's mask in every frame, padded by crop_margin, the same in each frame, the rest black (--crop_e2e_steady_bbox); usually not needed unless you want a behaviour between off and bbox. The official notes: for 512p or portrait videos a crop is typically not needed; for 704p horizontal videos, above all with several people, it can reduce artifacts; otherwise off is usually better, above all for human-object interaction. In replacement mode the crop is not used (logged): replacement mode keeps the driving video's background, so pose_video is the driving video unchanged."
@@ -75,7 +75,7 @@ class BCVSCAIL2Preprocess:
                 "driving_crop": (list(scail2.DRIVING_CROPS), {"default": "off", "tooltip": DRIVING_CROP_TOOLTIP}),
                 "crop_margin": ("FLOAT", {"default": scail2.CROP_MARGIN, "min": 0.0, "max": 1.0, "step": 0.01,
                                           "tooltip": CROP_MARGIN_TOOLTIP}),
-                "face_crop": ("BOOLEAN", {"default": False, "tooltip": FACE_CROP_TOOLTIP}),
+                "face_crop": (list(scail2.FACE_CROPS), {"default": "auto", "tooltip": FACE_CROP_TOOLTIP}),
                 "face_crop_upscale": ("INT", {"default": FACE_CROP_UPSCALE, "min": 1, "max": 5, "step": 1,
                                               "tooltip": FACE_CROP_UPSCALE_TOOLTIP}),
             },
@@ -103,14 +103,15 @@ class BCVSCAIL2Preprocess:
 
     def process(self, images, reference_image, replacement_mode, mode, prompt, driving_crop="off", crop_margin=None,
                 reference_source=None, reference_mask=None, pose_config=None, sam3_config=None, pose_model=VITPOSE,
-                face_crop=False, face_crop_upscale=FACE_CROP_UPSCALE, prompt_graph=None,
+                face_crop="auto", face_crop_upscale=FACE_CROP_UPSCALE, prompt_graph=None,
                 unique_id=None):
         from ..pipelines import scail2
         from ..pipelines.sam3_1_multiplex import track as sam3
 
         crop_margin = scail2.CROP_MARGIN if crop_margin is None else crop_margin
         driving_crop = scail2.check_driving_crop(driving_crop, crop_margin, replacement_mode)
-        scail2.check_face_crop(face_crop, reference_source, reference_image, reference_mask,
+        face_crop_on = scail2.resolve_face_crop(face_crop, replacement_mode, reference_source)
+        scail2.check_face_crop(face_crop_on, reference_source, reference_image, reference_mask,
                                face_crop_upscale != FACE_CROP_UPSCALE)
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
         pose_data = None
@@ -118,7 +119,7 @@ class BCVSCAIL2Preprocess:
             pose_data = _pose_data(images, pose_config, pose_model)
         else:
             unused = [name for name, changed in (("pose_config", pose_config is not None),
-                                                 ("pose_model", pose_model != VITPOSE and not face_crop)) if changed]
+                                                 ("pose_model", pose_model != VITPOSE and not face_crop_on)) if changed]
             if unused:
                 log.info(f"prompt mode runs no pose; {' and '.join(unused)} not used")
         tracker = BCVSAM3VideoTrack()
@@ -128,9 +129,11 @@ class BCVSCAIL2Preprocess:
         pose_video_mask, reference_image_mask = BCVSCAIL2ColoredMask().render(mask, replacement_mode, reference_mask=reference_mask,
                                                                               wanted=wanted)
         reference_images = reference_image
-        if face_crop:
-            reference_images, reference_image_mask = _with_face_reference(reference_image, reference_image_mask, reference_source,
-                                                                          face_crop_upscale, prompt, sam3_config, pose_model)
+        if face_crop_on:
+            with_face = _with_face_reference(reference_image, reference_image_mask, reference_source, face_crop_upscale, prompt,
+                                             sam3_config, pose_model, optional=face_crop == "auto")
+            if with_face is not None:
+                reference_images, reference_image_mask = with_face
         pose_video = scail2.crop_driving(images, mask, driving_crop, crop_margin) if wants(wanted, "pose_video") else images
         return drop_unwanted(type(self), (pose_video, pose_video_mask, reference_image_mask, reference_images, mask, reference_mask,
                                           bool(replacement_mode)), wanted)
@@ -146,21 +149,33 @@ def _pose_data(images, pose_config, pose_model):
 
 
 def _with_face_reference(reference_image, reference_image_mask, reference_source, face_crop_upscale, prompt, sam3_config,
-                         pose_model):
+                         pose_model, optional=False):
     """(reference_images, reference_image_mask) with the face close-up appended as the second
     reference: Pose Detection (its defaults and pose_model) finds the face on reference_source, the
     close-up is the generation's size (reference_image's) over face_crop_upscale cut from it and
     resized to that size, SAM 3.1 Multiplex finds the character on it with the prompt, and its
     colored mask is the character on black, black on any padding past reference_source's edges; the
-    close-up keeps the character's pixels on black, its background not drawn."""
+    close-up keeps the character's pixels on black, its background not drawn. `optional` (face_crop
+    auto): None, logged, where face_crop on raises or warns, when Pose Detection finds no person on
+    reference_source or the prompt no character on the close-up."""
     from ..models.scail2.adapter import character_on_black
     from ..pipelines import scail2
 
     height, width = reference_image.shape[1:3]
     source_height, source_width = reference_source.shape[1:3]
-    box = scail2.face_box(_pose_data(reference_source, None, pose_model), source_width, source_height)
+    try:
+        box = scail2.face_box(_pose_data(reference_source, None, pose_model), source_width, source_height)
+    except ValueError:
+        if not optional:
+            raise
+        log.info("face_crop auto: Pose Detection found no person on reference_source; face_crop not used")
+        return None
     face, covered = scail2.face_reference(reference_source, box, width, height, face_crop_upscale)
-    face_mask = scail2.extra_reference_mask(track_reference(face, prompt, sam3_config), covered)
+    tracked = track_reference(face, prompt, sam3_config)
+    if optional and not bool(((tracked > scail2.MASK_THRESHOLD) & covered.to(tracked.device)).any()):
+        log.info("face_crop auto: the prompt found no character on the face close-up; face_crop not used")
+        return None
+    face_mask = scail2.extra_reference_mask(tracked, covered)
     # the close-up's pixels on black outside the character, as the official multi-reference example's
     # extra references are drawn: core does it to every reference in replacement mode only
     face = character_on_black(face, face_mask)

@@ -5,7 +5,7 @@ from names import Names, refs
 scail2 = Names("scail2", {
     **refs("pipelines.scail2", "PALETTE", "WHITE", "BLACK", "backgrounds", "colored_masks", "DRIVING_CROPS",
            "CROP_MARGIN", "check_driving_crop", "crop_driving", "padded_box", "merge_overlapping_boxes", "steady_box",
-           "FACE_HEADROOM", "check_face_crop", "face_box", "face_crop_box", "face_reference",
+           "FACE_HEADROOM", "FACE_CROPS", "resolve_face_crop", "check_face_crop", "face_box", "face_crop_box", "face_reference",
            "extra_reference_mask", "with_extra_reference"),
     **refs("pipelines.face", "FACE_CROP_SCALE", "get_face_bboxes"),
     **refs("libs.mask", "render_identity"),

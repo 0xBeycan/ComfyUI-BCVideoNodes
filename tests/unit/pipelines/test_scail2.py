@@ -511,6 +511,29 @@ def test_the_extra_reference_is_appended_after_the_primary():
     assert torch.equal(out_images, torch.cat([references, image])) and torch.equal(out_masks, torch.cat([masks, image_mask]))
 
 
+@pytest.mark.parametrize("replacement_mode", [False, True])
+def test_face_crop_on_and_off_are_the_same_in_both_modes(replacement_mode):
+    source = torch.zeros(1, 20, 10, 3)
+    assert scail2.resolve_face_crop("on", replacement_mode, source) is True
+    assert scail2.resolve_face_crop("on", replacement_mode, None) is True  # check_face_crop raises then
+    assert scail2.resolve_face_crop("off", replacement_mode, source) is False
+
+
+def test_face_crop_auto_is_on_in_replacement_mode_with_a_source(caplog):
+    caplog.set_level(logging.INFO)
+    source = torch.zeros(1, 20, 10, 3)
+    assert scail2.resolve_face_crop("auto", True, source) is True
+    assert scail2.resolve_face_crop("auto", False, source) is False
+    assert "not used" not in caplog.text
+    assert scail2.resolve_face_crop("auto", True, None) is False
+    assert "face_crop auto: reference_source is not connected; face_crop not used" in caplog.text
+
+
+def test_an_unknown_face_crop_raises():
+    with pytest.raises(ValueError, match="face_crop 'yes' is not one of auto, on, off"):
+        scail2.resolve_face_crop("yes", True, None)
+
+
 def test_face_crop_off_leaves_a_connected_source_unused(caplog):
     caplog.set_level(logging.INFO)
     scail2.check_face_crop(False, None, torch.zeros(1, 8, 4, 3))

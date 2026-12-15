@@ -138,7 +138,7 @@ def test_scail2_face_crop_finds_the_face_with_pose_model_in_prompt_mode(fake_sap
     caplog.set_level("INFO")
     source = frames()[:1]
     out = nodes.BCVSCAIL2Preprocess().process(frames()[:4], frames()[:1], False, "prompt", "person",
-                                              reference_source=source, pose_model="Sapiens2 0.4b bf16", face_crop=True)
+                                              reference_source=source, pose_model="Sapiens2 0.4b bf16", face_crop="on")
     # the face box of Pose Detection with that pose_model on the source, though prompt mode runs no pose
     pose_data = nodes.BCVPoseDetection().detect(source, **WIDGETS, pose_model="Sapiens2 0.4b bf16")[1]
     face, _ = scail2.face_reference(source, scail2.face_box(pose_data, W, H), W, H, 2)

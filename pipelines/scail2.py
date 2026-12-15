@@ -88,6 +88,28 @@ def check_driving_crop(driving_crop, crop_margin, replacement_mode):
     return driving_crop
 
 
+FACE_CROPS = ("auto", "on", "off")
+
+
+def resolve_face_crop(face_crop, replacement_mode, reference_source):
+    """Whether the face close-up is added: `on` always (check_face_crop raises without
+    reference_source), `off` never, `auto` in replacement mode with reference_source connected
+    (logged as not used without it) and never in animation mode. Replacement mode lets the driving
+    person's face take over the character (the model reads the raw driving video); the close-up
+    holds the identity there. In animation mode it brought no visible gain and moved the framing
+    closer, softer and paler, the close-up's face being larger than the primary's."""
+    if face_crop not in FACE_CROPS:
+        raise ValueError(f"face_crop {face_crop!r} is not one of {', '.join(FACE_CROPS)}")
+    if face_crop != "auto":
+        return face_crop == "on"
+    if not replacement_mode:
+        return False
+    if reference_source is None:
+        log.info("face_crop auto: reference_source is not connected; face_crop not used")
+        return False
+    return True
+
+
 def check_face_crop(face_crop, reference_source, reference_image, reference_mask=None, upscale_changed=False):
     """Raises when face_crop is on without a single reference_source image, or with a reference_mask
     of another size than reference_image (the references and their masks go to the sampler as one

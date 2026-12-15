@@ -54,7 +54,7 @@ is not read.
 - widgets: `replacement_mode` (SCAIL-2 Colored Mask's, above), `mode`,
   `prompt`, `driving_crop` (`off` default, `mask`, `bbox`, `steady_bbox`),
   `crop_margin` (default 0.05, 0 to 1, read by `bbox` and `steady_bbox`),
-  `face_crop` (default off),
+  `face_crop` (`auto` default, `on`, `off`),
   `face_crop_upscale` (default 2, 1 to 5, read with `face_crop` on),
   `pose_model` (last; `ViTPose-H` default, or `Sapiens2 <model>`; read in the
   pose modes, and with `face_crop` on in every mode)
@@ -69,10 +69,20 @@ Link the sampler's `reference_image` from `reference_images` and its
 `reference_images` is `reference_image` itself, with it on the two batches
 hold both references.
 
-`face_crop` (default off): a face close-up as a second reference, SCAIL-2's
-multi-reference (zai-org/SCAIL-2 README, Experimental Functions:
-Multi-Reference). It needs `reference_source`, the reference at its own
-resolution (an error says what to connect when it is missing). Pose Detection
+`face_crop` (`auto` default, `on`, `off`): a face close-up as a second
+reference, SCAIL-2's multi-reference (zai-org/SCAIL-2 README, Experimental
+Functions: Multi-Reference). `auto` adds it in replacement mode and not in
+animation mode, and leaves it out with a log line (no error) when
+`reference_source` is not connected, Pose Detection finds no person on it or
+the prompt no character on the close-up; `on` adds it in both modes and raises
+in those cases; `off` never adds it. Measured on SCAIL-2 (4 steps, lightx2v,
+ArcFace cosine to the reference): in replacement mode the driving person's
+face takes over the character on a long, far-shot clip (0.31 over 15 s) and
+the close-up holds it (0.51), sharpness and colour unchanged; in animation
+mode the identity stayed high without it (0.59 to 0.70 with it, not visible by
+eye) while the close-up moved the framing closer, softened the image 10 to 25 %
+and faded the colour. It needs `reference_source`, the reference at its own
+resolution (with `on`, an error says what to connect when it is missing). Pose Detection
 (its default widgets and `pose_model`, in every mode) finds the face on that
 one image; the face box is the one Face Crop cuts (the face keypoints grown to
 1.3 times their area, Wan Animate's face and hair framing). No person on the
