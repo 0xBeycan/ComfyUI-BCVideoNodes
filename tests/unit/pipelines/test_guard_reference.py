@@ -196,7 +196,8 @@ def test_with_a_reference_the_metrics_only_gain_keys():
     assert record["thresholds"] == {**plain["thresholds"], "min_reference_iou": 0.4}
     assert list(record["thresholds"])[:-1] == list(plain["thresholds"])
     assert {k: v for k, v in record.items() if k != "reference"} == {**plain, "thresholds": record["thresholds"]}
-    assert report.startswith(plain_report + "\nreference image: ")
+    # the headline counts the reference's warning; the rest is the plain report, then the reference's lines
+    assert report.startswith(plain_report.replace(" - ", " with 1 warning - ", 1) + "\nreference image: ")
 
 
 def test_the_preprocess_guard_s_metrics_carry_the_reference():
@@ -212,8 +213,8 @@ def test_the_preprocess_guard_s_metrics_carry_the_reference():
     assert record["reference"] == json.loads(mask_metrics)["reference"]
     assert record["reference"]["flags"] == ["reference_misaligned"]
     assert record["thresholds"] == {**plain["thresholds"], "min_reference_iou": 0.5}
-    assert report.startswith(plain_report + "\nreference image: ") and "- reference_misaligned (warning)" in report
-    assert report.startswith("Preprocess guard: passed")
+    assert report.startswith(plain_report.replace(" - ", " with 1 warning - ", 1) + "\nreference image: ")
+    assert "- reference_misaligned (warning)" in report and report.startswith("Preprocess guard: passed with 1 warning - ")
 
 
 def test_both_guards_place_and_measure_a_reference_alike():

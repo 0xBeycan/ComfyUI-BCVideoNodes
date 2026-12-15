@@ -233,3 +233,35 @@ def test_both_guards_take_a_zero_frame_clip():
     guard.check_pose(pose_data, POSE)
     out, report, _, _ = guard.check_mask(masks[:0], pose_data, MASK)
     assert out.shape[0] == 0 and report.startswith("Mask guard: passed"), report
+
+
+def warnings_logged(caplog):
+    """The messages the run logged at WARNING."""
+    return [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+
+
+def test_the_pose_guard_logs_each_warning_at_warning_level(caplog):
+    caplog.set_level("INFO")
+    _, pose_data = clip()
+    jump_torso(pose_data, 12)
+    _, report, _, _ = guard.check_pose(pose_data, POSE)
+    assert "- pose_jump (warning): 2 frame(s), longest run 2: 12-13" in report
+    assert report.startswith("Pose guard: passed with 1 warning - 0 check(s) failed"), report
+    assert warnings_logged(caplog) == ["[BCVideoNodes] Pose guard: pose_jump (warning): 2 frame(s), longest run 2: 12-13"]
+
+
+def test_the_mask_guard_switched_off_logs_its_failed_check_at_warning_level(caplog):
+    caplog.set_level("INFO")
+    masks, pose_data = clip()
+    masks[:10] = 0
+    _, report, _, _ = guard.check_mask(masks, pose_data, MASK, enabled=False)
+    [line] = [line[2:] for line in report.splitlines() if line.startswith("- mask_empty (off)")]
+    assert warnings_logged(caplog) == ["[BCVideoNodes] Mask guard: " + line]
+
+
+def test_a_clean_mask_guard_run_logs_no_warning(caplog):
+    caplog.set_level("INFO")
+    masks, pose_data = clip()
+    _, report, _, _ = guard.check_mask(masks, pose_data, MASK)
+    assert report.startswith("Mask guard: passed - 0 check(s) failed"), report
+    assert warnings_logged(caplog) == []

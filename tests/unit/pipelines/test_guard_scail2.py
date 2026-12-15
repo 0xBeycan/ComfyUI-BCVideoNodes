@@ -436,3 +436,66 @@ def test_an_extra_reference_is_never_misaligned():
     passed, _, reference, report, record = guard_run(*with_extras(True, face_mask((0, 20, 0, 40))))
     assert passed and reference["flags"] == [] and record["extra_references"][0]["flags"] == [], report
     assert "reference_misaligned" not in report
+
+
+def warnings_logged(caplog):
+    """The messages the run logged at WARNING."""
+    return [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+
+
+def test_a_warning_is_logged_at_warning_level_beside_the_report(caplog):
+    caplog.set_level("INFO")
+    reference = torch.zeros(1, H, W)
+    reference[0, 40:280, 140:240] = 1.0   # frame 0's person is at 60:160
+    report = scail2.check_scail2(*rendered(True, reference=reference))[2]
+    line = ("reference_misaligned (warning): reference 0: IoU 0.111 with the person on the first driving frame; "
+            "replacement mode expects the reference posed and placed like the first driving frame")
+    assert "- " + line in report
+    assert report.startswith("SCAIL-2 guard: passed with 1 warning - replacement mode"), report
+    # the report stays at INFO, whole, the measurement lines with it
+    info = [record.getMessage() for record in caplog.records if record.levelname == "INFO"]
+    assert any("SCAIL-2 guard: passed" in message and "IoU with driving frame 0 0.111" in message for message in info)
+    assert warnings_logged(caplog) == ["[BCVideoNodes] SCAIL-2 guard: " + line]
+
+
+def test_a_clean_run_logs_no_warning(caplog):
+    caplog.set_level("INFO")
+    report = scail2.check_scail2(*rendered(False))[2]
+    assert report.startswith("SCAIL-2 guard: passed - animation mode"), report
+    assert warnings_logged(caplog) == []
+
+
+def test_each_warning_is_its_own_warning_line(caplog):
+    caplog.set_level("INFO")
+    masks = clip()[0]
+    masks[[5, 6, 20]] = 0
+    scail2.check_scail2(*rendered(False, driving=masks))
+    assert warnings_logged(caplog) == ["[BCVideoNodes] SCAIL-2 guard: driving_empty (warning): 3 frame(s), longest run 2: 5-6, 20"]
+
+
+def test_a_check_failed_with_the_switch_off_is_logged_at_warning_level(caplog):
+    caplog.set_level("INFO")
+    driving, reference = rendered(False, driving=torch.zeros(N, H, W))
+    report = scail2.check_scail2(driving, reference_only(torch.zeros(1, H, W), False), enabled=False)[2]
+    assert report.startswith("SCAIL-2 guard: passed with 2 warnings - "), report
+    logged = warnings_logged(caplog)
+    assert [message.split(" (")[0] for message in logged] == ["[BCVideoNodes] SCAIL-2 guard: no_driving_person",
+                                                             "[BCVideoNodes] SCAIL-2 guard: reference_empty"]
+    assert all("(off): " in message for message in logged)
+
+
+def test_a_check_failed_with_the_switch_on_stops_and_logs_no_warning_for_it(caplog):
+    caplog.set_level("INFO")
+    driving, reference = rendered(False, driving=torch.zeros(N, H, W))
+    with pytest.raises(scail2.GuardFailed):
+        scail2.check_scail2(driving, reference)
+    assert warnings_logged(caplog) == []
+
+
+def test_without_stopping_the_caller_logs(caplog):
+    # stop_on_fail False: the caller decides and logs (the combined guards), so nothing here
+    caplog.set_level("INFO")
+    masks = clip()[0]
+    masks[[5, 6, 20]] = 0
+    guard_run(*rendered(False, driving=masks))
+    assert warnings_logged(caplog) == [] and "driving_empty" not in caplog.text

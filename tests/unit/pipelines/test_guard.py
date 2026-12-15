@@ -755,3 +755,17 @@ def test_the_windowed_mask_measures_as_the_whole_clip_cut_at_once(final, with_po
         rows.append(guard.mask.mask_frame_metrics(m, metas, detections, DRAW_THRESHOLD if with_pose else None, read, final))
     assert rows[0] == rows[1]
     assert any(row["mask_loss"] for row in rows[0]) and any(row["fragments"] for row in rows[0])
+
+
+def test_the_combined_run_logs_each_warning_once_at_warning_level(caplog):
+    # the groups measure without stopping and log nothing; the combined report logs, once
+    caplog.set_level("INFO")
+    masks, pose_data = clip()
+    pose_data["detections"][15]["bbox"] = [0.0, 0.0, 40.0, 40.0]   # subject_switch, a warning
+    _, _, pose_metrics, _ = guard.check_pose(pose_data, POSE, stop_on_fail=False)
+    _, _, mask_metrics, _ = guard.check_mask(masks, pose_data, MASK, stop_on_fail=False)
+    report = guard.combine_guards(pose_metrics, mask_metrics)[0]
+    lines = [line[2:] for line in report.splitlines() if "(warning): " in line]
+    assert any(line.startswith("subject_switch (warning): ") for line in lines), report
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == \
+        ["[BCVideoNodes] Preprocess guard: " + line for line in lines]

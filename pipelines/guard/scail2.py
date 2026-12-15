@@ -65,7 +65,7 @@ from .common import (FRAGMENT_FRACTION, LATENT_READ, SCAIL2_CHECKS, SCAIL2_DRIVI
 from .config import MaskGuardConfig, SCAIL2GuardConfig, _config
 from .mask import mask_flags, mask_frame_metrics, mask_regions, pose_of
 from .reference import reference_fit
-from .report import _kind, _stop, _value, write_report
+from .report import _stop, _value, check_line, with_warning_count, write_report
 from .timeline import SCAIL2_PANELS, timeline_image
 
 
@@ -258,14 +258,14 @@ def scail2_report(rows: list[Scail2Row], flags, reference: Scail2Reference, enab
              f"scale vs driving frame 0 {_value(reference['scale_first_frame'])}"]
     values = {"largest": max(reference["fragments"], default=0.0), "iou": _value(reference["iou_first_frame"])}
     for name in reference["flags"]:
-        lines.append(f"- {name} ({_kind(name, enabled)}): reference 0: " + REFERENCE_LINES[name].format(**values))
+        lines.append(check_line(name, enabled, "reference 0: " + REFERENCE_LINES[name].format(**values)))
     for extra in extras:
         lines.append(f"reference {extra['index']} mask (extra, on black): area {_value(extra['area'])}, "
                      f"fragments {extra['fragments']}")
         largest = {"largest": max(extra["fragments"], default=0.0)}
         for name in extra["flags"]:
             line = REFERENCE_LINES["extra_" + name if name == "reference_empty" else name]
-            lines.append(f"- {name} ({_kind(name, enabled)}): reference {extra['index']}: " + line.format(**largest))
+            lines.append(check_line(name, enabled, f"reference {extra['index']}: " + line.format(**largest)))
     return "\n".join(lines), passed
 
 
@@ -305,10 +305,11 @@ def check_scail2(pose_video_mask, reference_image_mask, config=None, enabled=Tru
         reference = reference_record(reference_image_mask, W, H, masks[0] if T else None, thresholds)
         extras = extra_reference_records(reference_image_mask)
     report, passed = scail2_report(rows, flags, reference, checks, pose_data is not None, extras)
+    report = with_warning_count(report)
     record = {"guard": "scail2", "thresholds": thresholds, "enabled": sorted(checks), "flags": flags, "reference": reference}
     if extras:
         record["extra_references"] = extras
     metrics = json.dumps({**record, "frames": rows})
     timeline = timeline_image(rows, flags, SCAIL2_PANELS)
-    _stop(report, passed, stop_on_fail)
+    _stop("SCAIL-2 guard", report, passed, stop_on_fail)
     return pose_video_mask, reference_image_mask, report, metrics, timeline

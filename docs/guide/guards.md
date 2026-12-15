@@ -10,6 +10,17 @@ box count and missed frames are in the metrics as data. Every measurement is
 always reported and plotted; with the Mask Guard's switch (`mask_guard`) on,
 a failed check stops the workflow with the report.
 
+Every guard node (these two, the WanAnimate Preprocess Guard and the SCAIL-2
+Preprocess Guard) logs its whole report to the console at INFO on every run.
+Each warning, and each check that failed with the switch off (measured and
+reported, not stopping), is also logged at WARNING on a line of its own, in
+the report's words: `<guard title>: <check> (warning|off): <message>`, for
+example `SCAIL-2 guard: reference_misaligned (warning): reference 0: IoU
+0.296 with the person on the first driving frame; ...`. The report's
+headline counts those lines (`SCAIL-2 guard: passed with 1 warning - ...`,
+`passed with 2 warnings`). A run that flags nothing logs no WARNING, and its
+headline says `passed`.
+
 The [WanAnimate Preprocess Guard](wan-animate-preprocess.md#bcvwananimatepreprocessguard--wananimate-preprocess-guard)
 runs both nodes' checks on the final mask, and the
 [SCAIL-2 Preprocess Guard](scail2-preprocess.md#bcvscail2preprocessguard--scail-2-preprocess-guard)

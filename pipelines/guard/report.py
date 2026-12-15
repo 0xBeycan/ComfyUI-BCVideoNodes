@@ -2,6 +2,7 @@
 the timeline, and the stop on a failed enabled check; with a reference image, the reference
 record's lines and its place in the metrics."""
 import json
+import re
 from typing import Optional, Union
 
 from ...libs import log
@@ -25,6 +26,28 @@ def _kind(name, enabled):
     return "warning" if name in WARNINGS else ("fail" if name in enabled else "off")
 
 
+def check_line(name, enabled, message):
+    """A check's report line: `- name (kind): message`."""
+    return f"- {name} ({_kind(name, enabled)}): {message}"
+
+
+# The check lines (check_line) the console repeats at WARNING: a warning, and a check that failed
+# with the guard's switch off, which the guard measures and reports but does not stop on.
+_FLAGGED_LINE = re.compile(r"^- (\w+ \((?:warning|off)\): .*)$", re.MULTILINE)
+
+
+def with_warning_count(report):
+    """`report` with its headline (`title: passed - ...` or `title: FAILED - ...`) naming how many
+    check lines the console repeats at WARNING: `title: passed with 2 warnings - ...`; a report
+    without one unchanged."""
+    count = len(_FLAGGED_LINE.findall(report))
+    if not count:
+        return report
+    headline, newline, rest = report.partition("\n")
+    status, dash, details = headline.partition(" - ")
+    return f"{status} with {count} warning{'s' if count > 1 else ''}{dash}{details}{newline}{rest}"
+
+
 # The per-frame list a check's report line counts the names of.
 REPORT_NAMES = {"pose_spike": "limb_spikes", "mask_head_out": "head_out", "mask_limb_out": "limbs_out"}
 
@@ -36,7 +59,7 @@ def write_report(title, rows: Union[list[PoseRow], list[MaskRow], list[Preproces
     lines = [f"{title}: {'FAILED' if failed else 'passed'} - "
              f"{len(failed)} check(s) failed on {len({i for name in failed for i in flags[name]})}/{n} frames"]
     for name, frames in flags.items():
-        line = f"- {name} ({_kind(name, enabled)}): {len(frames)} frame(s), longest run {longest_run(frames)}: {log.frame_ranges(frames)}"
+        line = check_line(name, enabled, f"{len(frames)} frame(s), longest run {longest_run(frames)}: {log.frame_ranges(frames)}")
         key = REPORT_NAMES.get(name)
         if key:
             missed = {}
@@ -67,7 +90,7 @@ def reference_report(reference: MaskReference, enabled):
     if not reference["area"]:
         line += "; SAM 3.1 Multiplex found no person on it"
     iou = _value(reference["iou_first_frame"])
-    return "\n".join([line] + [f"- {name} ({_kind(name, enabled)}): " + MASK_REFERENCE_LINES[name].format(iou=iou)
+    return "\n".join([line] + [check_line(name, enabled, MASK_REFERENCE_LINES[name].format(iou=iou))
                                for name in reference["flags"]])
 
 
@@ -86,17 +109,22 @@ def _finish(title, guard, rows: Union[list[PoseRow], list[MaskRow], list[Preproc
     if reference is not None:
         report += "\n" + reference_report(reference, enabled)
         record["reference"] = reference
+    report = with_warning_count(report)
     record["frames"] = rows
     metrics = json.dumps(record)
     timeline = timeline_image(rows, flags, panels)
-    _stop(report, passed, stop_on_fail)
+    _stop(title, report, passed, stop_on_fail)
     return report, metrics, timeline
 
 
-def _stop(report, passed, stop_on_fail):
+def _stop(title, report, passed, stop_on_fail):
     """With `stop_on_fail`, logs the report and stops the workflow (GuardFailed) when it did not
-    pass: whoever decides whether the workflow stops is the one that logs the report."""
+    pass: whoever decides whether the workflow stops is the one that logs the report. The report
+    goes to INFO whole; each warning, and each check that failed with the switch off, is repeated
+    on a line of its own at WARNING, `title: name (kind): message`, so the console flags it."""
     if stop_on_fail:
         log.info(report.replace("\n", "\n    "))
+        for line in _FLAGGED_LINE.findall(report):
+            log.warning(f"{title}: {line}")
         if not passed:
             raise GuardFailed(report)
