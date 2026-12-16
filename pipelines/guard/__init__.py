@@ -95,8 +95,10 @@ the replacement run (reference.py), a warning:
                         default is higher (ReferenceGuardConfig 0.4, FinalReferenceGuardConfig 0.5)
 
 Each group's fails are switched on separately (the Pose Guard has none). Everything measured is
-always reported and plotted; a failed check of an enabled group stops the workflow, since sampling
-on a wrong mask is wasted.
+always reported and plotted; a failed check of an enabled group raises GuardFailed (carrying the
+report, metrics and timeline), since sampling on a wrong mask is wasted: the guard node blocks its
+pass-through outputs with the report and still returns the report, metrics and timeline
+(nodes/guard.blocked_on_fail).
 
 SCAIL-2 has its own guard, `scail2.check_scail2`, on the colored masks its sampler reads, with
 an optional pose (see pipelines/guard/scail2.py); it runs the Mask Guard's checks on its latent

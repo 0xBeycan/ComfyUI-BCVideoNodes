@@ -648,8 +648,12 @@ def test_a_failed_check_stops_the_combined_run():
     masks[:10] = 0
     _, _, pose_metrics, _ = guard.check_pose(pose_data, POSE, stop_on_fail=False)
     _, _, mask_metrics, _ = guard.check_mask(masks, pose_data, MASK, stop_on_fail=False)
-    with pytest.raises(guard.GuardFailed, match="Preprocess guard: FAILED"):
+    with pytest.raises(guard.GuardFailed, match="Preprocess guard: FAILED") as failure:
         guard.combine_guards(pose_metrics, mask_metrics)
+    # it carries the run's outputs, the ones the guard node still returns while it blocks its pass-throughs
+    report, metrics, timeline = guard.combine_guards(pose_metrics, mask_metrics, stop_on_fail=False)
+    assert (failure.value.report, failure.value.metrics) == (report, metrics) == (str(failure.value), metrics)
+    assert torch.equal(failure.value.timeline, timeline)
 
 
 def test_flags_are_listed_in_the_order_they_first_fired_across_both_groups():

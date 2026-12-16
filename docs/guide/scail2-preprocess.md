@@ -195,7 +195,9 @@ is taken to be at the generation size. Every further frame of
 black in both modes, so it never enters the mode read: each is checked on
 its own for `reference_empty` (a fail) and `reference_fragmented` (a
 warning), and the report names each reference by its index (0 the
-primary); `reference_misaligned` judges the primary alone. With `scail2_guard` on these stop the workflow: no driving
+primary); `reference_misaligned` judges the primary alone. With `scail2_guard` on these fail, which blocks the two colored
+masks with the report while `report`, `metrics` and `timeline` still come out
+([A failed check](guards.md#a-failed-check)): no driving
 frame has the person (`no_driving_person`), a detached region at least 5% of
 the largest one on a driving frame (`driving_fragmented`), the reference
 mask has no character (`reference_empty`), and with `pose_data` the Mask

@@ -12,7 +12,7 @@ from ..libs import log
 from ..libs.config_widgets import config_inputs
 from .common import LastResult, _config
 from .face import BCVFaceCrop
-from .guard import BCVMaskGuard, BCVPoseGuard, _final_widgets, _reference_mask
+from .guard import BCVMaskGuard, BCVPoseGuard, _final_widgets, _reference_mask, blocked_on_fail
 from .pose import VITPOSE, BCVPoseDetection, estimate_pose, pose_outputs
 from .sam3_1_multiplex import BCVSAM3VideoTrack
 from .unused_outputs import LINK_INPUTS, drop_unwanted, emptied, heavy_wanted, wants
@@ -146,7 +146,7 @@ class BCVWanAnimatePreprocessGuard:
     RETURN_NAMES = ("mask", "pose_data", "report", "metrics", "timeline")
     FUNCTION = "check"
     CATEGORY = "BCVideoNodes/Wan/Animate"
-    DESCRIPTION = "The Pose Guard's and the Mask Guard's checks in one node, with one report: checks the pose and the mask of WanAnimate Preprocess frame by frame. Wire it between the preprocess and the sampler, on the final mask the sampler gets (WanAnimate Preprocess's final_mask: the preprocess mask grown by grow and blockified by block_size, which must be the preprocess's): background attached to the body, detached pieces and dropped regions are measured allowing for its blocks; the box-based checks and the keypoints inside the mask read the final as it is. The mask fails when it is empty on a frame with a person, torn (a detached piece of 5% of the person or more), leaves the head out (the drawn nose, or head_out_eyes_ears of the drawn eyes and ears, default 2) or a whole forearm-and-hand or lower leg, or drops a hand-sized region of the person (a whole block, holding a drawn keypoint on every frame it is gone); a failed check stops the workflow with the report when mask_guard is on. The pose checks are warnings, and warnings never stop; so is, with reference_image connected, a reference not placed like the first frame (the character SAM 3.1 Multiplex finds on it, placed as the Wan Animate node places the reference and grown and blockified as the final mask, overlapping the mask on frame 0 by an IoU below min_reference_iou). 'metrics' has every measurement per frame and 'timeline' plots them."
+    DESCRIPTION = "The Pose Guard's and the Mask Guard's checks in one node, with one report: checks the pose and the mask of WanAnimate Preprocess frame by frame. Wire it between the preprocess and the sampler, on the final mask the sampler gets (WanAnimate Preprocess's final_mask: the preprocess mask grown by grow and blockified by block_size, which must be the preprocess's): background attached to the body, detached pieces and dropped regions are measured allowing for its blocks; the box-based checks and the keypoints inside the mask read the final as it is. The mask fails when it is empty on a frame with a person, torn (a detached piece of 5% of the person or more), leaves the head out (the drawn nose, or head_out_eyes_ears of the drawn eyes and ears, default 2) or a whole forearm-and-hand or lower leg, or drops a hand-sized region of the person (a whole block, holding a drawn keypoint on every frame it is gone); with mask_guard on, a failed check blocks the mask and pose_data outputs with the report (the sampler does not run and shows the report as its error; report, metrics and timeline still come out). The pose checks are warnings, and warnings never stop; so is, with reference_image connected, a reference not placed like the first frame (the character SAM 3.1 Multiplex finds on it, placed as the Wan Animate node places the reference and grown and blockified as the final mask, overlapping the mask on frame 0 by an IoU below min_reference_iou). 'metrics' has every measurement per frame and 'timeline' plots them."
 
     def check(self, mask, pose_data, mask_guard, reference_image=None, **thresholds):
         from ..pipelines import guard
@@ -157,5 +157,4 @@ class BCVWanAnimatePreprocessGuard:
                                                  stop_on_fail=False, final=True, reference=_reference_mask(reference_image),
                                                  reference_config=_config(guard.FinalReferenceGuardConfig, thresholds),
                                                  **_final_widgets(thresholds))
-        report, metrics, timeline = guard.combine_guards(pose_metrics, mask_metrics)
-        return (mask, pose_data, report, metrics, timeline)
+        return blocked_on_fail(type(self), lambda: (mask, pose_data, *guard.combine_guards(pose_metrics, mask_metrics)))

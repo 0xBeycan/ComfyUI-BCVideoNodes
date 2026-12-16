@@ -16,7 +16,7 @@ LIMB_ENDS = [3, 6, 4, 7, 9, 12, 10, 13, 18, 19]  # elbows, wrists, knees, ankles
 # mask holding any of them belongs to the person.
 HANDS = ("keypoints_right_hand", "keypoints_left_hand")
 WHOLE_BODY = ("keypoints_body", "keypoints_left_hand", "keypoints_right_hand", "keypoints_face")
-# Only damage the diffusion model cannot absorb stops the workflow: a person the mask leaves empty,
+# Only damage the diffusion model cannot absorb fails (blocks the sampler): a person the mask leaves empty,
 # the head or a whole limb outside the mask, a region of the person the model loses, a large piece torn off
 # the mask; for SCAIL-2 no person to drive and no character on the reference. Every other check is a
 # warning: reported, never stops.
@@ -218,7 +218,15 @@ class MaskReference(TypedDict):
 
 
 class GuardFailed(RuntimeError):
-    """An enabled check failed; the message is the report."""
+    """An enabled check failed; the message is the report. It carries the run's report, metrics and
+    timeline, so a guard node still returns them while it blocks its pass-through outputs
+    (nodes/guard.blocked_on_fail)."""
+
+    def __init__(self, report, metrics, timeline):
+        super().__init__(report)
+        self.report = report
+        self.metrics = metrics
+        self.timeline = timeline
 
 
 def _box_iou(a, b):

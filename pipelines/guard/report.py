@@ -96,7 +96,7 @@ def reference_report(reference: MaskReference, enabled):
 
 def _finish(title, guard, rows: Union[list[PoseRow], list[MaskRow], list[PreprocessRow]], flags, thresholds,
             enabled, panels, stop_on_fail, note=None, reference: Optional[MaskReference] = None):
-    """Report, metrics and timeline of one guard run; stops the workflow on a failed enabled
+    """Report, metrics and timeline of one guard run; raises GuardFailed (_stop) on a failed enabled
     check when `stop_on_fail`. `guard` names the group in the metrics (None for the combined
     run, whose metrics keep the layout they always had); `note` is a report line after the checks.
     `reference`, the record of a connected reference image, adds its lines last and its
@@ -113,13 +113,14 @@ def _finish(title, guard, rows: Union[list[PoseRow], list[MaskRow], list[Preproc
     record["frames"] = rows
     metrics = json.dumps(record)
     timeline = timeline_image(rows, flags, panels)
-    _stop(title, report, passed, stop_on_fail)
+    _stop(title, report, passed, stop_on_fail, metrics, timeline)
     return report, metrics, timeline
 
 
-def _stop(title, report, passed, stop_on_fail):
-    """With `stop_on_fail`, logs the report and stops the workflow (GuardFailed) when it did not
-    pass: whoever decides whether the workflow stops is the one that logs the report. The report
+def _stop(title, report, passed, stop_on_fail, metrics, timeline):
+    """With `stop_on_fail`, logs the report and raises GuardFailed (carrying the report, `metrics` and
+    `timeline`) when it did not pass: whoever decides whether the run stops is the one that logs the
+    report. A guard node turns the GuardFailed into blocked pass-through outputs (nodes/guard.py). The report
     goes to INFO whole; each warning, and each check that failed with the switch off, is repeated
     on a line of its own at WARNING, `title: name (kind): message`, so the console flags it."""
     if stop_on_fail:
@@ -127,4 +128,4 @@ def _stop(title, report, passed, stop_on_fail):
         for line in _FLAGGED_LINE.findall(report):
             log.warning(f"{title}: {line}")
         if not passed:
-            raise GuardFailed(report)
+            raise GuardFailed(report, metrics, timeline)

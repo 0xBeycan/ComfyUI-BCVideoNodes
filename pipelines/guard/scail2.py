@@ -9,7 +9,7 @@ as the sampler reads it. The driving mask is taken to be at the generation size,
 wants it; the reference is center-cropped to the generation's aspect ratio by core, which the
 reference measurements repeat.
 
-The checks that stop the workflow:
+The checks that fail (with the switch on, the guard node blocks both masks):
 
   no_driving_person     no driving frame has the person
   driving_fragmented    a detached region at least 5% of the largest one on a driving frame
@@ -311,5 +311,5 @@ def check_scail2(pose_video_mask, reference_image_mask, config=None, enabled=Tru
         record["extra_references"] = extras
     metrics = json.dumps({**record, "frames": rows})
     timeline = timeline_image(rows, flags, SCAIL2_PANELS)
-    _stop("SCAIL-2 guard", report, passed, stop_on_fail)
+    _stop("SCAIL-2 guard", report, passed, stop_on_fail, metrics, timeline)
     return pose_video_mask, reference_image_mask, report, metrics, timeline

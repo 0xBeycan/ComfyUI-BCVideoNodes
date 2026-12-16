@@ -8,7 +8,20 @@ at `draw_threshold`; a part a draw rule, `draw_head` off or a 0 stick width
 leaves out of the pose images still counts. The detector is not judged: its
 box count and missed frames are in the metrics as data. Every measurement is
 always reported and plotted; with the Mask Guard's switch (`mask_guard`) on,
-a failed check stops the workflow with the report.
+a failed check blocks the guard's pass-through outputs (see below).
+
+### A failed check
+
+With its switch on, a guard whose check fails (the Mask Guard, the
+WanAnimate Preprocess Guard, the SCAIL-2 Preprocess Guard) does not stop the
+prompt. Each pass-through output (`mask`, `pose_data`; SCAIL-2's
+`pose_video_mask`, `reference_image_mask`) comes out blocked with the report
+(ComfyUI's `ExecutionBlocker`): a node that reads one, the sampler, does not
+run, and ComfyUI shows `Execution Blocked: <the report>` as that node's
+error; so does everything downstream of it. `report`, `metrics` and
+`timeline` still come out, so a Preview Any or Preview Image on them shows
+the report and the plot. A pass, and a fail with the switch off, pass
+everything through as before.
 
 Every guard node (these two, the WanAnimate Preprocess Guard and the SCAIL-2
 Preprocess Guard) logs its whole report to the console at INFO on every run.

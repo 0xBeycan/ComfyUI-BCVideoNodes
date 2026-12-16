@@ -100,8 +100,11 @@ How it judges the final, against the Mask Guard on the raw mask:
   the raw mask); see [Reference check](guards.md#reference-check).
 - The report is titled "Preprocess guard"; the metrics have no `guard` key,
   and each frame's row holds the pose and the mask measurements
-  ([Metrics](guards.md#metrics)). A failed mask check stops the workflow when
-  `mask_guard` is on; the pose checks are warnings.
+  ([Metrics](guards.md#metrics)). A failed mask check with `mask_guard` on
+  blocks `mask` and `pose_data` with the report, so the sampler does not run
+  and shows the report as its error, while `report`, `metrics` and `timeline`
+  still come out ([A failed check](guards.md#a-failed-check)); the pose checks
+  are warnings.
 
 The Mask Guard on the raw mask judges the mask at its own precision, and its
 `mask_loss` by what the final leaves out.
