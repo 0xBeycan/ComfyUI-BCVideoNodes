@@ -4,7 +4,7 @@ exactly what the chained nodes compute."""
 
 from ..libs import log
 from ..libs.config_widgets import config_inputs
-from .common import _config
+from .common import LastResult, _config
 from .guard import _guard_inputs
 from .pose import VITPOSE, BCVPoseDetection
 from .sam3_1_multiplex import BCVSAM3VideoTrack, track_reference
@@ -150,42 +150,10 @@ class BCVSCAIL2Preprocess:
                                           bool(replacement_mode)), wanted)
 
 
-def _tensor_key(tensor):
-    """An image input's identity: ComfyUI hands an unchanged upstream output to the node as the same
-    tensor object, and relies, as its own output cache does, on no node writing into a tensor it was
-    given."""
-    return id(tensor), tensor.data_ptr(), tuple(tensor.shape), tensor.dtype, tensor.device
-
-
-class _LastSegmentation:
-    """The last result of one of SCAIL-2 Preprocess's segmentations and what decided it: the image
-    tensor (held weakly, so a dropped input is never kept alive; its identity, _tensor_key) and the
-    scalar inputs. A widget that does not decide the segmentation (replacement_mode, driving_crop,
-    crop_margin, face_crop, face_crop_upscale) re-runs the node, and the segmentation is reused.
-    One entry: the next segmentation replaces it."""
-
-    def __init__(self):
-        self._image = None
-        self._key = None
-        self._result = None
-
-    def reused(self, image, key):
-        """The kept result when `image` and `key` decided it; else None."""
-        if self._result is None or self._image is None or self._image() is not image:
-            return None
-        return self._result if self._key == (_tensor_key(image), key) else None
-
-    def keep(self, image, key, result):
-        import weakref
-
-        self._image = weakref.ref(image)
-        self._key = (_tensor_key(image), key)
-        self._result = result
-
-
-# held at module level, so the next run of the node reuses them
-_LAST_DRIVING = _LastSegmentation()
-_LAST_REFERENCE = _LastSegmentation()
+# The last driving and reference segmentation: a widget that does not decide them (replacement_mode, driving_crop,
+# crop_margin, face_crop, face_crop_upscale) re-runs the node, and they are reused.
+_LAST_DRIVING = LastResult()
+_LAST_REFERENCE = LastResult()
 
 
 def _pose_data(images, pose_config, pose_model):

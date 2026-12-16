@@ -81,24 +81,42 @@ class BCVPoseDetection:
     def detect(self, images, body_stick_width, hand_stick_width, draw_head, draw_threshold, bboxes=None, pose_config=None,
                width=None, height=None, pose_model=VITPOSE, prompt_graph=None, unique_id=None, *, wanted=None):
         """`wanted`: the heavy outputs a wrapper needs, in place of the link stamp's."""
-        from ..models.common import loader
-
-        if pose_model not in POSE_MODELS:
-            raise ValueError(f"pose_model {pose_model!r}: expected one of {', '.join(POSE_MODELS)}")
         size = _draw_size(width, height)
         wanted = heavy_wanted(type(self), prompt_graph, unique_id, wanted)
-        # supplied boxes skip the detector, so it is not loaded either; ViTPose-H also gives Sapiens2's face
-        detector, vitpose = loader.load_pose_models(detector=bboxes is None)
-        widgets = dict(bboxes=bboxes, config=pose_config, body_stick_width=body_stick_width,
-                       hand_stick_width=hand_stick_width, draw_head=draw_head, draw_threshold=draw_threshold,
-                       draw_images=wants(wanted, "pose_images"), size=size)
-        if pose_model == VITPOSE:
-            from ..pipelines import pose
-
-            outputs = pose.pose_detection(images, detector, vitpose, **widgets)
-        else:
-            sapiens2 = loader.load_pose_estimator(pose_model)
-            from ..pipelines import sapiens2_pose
-
-            outputs = sapiens2_pose.sapiens2_pose(images, detector, sapiens2, vitpose, **widgets)
+        estimate = estimate_pose(images, bboxes, pose_config, pose_model)
+        outputs = pose_outputs(images, estimate, pose_config, body_stick_width, hand_stick_width, draw_head,
+                               draw_threshold, wants(wanted, "pose_images"), size)
         return drop_unwanted(type(self), outputs, wanted)
+
+
+def estimate_pose(images, bboxes, pose_config, pose_model):
+    """Pose Detection's models' step, the expensive one: (pose_data, boxes) of the person box (YOLOv10x, or
+    the supplied `bboxes`) and the keypoints of `pose_model` on every frame. Decided by the frames, `bboxes`,
+    `pose_config` and `pose_model` alone; the drawing widgets are pose_outputs'."""
+    from ..models.common import loader
+
+    if pose_model not in POSE_MODELS:
+        raise ValueError(f"pose_model {pose_model!r}: expected one of {', '.join(POSE_MODELS)}")
+    # supplied boxes skip the detector, so it is not loaded either; ViTPose-H also gives Sapiens2's face
+    detector, vitpose = loader.load_pose_models(detector=bboxes is None)
+    if pose_model == VITPOSE:
+        from ..pipelines import pose
+
+        return pose.detect(detector, vitpose, images, bboxes=bboxes, config=pose_config)
+    sapiens2 = loader.load_pose_estimator(pose_model)
+    from ..pipelines import sapiens2_pose
+
+    return sapiens2_pose.detect(images, detector, sapiens2, vitpose, bboxes=bboxes, config=pose_config)
+
+
+def pose_outputs(images, estimate, pose_config, body_stick_width, hand_stick_width, draw_head, draw_threshold,
+                 draw_images, size=None):
+    """Pose Detection's outputs (pose_images, pose_data, bboxes, key_frame_body_points) from `estimate`
+    (estimate_pose's): the cheap step, the drawing widgets'. pose_data is a copy of the estimate's, which
+    it adds draw_threshold to, so an estimate a wrapper keeps, and the pose_data an earlier run returned
+    from it, stay as they were."""
+    from ..pipelines import pose
+
+    pose_data, boxes = estimate
+    return pose.pose_outputs(pose_data.copy(), boxes, pose_config or pose.PoseConfig(), body_stick_width,
+                             hand_stick_width, draw_head, draw_threshold, draw_images, size, images.dtype)

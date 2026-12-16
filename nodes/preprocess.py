@@ -1,17 +1,19 @@
 """The Wan Animate wrappers: WanAnimate Preprocess and WanAnimate Preprocess Guard.
 
-WanAnimate Preprocess calls the individual nodes, so it computes exactly what the chained nodes
-compute. WanAnimate Preprocess Guard runs the Pose Guard's checks and the Mask Guard's checks on
+WanAnimate Preprocess calls the individual nodes (Pose Detection as its two steps, estimate_pose
+and pose_outputs), so it computes exactly what the chained nodes compute; it keeps the last pose
+estimate and the last track and reuses them while the inputs that decide them are unchanged. WanAnimate Preprocess Guard runs the Pose Guard's checks and the Mask Guard's checks on
 the final mask (pipelines.guard: check_pose, check_mask with final=True) and combines them into
 one report (combine_guards). The Mask Guard takes the raw mask and grows and blockifies it itself;
 this guard judges the final as it is, allowing for its blocks, so no chain of the two guard nodes
 gives its result."""
 
+from ..libs import log
 from ..libs.config_widgets import config_inputs
-from .common import _config
+from .common import LastResult, _config
 from .face import BCVFaceCrop
 from .guard import BCVMaskGuard, BCVPoseGuard, _final_widgets, _reference_mask
-from .pose import VITPOSE, BCVPoseDetection
+from .pose import VITPOSE, BCVPoseDetection, estimate_pose, pose_outputs
 from .sam3_1_multiplex import BCVSAM3VideoTrack
 from .unused_outputs import LINK_INPUTS, drop_unwanted, emptied, heavy_wanted, wants
 
@@ -64,27 +66,53 @@ class BCVWanAnimatePreprocess:
         from ..libs.mask import final_mask, painted_black
 
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
-        pose_images, pose_data, bboxes, key_points = BCVPoseDetection().detect(
-            images, body_stick_width, hand_stick_width, draw_head, draw_threshold, pose_config=pose_config,
-            pose_model=pose_model, wanted=wanted)
+        # Pose Detection's two steps: the models' (kept, decided by the frames, pose_config and pose_model), then
+        # the drawing widgets' on every run
+        pose_key = (pose_config, pose_model)
+        estimate = _LAST_POSE.reused(images, pose_key)
+        if estimate is None:
+            estimate = estimate_pose(images, None, pose_config, pose_model)
+            _LAST_POSE.keep(images, pose_key, estimate)
+        else:
+            log.info(f"WanAnimate Preprocess: pose reused ({len(images)} frames, inputs unchanged)")
+        pose_images, pose_data, bboxes, key_points = pose_outputs(
+            images, estimate, pose_config, body_stick_width, hand_stick_width, draw_head, draw_threshold,
+            wants(wanted, "pose_images"))
         from ..pipelines.sam3_1_multiplex import track as sam3
 
         finals = wants(wanted, "final_mask") or wants(wanted, "bg_images")
         if wants(wanted, "mask") or finals:
-            # prompt mode segments from the text alone; pose_data is connected only where it is read
+            # prompt mode segments from the text alone; pose_data is connected only where it is read, and decides
+            # the track there: box_keypoint reads its boxes, keypoints and pose_config.min_keypoint_conf, prompt_pose
+            # its keypoints drawn at draw_threshold with the pose_config draw rules
             reads_pose = mode != sam3.MODE_PROMPT
-            (mask,) = BCVSAM3VideoTrack().track(images, mode, prompt, 1, -1, pose_data=pose_data if reads_pose else None,
-                                                sam3_config=sam3_config)
+            track_key = (mode, prompt, sam3_config, *((pose_config, pose_model) if reads_pose else ()),
+                         *((draw_threshold,) if mode == sam3.MODE_PROMPT_POSE else ()))
+            mask = _LAST_TRACK.reused(images, track_key)
+            if mask is None:
+                (mask,) = BCVSAM3VideoTrack().track(images, mode, prompt, 1, -1, pose_data=pose_data if reads_pose else None,
+                                                    sam3_config=sam3_config)
+                _LAST_TRACK.keep(images, track_key, mask)
+            else:
+                log.info(f"WanAnimate Preprocess: segmentation reused ({mask.shape[0]} frames, inputs unchanged)")
         else:
             mask = torch.empty((0, *images.shape[1:3]), dtype=images.dtype)  # SAM's float mask, no frame of it tracked
         final = (final_mask(mask, **_final_widgets(widgets)) if finals
                  else torch.empty((0, *images.shape[1:3]), dtype=images.dtype))
         if not wants(wanted, "mask"):
-            mask = emptied(mask)  # the raw mask, read by the final mask only, freed before the face crops and bg_images
+            # the raw mask, read by the final mask only, not returned (the kept track still holds it)
+            mask = emptied(mask)
         face_images, face_bboxes = BCVFaceCrop().crop(images, pose_data, face_padding, wanted=wanted)
         background = painted_black(images, final) if wants(wanted, "bg_images") else emptied(images)
         return drop_unwanted(type(self), (pose_images, face_images, mask, pose_data, bboxes, key_points, face_bboxes, final,
                                           background), wanted)
+
+
+# The last pose estimate and the last track: a later step's widget (body_stick_width, hand_stick_width, draw_head,
+# face_padding, grow, block_size; draw_threshold outside prompt_pose for the track) re-runs the node, and they are
+# reused.
+_LAST_POSE = LastResult()
+_LAST_TRACK = LastResult()
 
 
 FINAL_MASK_TOOLTIP = "The final mask the sampler gets: WanAnimate Preprocess's final_mask (its mask grown by grow and blockified by block_size: ComfyUI-BCNodes' MaskGrow with blur 0, then BlockifyMask), at the size the pose was found on; this node's grow and block_size must be the preprocess's. The raw preprocess mask goes to the Mask Guard."

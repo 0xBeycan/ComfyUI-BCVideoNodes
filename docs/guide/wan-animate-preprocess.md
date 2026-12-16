@@ -34,6 +34,33 @@ chunk's window at a time, so its `background_video` can take Load Video's
 frames instead of `bg_images`, which then stays unconnected and is not
 computed (same result). `mask` stays the raw mask.
 
+### Pose and track reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps its
+last pose estimate (the detector and the pose model on every frame) and its
+last track (SAM 3.1 Multiplex on the whole clip) and reuses each while the
+inputs that decide it are unchanged, with a log line
+(`WanAnimate Preprocess: pose reused (453 frames, inputs unchanged)`, and
+`... segmentation reused ...` for the track). The pose images, the face crops,
+the final mask and `bg_images` are made on every run. The outputs are a fresh
+run's.
+
+| Step | Run again when one of these changes |
+|---|---|
+| pose estimate | `images`, `pose_config`, `pose_model` |
+| track (when `mask`, `final_mask` or `bg_images` is linked) | `images`, `mode`, `prompt`, `sam3_config`; in `box_keypoint` and `prompt_pose` also `pose_config` and `pose_model`; in `prompt_pose` also `draw_threshold` (it picks the keypoints that become points) |
+
+`body_stick_width`, `hand_stick_width`, `draw_head`, `face_padding`, `grow`
+and `block_size` reuse both; `draw_threshold` reuses the pose, and the track
+outside `prompt_pose` (`box_keypoint` reads Pose Config's
+`min_keypoint_conf`). An image counts as unchanged when it is the same
+upstream output (ComfyUI passes an unchanged output as the same tensor), not
+by its frames: a new output with the same frames runs both again. Like
+ComfyUI's own output cache, the reuse relies on no node writing into a tensor
+it was given. Only the last of each is kept, held in RAM until the next run
+of its step replaces it: the track is one float per pixel per frame (about
+1.6 GB for 453 frames at 704 x 1280), held even when `mask` is not linked.
+
 ## `BCVWanAnimatePreprocessGuard` — WanAnimate Preprocess Guard
 
 Checks the pose and the final mask of WanAnimate Preprocess frame by frame,
