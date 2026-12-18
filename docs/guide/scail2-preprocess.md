@@ -52,7 +52,9 @@ is not read.
   Reference Image's `source_image`, for `face_crop`), `reference_mask`,
   `pose_config`, `sam3_config`
 - widgets: `replacement_mode` (SCAIL-2 Colored Mask's, above), `mode`,
-  `prompt`, `black_background` (default off), `face_crop` (default off),
+  `prompt`, `driving_crop` (`off` default, `mask`, `bbox`, `steady_bbox`),
+  `crop_margin` (default 0.05, 0 to 1, read by `bbox` and `steady_bbox`),
+  `face_crop` (`auto` default, `on`, `off`),
   `face_crop_upscale` (default 2, 1 to 5, read with `face_crop` on),
   `pose_model` (last; `ViTPose-H` default, or `Sapiens2 <model>`; read in the
   pose modes, and with `face_crop` on in every mode)
@@ -67,10 +69,20 @@ Link the sampler's `reference_image` from `reference_images` and its
 `reference_images` is `reference_image` itself, with it on the two batches
 hold both references.
 
-`face_crop` (default off): a face close-up as a second reference, SCAIL-2's
-multi-reference (zai-org/SCAIL-2 README, Experimental Functions:
-Multi-Reference). It needs `reference_source`, the reference at its own
-resolution (an error says what to connect when it is missing). Pose Detection
+`face_crop` (`auto` default, `on`, `off`): a face close-up as a second
+reference, SCAIL-2's multi-reference (zai-org/SCAIL-2 README, Experimental
+Functions: Multi-Reference). `auto` adds it in replacement mode and not in
+animation mode, and leaves it out with a log line (no error) when
+`reference_source` is not connected, Pose Detection finds no person on it or
+the prompt no character on the close-up; `on` adds it in both modes and raises
+in those cases; `off` never adds it. Measured on SCAIL-2 (4 steps, lightx2v,
+ArcFace cosine to the reference): in replacement mode the driving person's
+face takes over the character on a long, far-shot clip (0.31 over 15 s) and
+the close-up holds it (0.51), sharpness and colour unchanged; in animation
+mode the identity stayed high without it (0.59 to 0.70 with it, not visible by
+eye) while the close-up moved the framing closer, softened the image 10 to 25 %
+and faded the colour. It needs `reference_source`, the reference at its own
+resolution (with `on`, an error says what to connect when it is missing). Pose Detection
 (its default widgets and `pose_model`, in every mode) finds the face on that
 one image; the face box is the one Face Crop cuts (the face keypoints grown to
 1.3 times their area, Wan Animate's face and hair framing). No person on the
@@ -91,7 +103,14 @@ source is still smaller than the window, the part past its edges is black in
 the close-up and black (no character) in its colored mask. SAM 3.1 Multiplex
 finds the character on it with `prompt` (prompt mode), and its colored mask
 is the character in blue on black in both modes, as the official
-multi-reference example renders extra references. Then `reference_images` =
+multi-reference example renders extra references. The close-up itself keeps
+only the character's pixels, on black (where its colored mask has no
+character), as that example's extra character references are drawn
+(`examples/animation_003_multi_ref`): the primary reference carries the
+scene, and a close-up with its background is a second, closer framing of it.
+Core's WanSCAILToVideo does the same to every reference in replacement mode;
+in animation mode it keeps the pixels, so this node does it for the close-up
+(never for the primary). Then `reference_images` =
 [primary, face] and `reference_image_mask` = [the primary's mask on the
 mode's background, the face's on black]. Example: a 1280 x 1920 source with a
 180 x 200 face box at (550, 300) and a 704 x 1280 generation: factor 1, a
@@ -102,13 +121,64 @@ mode's background, the face's on black]. Example: a 1280 x 1920 source with a
 704 x 1280. With `reference_mask` connected it must be `reference_image`'s
 size, since each batch holds one size.
 
-`black_background` (animation mode only): `pose_video` becomes the driving
-video with every pixel outside the person's mask black, as SCAIL-2's training
-pose videos were (zai-org/SCAIL-2 issue #17; SCAIL-Pose's `--crop_e2e_mask`),
-so the driving video's background and camera do not reach the result. Off,
-`pose_video` is the driving video unchanged. In replacement mode the result
-keeps the driving video's background, so `black_background` on with
-`replacement_mode` on is an error, raised before any tracking.
+`driving_crop` (animation mode only): the optional crops of the driving video
+that SCAIL-Pose's end-to-end mode offers (zai-org/SCAIL-Pose,
+`NLFPoseExtract/process_animation_aio.py`, `--crop_e2e_mask`,
+`--crop_e2e_bbox`, `--crop_e2e_steady_bbox` and `--crop_margin`;
+`NLFPoseExtract/v2_helper.py`, `write_kept_driving_video`), each keeping part
+of every frame at its own size and blacking out the rest:
+
+- `off`: `pose_video` is the driving video unchanged, the full end-to-end
+  input.
+- `mask`: the pixels inside the person's mask (`--crop_e2e_mask`).
+- `bbox`: per frame, the person's mask box, grown on each side by
+  `crop_margin` times its width (left and right) and height (top and bottom),
+  each rounded to whole pixels as SCAIL-Pose rounds it, clipped to the frame;
+  overlapping boxes of several persons are merged into their bounding box
+  (`--crop_e2e_bbox`). A frame without the person is black.
+- `steady_bbox`: one box over the person's mask in every frame, grown by
+  `crop_margin` the same way, the same rectangle in each frame
+  (`--crop_e2e_steady_bbox`).
+
+The crop is optional: the official help texts recommend the full end-to-end
+input by default. For 512p end-to-end runs or portrait videos, the resolution
+most of the training ran under, a crop is typically not needed; for 704p
+horizontal videos, above all with several people (multi-person is
+zero-shot), the authors find that a crop can reduce artifacts; otherwise the
+full end-to-end input is usually better, above all for human-object
+interactions. `mask` behaves between pose-driven and `bbox`; `steady_bbox` is
+usually not needed unless a behaviour between `off` and `bbox` is wanted.
+Those notes were made at 50 steps and cfg 4.0; with a distillation LoRA such
+as lightx2v the results may differ. In replacement mode the result keeps the
+driving video's background, so with `replacement_mode` on the crop is not
+used: `pose_video` is the driving video unchanged, and a crop left on is
+logged as not used, so switching the mode needs no second switch. `crop_margin`
+off its default with
+`off` or `mask` is logged as not used.
+
+### Segmentation reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps its
+last driving segmentation and its last reference segmentation and reuses each
+while the inputs that decide it are unchanged, with a log line
+(`SCAIL-2 Preprocess: driving segmentation reused (453 frames, inputs
+unchanged)`, and one for the reference). The outputs are a fresh run's.
+
+| Segmentation | Run again when one of these changes |
+|---|---|
+| driving (Pose Detection where the mode reads the pose, then the track) | `images`, `mode`, `prompt`, `sam3_config`; in `box_keypoint` and `prompt_pose` also `pose_config` and `pose_model` |
+| reference (not run with `reference_mask` connected) | `reference_image`, `prompt`, `sam3_config` |
+
+`replacement_mode`, `driving_crop`, `crop_margin`, `face_crop`,
+`face_crop_upscale` and `reference_source` reuse both; the face close-up
+(`face_crop`) is segmented on every run. An image counts as unchanged when it
+is the same upstream output (ComfyUI passes an unchanged output as the same
+tensor), not by its frames: a new output with the same frames segments again.
+Like ComfyUI's own output cache, the reuse relies on no node writing into a
+tensor it was given (ComfyUI runs nodes in inference mode, whose tensors keep
+no version counter to tell).
+Only the last of each is kept, held in RAM until the next segmentation
+replaces it (the driving one is one float per pixel per frame).
 
 ## `BCVSCAIL2PreprocessGuard` — SCAIL-2 Preprocess Guard
 
@@ -117,15 +187,17 @@ the sampler reads it (blue above 225/255). End-to-end SCAIL-2 draws no pose,
 so `pose_data` is optional: connected (Pose Detection on the driving frames
 at the generation size), the driving mask also gets the Mask Guard's
 pose-based checks with their levels, and a detached piece holding the
-person's keypoints is her (without it, only a piece that runs off a side of
-the frame she runs off is). The mode is read from the border of the primary
+person's keypoints is the person (without it, only a piece that runs off a side of
+the frame the person runs off is). The mode is read from the border of the primary
 reference mask (the first frame), as the sampler reads it; the driving mask
 is taken to be at the generation size. Every further frame of
 `reference_image_mask` is an extra reference (`face_crop`'s close-up), on
 black in both modes, so it never enters the mode read: each is checked on
 its own for `reference_empty` (a fail) and `reference_fragmented` (a
 warning), and the report names each reference by its index (0 the
-primary); `reference_misaligned` judges the primary alone. With `scail2_guard` on these stop the workflow: no driving
+primary); `reference_misaligned` judges the primary alone. With `scail2_guard` on these fail, which blocks the two colored
+masks with the report while `report`, `metrics` and `timeline` still come out
+([A failed check](guards.md#a-failed-check)): no driving
 frame has the person (`no_driving_person`), a detached region at least 5% of
 the largest one on a driving frame (`driving_fragmented`), the reference
 mask has no character (`reference_empty`), and with `pose_data` the Mask
@@ -143,12 +215,12 @@ The driving mask is judged the way SCAIL-2 reads it. The core node
 area-resizes it to half size and cuts each colour at 225/255, then
 area-pools that to the latent grid, one cell per 16 x 16 px of the
 generation; it grows nothing and uses no noise mask. A cell reads as the
-person when she fills at least half of it. So a region of her the model
+person when the person fills at least half of it. So a region of the person the model
 loses (`mask_loss`) is one the mask and that reading both drop, holding a
 whole cell of the grid, and a drawn keypoint the reading holds is inside the
 mask (`mask_head_out`, `mask_limb_out`). `mask_loss` needs `pose_data`: on
 that grid a limb in motion empties whole cells of a correct mask, which only
-the pose tells from a dropped part of her. Measured as data: the mask area,
+the pose tells from a dropped part of the person. Measured as data: the mask area,
 the share of the mask the sampler's half-size latent cut keeps
 (`latent_kept`: a thin limb can vanish there), the share of the reference
 character that crop cuts off (`cropped`: the core node crops the reference

@@ -51,7 +51,7 @@ def test_a_part_lost_to_the_end_of_the_clip_is_lost_for_good():
 
 
 def test_the_lost_piece_must_be_8_percent_of_the_mask_and_4_connected():
-    # an 8 px arm (row 10, columns 0-7) on 92 px of her: 0.08 of the mask, at the line
+    # an 8 px arm (row 10, columns 0-7) on 92 px of the person: 0.08 of the mask, at the line
     masks = scene(12, range(6), arm=(slice(10, 11), slice(0, 8)))
     masks[:, 15, 0:2] = 1.0
     assert sam3.lost_for_good(masks, 0) == [(6, 11, 0.08)]
@@ -118,11 +118,11 @@ def test_propagate_from_tracks_forwards_under_the_frames_own_index_and_backwards
 
 
 # --- the detection of a part dropped for a few frames, from the mask alone -------------------------
-# Her rectangle (400 x 200, rows and columns from 40) and a square at its right (columns 240-320), given
+# The person's rectangle (400 x 200, rows and columns from 40) and a square at its right (columns 240-320), given
 # per frame as (top row, height), None where the mask drops it. On a frame without the square the Wan
-# Animate final covers her rectangle grown by 10 px and cut into blocks, columns 30-250, so each frame
+# Animate final covers the person's rectangle grown by 10 px and cut into blocks, columns 30-250, so each frame
 # around a drop of the 80 x 80 square at row 100 loses its part from column 250 on: rows 100-180,
-# 80 x 70 = 5600 px, 6.5% of her 86400, holding a whole block of the frames' grid.
+# 80 x 70 = 5600 px, 6.5% of the person's 86400, holding a whole block of the frames' grid.
 
 def parts_scene(squares, body=(400, 200)):
     """[frames, H, W] booleans of the scene: frame f holds the square at squares[f] = (top, height)."""
@@ -166,7 +166,7 @@ def test_parts_that_do_not_overlap_are_not_found():
 
 
 def test_each_part_must_be_hand_sized():
-    # the 5600 px parts: 1.43% of her 640 x 600 rectangle and the square (under 1.5%), 1.64% of 600 x 560
+    # the 5600 px parts: 1.43% of the person's 640 x 600 rectangle and the square (under 1.5%), 1.64% of 600 x 560
     squares = [SQUARE] * 3 + [None] + [SQUARE] * 3
     assert found(parts_scene(squares, body=(640, 600))) == []
     assert len(found(parts_scene(squares, body=(600, 560)))) == 1

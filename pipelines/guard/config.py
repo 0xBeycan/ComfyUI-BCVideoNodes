@@ -24,7 +24,7 @@ class MaskGuardConfig:
     Preprocess Guard and the SCAIL-2 guard on its driving mask. Which keypoints count is the
     draw_threshold the pose images were drawn with, read from pose_data. mask_loss, mask_limb_out
     and mask_fragmented have no threshold: what the model loses is a whole block or cell of what
-    it reads, a limb is prompt_pose's rule, a piece is torn off at 5% of her."""
+    it reads, a limb is prompt_pose's rule, a piece is torn off at 5% of the person."""
     min_mask_to_box: float = _threshold(0.15, 0.0, 1.0, "mask_empty (fail): mask area below this fraction of the box area, on a frame whose box the detector and the pose model agree on")
     max_mask_outside_box: float = _threshold(0.10, 0.0, 1.0, "mask_leak (warning): more than this fraction of the mask outside the box grown by 10%")
     max_attached_leak: float = _threshold(0.03, 0.0, 1.0, "mask_attached_leak (warning): the person's mask grown by more than this fraction of its size where neither the neighbouring frames' masks nor the drawn skeleton are", 0.01)

@@ -58,7 +58,7 @@ NODE_KEYS = [
     "BCVWanAnimatePreprocess", "BCVWanAnimatePreprocessGuard", "BCVSCAIL2LongVideoSampler", "BCVSCAIL2ColoredMask",
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
-    "BCVSaveVideo", "BCVVideoComparer", "BCVKandinskyVideoUpscale",
+    "BCVSaveVideo", "BCVVideoComparer", "BCVPreviewVideo", "BCVKandinskyVideoUpscale",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -131,6 +131,7 @@ CHECK3_MODULES = [
     "models.sam3_1_multiplex.postprocess",
     "models.wan_animate",
     "models.wan_animate.adapter",
+    "models.wan_animate.experimental",
     "models.wan_animate.mask_repair",
     "models.wan_animate2",
     "models.wan_animate2.adapter",

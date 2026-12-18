@@ -58,7 +58,13 @@ def sapiens2_pose(images, detector, sapiens2, vitpose, bboxes=None, config=None,
     and `size` as there.
     `detector` is not called when `bboxes` is given and may then be None."""
     config = config or PoseConfig()
-    pose_data, boxes = detect_with(detector, [sapiens2, vitpose], lambda frames, boxes, progress: hybrid_keypoints(
-        sapiens2, vitpose, frames, boxes, progress), images, bboxes=bboxes, config=config)
+    pose_data, boxes = detect(images, detector, sapiens2, vitpose, bboxes=bboxes, config=config)
     return pose_outputs(pose_data, boxes, config, body_stick_width, hand_stick_width, draw_head, draw_threshold,
                         draw_images, size, images.dtype)
+
+
+def detect(images, detector, sapiens2, vitpose, bboxes=None, config=None):
+    """The models' step of `sapiens2_pose`, what pipelines/pose.detect is to Pose Detection's: (pose_data,
+    boxes) with the hybrid keypoints, before pose_outputs adds draw_threshold and draws."""
+    return detect_with(detector, [sapiens2, vitpose], lambda frames, boxes, progress: hybrid_keypoints(
+        sapiens2, vitpose, frames, boxes, progress), images, bboxes=bboxes, config=config)

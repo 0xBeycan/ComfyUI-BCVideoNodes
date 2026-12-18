@@ -110,8 +110,8 @@ def test_animate_mode_is_untouched(received):
     # the background or the mask alone: nothing painted, the videos themselves while a chunk is inside them
     module, calls = received
     images, mask = scene(161)  # 81 + 81 + 9: no chunk reads past the videos
-    run(module, pose_frames=161, node=ANIMATE1, background_video=images)
-    run(module, pose_frames=161, node=ANIMATE1, character_mask=mask)
+    run(module, last_chunk="fit", pose_frames=161, node=ANIMATE1, background_video=images)
+    run(module, last_chunk="fit", pose_frames=161, node=ANIMATE1, character_mask=mask)
     alone = len(calls) // 2
     assert alone > 1 and all(call["background_video"] is images for call in calls[:alone])
     assert all(call["character_mask"] is mask for call in calls[alone:])

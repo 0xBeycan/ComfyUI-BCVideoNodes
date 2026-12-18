@@ -19,19 +19,19 @@ POSE_PANELS = [
 ]
 MASK_PANELS = [
     ("mask", [("mask / box area", "mask_to_box", "blue"), ("mask outside box", "mask_outside_box", "orange")]),
-    ("loss", [("share of her the model loses", "mask_loss", "red"), ("attached leak", "attached_leak", "green")]),
+    ("loss", [("share of the person the model loses", "mask_loss", "red"), ("attached leak", "attached_leak", "green")]),
     ("motion", [("box IoU vs previous", "box_iou_prev", "orange")]),
 ]
 PREPROCESS_PANELS = [
     ("mask", [("mask / box area", "mask_to_box", "blue"), ("mask outside box", "mask_outside_box", "orange")]),
-    ("loss", [("share of her the model loses", "mask_loss", "red"), ("attached leak", "attached_leak", "green")]),
+    ("loss", [("share of the person the model loses", "mask_loss", "red"), ("attached leak", "attached_leak", "green")]),
     ("pose", [("mean keypoint confidence", "pose_conf", "orange")]),
     ("motion", [("box IoU vs previous", "box_iou_prev", "orange"), ("torso jump / box diagonal", "torso_jump", "green")]),
 ]
 
 SCAIL2_PANELS = [
     ("driving mask", [("mask area / frame", "mask_area", "blue"), ("mask kept by the latent cut", "latent_kept", "green")]),
-    ("loss", [("share of her the model loses", "mask_loss", "red"), ("attached leak", "attached_leak", "green")]),
+    ("loss", [("share of the person the model loses", "mask_loss", "red"), ("attached leak", "attached_leak", "green")]),
 ]
 
 
