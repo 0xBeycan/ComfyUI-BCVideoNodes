@@ -39,3 +39,15 @@ class BCVFaceCrop:
         return drop_unwanted(type(self), face.crop_faces(
             images, pose_data, face_padding=face_padding, face_bboxes=face_bboxes, smoothing=face_box_smoothing,
             crop=wants(wanted, "face_images")), wanted)
+
+
+def reference_face_box(reference_source, pose_model):
+    """The face box (x1, y1, x2, y2) on `reference_source` [1, H, W, 3] that a face close-up is cut around
+    (pipelines.face.face_reference): Pose Detection at its default widgets and `pose_model` (no pose_config:
+    a preprocess's pose_config is its driving frames'), boxed as face.face_box does. Raises when Pose
+    Detection finds no person on it."""
+    from ..pipelines import face
+    from .pose import default_pose_data
+
+    height, width = reference_source.shape[1:3]
+    return face.face_box(default_pose_data(reference_source, None, pose_model), width, height)

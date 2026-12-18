@@ -4,12 +4,12 @@ pass (easy-sam3 @ 88fe578 vendors it), and in prompt_pose the tracker-only re-pr
 history asks for:
 
 - `first_pass`: the track (prompt.segment_by_prompt) and the capture the rest reads;
-- `region_frames`: the frames of a run where the mask drops a region of her, and points inside it;
+- `region_frames`: the frames of a run where the mask drops a region of the person, and points inside it;
 - `refine_and_track`: prompt_pose's refines, the demotion and the second pass (step 4 of
   prompt_pose's docstring);
 - `segment_by_prompt_repaired`: prompt mode itself, the track and its two repairs from the mask
   alone: the frames after a part lost for good tracked again from the mask before it, then a refine
-  of each frame of a run where the mask drops a part of her for a few frames. Nothing repaired, the
+  of each frame of a run where the mask drops a part of the person for a few frames. Nothing repaired, the
   result is the track's tensor itself.
 """
 import dataclasses
@@ -380,7 +380,7 @@ def segment_by_prompt_repaired(model, clip, images, prompt, config, result=None,
        on a memory of their own that holds nothing but the mask the track had on the frame before
        (prompt.propagate_from, its decoder logits cleaned as the track cleaned them). The track's memory
        was built with the detector's anchors, whose masks leave out a limb the detector does not see as
-       her, and there the tracker let the part go; a memory seeded from her whole mask keeps it.
+       the person, and there the tracker let the part go; a memory seeded from the person's whole mask keeps it.
     2. Then, on those masks, a part dropped for 1 to LOSS_WINDOW frames between two frames that hold it
        (guard.mask.dropped_parts: each of the two frames loses a hand-sized part holding a whole block
        of the Wan Animate workflow's final, grow 10 and blockify 32, the two parts overlap, and neither

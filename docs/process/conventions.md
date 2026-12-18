@@ -95,6 +95,14 @@ The pack stays as stable as it can and goes where ComfyUI goes, so it does not a
 
 - A node's inputs carry tooltips and the node a DESCRIPTION; a config node takes them from its
   dataclass's fields (`libs/config_widgets.py`).
+- A compact node (several steps in one node: WanAnimate Preprocess, SCAIL-2 Preprocess) manages its own
+  cost: ComfyUI re-runs the whole node when any widget changes, so it keeps each expensive step's last
+  result on the inputs that decide it (`nodes/common.LastResult`: the input tensor's identity, never its
+  version counter, and those inputs) and reuses it while they are unchanged. Its tests check, through
+  ComfyUI's executor (the `comfy_runtime` fixture: inference mode and ComfyUI's caches, as
+  `tests/unit/nodes/test_wan_animate_preprocess_runtime.py`), that a change to a later step's widget does not
+  re-run the expensive step and that the outputs are a fresh run's; a direct call of the node's function
+  skips both and is not such a test.
 - A server route answers in JSON with an `error` field holding the message the node itself would
   raise (Load Video's plan route: `pipelines/video_input.LoadPreview`).
 

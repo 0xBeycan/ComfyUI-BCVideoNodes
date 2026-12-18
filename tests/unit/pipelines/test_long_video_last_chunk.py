@@ -1,6 +1,7 @@
-"""The last_chunk widget of the three long-video samplers: fit shortens the last chunk to the
-frames still needed, full runs it at frames_per_chunk with the driving inputs held, min29 is fit
-with a last chunk of at least 29 frames; either way the output is exactly total_frames.
+"""The last_chunk widget of the three long-video samplers: full (the default) runs the last chunk at
+frames_per_chunk with the driving inputs held, fit shortens it to the frames still needed, min29 is
+fit with a last chunk of at least 29 frames; with these the output is exactly total_frames. trim
+samples whole chunks only: the output ends at the last whole one, shorter than total_frames.
 
 The loop runs core's real nodes. For the end-to-end alignment the scripted model follows the pose
 window each core node puts in the conditioning (the `aligned` fixtures, tests/unit/conftest.py) and
@@ -18,7 +19,7 @@ OVERLAP = {ANIMATE1: 5, ANIMATE2: 1, SCAIL2: 5}
 
 
 def test_the_defaults(node_module):
-    assert [getattr(node_module, node).DEFAULT_LAST_CHUNK for node in NODES] == ["fit", "fit", "full"]
+    assert [getattr(node_module, node).DEFAULT_LAST_CHUNK for node in NODES] == ["full", "full", "full"]
 
 
 # --- output frame i is driving frame i, under every policy ------------------------------------
@@ -116,6 +117,59 @@ def test_fit_runs_a_short_last_chunk_for_scail2(node_module):
 
 @pytest.mark.parametrize("node", NODES)
 def test_an_unknown_last_chunk_is_an_error(node_module, node):
-    with pytest.raises(ValueError, match=r"last_chunk must be one of fit, full, min29; found 'fitted'"):
+    with pytest.raises(ValueError, match=r"last_chunk must be one of fit, full, min29, trim; found 'fitted'"):
         run(node_module, pose_frames=240, node=node, last_chunk="fitted")
     assert Calls.animate == []
+
+
+# --- trim: whole chunks only, the output ends at the last one ----------------------------------
+
+@pytest.mark.parametrize("node, overlap, total, kept, chunks", [
+    (ANIMATE1, 1, 453, 401, 5),  # 81 + 4 x 80
+    (ANIMATE1, 5, 453, 385, 5),  # the overlap moves the cut: 81 + 4 x 76
+    (ANIMATE1, 9, 453, 441, 6),  # 81 + 5 x 72
+    (ANIMATE2, 1, 453, 401, 5),  # CONTINUE_MOTION_FRAMES 1
+    (SCAIL2, 5, 453, 385, 5),  # previous_frame_count 5
+    (SCAIL2, 1, 453, 401, 5),
+    (ANIMATE1, 1, 481, 481, 6),  # already whole: nothing dropped
+])
+def test_trim_samples_only_whole_chunks_and_ends_at_the_last(animate_aligned, caplog, node, overlap, total, kept, chunks):
+    caplog.set_level("INFO")
+    widget = {ANIMATE1: {"continue_motion_max_frames": overlap}, ANIMATE2: {},
+              SCAIL2: {"previous_frame_count": overlap}}[node]
+    images, count, plan = run(animate_aligned, pose_frames=total, node=node, vae=IndexVAE(), last_chunk="trim", **widget)
+    assert count == kept and images.shape[0] == kept
+    assert images[:, 0, 0, 0].tolist() == [float(i) for i in range(kept)]  # still aligned with the driving frames
+    assert [c["length"] for c in Calls.animate] == [81] * chunks  # no partial chunk sampled
+    assert plan.endswith("-> {} produced -> {} frames (pose {}, overlap {})".format(kept, kept, total, overlap))
+    trimmed = [line for line in caplog.text.splitlines() if "last_chunk trim" in line]
+    if kept < total:
+        assert len(trimmed) == 1
+        assert "{} -> {} frames, {} whole chunks; the last {} frames dropped".format(total, kept, chunks, total - kept) in trimmed[0]
+    else:
+        assert trimmed == []
+    assert not [line for line in caplog.text.splitlines() if "held" in line]  # nothing read past the driving frames
+
+
+@pytest.mark.parametrize("node", NODES)
+def test_trim_with_total_frames_cuts_that(animate_aligned, node):
+    images, count, plan = run(animate_aligned, pose_frames=500, total_frames=300, node=node, vae=IndexVAE(), last_chunk="trim")
+    overlap = OVERLAP[node]
+    kept = 81 + (300 - 81) // (81 - overlap) * (81 - overlap)
+    assert count == kept and images[:, 0, 0, 0].tolist() == [float(i) for i in range(kept)]
+    assert all(c["length"] == 81 for c in Calls.animate)
+
+
+@pytest.mark.parametrize("node", NODES)
+def test_trim_shorter_than_one_chunk_runs_as_full(animate_aligned, caplog, node):
+    caplog.set_level("INFO")
+    images, count, plan = run(animate_aligned, pose_frames=60, node=node, vae=IndexVAE(), last_chunk="trim")
+    assert count == 60 and images[:, 0, 0, 0].tolist() == [float(i) for i in range(60)]
+    assert [c["length"] for c in Calls.animate] == [81]
+    assert "60 frames are shorter than one chunk (81); nothing to trim" in caplog.text
+
+
+def test_trim_logs_the_scail2_full_length_line(node_module, caplog):
+    caplog.set_level("INFO")
+    run(node_module, pose_frames=240, node=SCAIL2, last_chunk="trim")
+    assert "every chunk runs the full 81 frames" in caplog.text

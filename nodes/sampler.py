@@ -8,8 +8,8 @@ WanAnimate2ToVideo and BCVSCAIL2LongVideoSampler wraps WanSCAILToVideo
 
 # comfy.* is imported inside the functions that use it, so this
 # module (and the package __init__) imports without a ComfyUI install.
-from ..libs.chunking import FIT, FULL, LAST_CHUNK
-from ..libs.sigmas import WAN_BETA, WAN_DPMPP
+from ..libs.chunking import FULL, LAST_CHUNK
+from ..libs.sigmas import BC_BETA, WAN_ANIMATE_1, WAN_DPMPP
 from ..libs.video import LAST_FRAME, TAIL_PADDING
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
@@ -37,11 +37,12 @@ class _LongVideoSampler:
     DEFAULT_CHUNK = 81
     DEFAULT_SHIFT = 5.0
     DEFAULT_SAMPLER = "euler"
-    DEFAULT_SCHEDULER = WAN_BETA
+    DEFAULT_SCHEDULER = BC_BETA
     DEFAULT_STEPS = 6
     DEFAULT_WIDTH = 720
     DEFAULT_HEIGHT = 1280
-    DEFAULT_LAST_CHUNK = FIT
+    # the official setups: every chunk, the last one included, runs the full frames_per_chunk
+    DEFAULT_LAST_CHUNK = FULL
     SIZE_MIN = 16
     SIZE_STEP = 2
     SIZE_TOOLTIP = "Multiples of 16 are ideal; the VAE crops to a multiple of 8."
@@ -70,7 +71,7 @@ class _LongVideoSampler:
         import nodes as comfy_nodes
 
         samplers = list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP]
-        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [WAN_BETA]
+        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [BC_BETA, WAN_ANIMATE_1]
         max_res = comfy_nodes.MAX_RESOLUTION
         required, optional = cls._animate_inputs(max_res)
         return {
@@ -89,7 +90,7 @@ class _LongVideoSampler:
                 "total_frames": ("INT", {"default": 81, "min": 0, "max": 100000, "tooltip": "Exact output length. 0 = the pose video's frame count."}),
                 "shift": ("FLOAT", {"default": cls.DEFAULT_SHIFT, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the model before the schedule is built."}),
                 "sampler_name": (samplers, {"default": _combo_default(samplers, cls.DEFAULT_SAMPLER), "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus wan_dpmpp: the DPM-Solver++ 2M the official Wan pipelines sample with (Wan's FlowDPMSolverMultistepScheduler), run as core's dpmpp_2m_sde with eta 0 (no noise) and the midpoint solver. Its official pairing is scheduler simple at the same shift: the native Wan pipelines' sigmas (evenly spaced, then shifted)."}),
-                "scheduler": (schedulers, {"default": _combo_default(schedulers, cls.DEFAULT_SCHEDULER), "tooltip": "ComfyUI schedulers, plus wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. Ignored when sigmas_override is connected."}),
+                "scheduler": (schedulers, {"default": _combo_default(schedulers, cls.DEFAULT_SCHEDULER), "tooltip": "ComfyUI schedulers, plus bc_beta: the evenly spread stops of WanVideoWrapper's euler/beta (diffusers beta sigmas) with the near-zero last stop raised to .1 at shift 5, every stop moved by the shift (4 steps, shift 5: 1 / .731 / .293 / .1 / 0; shift 3 lowers them, 8 raises them); wan_animate_1: WanVideoWrapper's euler/beta with that near-zero last stop moved to the top (shift 5: .9), the structure stop Wan Animate 1 needs (4 steps, shift 5: 1 / .9 / .731 / .293 / 0). Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": cls.DEFAULT_STEPS, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with. Ignored when sigmas_override is connected."}),
                 "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
                 "cfg": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost."}),
@@ -97,7 +98,7 @@ class _LongVideoSampler:
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i. fixed: every chunk uses seed."}),
                 **required,
                 # after every node's own widgets: saved workflows store widget values by position
-                "last_chunk": (list(LAST_CHUNK), {"default": cls.DEFAULT_LAST_CHUNK, "tooltip": "How long the last chunk runs. fit: it shrinks to the frames still needed (snapped up to 4k+1). full: it runs the full frames_per_chunk. min29: like fit, but never fewer than 29 frames (capped at frames_per_chunk), as the official Wan-Animate-2 pads its last clip. Driving inputs the last chunk runs past are extended as tail_padding says. Either way the output is exactly total_frames; the extra frames are cut."}),
+                "last_chunk": (list(LAST_CHUNK), {"default": cls.DEFAULT_LAST_CHUNK, "tooltip": "How long the last chunk runs. full (default, the official setups): it runs the full frames_per_chunk. fit: it shrinks to the frames still needed (snapped up to 4k+1). min29: like fit, but never fewer than 29 frames (capped at frames_per_chunk), as the official Wan-Animate-2 pads its last clip. Driving inputs the last chunk runs past are extended as tail_padding says; with these three the output is exactly total_frames, the extra frames cut. trim: the partial last chunk is not generated: the output ends at the last whole chunk (frames_per_chunk + k x (frames_per_chunk - overlap); the overlap: continue_motion_max_frames for Wan Animate, 1 for Wan Animate 2, previous_frame_count for SCAIL-2), so it is shorter than total_frames by design (Save Video cuts the audio to the video's length); total_frames shorter than one chunk runs as full."}),
                 "tail_padding": (list(TAIL_PADDING), {"default": LAST_FRAME, "tooltip": "How the driving inputs are extended past their last frame when a chunk needs frames beyond them (the fit snap-up, last_chunk full or min29, or total_frames longer than the input). last_frame: the last frame is repeated (the motion stops). ping_pong: the input plays backwards from its end, as the official Wan Animate code pads (the motion continues along the same path in reverse). Padded frames past total_frames are cut from the output; they only affect the real frames of the same chunk. When total_frames is longer than the input, the output past the input's end is the padding."}),
             },
             "optional": {
@@ -150,9 +151,12 @@ class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
     ANIMATE_NODE = "WanAnimateToVideo"
     MODEL_TOOLTIP = "Wan 2.2 Animate model. LoRA and model patches pass through unchanged; shift is applied here."
     CLIP_VISION_TOOLTIP = ("CLIP vision model (clip_vision_h). The reference is encoded once per run as official Wan 2.2 "
-                           "Animate encodes it: the reference the VAE gets (center-cropped and resized to width x height as the "
-                           "core node does it), stretched to 224x224 with bicubic interpolation, without antialias or 8-bit rounding.")
-    DEFAULT_SHIFT = 8.0
+                           "Animate encodes it: the reference the VAE gets (scaled to fit width x height and padded with black "
+                           "as official padding_resize), stretched to 224x224 with bicubic interpolation, without antialias or 8-bit rounding.")
+    # Wan Animate 1's tested schedule: 4 steps of wan_animate_1 at shift 5
+    DEFAULT_SHIFT = 5.0
+    DEFAULT_SCHEDULER = WAN_ANIMATE_1
+    DEFAULT_STEPS = 4
     DESCRIPTION = "Generates an arbitrarily long Wan 2.2 Animate video by chaining fixed-size chunks internally. Output length equals total_frames exactly (0: the pose video's length)."
 
     @classmethod
@@ -166,6 +170,16 @@ class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
             "character_mask": ("MASK", {"tooltip": "Where the character goes in the background video (replacement mode). A single frame is repeated; a video is read from the same offset as the pose video."}),
         }
         return required, optional
+
+    @classmethod
+    def _last_inputs(cls):
+        from ..models.wan_animate import experimental
+
+        return {
+            "extra_reference_images": ("IMAGE", {"tooltip": "Experimental, not official Wan Animate (it was trained with one reference). More images of the character, such as WanAnimate Preprocess's face_reference (a face close-up), each VAE-encoded on its own (resized and center-cropped to width x height, as core does) and given to the chunks extra_reference_start names as an extra reference latent frame before the main reference; the pose and the face motion start after them. Each image adds one latent frame of tokens to those chunks' attention. CLIP vision still encodes the main reference only. Empty (no image, or 0 images): today's run."}),
+            "extra_reference_start": (list(experimental.EXTRA_REFERENCE_STARTS), {"default": experimental.SECOND_CHUNK, "tooltip": "Experimental; ignored without extra_reference_images. The chunk the extra references start from. second_chunk (default): chunk 1 runs as without them, every later chunk with them. first_chunk: every chunk with them, chunk 1 included. second_chunk is the default because chunk 1 has no known first frame: with extra references its first frames break (crushed blacks and clipping, fading over about 8 frames). A later chunk starts from a known frame (the previous chunk's last) and takes them cleanly."}),
+            "extra_reference_strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Experimental; ignored without extra_reference_images. Every step sees the extra references, the value vectors (V) of their tokens multiplied by this in every self-attention block before the attention, as core's Wan Animate 2 reference strength scales its reference; in every chunk that takes them (extra_reference_start). 1.0 (default) = full strength, today's run."}),
+        }
 
 
 class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
@@ -207,9 +221,10 @@ class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
                            "encodes it: the reference the VAE gets (center-cropped and resized to width x height; in replacement "
                            "mode with the character on black, as the authors require), stretched to 224x224 with bicubic "
                            "interpolation, without antialias or 8-bit rounding.")
-    DEFAULT_SHIFT = 8.0
-    DEFAULT_SCHEDULER = "simple"
-    DEFAULT_LAST_CHUNK = FULL
+    # the tested setup with the lightx2v distill LoRA at 1.0: 4 steps of bc_beta at shift 5
+    DEFAULT_SHIFT = 5.0
+    DEFAULT_SCHEDULER = BC_BETA
+    DEFAULT_STEPS = 4
     DEFAULT_WIDTH = 704
     DEFAULT_HEIGHT = 1280
     SIZE_MIN = 32
@@ -218,11 +233,11 @@ class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
     CATEGORY = "BCVideoNodes/SCAIL"
     DESCRIPTION = ("Generates an arbitrarily long SCAIL-2 video (animation or replacement mode) by chaining fixed-size "
                    "chunks internally, each seeded with the previous chunk's last previous_frame_count frames. last_chunk defaults "
-                   "to full here: every chunk, the last one included, runs the full frames_per_chunk (SCAIL-2 was trained on "
+                   "to full: every chunk, the last one included, runs the full frames_per_chunk (SCAIL-2 was trained on "
                    "65-81 frame segments); fit shortens the last chunk to the frames still needed. Either way the output is "
-                   "cut to total_frames exactly (0: the pose video's length). The defaults (shift 8, euler / simple, 6 steps, cfg 1, "
-                   "for a distill LoRA) are a starting point, not the SCAIL-2 authors' recipe. They give the sigmas the ComfyUI "
-                   "SCAIL-2 templates sample with: the templates set ModelSamplingSD3 to 5, but their BasicScheduler takes the model "
+                   "cut to total_frames exactly (0: the pose video's length); trim instead ends it at the last whole chunk. The defaults (shift 5, euler / bc_beta, 4 steps, cfg 1) "
+                   "are the setup tested with the lightx2v I2V distill LoRA at 1.0 (1, .731, .293, .1, 0), not the SCAIL-2 "
+                   "authors' recipe. The ComfyUI SCAIL-2 templates sample with other sigmas: the templates set ModelSamplingSD3 to 5, but their BasicScheduler takes the model "
                    "before that node, so their schedule runs at the model's default shift 8 (1, .9757, .9413, .8889, .8005, .616, 0). "
                    "The templates sample euler / simple, 6 steps, cfg 1 with lightx2v 0.8 + the SCAIL-2 DPO LoRA 1.0, and 40 steps, "
                    "cfg 5 without lightx2v (the DPO LoRA stays). Other references: the zai-org/SCAIL-2 README samples uni_pc, 40 "

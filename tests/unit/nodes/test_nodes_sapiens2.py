@@ -33,10 +33,11 @@ def widgets(node_id):
 
 
 @pytest.mark.parametrize("node_id, after", [("BCVPoseDetection", []),
-                                            ("BCVWanAnimatePreprocess", ["grow", "block_size"]),
+                                            ("BCVWanAnimatePreprocess", ["grow", "block_size", "face_crop",
+                                                                         "face_crop_upscale"]),
                                             ("BCVSCAIL2Preprocess", [])])
 def test_pose_model_is_the_last_widget_with_vitpose_as_default(node_id, after):
-    # WanAnimate Preprocess's final mask widgets came after it
+    # WanAnimate Preprocess's final mask and face_crop widgets came after it
     assert widgets(node_id)[-1 - len(after):] == ["pose_model"] + after
     values, options = spec(node_id)["optional"]["pose_model"]
     assert values == POSE_MODELS and options["default"] == "ViTPose-H"
