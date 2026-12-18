@@ -86,8 +86,8 @@ With a reference image (the node finds the character on it with SAM 3.1 Multiple
 the default prompt) the Mask Guard and the WanAnimate Preprocess Guard also check the reference of
 the replacement run (reference.py), a warning:
 
-  reference_misaligned  the character on the reference, placed as core's Wan Animate node places
-                        the reference (center crop to the mask's aspect ratio, resized to its size),
+  reference_misaligned  the character on the reference, placed as the Wan Animate sampler places
+                        the reference (official padding_resize: scaled to fit, centred on black bars),
                         overlaps the mask on frame 0 by an IoU below `min_reference_iou`:
                         replacement expects the reference posed and placed like the first frame.
                         The Preprocess Guard compares final with final: the placed character grown
@@ -95,8 +95,10 @@ the replacement run (reference.py), a warning:
                         default is higher (ReferenceGuardConfig 0.4, FinalReferenceGuardConfig 0.5)
 
 Each group's fails are switched on separately (the Pose Guard has none). Everything measured is
-always reported and plotted; a failed check of an enabled group stops the workflow, since sampling
-on a wrong mask is wasted.
+always reported and plotted; a failed check of an enabled group raises GuardFailed (carrying the
+report, metrics and timeline), since sampling on a wrong mask is wasted: the guard node blocks its
+pass-through outputs with the report and still returns the report, metrics and timeline
+(nodes/guard.blocked_on_fail).
 
 SCAIL-2 has its own guard, `scail2.check_scail2`, on the colored masks its sampler reads, with
 an optional pose (see pipelines/guard/scail2.py); it runs the Mask Guard's checks on its latent

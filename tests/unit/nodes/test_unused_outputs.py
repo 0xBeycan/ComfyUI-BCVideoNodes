@@ -13,7 +13,8 @@
   trailing shape, every other output equals the full run's, and where the output is a step of its
   own the step does not run (pose images not drawn, faces not cut, the driving colored mask not
   rendered, the driving video not blacked out, the WanAnimate SAM track not run), and the
-  WanAnimate raw mask, unlinked, is freed once the final mask is made.
+  WanAnimate raw mask, unlinked, is held by the node no further than the final mask (its kept track
+  aside, the reuse's).
 
 Fake models, synthetic frames; the full run is the same node call without a stamp. A server the pack
 registers on is ComfyUI's PromptServer instance, set on the real class. The runtime behaviour
@@ -362,6 +363,16 @@ def test_face_crop_does_not_cut_unlinked_faces(fake_models, monkeypatch):
 cv2_resize = cv2.resize
 
 
+class KeepsNothing:
+    """WanAnimate Preprocess's kept track (nodes/common.LastResult), keeping nothing: what the node itself holds."""
+
+    def reused(self, image, key):
+        return None
+
+    def keep(self, image, key, result):
+        pass
+
+
 @pytest.mark.parametrize("linked", [(), ("mask",), ("pose_images", "face_images"), ("final_mask",), ("bg_images",),
                                     ("mask", "final_mask", "bg_images")])
 def test_wan_animate_preprocess_computes_only_linked_heavy_outputs(fake_models, monkeypatch, caplog, linked):
@@ -372,7 +383,8 @@ def test_wan_animate_preprocess_computes_only_linked_heavy_outputs(fake_models, 
     drawn, finals, painted = (calls(monkeypatch, name) for name in ("draw", "final_mask", "painted_black"))
     caplog.set_level(logging.INFO, logger="BCVideoNodes")
     caplog.clear()
-    out = cls().process(images, **widgets, **hidden(cls, linked))
+    # new frames (equal to the full run's): the same tensor would reuse the full run's pose and track
+    out = cls().process(images.clone(), **widgets, **hidden(cls, linked))
     check_outputs(cls, out, full, set(cls.HEAVY_OUTPUTS) - set(linked))
     # the SAM track runs for a linked mask and for the outputs made of it; the final mask for itself and
     # for the frames painted black under it
@@ -385,8 +397,9 @@ def test_wan_animate_preprocess_computes_only_linked_heavy_outputs(fake_models, 
 
 @pytest.mark.parametrize("linked", [("final_mask", "bg_images", "face_images"), ("mask", "final_mask", "bg_images", "face_images")])
 def test_wan_animate_preprocess_frees_an_unlinked_raw_mask_once_the_final_mask_is_made(fake_models, monkeypatch, linked):
-    # the final mask is the raw mask's only reader: unlinked, the raw mask is gone before the face
-    # crops and the painting, not held to the return
+    # the final mask is the raw mask's only reader: unlinked, the node holds it no further than the final
+    # mask, the face crops and the painting run without it; the kept track (the reuse) is the one holder
+    # left, kept nothing here
     import gc
     import weakref
 
@@ -411,6 +424,7 @@ def test_wan_animate_preprocess_frees_an_unlinked_raw_mask_once_the_final_mask_i
     monkeypatch.setattr(nodes.BCVSAM3VideoTrack, "track", tracking)
     monkeypatch.setattr(nodes.BCVFaceCrop, "crop", seen("face crops", crop))
     monkeypatch.setattr(unused, "painted_black", seen("painting", paint))
+    monkeypatch.setattr(unused, "_LAST_TRACK", KeepsNothing())
     out = cls().process(images, **widgets, **hidden(cls, linked))
     check_outputs(cls, out, full, set(cls.HEAVY_OUTPUTS) - set(linked))
     assert alive == [("face crops", "mask" in linked), ("painting", "mask" in linked)]
