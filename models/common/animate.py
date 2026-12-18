@@ -127,6 +127,12 @@ class AnimateAdapter:
         Inputs that are the node's own (not the core node's) are popped here."""
         raise NotImplementedError
 
+    def reference(self, reference_image, width, height):
+        """The reference as this model's official code prepares it before the core node resizes it
+        to ``width`` x ``height`` (and before encode_reference_clip). Default: unchanged, core
+        centre-crops it."""
+        return reference_image
+
     def encode_reference_clip(self, clip_vision, animate_inputs, reference_image, width, height):
         """The reference's clip_vision_output as official Wan Animate (Wan2.2 wan/animate.py) and
         Wan Animate 2 (pipelines/wan_animate_2_pipeline.py) encode it: the reference the VAE gets,

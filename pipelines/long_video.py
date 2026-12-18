@@ -29,7 +29,7 @@ import logging
 from ..libs.chunking import LAST_CHUNK, format_plan, overlap_for_motion_frames, plan_chunks, produced_frames, snap_up
 from ..libs.color import apply_transfer, feather, lab_transfer
 from ..libs.log import active_bar, log_beside_bar
-from ..libs.sigmas import WAN_BETA, WAN_DPMPP, wan_beta_sigmas
+from ..libs.sigmas import WAN_ANIMATE_1, WAN_BETA, WAN_DPMPP, wan_animate_1_sigmas, wan_beta_sigmas
 from ..libs.video import TAIL_PADDING, is_half, requantized
 from ..models.common import registry
 from ..models.common.core_nodes import call_node, node_class
@@ -113,7 +113,7 @@ def generate(
     # requantized to float32: an image (the reference, SCAIL-2's reference mask, a one-frame
     # character mask) here, whole; a video the core node seeks in the loop below, one chunk's
     # window at a time, never as a whole.
-    reference_image = requantized(reference_image)
+    reference_image = adapter.reference(requantized(reference_image), width, height)
     for name, value in list(animate_inputs.items()):
         if not isinstance(value, torch.Tensor) or name in adapter.HELD_VIDEOS:
             continue
@@ -186,6 +186,8 @@ def generate(
         logging.info("%s sigmas_override connected: scheduler / steps / denoise widgets are ignored.", log_prefix)
     elif scheduler == WAN_BETA:
         sigmas = wan_beta_sigmas(steps, shift, denoise)
+    elif scheduler == WAN_ANIMATE_1:
+        sigmas = wan_animate_1_sigmas(steps, shift, denoise)
     else:
         sigmas = call_node("BasicScheduler", model=patched, scheduler=scheduler, steps=steps, denoise=denoise)[0]
     if sigmas.numel() < 2:

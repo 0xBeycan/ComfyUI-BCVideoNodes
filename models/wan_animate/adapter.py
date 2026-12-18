@@ -10,6 +10,35 @@ from ..common.animate import AnimateAdapter, mask_window
 from .mask_repair import fix_replacement_mask, replacement_mask_rows
 
 
+def padding_resize(image, width, height):
+    """``image`` [B, H, W, C] as official Wan2.2 Animate prepares the reference (wan/animate.py
+    padding_resize): the first frame, as 8-bit, scaled to fit ``width`` x ``height`` with cv2
+    INTER_LINEAR and centred on black, the sizes and bars rounded as the official code rounds them;
+    [1, height, width, C]. Scaling first and padding after matters: padding at the source size and
+    scaling after (area) softens the reference and blends its edge into the bar, and the model
+    turns that into a haze."""
+    import cv2
+    import numpy as np
+    import torch
+
+    src = (image[0].float().clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
+    rows, cols, channels = src.shape
+    out = np.zeros((height, width, channels), np.uint8)
+    if rows / cols > height / width:  # taller than the target: bars left and right
+        new_cols = int(height / rows * cols)
+        left = int((width - new_cols) / 2)
+        out[:, left:left + new_cols] = cv2.resize(src, (new_cols, height), interpolation=cv2.INTER_LINEAR).reshape(height, new_cols, channels)
+        size = (new_cols, height)
+    else:  # wider (or equal): bars top and bottom
+        new_rows = int(width / cols * rows)
+        top = int((height - new_rows) / 2)
+        out[top:top + new_rows] = cv2.resize(src, (width, new_rows), interpolation=cv2.INTER_LINEAR).reshape(new_rows, width, channels)
+        size = (width, new_rows)
+    logging.info("[WanAnimate] reference %dx%d scaled to %dx%d and padded with black to %dx%d (official padding_resize).",
+                 cols, rows, size[0], size[1], width, height)
+    return torch.from_numpy(out).to(image.device, image.dtype).div(255).unsqueeze(0)
+
+
 class WanAnimateAdapter(AnimateAdapter):
     ANIMATE_NODE = "WanAnimateToVideo"
     SEEKED_VIDEOS = ("character_mask",)
@@ -18,6 +47,13 @@ class WanAnimateAdapter(AnimateAdapter):
     # preprocess's, WanAnimate Preprocess's bg_images): painted here, the frames themselves can be
     # wired as background_video, and a background painted already stays as it is
     PAINTED = ("background_video", "character_mask")
+
+    def reference(self, reference_image, width, height):
+        """Official Wan2.2 Animate pads the reference with black to the generation's aspect, the
+        whole image kept and centred (wan/animate.py padding_resize); core would centre-crop it.
+        Done here at the generation size, so core's resize leaves it as it is. Feed it the source
+        image (Load Reference Image's source_image)."""
+        return padding_resize(reference_image, width, height)
 
     def prepare(self, animate_cls, animate_inputs, reference_image, width, height, frames_per_chunk):
         # The overlap is a widget here (continue_motion_max_frames): the core

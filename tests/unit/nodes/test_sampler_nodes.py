@@ -32,9 +32,9 @@ def test_input_types_shared_widgets(node_module, node):
     # node's own widgets come after it
     assert spec["optional"]["color_anchor_strength"] == ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                                                    "tooltip": spec["optional"]["color_anchor_strength"][1]["tooltip"]})
-    # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by wan_beta
+    # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by wan_beta and wan_animate_1
     assert spec["required"]["sampler_name"][0] == [*comfy.samplers.SAMPLER_NAMES, "wan_dpmpp"]
-    assert spec["required"]["scheduler"][0] == [*comfy.samplers.SCHEDULER_NAMES, "wan_beta"]
+    assert spec["required"]["scheduler"][0] == [*comfy.samplers.SCHEDULER_NAMES, "wan_beta", "wan_animate_1"]
     # every widget says what it does
     for section in ("required", "optional"):
         for name, (kind, *options) in spec[section].items():
@@ -59,7 +59,7 @@ def test_animate2_input_types(node_module):
     assert spec["required"]["sampler_name"][1]["default"] == "euler"
     # 10 steps as the official distilled config; wan_beta because it won the user's A/B against beta and simple is one click away
     assert spec["required"]["scheduler"][1]["default"] == "wan_beta"
-    assert spec["required"]["scheduler"][0][-1] == "wan_beta"
+    assert spec["required"]["scheduler"][0][-2:] == ["wan_beta", "wan_animate_1"]
     assert spec["required"]["steps"][1]["default"] == 10
     assert spec["required"]["attn_log_scale"][1]["default"] == -1.3
     assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29"]
@@ -78,10 +78,11 @@ def test_animate1_input_types(node_module):
     # core node + official template defaults
     assert spec["required"]["frames_per_chunk"][1]["default"] == 81
     assert spec["required"]["continue_motion_max_frames"][1] == {"default": 5, "min": 1, "max": 16384, "step": 4, "tooltip": spec["required"]["continue_motion_max_frames"][1]["tooltip"]}
-    assert spec["required"]["shift"][1]["default"] == 8.0
+    # Wan Animate 1's tested schedule: 4 steps of wan_animate_1 at shift 5
+    assert spec["required"]["shift"][1]["default"] == 5.0
     assert spec["required"]["sampler_name"][1]["default"] == "euler"
-    assert spec["required"]["scheduler"][1]["default"] == "wan_beta"
-    assert spec["required"]["steps"][1]["default"] == 6
+    assert spec["required"]["scheduler"][1]["default"] == "wan_animate_1"
+    assert spec["required"]["steps"][1]["default"] == 4
     assert spec["optional"]["character_mask"][0] == "MASK"
     assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29"]
     assert spec["required"]["last_chunk"][1]["default"] == "fit"

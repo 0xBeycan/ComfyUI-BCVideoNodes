@@ -11,6 +11,7 @@ import torch
 from _prompt import node_class
 from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision, conditioning,
                            core_concat_mask, official_clip_pixels, reference_concat_mask, run, scripted_model, wrap_core)
+from bcvideonodes.models.wan_animate.adapter import padding_resize
 
 
 # --- shared behaviour, both nodes ---
@@ -129,9 +130,11 @@ def test_clip_vision_encodes_the_vae_reference_as_official_once_per_run(node_mod
     assert len(clip_vision.calls) == (1 if node == ANIMATE1 else 4)
     assert layer == -2  # the penultimate block: official use_31_block of the 32-block ViT-H
     assert pixels.shape == (1, 3, 224, 224) and pixels.dtype == torch.float32
-    assert torch.allclose(pixels, official_clip_pixels(core_vae_frame(reference)), atol=1e-5, rtol=0)
+    # Wan Animate 1 pads the reference first, as official padding_resize (models/wan_animate/adapter.py)
+    vae_frame = core_vae_frame(padding_resize(reference, 32, 64) if node == ANIMATE1 else reference)
+    assert torch.allclose(pixels, official_clip_pixels(vae_frame), atol=1e-5, rtol=0)
     # core's CLIPVisionEncode antialiases and rounds to 8 bit: not what official feeds
-    core = torch.nn.functional.interpolate(core_vae_frame(reference).movedim(-1, 1), size=(224, 224), mode="bicubic", antialias=True)
+    core = torch.nn.functional.interpolate(vae_frame.movedim(-1, 1), size=(224, 224), mode="bicubic", antialias=True)
     core = (torch.clip(255.0 * core, 0, 255).round() / 255.0 - CLIP_MEAN) / CLIP_STD
     assert not torch.allclose(pixels, core, atol=1e-3, rtol=0)
     # every chunk gets the outputs of that one encode

@@ -86,8 +86,8 @@ With a reference image (the node finds the character on it with SAM 3.1 Multiple
 the default prompt) the Mask Guard and the WanAnimate Preprocess Guard also check the reference of
 the replacement run (reference.py), a warning:
 
-  reference_misaligned  the character on the reference, placed as core's Wan Animate node places
-                        the reference (center crop to the mask's aspect ratio, resized to its size),
+  reference_misaligned  the character on the reference, placed as the Wan Animate sampler places
+                        the reference (official padding_resize: scaled to fit, centred on black bars),
                         overlaps the mask on frame 0 by an IoU below `min_reference_iou`:
                         replacement expects the reference posed and placed like the first frame.
                         The Preprocess Guard compares final with final: the placed character grown

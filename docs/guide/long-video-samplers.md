@@ -78,8 +78,8 @@ Shared widgets:
 | `total_frames`             | 81             | Exact output length. 0 = the pose video's frame count. At the default the output is 81 frames, whatever the pose video's length. |
 | `shift`                    | see per node   | `ModelSamplingSD3` shift, applied before the schedule is built.          |
 | `sampler_name`             | euler          | Any sampler ComfyUI has (list from `comfy.samplers`), plus `wan_dpmpp` (see below). |
-| `scheduler`                | wan_beta       | Any scheduler ComfyUI has, plus `wan_beta` (see below). (SCAIL-2: simple.) |
-| `steps`, `denoise`         | 6 (Wan Animate 2: 10), 1.0 | Schedule length (`BasicScheduler`).                          |
+| `scheduler`                | wan_beta (Wan Animate 1: wan_animate_1) | Any scheduler ComfyUI has, plus `wan_beta` and `wan_animate_1` (see below). (SCAIL-2: simple.) |
+| `steps`, `denoise`         | 6 (Wan Animate 1: 4, Wan Animate 2: 10), 1.0 | Schedule length (`BasicScheduler`).                          |
 | `cfg`                      | 1.0            | Classifier-free guidance. At 1.0 the negative prompt is not evaluated (one model pass per step, the distilled setting). |
 | `seed`, `seed_mode`        | -, increment   | `increment`: chunk i uses `seed + i`. `fixed`: every chunk uses `seed`.  |
 | `last_chunk`               | fit (SCAIL-2: full) | How long the last chunk runs. `fit`: it shrinks to the frames still needed, snapped up to 4k+1. `full`: it runs the full `frames_per_chunk`, with the driving inputs extended past their end (`tail_padding`). `min29`: like `fit`, but never fewer than 29 frames (capped at `frames_per_chunk`), as the official Wan-Animate-2 pads its last clip. Either way the output is exactly `total_frames`; the extra frames are cut. See Length math. |
@@ -88,7 +88,7 @@ Shared widgets:
 
 The sampling stack is built once per run in this order:
 `ModelSamplingSD3(model, shift)` -> `BasicScheduler(patched, ...)` (or
-`wan_beta`, or `sigmas_override`) -> `KSamplerSelect(sampler_name)` (or
+`wan_beta`, `wan_animate_1`, or `sigmas_override`) -> `KSamplerSelect(sampler_name)` (or
 `wan_dpmpp`); every chunk samples with the patched model. The sigma list is
 logged at the start of every run.
 
@@ -105,6 +105,14 @@ final step. At shift 5, 4 steps:
 |------------------|---------------------------------|
 | `wan_beta`       | 1.000, 0.731, 0.293, 0.024, 0   |
 | ComfyUI `beta`   | 1.000, 0.959, 0.834, 0.518, 0   |
+| `wan_animate_1`  | 1.000, 0.900, 0.731, 0.293, 0   |
+
+`wan_animate_1` is `wan_beta` with its last stop before 0 (about .024 at shift
+5, where the image is finished and a model call adds almost nothing) taken out
+and a stop put in the 1 to .85 band instead, where Wan Animate 1 lays out the
+structure and `wan_beta` has none at 4 steps. The new stop is .9 shifted like
+the rest. The number of model calls stays `steps`; `denoise` below 1 keeps the
+last steps of the longer schedule, as with `wan_beta`.
 
 `wan_dpmpp` is the sampler the official Wan pipelines sample with:
 DPM-Solver++ (2M) in its flow-matching form (Wan `fm_solvers.py`
@@ -119,10 +127,11 @@ spaced, then shifted).
 
 ### `BCVWanAnimateLongVideoSampler` — Wan Animate Long Video Sampler (`WanAnimateToVideo`)
 
-Defaults: `frames_per_chunk` 81, `shift` 8, `euler` / `wan_beta`, 6
-steps, cfg 1 (with the lightx2v distill LoRA on the model). Shift follows the
-official Wan 2.2 Animate template; the template samples 77-frame windows with
-`euler` / `simple`.
+Defaults: `frames_per_chunk` 81, `shift` 5, `euler` / `wan_animate_1`, 4
+steps, cfg 1 (with the lightx2v distill LoRA on the model): 1 / .9 / .731 /
+.293 / 0, the schedule Wan Animate 1 was tested best with (see
+`wan_animate_1` above). The official Wan 2.2 Animate template samples 77-frame
+windows with `euler` / `simple` at shift 8.
 
 | Input / widget                | Type                | Notes                                                              |
 |-------------------------------|---------------------|--------------------------------------------------------------------|
@@ -137,13 +146,22 @@ CLIP-encodes the frame the VAE gets, stretched to 224 x 224 with bicubic
 interpolation, no antialias and no rounding to 8 bit, normalized with CLIP's
 mean and std; the model reads the output of every transformer block but the
 last (`use_31_block`). The node does the same with `clip_vision`, once per
-run: the reference center-cropped and resized to `width` x `height` as the
-core node does it for the VAE (`area`), stretched as official, then core's CLIP
-vision model and its penultimate hidden states. Core's `CLIP Vision Encode`
-antialiases and rounds to 8 bit, and with crop `center` cuts the reference to a
-square, so the node takes the CLIP vision model, not an encoded output.
-Official letterboxes a reference of another aspect with black bars before the
-VAE and CLIP see it; the core node, and so this one, center-crops it.
+run: the reference the VAE gets (below), stretched as official, then core's
+CLIP vision model and its penultimate hidden states. Core's `CLIP Vision
+Encode` antialiases and rounds to 8 bit, and with crop `center` cuts the
+reference to a square, so the node takes the CLIP vision model, not an encoded
+output.
+
+The reference (Wan Animate 1): official letterboxes a reference of another
+aspect before the VAE and CLIP see it (Wan2.2 `wan/animate.py`
+`padding_resize`), and the node does the same: the first image, as 8 bit,
+scaled to fit `width` x `height` with cv2 `INTER_LINEAR`, then centred on
+black bars, so the core node's resize leaves it as it is. The core node would
+centre-crop it, which enlarges the character and cuts what the crop leaves
+out. Scaling first and padding after matters: padding at the source size and
+scaling after softens the reference and blends its edge into the bars, which
+the model turns into a haze. Feed it Load Reference Image's `source_image`.
+Wan Animate 2 and SCAIL-2 keep the core node's centre crop.
 
 The optional videos are handed to `WanAnimateToVideo` as they are (a chunk
 that reads past the end of a driving input gets its window of them, see Tail
