@@ -1,6 +1,6 @@
 """The Wan Animate guards' reference check on synthetic masks: the character on the reference
-(here given as its mask, as SAM 3.1 Multiplex would find it) placed as core places the reference
-and measured against mask frame 0 - raw against raw in the Mask Guard, the final against the final
+(here given as its mask, as SAM 3.1 Multiplex would find it) placed as the Wan Animate sampler places
+the reference (official padding_resize) and measured against mask frame 0 - raw against raw in the Mask Guard, the final against the final
 in the WanAnimate Preprocess Guard - and the metrics and report without a reference exactly as they
 were. guard_fakes.clip()'s person is a 100 x 240 rectangle at columns 60-159, rows 40-279 of a
 240 x 320 frame on frame 0. No model is loaded:
@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from bcvideonodes.pipelines import guard
+from bcvideonodes.pipelines.guard import reference as guard_reference
 from guard_fakes import MASK, MASK_REFERENCE, POSE, H, W, clip, origin
 from scail2_fakes import scail2
 
@@ -97,18 +98,23 @@ def test_each_guard_has_its_own_default_on_one_field():
            "Preprocess Guard on the final mask." in raw.metadata["tooltip"]
 
 
-def test_the_reference_is_placed_as_core_places_it():
+def test_the_reference_is_placed_as_the_wan_animate_sampler_places_it():
     # at twice the generation size, the character twice as big: resized to the mask's size it is frame 0's
     masks, pose_data = clip()
     _, record = mask_run(masks, pose_data, person(120, 80, 200, 480, size=(2 * H, 2 * W)))
     assert record["reference"]["iou_first_frame"] == 1.0 and record["reference"]["cropped"] == 0.0
-    # landscape for the portrait generation: core keeps the middle 240 of its 480 columns
-    x, y = scail2.center_crop(2 * W, H, W, H)
-    assert (x, y) == (W // 2, 0)
-    _, record = mask_run(masks, pose_data, person(x1=W // 2 + 60, size=(H, 2 * W)))
-    assert record["reference"]["iou_first_frame"] == 1.0 and record["reference"]["cropped"] == 0.0
-    _, record = mask_run(masks, pose_data, person(x1=W // 2 - 40, size=(H, 2 * W)))
-    assert record["reference"]["cropped"] == pytest.approx(0.4) and record["reference"]["flags"] == ["reference_misaligned"]
+    # landscape for the portrait generation: padding_resize keeps the whole reference, scaled to the
+    # generation's width and centred between black bars; nothing is cut, the character comes smaller
+    # and lower than on frame 0
+    reference = person(x1=W // 2 + 60, size=(H, 2 * W))
+    _, record = mask_run(masks, pose_data, reference)
+    assert record["reference"]["cropped"] == 0.0
+    placed = guard_reference._padded(reference[0].numpy() > 0.5, W, H)
+    expected = guard_reference.reference_fit(reference[0].numpy() > 0.5, W, H, masks[0].numpy() > 0.5, placement="pad")
+    assert placed.sum() > 0 and record["reference"]["iou_first_frame"] == expected["iou_first_frame"] < 1.0
+    # the crop core and SCAIL-2 use would place the same character like frame 0
+    crop = guard_reference.reference_fit(reference[0].numpy() > 0.5, W, H, masks[0].numpy() > 0.5, placement="crop")
+    assert crop["iou_first_frame"] == 1.0
 
 
 def test_an_empty_reference_or_frame_0_is_not_measured():
@@ -219,9 +225,10 @@ def test_the_preprocess_guard_s_metrics_carry_the_reference():
 
 def test_both_guards_place_and_measure_a_reference_alike():
     # the SCAIL-2 guard's reference measurements and the Mask Guard's are one function: the same
-    # character against the same first frame measures the same, crop included
+    # character against the same first frame measures the same when the reference has the
+    # generation's aspect (the SCAIL-2 guard crops, the Wan Animate guards pad: alike then)
     masks, pose_data = clip()
-    for reference in (person(x1=140), person(width=50, height=120), person(x1=W // 2 - 40, size=(H, 2 * W))):
+    for reference in (person(x1=140), person(width=50, height=120)):
         _, record = mask_run(masks, pose_data, reference)
         colored = scail2.colored_masks(masks, True, reference)
         scail2_record = json.loads(scail2.check_scail2(*colored, stop_on_fail=False)[3])["reference"]

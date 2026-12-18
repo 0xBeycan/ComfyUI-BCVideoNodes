@@ -6,7 +6,8 @@ from ..libs import log
 from ..libs.config_widgets import config_inputs
 from .common import LastResult, _config
 from .guard import _guard_inputs, blocked_on_fail
-from .pose import VITPOSE, BCVPoseDetection
+from .face import reference_face_box
+from .pose import VITPOSE, BCVPoseDetection, default_pose_data
 from .sam3_1_multiplex import BCVSAM3VideoTrack, track_reference
 from .unused_outputs import LINK_INPUTS, drop_unwanted, heavy_wanted, wants
 
@@ -124,7 +125,7 @@ class BCVSCAIL2Preprocess:
         driving_key = (mode, prompt, sam3_config, *pose_inputs)
         mask = _LAST_DRIVING.reused(images, driving_key)
         if mask is None:
-            pose_data = None if mode == sam3.MODE_PROMPT else _pose_data(images, pose_config, pose_model)
+            pose_data = None if mode == sam3.MODE_PROMPT else default_pose_data(images, pose_config, pose_model)
             (mask,) = BCVSAM3VideoTrack().track(images, mode, prompt, 1, -1, pose_data=pose_data, sam3_config=sam3_config)
             _LAST_DRIVING.keep(images, driving_key, mask)
         else:
@@ -156,15 +157,6 @@ _LAST_DRIVING = LastResult()
 _LAST_REFERENCE = LastResult()
 
 
-def _pose_data(images, pose_config, pose_model):
-    """Pose Detection's pose_data on `images` at its default widgets, pose_config and pose_model. SCAIL-2
-    draws no pose: only the pose_data is used, which carries the default draw_threshold prompt_pose picks
-    its points at; the pose images are not drawn (wanted: none of its heavy outputs)."""
-    widgets = {name: options[1]["default"] for name, options in BCVPoseDetection.INPUT_TYPES()["required"].items()
-               if name != "images"}
-    return BCVPoseDetection().detect(images, **widgets, pose_config=pose_config, pose_model=pose_model, wanted=set())[1]
-
-
 def _with_face_reference(reference_image, reference_image_mask, reference_source, face_crop_upscale, prompt, sam3_config,
                          pose_model, optional=False):
     """(reference_images, reference_image_mask) with the face close-up appended as the second
@@ -176,18 +168,18 @@ def _with_face_reference(reference_image, reference_image_mask, reference_source
     auto): None, logged, where face_crop on raises or warns, when Pose Detection finds no person on
     reference_source or the prompt no character on the close-up."""
     from ..models.scail2.adapter import character_on_black
+    from ..pipelines import face as faces
     from ..pipelines import scail2
 
     height, width = reference_image.shape[1:3]
-    source_height, source_width = reference_source.shape[1:3]
     try:
-        box = scail2.face_box(_pose_data(reference_source, None, pose_model), source_width, source_height)
+        box = reference_face_box(reference_source, pose_model)
     except ValueError:
         if not optional:
             raise
         log.info("face_crop auto: Pose Detection found no person on reference_source; face_crop not used")
         return None
-    face, covered = scail2.face_reference(reference_source, box, width, height, face_crop_upscale)
+    face, covered = faces.face_reference(reference_source, box, width, height, face_crop_upscale)
     tracked = track_reference(face, prompt, sam3_config)
     if optional and not bool(((tracked > scail2.MASK_THRESHOLD) & covered.to(tracked.device)).any()):
         log.info("face_crop auto: the prompt found no character on the face close-up; face_crop not used")

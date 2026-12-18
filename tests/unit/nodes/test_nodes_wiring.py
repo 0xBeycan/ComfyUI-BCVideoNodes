@@ -225,8 +225,9 @@ def test_the_preprocess_wrapper_is_the_three_nodes_chained(fake_models, mode):
     face_images, face_bboxes = nodes.BCVFaceCrop().crop(images, pose_data, 8)
     # then the mask grown and blockified at the defaults, and the frames painted black under it
     final_mask = grown_and_blockified(mask, 10, 32)
+    # face_crop off: face_reference holds no image, at the frames' size
     chained = (pose_images, face_images, mask, pose_data, bboxes, key_points, face_bboxes, final_mask,
-               painted(images, final_mask))
+               painted(images, final_mask), torch.zeros(0, *images.shape[1:3], 3))
 
     assert len(wrapped) == len(nodes.BCVWanAnimatePreprocess.RETURN_NAMES)
     for name, a, b in zip(nodes.BCVWanAnimatePreprocess.RETURN_NAMES, wrapped, chained):
@@ -271,8 +272,13 @@ def test_the_final_mask_widgets_are_the_preprocess_s_on_both_guards():
             raw = spec("BCVMaskGuard")["optional"][name]
             assert raw[0] == kind and {**raw[1], "tooltip": None} == {**options, "min": 0, "tooltip": None}
             assert raw[1]["tooltip"].startswith(options["tooltip"] + " Mask Guard only: 0 models a final without blocks")
+    # the guards' last widgets; the preprocess's face_crop inputs come after them
     for key in keys:
-        assert list(spec(key)["optional"])[-2:] == ["grow", "block_size"], key
+        optional = list(spec(key)["optional"])
+        if key == "BCVWanAnimatePreprocess":
+            assert optional[-3:] == ["reference_source", "face_crop", "face_crop_upscale"]
+            optional = optional[:-3]
+        assert optional[-2:] == ["grow", "block_size"], key
     assert [f.name for f in dataclasses.fields(final.FinalMaskConfig)] == ["grow", "block_size"]
 
 

@@ -1,8 +1,8 @@
 """The SCAIL-2 nodes: SCAIL-2 Preprocess computes exactly what Pose Detection (in the modes that
 read the pose), SAM 3.1 Multiplex Video Track and SCAIL-2 Colored Mask compute when chained, and
 the SCAIL-2 Long Video Sampler's widget order
-and defaults, whose shift / scheduler / steps give the sigmas
-the official ComfyUI SCAIL-2 template samples with, computed by ComfyUI itself. Fake SAM model, synthetic frames.
+and defaults (the tested bc_beta schedule), and the sigmas the official ComfyUI SCAIL-2 template samples
+with, computed by ComfyUI itself, as its description gives them. Fake SAM model, synthetic frames.
 """
 import inspect
 
@@ -416,8 +416,8 @@ def test_the_sampler_widgets_and_defaults(node_module):
                                                                 "scheduler", "steps", "cfg", "seed_mode", "replacement_mode",
                                                                 "pose_strength", "pose_start_percent", "pose_end_percent",
                                                                 "previous_frame_count", "last_chunk", "tail_padding")}
-    assert defaults == dict(width=704, height=1280, frames_per_chunk=81, shift=8.0, sampler_name="euler", scheduler="simple",
-                            steps=6, cfg=1.0, seed_mode="increment", replacement_mode=False, pose_strength=1.0,
+    assert defaults == dict(width=704, height=1280, frames_per_chunk=81, shift=5.0, sampler_name="euler", scheduler="bc_beta",
+                            steps=4, cfg=1.0, seed_mode="increment", replacement_mode=False, pose_strength=1.0,
                             pose_start_percent=0.0, pose_end_percent=1.0, previous_frame_count=5, last_chunk="full",
                             tail_padding="last_frame")
     assert required["width"][1]["step"] == required["height"][1]["step"] == 32
@@ -425,19 +425,23 @@ def test_the_sampler_widgets_and_defaults(node_module):
     assert required["previous_frame_count"][1]["step"] == 4
 
 
-def test_the_default_schedule_is_the_template_s():
+def test_the_default_schedule_is_the_tested_bc_beta(node_module):
+    node = scail2.BCVSCAIL2LongVideoSampler
+    sigmas = node_module.bc_beta_sigmas(node.DEFAULT_STEPS, node.DEFAULT_SHIFT)
+    assert [round(v, 4) for v in sigmas.tolist()] == [1.0, 0.7313, 0.2931, 0.1, 0.0]
+
+
+def test_the_template_s_schedule_is_the_one_the_description_gives():
     import comfy.model_sampling
     import comfy.samplers
-
-    node = scail2.BCVSCAIL2LongVideoSampler
 
     # what the loop builds: ModelSamplingSD3(shift) on the model, then BasicScheduler on it
     class Sampling(comfy.model_sampling.ModelSamplingDiscreteFlow, comfy.model_sampling.CONST):
         pass
 
     sampling = Sampling()
-    sampling.set_parameters(shift=node.DEFAULT_SHIFT, multiplier=1000)
-    sigmas = comfy.samplers.calculate_sigmas(sampling, node.DEFAULT_SCHEDULER, node.DEFAULT_STEPS)
+    sampling.set_parameters(shift=8.0, multiplier=1000)
+    sigmas = comfy.samplers.calculate_sigmas(sampling, "simple", 6)
     assert sigmas.tolist() == pytest.approx(TEMPLATE_SIGMAS, abs=1e-3)
 
 

@@ -10,6 +10,7 @@ from bcvideonodes.libs.chunking import (
     produced_frames,
     snap_down,
     snap_up,
+    trimmed_total,
 )
 
 TOTALS = [3, 5, 81, 82, 100, 161, 240, 360, 457, 800]
@@ -133,7 +134,7 @@ def test_last_chunk_policies_240_at_81_overlap_5(policy, plan):
 
 
 def test_last_chunk_values_are_the_widget_options():
-    assert list(LAST_CHUNK) == ["fit", "full", "min29"]
+    assert list(LAST_CHUNK) == ["fit", "full", "min29", "trim"]
 
 
 def test_min29_888_at_81_overlap_1():
@@ -176,3 +177,31 @@ def test_min29_plan_covers_total(total, chunk, overlap):
     assert all(length == snap_down(chunk) for length in plan[:-1])
     assert plan[-1] >= min(29, snap_down(chunk))
     assert produced_frames(plan, overlap) >= total
+
+
+@pytest.mark.parametrize("total, chunk, overlap, kept", [
+    (453, 81, 1, 401),  # 81 + 4 x 80: 5 whole chunks, 52 frames dropped
+    (453, 81, 5, 385),  # 81 + 4 x 76
+    (461, 81, 1, 401),
+    (481, 81, 1, 481),  # already whole: nothing dropped
+    (453, 81, 9, 441),  # a larger overlap moves the cut: 81 + 5 x 72
+    (60, 81, 1, 60),  # shorter than one chunk: unchanged
+    (81, 81, 1, 81),
+    (453, 79, 1, 381),  # frames_per_chunk snapped down to 77 on the 4k+1 grid: 77 + 4 x 76
+])
+def test_trimmed_total(total, chunk, overlap, kept):
+    assert trimmed_total(total, chunk, overlap) == kept
+
+
+@pytest.mark.parametrize("total", TOTALS)
+@pytest.mark.parametrize("chunk", CHUNKS)
+@pytest.mark.parametrize("overlap", OVERLAPS)
+def test_trim_plans_only_whole_chunks(total, chunk, overlap):
+    trim, _ = LAST_CHUNK["trim"]
+    kept = trimmed_total(total, chunk, overlap)
+    plan = plan_chunks(kept, chunk, overlap, trim)
+    assert set(plan) == {snap_down(chunk)}
+    if kept >= snap_down(chunk):  # whole chunks give exactly the kept frames, the most that fit
+        assert produced_frames(plan, overlap) == kept <= total < kept + snap_down(chunk) - overlap
+    else:
+        assert kept == total

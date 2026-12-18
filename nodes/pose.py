@@ -120,3 +120,13 @@ def pose_outputs(images, estimate, pose_config, body_stick_width, hand_stick_wid
     pose_data, boxes = estimate
     return pose.pose_outputs(pose_data.copy(), boxes, pose_config or pose.PoseConfig(), body_stick_width,
                              hand_stick_width, draw_head, draw_threshold, draw_images, size, images.dtype)
+
+
+def default_pose_data(images, pose_config, pose_model):
+    """Pose Detection's pose_data on `images` at its default widgets, pose_config and pose_model, for a node
+    that only reads the keypoints (SCAIL-2 Preprocess's track, the face close-up's face box): it carries the
+    default draw_threshold prompt_pose picks its points at; the pose images are not drawn (wanted: none of
+    its heavy outputs)."""
+    widgets = {name: options[1]["default"] for name, options in BCVPoseDetection.INPUT_TYPES()["required"].items()
+               if name != "images"}
+    return BCVPoseDetection().detect(images, **widgets, pose_config=pose_config, pose_model=pose_model, wanted=set())[1]

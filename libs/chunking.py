@@ -95,13 +95,27 @@ def _grid_chunk(frames_per_chunk, overlap):
     return chunk
 
 
-FIT, FULL, MIN29 = "fit", "full", "min29"
+def trimmed_total(total_frames, frames_per_chunk, overlap):
+    """last_chunk trim: the most frames, at most total_frames, that whole chunks give - frames_per_chunk
+    on the 4k+1 grid plus k times (that minus the overlap), the largest k that fits; total_frames
+    itself when it is shorter than one chunk. The partial last chunk is then never sampled."""
+    chunk = _grid_chunk(frames_per_chunk, overlap)
+    total_frames = int(total_frames)
+    if total_frames < chunk:
+        return total_frames
+    stride = chunk - overlap
+    return chunk + (total_frames - chunk) // stride * stride
+
+
+FIT, FULL, MIN29, TRIM = "fit", "full", "min29", "trim"
 # the last_chunk widget: its values, each with the chunk length policy the plan and the loop share
-# and why the plan then samples past total_frames (for the hold log line)
+# and why the plan then samples past total_frames (for the hold log line). trim also cuts
+# total_frames to whole chunks first (trimmed_total); its chunks are then all full.
 LAST_CHUNK = {
     FIT: (next_chunk_length, "the last chunk is snapped up to 4k+1"),
     FULL: (full_chunk_length, "the last chunk runs the full frames_per_chunk"),
     MIN29: (min_last_chunk_length, "the last chunk is snapped up to 4k+1, at least 29 frames"),
+    TRIM: (full_chunk_length, "the one chunk runs the full frames_per_chunk"),
 }
 
 

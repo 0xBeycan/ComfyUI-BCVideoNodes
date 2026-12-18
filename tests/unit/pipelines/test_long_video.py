@@ -1,7 +1,8 @@
 """Runs the nodes' chunk loop on core's real nodes (the Animate conditioning nodes, ModelSamplingSD3,
 BasicScheduler, KSamplerSelect, SamplerCustom, TrimVideoLatent, VAEDecode) with scripted models
 (tests/sampler_fakes.py); what the loop hands core and gets back is recorded around the real
-functions (Calls).
+functions (Calls). The tests whose plans end in a shortened last chunk set last_chunk fit, the
+Animate nodes' default before full.
 """
 
 import comfy.utils
@@ -11,6 +12,7 @@ import torch
 from _prompt import node_class
 from sampler_fakes import (ANIMATE1, ANIMATE2, CLIP_MEAN, CLIP_STD, LATENT_DOWN, Calls, FakeCLIPVision, conditioning,
                            core_concat_mask, official_clip_pixels, reference_concat_mask, run, scripted_model, wrap_core)
+from bcvideonodes.models.wan_animate.adapter import padding_resize
 
 
 # --- shared behaviour, both nodes ---
@@ -65,7 +67,7 @@ def test_log_prefix_names_the_node(node_module, caplog, node):
 # --- Wan Animate 2 node ---
 
 def test_animate2_exact_length_from_pose(node_module):
-    images, count, plan = run(node_module, pose_frames=360)
+    images, count, plan = run(node_module, last_chunk="fit", pose_frames=360)
     assert images.shape[0] == 360
     assert count == 360
     assert plan == "81 + 81 + 81 + 81 + 41 -> 361 produced -> 360 frames (pose 360, overlap 1)"
@@ -89,7 +91,7 @@ def test_animate2_single_chunk_when_it_fits(node_module):
 
 
 def test_animate2_total_frames_widget_crops_pose(node_module):
-    images, count, _ = run(node_module, pose_frames=500, total_frames=100)
+    images, count, _ = run(node_module, last_chunk="fit", pose_frames=500, total_frames=100)
     assert count == 100
     assert [c["length"] for c in Calls.animate] == [81, 21]
 
@@ -129,9 +131,11 @@ def test_clip_vision_encodes_the_vae_reference_as_official_once_per_run(node_mod
     assert len(clip_vision.calls) == (1 if node == ANIMATE1 else 4)
     assert layer == -2  # the penultimate block: official use_31_block of the 32-block ViT-H
     assert pixels.shape == (1, 3, 224, 224) and pixels.dtype == torch.float32
-    assert torch.allclose(pixels, official_clip_pixels(core_vae_frame(reference)), atol=1e-5, rtol=0)
+    # Wan Animate 1 pads the reference first, as official padding_resize (models/wan_animate/adapter.py)
+    vae_frame = core_vae_frame(padding_resize(reference, 32, 64) if node == ANIMATE1 else reference)
+    assert torch.allclose(pixels, official_clip_pixels(vae_frame), atol=1e-5, rtol=0)
     # core's CLIPVisionEncode antialiases and rounds to 8 bit: not what official feeds
-    core = torch.nn.functional.interpolate(core_vae_frame(reference).movedim(-1, 1), size=(224, 224), mode="bicubic", antialias=True)
+    core = torch.nn.functional.interpolate(vae_frame.movedim(-1, 1), size=(224, 224), mode="bicubic", antialias=True)
     core = (torch.clip(255.0 * core, 0, 255).round() / 255.0 - CLIP_MEAN) / CLIP_STD
     assert not torch.allclose(pixels, core, atol=1e-3, rtol=0)
     # every chunk gets the outputs of that one encode
@@ -206,13 +210,13 @@ def test_animate2_overlap_self_correction_is_logged(node_module, monkeypatch, ca
     # a core that trims more than the frames it keeps decode to: the loop takes the trim it found
     wrap_core(monkeypatch, "WanAnimate2ToVideo", trims_five)
     caplog.set_level("INFO")
-    run(node_module, pose_frames=200, frames_per_chunk=49)
+    run(node_module, last_chunk="fit", pose_frames=200, frames_per_chunk=49)
     assert "planner assumed 1; using 5" in caplog.text and " ran: " in caplog.text
 
 
 def test_animate2_chunk_and_step_logging(node_module, caplog):
     caplog.set_level("INFO")
-    run(node_module, pose_frames=200, frames_per_chunk=81, seed=7)
+    run(node_module, last_chunk="fit", pose_frames=200, frames_per_chunk=81, seed=7)
     # 81 + 81 + 41 -> 81 + 80 + 40 = 201 produced, cropped to 200
     assert "chunk 1/3 (frames 1-81/200): length 81, pose offset 0, seed 7" in caplog.text
     assert "chunk 2/3 (frames 82-161/200): length 81, pose offset 81, seed 8" in caplog.text
@@ -223,7 +227,7 @@ def test_animate2_chunk_and_step_logging(node_module, caplog):
 # --- Wan Animate (1) node ---
 
 def test_animate1_exact_length_from_pose(node_module):
-    images, count, plan = run(node_module, pose_frames=360, node=ANIMATE1, frames_per_chunk=77)
+    images, count, plan = run(node_module, last_chunk="fit", pose_frames=360, node=ANIMATE1, frames_per_chunk=77)
     assert images.shape[0] == 360
     assert count == 360
     assert plan == "77 + 77 + 77 + 77 + 73 -> 361 produced -> 360 frames (pose 360, overlap 5)"
@@ -248,7 +252,7 @@ def test_animate1_single_chunk_when_it_fits(node_module):
 
 
 def test_animate1_larger_overlap_widget(node_module):
-    images, count, plan = run(node_module, pose_frames=200, node=ANIMATE1, frames_per_chunk=77, continue_motion_max_frames=9)
+    images, count, plan = run(node_module, last_chunk="fit", pose_frames=200, node=ANIMATE1, frames_per_chunk=77, continue_motion_max_frames=9)
     assert count == 200
     assert plan == "77 + 77 + 65 -> 201 produced -> 200 frames (pose 200, overlap 9)"
     assert [c["pose"] for c in Calls.animate] == [0.0, 68.0, 136.0]
@@ -291,7 +295,7 @@ def test_animate1_optional_videos_reach_core(node_module):
     face = torch.rand(81, 16, 16, 3)
     background = torch.rand(81, 64, 32, 3)
     mask = torch.zeros(1, 64, 32)  # a still: core repeats it; nothing of the background is painted
-    run(node_module, pose_frames=81, node=ANIMATE1, frames_per_chunk=77,
+    run(node_module, last_chunk="fit", pose_frames=81, node=ANIMATE1, frames_per_chunk=77,
         face_video=face, background_video=background, character_mask=mask)
     assert len(Calls.animate) == 2
     for call in Calls.animate:
@@ -336,7 +340,7 @@ def test_animate1_overshooting_last_chunk_holds_every_video(node_module, caplog,
     # background must reach that far, or core zero-pads the face and greys the background. The
     # mask is not held: past its end core leaves its rows unknown
     caplog.set_level("INFO")
-    images, count, plan = run(node_module, pose_frames=frames, node=ANIMATE1, frames_per_chunk=81, **_videos(frames))
+    images, count, plan = run(node_module, last_chunk="fit", pose_frames=frames, node=ANIMATE1, frames_per_chunk=81, **_videos(frames))
     assert count == frames
     assert plan.startswith("81 + 77 -> {} produced".format(produced))
     last = Calls.animate[-1]
@@ -381,7 +385,7 @@ def test_animate1_grid_inputs_reach_core_unchanged(node_module, caplog):
     # 4k+1 past the seed: the plan ends exactly on the last frame, nothing is padded or logged
     caplog.set_level("INFO")
     videos = _videos(161)
-    images, count, plan = run(node_module, pose_frames=161, node=ANIMATE1, frames_per_chunk=81, **videos)
+    images, count, plan = run(node_module, last_chunk="fit", pose_frames=161, node=ANIMATE1, frames_per_chunk=81, **videos)
     assert plan.startswith("81 + 81 + 9 -> 161 produced")
     for call in Calls.animate:
         first, length = int(call["pose"]), call["length"]
@@ -393,7 +397,7 @@ def test_animate1_grid_inputs_reach_core_unchanged(node_module, caplog):
 
 def test_animate2_overshooting_last_chunk_is_logged(node_module, caplog):
     caplog.set_level("INFO")
-    run(node_module, pose_frames=150)
+    run(node_module, last_chunk="fit", pose_frames=150)
     padded = [line for line in caplog.text.splitlines() if "held" in line]
     assert len(padded) == 1 and "pose_video +3" in padded[0] and "153" in padded[0]
 
@@ -404,7 +408,7 @@ def test_animate1_mask_repair_reaches_sampler_only_with_character_mask(node_modu
     # longer than the video so every chunk, including the short last one, is fully covered
     character_mask = (torch.rand(frames + 80, 64 // LATENT_DOWN, 32 // LATENT_DOWN) > 0.5).float()
     background = torch.zeros(frames + 80, 64 // LATENT_DOWN, 32 // LATENT_DOWN, 3)  # the mask's size: it is painted under it
-    run(node_module, pose_frames=frames, node=ANIMATE1, frames_per_chunk=77, character_mask=character_mask, background_video=background)
+    run(node_module, last_chunk="fit", pose_frames=frames, node=ANIMATE1, frames_per_chunk=77, character_mask=character_mask, background_video=background)
     assert [c["length"] for c in Calls.animate] == [77, 77, 57]
     for call, sampled in zip(Calls.animate, Calls.sampler):
         mask = sampled["positive"][0][1]["concat_mask"]
@@ -414,7 +418,7 @@ def test_animate1_mask_repair_reaches_sampler_only_with_character_mask(node_modu
         assert sampled["negative"][0][1]["concat_mask"] is mask  # shared tensor, repaired once
 
     Calls.animate, Calls.sampler = [], []
-    run(node_module, pose_frames=frames, node=ANIMATE1, frames_per_chunk=77)
+    run(node_module, last_chunk="fit", pose_frames=frames, node=ANIMATE1, frames_per_chunk=77)
     for call, sampled in zip(Calls.animate, Calls.sampler):
         seed = 0 if call["continue"] is None else call["continue"]
         seed_latents = 0 if seed == 0 else ((seed - 1) // 4) + 1
@@ -424,14 +428,14 @@ def test_animate1_mask_repair_reaches_sampler_only_with_character_mask(node_modu
     # another length than the background is an error, before anything is sampled
     Calls.animate, Calls.sampler = [], []
     with pytest.raises(ValueError, match="character_mask has 100 frames but background_video has 200"):
-        run(node_module, pose_frames=frames, node=ANIMATE1, frames_per_chunk=77, character_mask=character_mask[:100],
+        run(node_module, last_chunk="fit", pose_frames=frames, node=ANIMATE1, frames_per_chunk=77, character_mask=character_mask[:100],
             background_video=background[:frames])
     assert Calls.animate == []  # it stops before anything is sampled
 
 
 def test_animate1_chunk_logging(node_module, caplog):
     caplog.set_level("INFO")
-    run(node_module, pose_frames=200, node=ANIMATE1, frames_per_chunk=77, seed=7)
+    run(node_module, last_chunk="fit", pose_frames=200, node=ANIMATE1, frames_per_chunk=77, seed=7)
     # 77 + 77 + 57 -> 77 + 72 + 52 = 201 produced, cropped to 200
     assert "chunk 1/3 (frames 1-77/200): length 77, pose offset 0, seed 7" in caplog.text
     assert "chunk 2/3 (frames 78-149/200): length 77, pose offset 77, seed 8" in caplog.text
@@ -439,12 +443,12 @@ def test_animate1_chunk_logging(node_module, caplog):
     assert "chunk 2/3 (frames 78-149/200) done: 72 new frames, 149/200 total" in caplog.text
 
 
-def test_wan_beta_is_used_without_basic_scheduler(node_module, caplog):
+def test_bc_beta_is_used_without_basic_scheduler(node_module, caplog):
     caplog.set_level("INFO")
-    run(node_module, pose_frames=81, scheduler="wan_beta", steps=4)
+    run(node_module, pose_frames=81, scheduler="bc_beta", steps=4)
     sigmas = Calls.sampler[0]["sigmas"].tolist()
-    assert [round(v, 4) for v in sigmas] == [1.0, 0.7313, 0.2931, 0.0244, 0.0]
-    assert "sigmas (wan_beta): 1.0000, 0.7313, 0.2931, 0.0244, 0.0000" in caplog.text
+    assert [round(v, 4) for v in sigmas] == [1.0, 0.7313, 0.2931, 0.1, 0.0]
+    assert "sigmas (bc_beta): 1.0000, 0.7313, 0.2931, 0.1000, 0.0000" in caplog.text
 
 
 def test_step_logger_labels_the_live_tqdm_bar(node_module):
