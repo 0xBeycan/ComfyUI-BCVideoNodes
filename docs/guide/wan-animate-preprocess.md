@@ -17,8 +17,9 @@ same settings. What it has no input for it fixes at those nodes' defaults:
 Widgets: Pose Detection's `body_stick_width`, `hand_stick_width`, `draw_head`
 and `draw_threshold`, Face Crop's `face_padding`, SAM 3.1 Multiplex Video
 Track's `mode` and `prompt`, then `pose_model` (`ViTPose-H` default, or
-`Sapiens2 <model>`), `grow` (10, 0 to 999) and `block_size` (32, 8 to 512);
-optional `pose_config`, `sam3_config`. In `box_keypoint` mode the mask is
+`Sapiens2 <model>`), `grow` (10, 0 to 999), `block_size` (32, 8 to 512),
+`face_crop` (`off` default, or `on`) and `face_crop_upscale` (2, 1 to 5);
+optional `pose_config`, `sam3_config`, `reference_source`. In `box_keypoint` mode the mask is
 prompted from the pose; in `prompt_pose` mode the pose's drawn keypoints add
 points on the frames where the track lost a limb, and a region the mask drops
 for a few frames adds points inside it.
@@ -32,7 +33,27 @@ with `0, 0, 0`), the character mask and the background video of a
 replacement run. The Wan Animate sampler paints the background itself, a
 chunk's window at a time, so its `background_video` can take Load Video's
 frames instead of `bg_images`, which then stays unconnected and is not
-computed (same result). `mask` stays the raw mask.
+computed (same result). `mask` stays the raw mask. `face_reference`: see
+below.
+
+### Face close-up (experimental)
+
+`face_crop` `on` makes `face_reference`, a face close-up of the character for
+the Wan Animate sampler's `extra_reference_images` (an extra reference latent
+before the main one; not official Wan Animate). It is cut from
+`reference_source` (Load Reference Image's `source_image`, the reference at its
+own resolution) as SCAIL-2 Preprocess cuts its close-up
+(`pipelines/face.py`, `face_reference`): Pose Detection with `pose_model` (its
+default widgets, no `pose_config`) finds the face box; the window is the
+generation size (the frames' size) divided by `face_crop_upscale`, at the
+source's resolution, the face box centred, the head in the upper part, resized
+to the generation size by lanczos; a factor that would cut the face box is
+lowered to the largest that keeps it. Unlike SCAIL-2's close-up, the
+character is not put on black: the reference's own pixels around it stay.
+`on` without `reference_source`, with more than one image on it, or with no
+person found on it is an error. `off` does no extra work, and
+`face_reference` holds 0 images at the frames' size: linked to
+`extra_reference_images`, the sampler runs as with nothing linked.
 
 ### Pose and track reuse
 
@@ -49,9 +70,12 @@ run's.
 |---|---|
 | pose estimate | `images`, `pose_config`, `pose_model` |
 | track (when `mask`, `final_mask` or `bg_images` is linked) | `images`, `mode`, `prompt`, `sam3_config`; in `box_keypoint` and `prompt_pose` also `pose_config` and `pose_model`; in `prompt_pose` also `draw_threshold` (it picks the keypoints that become points) |
+| face box on `reference_source` (`face_crop` on) | `reference_source`, `pose_model` |
+| face close-up (`face_crop` on) | `reference_source`, `pose_model`, `face_crop_upscale`, the frames' size |
 
 `body_stick_width`, `hand_stick_width`, `draw_head`, `face_padding`, `grow`
-and `block_size` reuse both; `draw_threshold` reuses the pose, and the track
+and `block_size` reuse all four; `face_crop` and `face_crop_upscale` reuse the
+pose and the track; `draw_threshold` reuses the pose, and the track
 outside `prompt_pose` (`box_keypoint` reads Pose Config's
 `min_keypoint_conf`). An image counts as unchanged when it is the same
 upstream output (ComfyUI passes an unchanged output as the same tensor), not

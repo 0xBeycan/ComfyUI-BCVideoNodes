@@ -198,6 +198,14 @@ core's `nearest-exact` as the filter) and writes them over core's;
 construction. Without a character mask, or for a window the mask does not
 reach, core's rows are already right and nothing is touched.
 
+Inputs after `color_anchor_strength` (empty, they leave the output today's):
+
+| Input                     | Type                  | What it does |
+|---------------------------|-----------------------|--------------|
+| `extra_reference_images`  | IMAGE (optional)      | Experimental, not official Wan Animate (trained with one reference). Each image VAE-encoded on its own and placed as an extra reference latent frame before the main one in the chunks `extra_reference_start` names; the pose and face motion start after them, the extra frames are trimmed with the reference. WanAnimate Preprocess's `face_reference` (a face close-up, `face_crop` on) is made for it. How it is built: `models/wan_animate/experimental.py`. |
+| `extra_reference_start`   | COMBO, default `second_chunk` | Experimental; ignored without `extra_reference_images`. The chunk the extra references start from. `second_chunk`: chunk 1 runs as without them, every later chunk with them. `first_chunk`: every chunk with them. Chunk 1 has no known first frame, and with extra references its first frames break (crushed blacks and clipping fading over about 8 frames); a later chunk starts from a known frame and takes them cleanly, so `second_chunk` keeps their identity gain from chunk 2 on without that opening. |
+| `extra_reference_strength` | FLOAT, default 1.0 (0-1, step 0.05) | Experimental; ignored without `extra_reference_images`. Every step sees the extra references, the value vectors (V) of their tokens multiplied by this in every self-attention block before the attention, as core's Wan Animate 2 scales its reference (`model_animate2.py`, `forward_gen`); in every chunk that takes them (`extra_reference_start`). 1.0: no change, the run without this widget. |
+
 ### `BCVWanAnimate2LongVideoSampler` — Wan Animate 2 Long Video Sampler (`WanAnimate2ToVideo`)
 
 Defaults: `frames_per_chunk` 81, `shift` 5, `euler` / `wan_beta`, 10 steps,

@@ -73,8 +73,20 @@ def test_animate2_input_types(node_module):
 def test_animate1_input_types(node_module):
     spec = node_module.BCVWanAnimateLongVideoSampler.INPUT_TYPES()
     assert list(spec["required"]) == ANIMATE2_REQUIRED_ORDER[:-4] + ["continue_motion_max_frames", "last_chunk", "tail_padding"]
+    # the Wan Animate inputs after the shared widgets: saved workflows keep their widget values
     assert list(spec["optional"]) == ["face_video", "background_video", "character_mask", "sigmas_override",
-                                      "color_anchor_strength"]
+                                      "color_anchor_strength", "extra_reference_images", "extra_reference_start",
+                                      "extra_reference_strength"]
+    assert spec["optional"]["extra_reference_images"][0] == "IMAGE"
+    assert "Experimental" in spec["optional"]["extra_reference_images"][1]["tooltip"]
+    assert spec["optional"]["extra_reference_start"][0] == ["second_chunk", "first_chunk"]
+    assert spec["optional"]["extra_reference_start"][1]["default"] == "second_chunk"
+    start_tooltip = spec["optional"]["extra_reference_start"][1]["tooltip"]
+    assert start_tooltip.startswith("Experimental") and all(name + ":" in start_tooltip for name in ("first_chunk", "second_chunk (default)"))
+    strength = spec["optional"]["extra_reference_strength"]
+    assert strength[0] == "FLOAT" and {k: strength[1][k] for k in ("default", "min", "max", "step")} == {
+        "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05}
+    assert strength[1]["tooltip"].startswith("Experimental")
     # core node + official template defaults
     assert spec["required"]["frames_per_chunk"][1]["default"] == 81
     assert spec["required"]["continue_motion_max_frames"][1] == {"default": 5, "min": 1, "max": 16384, "step": 4, "tooltip": spec["required"]["continue_motion_max_frames"][1]["tooltip"]}

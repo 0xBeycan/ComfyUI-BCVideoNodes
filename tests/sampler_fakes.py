@@ -10,8 +10,10 @@ official padding, and the `sampler` Names the test bodies read the sampler throu
 import functools
 import gc
 import types
+from typing import Any
 
 import comfy.ldm.wan.model
+import comfy.ldm.wan.model_animate
 import comfy.ops
 import torch
 
@@ -205,6 +207,25 @@ def scripted_model(node, in_dim=None):
     model = config.get_model({})
     model.diffusion_model = diffusion(in_dim or channels, pose_frame)
     return comfy.model_patcher.ModelPatcher(model, load_device=CPU, offload_device=CPU)
+
+
+class AnimateLike(PoseFollowing):
+    """The scripted Wan Animate diffusion model (follows the pose from latent frame `pose_frame`)
+    with core's after_patch_embedding on a pose patch embedding, the method the patch replaces."""
+
+    def __init__(self, pose_frame=1):
+        super().__init__(36, pose_frame)
+        self.pose_patch_embedding = torch.nn.Conv3d(16, 4, kernel_size=(1, 2, 2), stride=(1, 2, 2))
+
+    def after_patch_embedding(self, x, pose_latents, face_pixel_values):
+        model: Any = self  # core's method on this stand-in: it reads only the modules set above
+        return comfy.ldm.wan.model_animate.AnimateWanModel.after_patch_embedding(model, x, pose_latents, face_pixel_values)
+
+
+def animate_like_model(pose_frame=1):
+    model = scripted_model(ANIMATE1)
+    model.model.diffusion_model = AnimateLike(pose_frame)
+    return model
 
 
 def conditioning(value=0.0):

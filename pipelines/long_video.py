@@ -18,7 +18,8 @@ a chunk's window at a time (libs/mask.painted_black). A half-precision input (Lo
 precision fp16) reaches the core node requantized to the float32 values a float32 input holds
 (libs/video.requantized): an image whole, a video one chunk's window at a time. The output is then
 stored in the pose video's half dtype, while every chained chunk is still seeded with its frames as
-decoded.
+decoded. An adapter whose plain_first_chunk says so runs chunk 1 plain: its plain_chunk set and its
+patch_model applied only after chunk 1.
 """
 
 import gc
@@ -127,6 +128,7 @@ def generate(
     # the core node keeps only the anchor's last seed_frames frames: every chained chunk is seeded
     # with just those output frames, and the overlap is what they decode to
     seed_frames = adapter.prepare(animate_cls, animate_inputs, reference_image, width, height, frames_per_chunk)
+    adapter.before_chunks(vae, width, height)
     overlap = overlap_for_motion_frames(seed_frames)
 
     pose_frames = int(pose_video.shape[0])
@@ -180,7 +182,13 @@ def generate(
         paint = (video, videos[mask] if mask in seeked else videos[mask].expand(int(videos[video].shape[0]), -1, -1))
         logging.info("%s %s is painted black where %s is above 0, a chunk's window at a time.", log_prefix, video, mask)
 
-    patched = adapter.patch_model(call_node("ModelSamplingSD3", model=model, shift=shift)[0], animate_inputs)
+    patched = call_node("ModelSamplingSD3", model=model, shift=shift)[0]
+    # a plain first chunk (AnimateAdapter.plain_first_chunk) samples the clone as it is, patched after chunk 1
+    plain_first = adapter.plain_first_chunk()
+    if plain_first:
+        logging.info("%s chunk 1 runs without the run's experimental additions; every later chunk with them.", log_prefix)
+    else:
+        patched = adapter.patch_model(patched, animate_inputs)
     if sigmas_override is not None:
         sigmas = sigmas_override
         logging.info("%s sigmas_override connected: scheduler / steps / denoise widgets are ignored.", log_prefix)
@@ -213,6 +221,7 @@ def generate(
     while produced < total:
         comfy.model_management.throw_exception_if_processing_interrupted()
         index = len(lengths)
+        adapter.plain_chunk = plain_first and index == 0
         length = chunk_length(produced, total, frames_per_chunk, overlap)
         chunk_seed = seed if seed_mode == "fixed" else (seed + index) % (1 << 64)
         pose_offset = offset
@@ -316,6 +325,9 @@ def generate(
         del inputs
         images = images[trim_image:]
         adapter.after_chunk(index)
+        if adapter.plain_chunk:
+            adapter.plain_chunk = False
+            patched = adapter.patch_model(patched, animate_inputs)
 
         added = decoded - trim_image  # the frames the chunk adds, the ones past total included, as the plan counts them
         if added <= 0:

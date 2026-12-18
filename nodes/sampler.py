@@ -170,6 +170,16 @@ class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
         }
         return required, optional
 
+    @classmethod
+    def _last_inputs(cls):
+        from ..models.wan_animate import experimental
+
+        return {
+            "extra_reference_images": ("IMAGE", {"tooltip": "Experimental, not official Wan Animate (it was trained with one reference). More images of the character, such as WanAnimate Preprocess's face_reference (a face close-up), each VAE-encoded on its own (resized and center-cropped to width x height, as core does) and given to the chunks extra_reference_start names as an extra reference latent frame before the main reference; the pose and the face motion start after them. Each image adds one latent frame of tokens to those chunks' attention. CLIP vision still encodes the main reference only. Empty (no image, or 0 images): today's run."}),
+            "extra_reference_start": (list(experimental.EXTRA_REFERENCE_STARTS), {"default": experimental.SECOND_CHUNK, "tooltip": "Experimental; ignored without extra_reference_images. The chunk the extra references start from. second_chunk (default): chunk 1 runs as without them, every later chunk with them. first_chunk: every chunk with them, chunk 1 included. second_chunk is the default because chunk 1 has no known first frame: with extra references its first frames break (crushed blacks and clipping, fading over about 8 frames). A later chunk starts from a known frame (the previous chunk's last) and takes them cleanly."}),
+            "extra_reference_strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Experimental; ignored without extra_reference_images. Every step sees the extra references, the value vectors (V) of their tokens multiplied by this in every self-attention block before the attention, as core's Wan Animate 2 reference strength scales its reference; in every chunk that takes them (extra_reference_start). 1.0 (default) = full strength, today's run."}),
+        }
+
 
 class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
     ANIMATE_NODE = "WanAnimate2ToVideo"
