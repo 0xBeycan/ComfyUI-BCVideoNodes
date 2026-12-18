@@ -44,7 +44,7 @@ SCAIL2_EXTRA_REFERENCE = ("index", "area", "fragments", "flags")
 MASK_REFERENCE = ("area", "cropped", "iou_first_frame", "scale_first_frame", "flags")
 
 LEGS = [8, 9, 10, 11, 12, 13, 18, 19]   # the keypoints of both legs and both feet
-# A person facing the camera, in pixels inside her 100 x 240 rectangle: her right side on the
+# A person facing the camera, in pixels inside the person's 100 x 240 rectangle: the person's right side on the
 # image's left, the shoulders 56 apart (the body scale), the arms hanging clear of the hips.
 SKELETON = [(50, 20), (50, 42), (22, 48), (8, 80), (8, 112), (78, 48), (92, 80), (92, 112),   # nose .. l_wrist
             (35, 140), (35, 185), (35, 222), (65, 140), (65, 185), (65, 222),              # hips, knees, ankles

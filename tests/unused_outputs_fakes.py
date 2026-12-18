@@ -13,6 +13,8 @@ unused = Names("unused", {
     "load_video": Seam(Ref("pipelines.video_input", "load_video")),
     "final_mask": Seam(Ref("libs.mask", "final_mask")),
     "painted_black": Seam(Ref("libs.mask", "painted_black")),
+    # WanAnimate Preprocess's kept track (the reuse), which holds the raw mask past the run
+    "_LAST_TRACK": Seam(Ref("nodes.preprocess", "_LAST_TRACK")),
 })
 
 # the samplers' chunk loop

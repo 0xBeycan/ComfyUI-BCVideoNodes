@@ -131,6 +131,7 @@ CHECK3_MODULES = [
     "models.sam3_1_multiplex.postprocess",
     "models.wan_animate",
     "models.wan_animate.adapter",
+    "models.wan_animate.experimental",
     "models.wan_animate.mask_repair",
     "models.wan_animate2",
     "models.wan_animate2.adapter",

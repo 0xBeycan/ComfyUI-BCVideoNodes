@@ -72,7 +72,7 @@ def test_mask_guard_alone_fires_only_mask_checks():
 
 
 def test_mask_guard_takes_the_keypoints_from_pose_data():
-    # the keypoint clause of the fragment check: the same detached piece is her hand when
+    # the keypoint clause of the fragment check: the same detached piece is the person's hand when
     # pose_data puts a confident wrist in it, and a detached piece when it does not
     masks, pose_data = clip()
     masks[30, 40:, 90:190] = 1.0
@@ -89,7 +89,7 @@ def test_mask_guard_takes_the_keypoints_from_pose_data():
 def test_mask_guard_frame_edge_does_not_excuse_an_object():
     masks, pose_data = clip()
     masks[30, 40:, 90:190] = 1.0      # the body runs off the bottom edge
-    masks[30, 170:250, 0:30] = 1.0    # an object beside her, against the left edge
+    masks[30, 170:250, 0:30] = 1.0    # an object beside the person, against the left edge
     _, _, metrics, _ = guard.check_mask(masks, pose_data, MASK, stop_on_fail=False)
     assert 30 in json.loads(metrics)["flags"]["mask_fragmented"]
 
@@ -174,10 +174,10 @@ def test_combined_equals_both_groups_side_by_side():
 
 def test_mask_guard_without_pose_data_runs_the_pose_free_checks():
     masks, pose_data = clip()
-    masks[30, 170:250, 0:30] = 1.0                        # an object beside her
+    masks[30, 170:250, 0:30] = 1.0                        # an object beside the person
     x1, y1 = origin(20)
-    masks[20, y1 + 150:y1 + 234, x1 + 8:x1 + 92] = 0      # a hole in her legs, a whole block of the final
-    masks[25:35, y1 + 165:, :] = 0                        # her lower legs cut off for good: only a pose sees that
+    masks[20, y1 + 150:y1 + 234, x1 + 8:x1 + 92] = 0      # a hole in the person's legs, a whole block of the final
+    masks[25:35, y1 + 165:, :] = 0                        # the person's lower legs cut off for good: only a pose sees that
     out, report, metrics, timeline = guard.check_mask(masks, None, MASK, stop_on_fail=False)
     record = json.loads(metrics)
     assert out is masks and record["flags"] == {"mask_loss": [20], "mask_fragmented": [30]}, report
@@ -190,8 +190,8 @@ def test_mask_guard_without_pose_data_runs_the_pose_free_checks():
     assert timeline.shape[0] == 1 and timeline.shape[-1] == 3
 
 
-def test_mask_guard_without_pose_data_cannot_tell_her_hand_from_an_object():
-    # the piece her wrist sits in is her hand with pose_data, a detached object without it
+def test_mask_guard_without_pose_data_cannot_tell_the_person_s_hand_from_an_object():
+    # the piece the person's wrist sits in is the person's hand with pose_data, a detached object without it
     masks, pose_data = clip()
     masks[30, 40:, 90:190] = 1.0
     masks[30, 0:20, W - 30:] = 1.0
@@ -204,9 +204,9 @@ def test_mask_guard_without_pose_data_cannot_tell_her_hand_from_an_object():
     assert json.loads(metrics)["frames"][30]["fragments"]
 
 
-def test_mask_guard_without_pose_data_takes_a_piece_the_frame_edge_cut_off_for_her():
-    # her arm leaves the shot at the right edge and comes back in further up it: the piece runs
-    # off the side of the frame her body runs off, so the frame edge is what cut it from her
+def test_mask_guard_without_pose_data_takes_a_piece_the_frame_edge_cut_off_for_the_person():
+    # the person's arm leaves the shot at the right edge and comes back in further up it: the piece runs
+    # off the side of the frame the person's body runs off, so the frame edge is what cut it from the person
     masks, _ = clip()
     x1, y1 = origin(30)
     masks[30, y1 + 110:y1 + 140, x1 + 100:] = 1.0     # the arm runs off the right edge
@@ -216,10 +216,10 @@ def test_mask_guard_without_pose_data_takes_a_piece_the_frame_edge_cut_off_for_h
     assert record["frames"][30]["fragments"] == [] and not record["flags"], record["flags"]
 
 
-@pytest.mark.parametrize("rows", [(5, 30), (0, 25)], ids=["inside the frame", "at a side she does not reach"])
-def test_mask_guard_without_pose_data_still_reports_a_piece_off_her_edges(rows):
-    # a hand above her head, cut from the arm by a burned-in caption: inside the frame, or running
-    # off the top while her body reaches no side of the frame - nothing says it is hers
+@pytest.mark.parametrize("rows", [(5, 30), (0, 25)], ids=["inside the frame", "at a side the person does not reach"])
+def test_mask_guard_without_pose_data_still_reports_a_piece_off_the_person_s_edges(rows):
+    # a hand above the person's head, cut from the arm by a burned-in caption: inside the frame, or running
+    # off the top while the person's body reaches no side of the frame - nothing says it is the person's
     masks, _ = clip()
     x1, _ = origin(30)
     masks[30, rows[0]:rows[1], x1 + 30:x1 + 60] = 1.0
@@ -233,3 +233,35 @@ def test_both_guards_take_a_zero_frame_clip():
     guard.check_pose(pose_data, POSE)
     out, report, _, _ = guard.check_mask(masks[:0], pose_data, MASK)
     assert out.shape[0] == 0 and report.startswith("Mask guard: passed"), report
+
+
+def warnings_logged(caplog):
+    """The messages the run logged at WARNING."""
+    return [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+
+
+def test_the_pose_guard_logs_each_warning_at_warning_level(caplog):
+    caplog.set_level("INFO")
+    _, pose_data = clip()
+    jump_torso(pose_data, 12)
+    _, report, _, _ = guard.check_pose(pose_data, POSE)
+    assert "- pose_jump (warning): 2 frame(s), longest run 2: 12-13" in report
+    assert report.startswith("Pose guard: passed with 1 warning - 0 check(s) failed"), report
+    assert warnings_logged(caplog) == ["[BCVideoNodes] Pose guard: pose_jump (warning): 2 frame(s), longest run 2: 12-13"]
+
+
+def test_the_mask_guard_switched_off_logs_its_failed_check_at_warning_level(caplog):
+    caplog.set_level("INFO")
+    masks, pose_data = clip()
+    masks[:10] = 0
+    _, report, _, _ = guard.check_mask(masks, pose_data, MASK, enabled=False)
+    [line] = [line[2:] for line in report.splitlines() if line.startswith("- mask_empty (off)")]
+    assert warnings_logged(caplog) == ["[BCVideoNodes] Mask guard: " + line]
+
+
+def test_a_clean_mask_guard_run_logs_no_warning(caplog):
+    caplog.set_level("INFO")
+    masks, pose_data = clip()
+    _, report, _, _ = guard.check_mask(masks, pose_data, MASK)
+    assert report.startswith("Mask guard: passed - 0 check(s) failed"), report
+    assert warnings_logged(caplog) == []

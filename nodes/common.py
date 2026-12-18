@@ -1,5 +1,5 @@
 """What the nodes share: their categories, the config built from a node's widget values, the config
-node base, and ComfyUI's server.
+node base, ComfyUI's server, and the last result a compact node keeps of an expensive step.
 
 The preprocess nodes (pose, SAM 3.1 mask, face crop, guards) each call one function of
 pipelines/ (the pose node also models/common/loader), imported inside the method on first use.
@@ -29,6 +29,41 @@ def _config(config_cls, values):
 
     names = {f.name for f in dataclasses.fields(config_cls)}
     return config_cls(**{k: v for k, v in values.items() if k in names})
+
+
+def tensor_key(tensor):
+    """An image input's identity, its frames never read: ComfyUI hands an unchanged upstream output to
+    the node as the same tensor object, and relies, as its own output cache does, on no node writing
+    into a tensor it was given. No version counter: ComfyUI runs nodes under torch.inference_mode,
+    whose tensors keep none."""
+    return id(tensor), tensor.data_ptr(), tuple(tensor.shape), tensor.dtype, tensor.device
+
+
+class LastResult:
+    """The last result of one expensive step of a compact node (several steps in one node) and what
+    decided it: the image tensor (held weakly, so a dropped input is never kept alive and its id never
+    matches a new tensor; its identity, tensor_key) and the scalar inputs (`key`, compared with ==).
+    ComfyUI re-runs the whole node when any widget changes; a widget of a later step then reuses this
+    step's result. One entry: the next result replaces it, and it stays in RAM until then. Held at
+    module level, so the node's next run finds it."""
+
+    def __init__(self):
+        self._image = None
+        self._key = None
+        self._result = None
+
+    def reused(self, image, key):
+        """The kept result when `image` and `key` decided it; else None."""
+        if self._result is None or self._image is None or self._image() is not image:
+            return None
+        return self._result if self._key == (tensor_key(image), key) else None
+
+    def keep(self, image, key, result):
+        import weakref
+
+        self._image = weakref.ref(image)
+        self._key = (tensor_key(image), key)
+        self._result = result
 
 
 class _ConfigNode:

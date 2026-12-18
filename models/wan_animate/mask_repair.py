@@ -20,10 +20,11 @@ def replacement_mask_rows(character_mask, offset, length, seed_frames, lat_h, la
     return torch.cat((frames[:1].expand(4, -1, -1), frames[1:]), dim=0)
 
 
-def fix_replacement_mask(cond, rows, seen):
+def fix_replacement_mask(cond, rows, seen, reference_frames=1):
     """Write ``rows`` (from replacement_mask_rows) over the video part of
-    the concat mask WanAnimateToVideo returns; index 0 stays the reference
-    latent.
+    the concat mask WanAnimateToVideo returns; the first ``reference_frames``
+    latent frames stay the reference latents (1, more with the sampler's
+    experimental extra_reference_images).
 
     Why: the concat mask has 4 rows per latent frame and pixel frame f >= 1
     belongs at row f + 3 (frame 0 fills latent 0). Core's own seed-frame
@@ -38,4 +39,4 @@ def fix_replacement_mask(cond, rows, seen):
             continue
         seen.add(id(mask))
         height, width = mask.shape[-2], mask.shape[-1]
-        mask[:, :, 1:] = rows.to(mask).view(1, -1, 4, height, width).transpose(1, 2)
+        mask[:, :, reference_frames:] = rows.to(mask).view(1, -1, 4, height, width).transpose(1, 2)

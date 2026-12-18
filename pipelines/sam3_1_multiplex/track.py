@@ -136,12 +136,12 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
       The frames before the birth are tracked backwards from it, or, when the track gains a large
       piece that lasts within 16 frames of its birth, every frame before that gain from the gain
       frame (prompt.gain_frame). With one track, the mask alone then decides two repairs
-      (refine.segment_by_prompt_repaired): where the track lost a part of her for good (a piece of
+      (refine.segment_by_prompt_repaired): where the track lost a part of the person for good (a piece of
       0.08 of the mask or more, the area never back above 0.92 of the frame before's to the end of
       the stretch), the frames from there to the end of the stretch are tracked again from the mask
-      of the frame before, on a memory of their own; where the mask drops a part of her for 1-8
+      of the frame before, on a memory of their own; where the mask drops a part of the person for 1-8
       frames between two frames that hold it, every frame of the run is refined from points where
-      both hold her and shows the union of its mask and the refine's. A clip where neither is
+      both hold the person and shows the union of its mask and the refine's. A clip where neither is
       found gets the track's mask exactly. pose_data, bboxes and the coords are not used.
     - "box_keypoint": pose_data (required) gives every frame's box and body keypoints; the
       positive points are computed from them frame by frame and the negatives from the running

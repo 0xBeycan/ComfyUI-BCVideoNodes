@@ -1,8 +1,8 @@
 """The SCAIL-2 nodes: SCAIL-2 Preprocess computes exactly what Pose Detection (in the modes that
 read the pose), SAM 3.1 Multiplex Video Track and SCAIL-2 Colored Mask compute when chained, and
 the SCAIL-2 Long Video Sampler's widget order
-and defaults, whose shift / scheduler / steps give the sigmas
-the official ComfyUI SCAIL-2 template samples with, computed by ComfyUI itself. Fake SAM model, synthetic frames.
+and defaults (the tested bc_beta schedule), and the sigmas the official ComfyUI SCAIL-2 template samples
+with, computed by ComfyUI itself, as its description gives them. Fake SAM model, synthetic frames.
 """
 import inspect
 
@@ -201,7 +201,7 @@ def test_face_crop_off_is_today_s_output_with_a_source_connected(fake_models, re
     for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, off, plain):
         assert same(a, b), name
     assert off[3] is reference and off[2].shape[0] == 1
-    assert len(fake_models.calls) == 2 * calls  # no third track: the source is not read
+    assert len(fake_models.calls) == calls  # both segmentations reused, and the source is not read
 
 
 @pytest.mark.parametrize("mode", ["prompt", "prompt_pose"])
@@ -232,9 +232,9 @@ def test_face_crop_appends_the_face_close_up_and_its_mask_on_black(fake_models, 
     # everything else as without face_crop
     for index in (0, 1, 4, 5, 6):
         assert same(out[index], plain[index]), nodes.BCVSCAIL2Preprocess.RETURN_NAMES[index]
-    # the driving clip, the reference, then the face close-up, each tracked once
-    assert [c["mode"] for c in fake_models.calls[:3]] == [mode, "prompt", "prompt"]
-    assert fake_models.calls[2]["pose_data"] is False
+    # the driving clip and the reference reused from the run without face_crop; the face close-up tracked once
+    assert [c["mode"] for c in fake_models.calls[:1]] == ["prompt"]
+    assert fake_models.calls[0]["pose_data"] is False
 
 
 @pytest.mark.parametrize("factor", [1, 3, 5])
@@ -416,8 +416,8 @@ def test_the_sampler_widgets_and_defaults(node_module):
                                                                 "scheduler", "steps", "cfg", "seed_mode", "replacement_mode",
                                                                 "pose_strength", "pose_start_percent", "pose_end_percent",
                                                                 "previous_frame_count", "last_chunk", "tail_padding")}
-    assert defaults == dict(width=704, height=1280, frames_per_chunk=81, shift=8.0, sampler_name="euler", scheduler="simple",
-                            steps=6, cfg=1.0, seed_mode="increment", replacement_mode=False, pose_strength=1.0,
+    assert defaults == dict(width=704, height=1280, frames_per_chunk=81, shift=5.0, sampler_name="euler", scheduler="bc_beta",
+                            steps=4, cfg=1.0, seed_mode="increment", replacement_mode=False, pose_strength=1.0,
                             pose_start_percent=0.0, pose_end_percent=1.0, previous_frame_count=5, last_chunk="full",
                             tail_padding="last_frame")
     assert required["width"][1]["step"] == required["height"][1]["step"] == 32
@@ -425,17 +425,98 @@ def test_the_sampler_widgets_and_defaults(node_module):
     assert required["previous_frame_count"][1]["step"] == 4
 
 
-def test_the_default_schedule_is_the_template_s():
+def test_the_default_schedule_is_the_tested_bc_beta(node_module):
+    node = scail2.BCVSCAIL2LongVideoSampler
+    sigmas = node_module.bc_beta_sigmas(node.DEFAULT_STEPS, node.DEFAULT_SHIFT)
+    assert [round(v, 4) for v in sigmas.tolist()] == [1.0, 0.7313, 0.2931, 0.1, 0.0]
+
+
+def test_the_template_s_schedule_is_the_one_the_description_gives():
     import comfy.model_sampling
     import comfy.samplers
-
-    node = scail2.BCVSCAIL2LongVideoSampler
 
     # what the loop builds: ModelSamplingSD3(shift) on the model, then BasicScheduler on it
     class Sampling(comfy.model_sampling.ModelSamplingDiscreteFlow, comfy.model_sampling.CONST):
         pass
 
     sampling = Sampling()
-    sampling.set_parameters(shift=node.DEFAULT_SHIFT, multiplier=1000)
-    sigmas = comfy.samplers.calculate_sigmas(sampling, node.DEFAULT_SCHEDULER, node.DEFAULT_STEPS)
+    sampling.set_parameters(shift=8.0, multiplier=1000)
+    sigmas = comfy.samplers.calculate_sigmas(sampling, "simple", 6)
     assert sigmas.tolist() == pytest.approx(TEMPLATE_SIGMAS, abs=1e-3)
+
+
+# The segmentation reuse: a re-run whose segmentation inputs are unchanged reuses the driving and
+# the reference track; the outputs are a fresh run's.
+
+def fresh(*args, **kwargs):
+    """The node's outputs with nothing kept from an earlier run: the same frames, new tensors."""
+    images, reference = (a.clone() for a in args[:2])
+    return nodes.BCVSCAIL2Preprocess().process(images, reference, *args[2:], **kwargs)
+
+
+@pytest.mark.parametrize("mode", ["prompt", "prompt_pose"])
+@pytest.mark.parametrize("change", [{"replacement_mode": True}, {"driving_crop": "bbox"},
+                                    {"driving_crop": "steady_bbox", "crop_margin": 0.2}, {"face_crop": "on"},
+                                    {"face_crop": "on", "face_crop_upscale": 3}])
+def test_a_widget_that_does_not_decide_the_segmentation_reuses_it(fake_models, monkeypatch, caplog, mode, change):
+    caplog.set_level("INFO")
+    detections = spy(monkeypatch, nodes.BCVPoseDetection, "detect")
+    images, reference, source = person_frames(), clip_frames(1, seed=1), source_image()
+    widgets = {"replacement_mode": False, "driving_crop": "off", "face_crop": "off", "reference_source": source}
+    nodes.BCVSCAIL2Preprocess().process(images, reference, widgets.pop("replacement_mode"), mode, "person", **widgets)
+    fake_models.calls.clear()
+    detections.clear()
+    widgets = {**widgets, "replacement_mode": False, **change}
+    replacement_mode = widgets.pop("replacement_mode")
+    out = nodes.BCVSCAIL2Preprocess().process(images, reference, replacement_mode, mode, "person", **widgets)
+    # no driving or reference track, no pose on the driving frames; face_crop's own close-up alone
+    assert [c["mode"] for c in fake_models.calls] == (["prompt"] if widgets["face_crop"] == "on" else [])
+    assert all(args["images"] is source for args, _ in detections)
+    assert f"SCAIL-2 Preprocess: driving segmentation reused ({images.shape[0]} frames, inputs unchanged)" in caplog.text
+    assert "SCAIL-2 Preprocess: reference segmentation reused (inputs unchanged)" in caplog.text
+    for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, out,
+                          fresh(images, reference, replacement_mode, mode, "person", **widgets)):
+        assert same(a, b), name
+
+
+@pytest.mark.parametrize("change", [{"prompt": "character"}, {"mode": "box_keypoint"}, {"images": True},
+                                    {"sam3_config": True}])
+def test_an_input_that_decides_the_segmentation_tracks_again(fake_models, caplog, change):
+    caplog.set_level("INFO")
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
+    fake_models.calls.clear()
+    inputs = {"images": images, "mode": "prompt", "prompt": "person", "sam3_config": None, **change}
+    if change.get("images"):
+        inputs["images"] = images.clone()   # the same frames, a new upstream output
+    if change.get("sam3_config"):
+        inputs["sam3_config"] = sam3.SAM3Config(nms_iou=0.2)
+    nodes.BCVSCAIL2Preprocess().process(inputs["images"], reference, False, inputs["mode"], inputs["prompt"],
+                                        sam3_config=inputs["sam3_config"])
+    assert fake_models.calls[0]["mode"] == inputs["mode"]
+    # the reference is decided by the prompt and sam3_config alone: a new mode or new driving frames reuse it
+    retracked = "prompt" in change or "sam3_config" in change
+    assert len(fake_models.calls) == (2 if retracked else 1)
+    assert "driving segmentation reused" not in caplog.text
+    assert ("reference segmentation reused" in caplog.text) is not retracked
+
+
+def test_the_pose_inputs_decide_the_driving_track_in_the_pose_modes_only(fake_models):
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    config = pose.PoseConfig(detection_threshold=0.3)
+    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
+    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person", pose_config=config)
+    assert len(fake_models.calls) == 2   # prompt mode reads no pose: reused
+    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "box_keypoint", "person")
+    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "box_keypoint", "person", pose_config=config)
+    assert [c["mode"] for c in fake_models.calls[2:]] == ["box_keypoint", "box_keypoint"]
+
+
+def test_a_new_reference_image_tracks_the_reference_again_and_reuses_the_driving_track(fake_models):
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
+    out = nodes.BCVSCAIL2Preprocess().process(images, clip_frames(1, seed=3), False, "prompt", "person")
+    assert len(fake_models.calls) == 3 and fake_models.calls[2]["mode"] == "prompt"
+    assert same(out[5], nodes.BCVSAM3VideoTrack().track(clip_frames(1, seed=3), "prompt", "person", 1, -1)[0])
+
+

@@ -4,9 +4,10 @@ exactly what the chained nodes compute."""
 
 from ..libs import log
 from ..libs.config_widgets import config_inputs
-from .common import _config
-from .guard import _guard_inputs
-from .pose import VITPOSE, BCVPoseDetection
+from .common import LastResult, _config
+from .guard import _guard_inputs, blocked_on_fail
+from .face import reference_face_box
+from .pose import VITPOSE, BCVPoseDetection, default_pose_data
 from .sam3_1_multiplex import BCVSAM3VideoTrack, track_reference
 from .unused_outputs import LINK_INPUTS, drop_unwanted, heavy_wanted, wants
 
@@ -114,18 +115,29 @@ class BCVSCAIL2Preprocess:
         scail2.check_face_crop(face_crop_on, reference_source, reference_image, reference_mask,
                                face_crop_upscale != FACE_CROP_UPSCALE)
         wanted = heavy_wanted(type(self), prompt_graph, unique_id)
-        pose_data = None
-        if mode != sam3.MODE_PROMPT:
-            pose_data = _pose_data(images, pose_config, pose_model)
-        else:
+        if mode == sam3.MODE_PROMPT:
             unused = [name for name, changed in (("pose_config", pose_config is not None),
                                                  ("pose_model", pose_model != VITPOSE and not face_crop_on)) if changed]
             if unused:
                 log.info(f"prompt mode runs no pose; {' and '.join(unused)} not used")
-        tracker = BCVSAM3VideoTrack()
-        (mask,) = tracker.track(images, mode, prompt, 1, -1, pose_data=pose_data, sam3_config=sam3_config)
+        # the driving track reads the pose only in the pose modes, so only there do the pose inputs decide it
+        pose_inputs = () if mode == sam3.MODE_PROMPT else (pose_config, pose_model)
+        driving_key = (mode, prompt, sam3_config, *pose_inputs)
+        mask = _LAST_DRIVING.reused(images, driving_key)
+        if mask is None:
+            pose_data = None if mode == sam3.MODE_PROMPT else default_pose_data(images, pose_config, pose_model)
+            (mask,) = BCVSAM3VideoTrack().track(images, mode, prompt, 1, -1, pose_data=pose_data, sam3_config=sam3_config)
+            _LAST_DRIVING.keep(images, driving_key, mask)
+        else:
+            log.info(f"SCAIL-2 Preprocess: driving segmentation reused ({mask.shape[0]} frames, inputs unchanged)")
         if reference_mask is None:
-            reference_mask = track_reference(reference_image, prompt, sam3_config)
+            reference_key = (prompt, sam3_config)
+            reference_mask = _LAST_REFERENCE.reused(reference_image, reference_key)
+            if reference_mask is None:
+                reference_mask = track_reference(reference_image, prompt, sam3_config)
+                _LAST_REFERENCE.keep(reference_image, reference_key, reference_mask)
+            else:
+                log.info("SCAIL-2 Preprocess: reference segmentation reused (inputs unchanged)")
         pose_video_mask, reference_image_mask = BCVSCAIL2ColoredMask().render(mask, replacement_mode, reference_mask=reference_mask,
                                                                               wanted=wanted)
         reference_images = reference_image
@@ -139,13 +151,10 @@ class BCVSCAIL2Preprocess:
                                           bool(replacement_mode)), wanted)
 
 
-def _pose_data(images, pose_config, pose_model):
-    """Pose Detection's pose_data on `images` at its default widgets, pose_config and pose_model. SCAIL-2
-    draws no pose: only the pose_data is used, which carries the default draw_threshold prompt_pose picks
-    its points at; the pose images are not drawn (wanted: none of its heavy outputs)."""
-    widgets = {name: options[1]["default"] for name, options in BCVPoseDetection.INPUT_TYPES()["required"].items()
-               if name != "images"}
-    return BCVPoseDetection().detect(images, **widgets, pose_config=pose_config, pose_model=pose_model, wanted=set())[1]
+# The last driving and reference segmentation: a widget that does not decide them (replacement_mode, driving_crop,
+# crop_margin, face_crop, face_crop_upscale) re-runs the node, and they are reused.
+_LAST_DRIVING = LastResult()
+_LAST_REFERENCE = LastResult()
 
 
 def _with_face_reference(reference_image, reference_image_mask, reference_source, face_crop_upscale, prompt, sam3_config,
@@ -159,18 +168,18 @@ def _with_face_reference(reference_image, reference_image_mask, reference_source
     auto): None, logged, where face_crop on raises or warns, when Pose Detection finds no person on
     reference_source or the prompt no character on the close-up."""
     from ..models.scail2.adapter import character_on_black
+    from ..pipelines import face as faces
     from ..pipelines import scail2
 
     height, width = reference_image.shape[1:3]
-    source_height, source_width = reference_source.shape[1:3]
     try:
-        box = scail2.face_box(_pose_data(reference_source, None, pose_model), source_width, source_height)
+        box = reference_face_box(reference_source, pose_model)
     except ValueError:
         if not optional:
             raise
         log.info("face_crop auto: Pose Detection found no person on reference_source; face_crop not used")
         return None
-    face, covered = scail2.face_reference(reference_source, box, width, height, face_crop_upscale)
+    face, covered = faces.face_reference(reference_source, box, width, height, face_crop_upscale)
     tracked = track_reference(face, prompt, sam3_config)
     if optional and not bool(((tracked > scail2.MASK_THRESHOLD) & covered.to(tracked.device)).any()):
         log.info("face_crop auto: the prompt found no character on the face close-up; face_crop not used")
@@ -182,8 +191,8 @@ def _with_face_reference(reference_image, reference_image_mask, reference_source
     return scail2.with_extra_reference(reference_image, reference_image_mask, face, face_mask)
 
 
-SCAIL2_GUARD_TOOLTIP = "Stop the workflow when a SCAIL-2 check fails: no driving frame has the person, a driving frame's mask is torn (a detached piece of 5% of her or more), a reference mask (the primary or an extra one) has no character; with pose_data also the driving mask empty on a frame with a person, the head or a whole limb outside it, or a hand-sized region of her the latent grid loses. Warnings never stop. Off still measures and reports every check."
-POSE_DATA_TOOLTIP = "Pose Detection on the driving frames, at the generation size (the frames SCAIL-2 Preprocess got). Optional, but it gives the best result: with it the driving mask also gets the Mask Guard's pose-based checks; without it the guard cannot catch a region of her the mask drops (on SCAIL-2's latent grid a limb in motion empties cells of a correct mask, which only the pose tells apart), the head or a limb outside the mask, background attached to the body, an empty or leaking mask (box-based), or tell whether a detached piece is the person."
+SCAIL2_GUARD_TOOLTIP = "On a failed SCAIL-2 check, block both colored mask outputs with the report (the sampler does not run and shows the report as its error; report, metrics and timeline still come out). A fail is: no driving frame has the person, a driving frame's mask is torn (a detached piece of 5% of the person or more), a reference mask (the primary or an extra one) has no character; with pose_data also the driving mask empty on a frame with a person, the head or a whole limb outside it, or a hand-sized region of the person the latent grid loses. Warnings never stop. Off still measures and reports every check."
+POSE_DATA_TOOLTIP = "Pose Detection on the driving frames, at the generation size (the frames SCAIL-2 Preprocess got). Optional, but it gives the best result: with it the driving mask also gets the Mask Guard's pose-based checks; without it the guard cannot catch a region of the person the mask drops (on SCAIL-2's latent grid a limb in motion empties cells of a correct mask, which only the pose tells apart), the head or a limb outside the mask, background attached to the body, an empty or leaking mask (box-based), or tell whether a detached piece is the person."
 
 
 class BCVSCAIL2PreprocessGuard:
@@ -205,12 +214,12 @@ class BCVSCAIL2PreprocessGuard:
     RETURN_NAMES = ("pose_video_mask", "reference_image_mask", "report", "metrics", "timeline")
     FUNCTION = "check"
     CATEGORY = SCAIL
-    DESCRIPTION = "Checks the colored masks of SCAIL-2 Preprocess before the sampler, on the person as the sampler reads it (blue above 225/255); end-to-end SCAIL-2 draws no pose, so pose_data is optional. Stops the workflow when scail2_guard is on and no driving frame has the person, a driving frame's mask is torn (a detached piece of 5% of her or more) or a reference mask has no character (the primary, or an extra reference such as the face close-up, each named by its index); with pose_data also when the driving mask is empty on a frame with a person, leaves the head or a whole forearm-and-hand or lower leg out, or drops a hand-sized region of her for a run of frames (from the clip's start or to its end too). The driving mask is judged the way the sampler reads it, on its latent grid of 16 x 16 px cells with nothing grown: a dropped region counts only where it empties whole cells, and a drawn keypoint in a cell the grid reads as the person is inside the mask. Warnings, which never stop: without pose_data a blank driving frame (normal when the person leaves the shot), a split-up reference mask (any reference), in replacement mode a primary reference not placed like the first driving frame, and with pose_data a leaking mask or background attached to the body. 'metrics' has every measurement and 'timeline' plots the driving frames. Both masks pass through."
+    DESCRIPTION = "Checks the colored masks of SCAIL-2 Preprocess before the sampler, on the person as the sampler reads it (blue above 225/255); end-to-end SCAIL-2 draws no pose, so pose_data is optional. With scail2_guard on, a fail blocks both colored mask outputs with the report (the sampler does not run and shows the report as its error; report, metrics and timeline still come out); it fails when no driving frame has the person, a driving frame's mask is torn (a detached piece of 5% of the person or more) or a reference mask has no character (the primary, or an extra reference such as the face close-up, each named by its index); with pose_data also when the driving mask is empty on a frame with a person, leaves the head or a whole forearm-and-hand or lower leg out, or drops a hand-sized region of the person for a run of frames (from the clip's start or to its end too). The driving mask is judged the way the sampler reads it, on its latent grid of 16 x 16 px cells with nothing grown: a dropped region counts only where it empties whole cells, and a drawn keypoint in a cell the grid reads as the person is inside the mask. Warnings, which never stop: without pose_data a blank driving frame (normal when the person leaves the shot), a split-up reference mask (any reference), in replacement mode a primary reference not placed like the first driving frame, and with pose_data a leaking mask or background attached to the body. 'metrics' has every measurement and 'timeline' plots the driving frames. Both masks pass through."
 
     def check(self, pose_video_mask, reference_image_mask, scail2_guard, pose_data=None, **thresholds):
         from ..pipelines import guard
         from ..pipelines.guard import scail2
 
-        return tuple(scail2.check_scail2(pose_video_mask, reference_image_mask, _config(guard.SCAIL2GuardConfig, thresholds),
-                                         enabled=scail2_guard, pose_data=pose_data,
-                                         mask_config=_config(guard.MaskGuardConfig, thresholds)))
+        return blocked_on_fail(type(self), lambda: scail2.check_scail2(
+            pose_video_mask, reference_image_mask, _config(guard.SCAIL2GuardConfig, thresholds), enabled=scail2_guard,
+            pose_data=pose_data, mask_config=_config(guard.MaskGuardConfig, thresholds)))

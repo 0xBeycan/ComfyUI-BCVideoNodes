@@ -12,6 +12,8 @@ from .core_nodes import clip_vision_encode_official
 ANIMATE_RESIZE = "area"
 # the key of the SAMPLER_SAMPLE wrapper set_while_sampling installs
 WHILE_SAMPLING = "bcvideonodes_while_sampling"
+# the key of the SAMPLER_SAMPLE wrapper hook_while_sampling installs
+HOOKS_WHILE_SAMPLING = "bcvideonodes_hooks_while_sampling"
 _UNSET = object()  # an attribute the module did not hold of its own
 
 
@@ -50,6 +52,30 @@ def set_while_sampling(patched, objects):
                     setattr(module, attribute, before)
 
     patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.SAMPLER_SAMPLE, WHILE_SAMPLING, while_sampling)
+
+
+def hook_while_sampling(patched, hooks):
+    """Registers ``hooks`` ({dotted name of a module under the model: a torch forward hook}) on the
+    model of the patcher ``patched`` while it samples, and removes them after: a SAMPLER_SAMPLE
+    wrapper on ``patched``, around each sampling call, as set_while_sampling's (on every device's
+    model with core's multigpu clones). For a child module, which set_while_sampling cannot swap
+    (nn.Module keeps it apart from its attributes)."""
+    import comfy.patcher_extension
+    import comfy.utils
+
+    def while_sampling(executor, guider, *args, **kwargs):
+        patchers = guider.model_options.get("multigpu_clones", {None: guider.model_patcher}).values()
+        handles = []
+        try:
+            for patcher in patchers:
+                for name, hook in hooks.items():
+                    handles.append(comfy.utils.get_attr(patcher.model, name).register_forward_hook(hook))
+            return executor(guider, *args, **kwargs)
+        finally:
+            for handle in handles:
+                handle.remove()
+
+    patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.SAMPLER_SAMPLE, HOOKS_WHILE_SAMPLING, while_sampling)
 
 
 def check_pose_percents(start, end):
@@ -114,6 +140,9 @@ class AnimateAdapter:
     # the video black wherever the mask is above 0 (libs/mask.painted_black), a chunk's window at a
     # time, the mask's window taken as the video's (held alike; a single frame repeated over it)
     PAINTED = None
+    # True while the loop samples chunk 1 of a run whose plain_first_chunk says so: the hooks then
+    # build the conditioning of a plain first chunk, without the run's experimental additions
+    plain_chunk = False
 
     def __init__(self, node_name, last_chunk):
         self.node_name = node_name  # the node's class name, for the log lines
@@ -127,12 +156,27 @@ class AnimateAdapter:
         Inputs that are the node's own (not the core node's) are popped here."""
         raise NotImplementedError
 
+    def reference(self, reference_image, width, height):
+        """The reference as this model's official code prepares it before the core node resizes it
+        to ``width`` x ``height`` (and before encode_reference_clip). Default: unchanged, core
+        centre-crops it."""
+        return reference_image
+
     def encode_reference_clip(self, clip_vision, animate_inputs, reference_image, width, height):
         """The reference's clip_vision_output as official Wan Animate (Wan2.2 wan/animate.py) and
         Wan Animate 2 (pipelines/wan_animate_2_pipeline.py) encode it: the reference the VAE gets,
         here as core crops and resizes it (core_frame), through clip_vision_encode_official."""
         image = core_frame(reference_image, width, height, ANIMATE_RESIZE)
         animate_inputs["clip_vision_output"] = clip_vision_encode_official(clip_vision, image)
+
+    def before_chunks(self, vae, width, height):
+        """Called once after ``prepare``, before the first chunk, with the run's VAE and generation size."""
+        return None
+
+    def plain_first_chunk(self):
+        """True: chunk 1 runs without the run's experimental additions (``plain_chunk`` set, patch_model
+        applied only after it), every later chunk with them. Default: False."""
+        return False
 
     def check_videos(self, pose_video, animate_inputs):
         """Checks between the pass-through videos, before any is held. Raises on a mismatch."""
