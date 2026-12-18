@@ -78,8 +78,8 @@ Shared widgets:
 | `total_frames`             | 81             | Exact output length. 0 = the pose video's frame count. At the default the output is 81 frames, whatever the pose video's length. |
 | `shift`                    | see per node   | `ModelSamplingSD3` shift, applied before the schedule is built.          |
 | `sampler_name`             | euler          | Any sampler ComfyUI has (list from `comfy.samplers`), plus `wan_dpmpp` (see below). |
-| `scheduler`                | wan_beta (Wan Animate 1: wan_animate_1) | Any scheduler ComfyUI has, plus `wan_beta` and `wan_animate_1` (see below). (SCAIL-2: simple.) |
-| `steps`, `denoise`         | 6 (Wan Animate 1: 4, Wan Animate 2: 10), 1.0 | Schedule length (`BasicScheduler`).                          |
+| `scheduler`                | bc_beta (Wan Animate 1: wan_animate_1) | Any scheduler ComfyUI has, plus `bc_beta` and `wan_animate_1` (see below). |
+| `steps`, `denoise`         | 6 (Wan Animate 1 and SCAIL-2: 4, Wan Animate 2: 10), 1.0 | Schedule length (`BasicScheduler`).                          |
 | `cfg`                      | 1.0            | Classifier-free guidance. At 1.0 the negative prompt is not evaluated (one model pass per step, the distilled setting). |
 | `seed`, `seed_mode`        | -, increment   | `increment`: chunk i uses `seed + i`. `fixed`: every chunk uses `seed`.  |
 | `last_chunk`               | full           | How long the last chunk runs. `full` (the official setups): it runs the full `frames_per_chunk`, with the driving inputs extended past their end (`tail_padding`). `fit`: it shrinks to the frames still needed, snapped up to 4k+1. `min29`: like `fit`, but never fewer than 29 frames (capped at `frames_per_chunk`), as the official Wan-Animate-2 pads its last clip. With these three the output is exactly `total_frames`; the extra frames are cut. `trim`: the partial last chunk is not generated; the output ends at the last whole chunk and is shorter than `total_frames` by design. See Length math. |
@@ -88,31 +88,41 @@ Shared widgets:
 
 The sampling stack is built once per run in this order:
 `ModelSamplingSD3(model, shift)` -> `BasicScheduler(patched, ...)` (or
-`wan_beta`, `wan_animate_1`, or `sigmas_override`) -> `KSamplerSelect(sampler_name)` (or
+`bc_beta`, `wan_animate_1`, or `sigmas_override`) -> `KSamplerSelect(sampler_name)` (or
 `wan_dpmpp`); every chunk samples with the patched model. The sigma list is
 logged at the start of every run.
 
-`wan_beta` is the schedule WanVideoWrapper's `euler/beta` samples with:
-diffusers `FlowMatchEulerDiscreteScheduler(shift, use_beta_sigmas=True)`,
-reproduced exactly. It is not ComfyUI's `beta`. diffusers shifts first and
-then spreads Beta(0.6, 0.6) quantiles between the shifted extremes, so the
-steps stay evenly spread and `shift` only moves the last sigma; ComfyUI's
-`beta` takes the quantiles on the timestep axis and reads them off the
-shifted table, which bunches the steps at high noise and leaves one long
-final step. At shift 5, 4 steps:
+Both of the pack's schedules start from the one WanVideoWrapper's `euler/beta`
+samples with: diffusers `FlowMatchEulerDiscreteScheduler(shift,
+use_beta_sigmas=True)` (`libs/sigmas.py`, `wan_beta_sigmas`, checked against
+diffusers). diffusers shifts first and then spreads Beta(0.6, 0.6) quantiles
+between the shifted extremes, so its steps stay evenly spread and `shift` only
+moves its last stop before 0 (about .024 at shift 5, where the image is
+finished and a model call adds almost nothing). It is not ComfyUI's `beta`,
+which takes the quantiles on the timestep axis and reads them off the shifted
+table: that bunches the steps at high noise and leaves one long final step.
 
-| scheduler        | sigmas                          |
-|------------------|---------------------------------|
-| `wan_beta`       | 1.000, 0.731, 0.293, 0.024, 0   |
-| ComfyUI `beta`   | 1.000, 0.959, 0.834, 0.518, 0   |
-| `wan_animate_1`  | 1.000, 0.900, 0.731, 0.293, 0   |
+`bc_beta` lays those stops out at shift 5, raises the last one to .1 (half the
+stop above it when that one is lower, at 8 steps and more, so the model calls
+stay `steps` and in order), takes every stop back to the unshifted time and
+shifts it by `shift`. At shift 5 it is the evenly spread schedule with a last
+stop that still works; any other shift moves every stop, as `simple` does.
 
-`wan_animate_1` is `wan_beta` with its last stop before 0 (about .024 at shift
-5, where the image is finished and a model call adds almost nothing) taken out
-and a stop put in the 1 to .85 band instead, where Wan Animate 1 lays out the
-structure and `wan_beta` has none at 4 steps. The new stop is .9 shifted like
-the rest. The number of model calls stays `steps`; `denoise` below 1 keeps the
-last steps of the longer schedule, as with `wan_beta`.
+`wan_animate_1` takes WanVideoWrapper's last stop out and puts a stop in the 1
+to .85 band instead, where Wan Animate 1 lays out the structure and the evenly
+spread schedule has none at 4 steps. The new stop is .9 at shift 5, shifted by
+`shift`; the other stops are WanVideoWrapper's.
+
+The number of model calls stays `steps`; `denoise` below 1 keeps the last
+steps of the longer schedule. At 4 steps:
+
+| scheduler                   | sigmas                          |
+|-----------------------------|---------------------------------|
+| `bc_beta`, shift 5          | 1.000, 0.731, 0.293, 0.100, 0   |
+| `bc_beta`, shift 3          | 1.000, 0.620, 0.199, 0.063, 0   |
+| `bc_beta`, shift 8          | 1.000, 0.813, 0.399, 0.151, 0   |
+| `wan_animate_1`, shift 5    | 1.000, 0.900, 0.731, 0.293, 0   |
+| ComfyUI `beta`, shift 5     | 1.000, 0.959, 0.834, 0.518, 0   |
 
 `wan_dpmpp` is the sampler the official Wan pipelines sample with:
 DPM-Solver++ (2M) in its flow-matching form (Wan `fm_solvers.py`
@@ -208,15 +218,15 @@ Inputs after `color_anchor_strength` (empty, they leave the output today's):
 
 ### `BCVWanAnimate2LongVideoSampler` — Wan Animate 2 Long Video Sampler (`WanAnimate2ToVideo`)
 
-Defaults: `frames_per_chunk` 81, `shift` 5, `euler` / `wan_beta`, 10 steps,
+Defaults: `frames_per_chunk` 81, `shift` 5, `euler` / `bc_beta`, 10 steps,
 cfg 1, `attn_log_scale` -1.3. Shift, steps, cfg and `attn_log_scale` follow
 the official distilled configuration (`Wan-Video/Wan-Animate-2`,
 `infer/wan_animate_2_gradio_distillation.py`); the sampler and scheduler do
 not. The native Wan-Animate-2 pipeline samples DPM-Solver++ 2M on the
 `linspace(1, 0)`-then-shift sigmas at 10 steps, here `wan_dpmpp` / `simple`;
 Diffusers' distilled recipe is Euler with `FlowMatchEulerDiscreteScheduler`
-shift 5, here `euler` / `normal`. The node default `euler` / `wan_beta` is
-neither: it looked better in testing. All are a click apart.
+shift 5, here `euler` / `normal`. The node default `euler` / `bc_beta` is
+neither. All are a click apart.
 
 | Input / widget              | Type                | Notes                                                                 |
 |-----------------------------|---------------------|-----------------------------------------------------------------------|
@@ -341,15 +351,15 @@ close-up as the second reference: link the sampler's `reference_image` from
 the preprocess's `reference_images` (with `face_crop` off that is the
 primary alone).
 
-Defaults: `frames_per_chunk` 81, `width` x `height` 704 x 1280, `shift` 8,
-`euler` / `simple`, 6 steps, cfg 1 (for a distill LoRA), `previous_frame_count`
-5. They are a starting point, not the SCAIL-2 authors' recipe. With the
-distill LoRA they reproduce the sigmas the official ComfyUI SCAIL-2 templates
-sample with: the templates set `ModelSamplingSD3` to 5, but their
+Defaults: `frames_per_chunk` 81, `width` x `height` 704 x 1280, `shift` 5,
+`euler` / `bc_beta`, 4 steps, cfg 1, `previous_frame_count` 5: the setup
+tested with the lightx2v I2V distill LoRA at 1.0 (1, 0.731, 0.293, 0.1, 0),
+not the SCAIL-2 authors' recipe. The official ComfyUI SCAIL-2 templates sample
+with other sigmas: they set `ModelSamplingSD3` to 5, but their
 `BasicScheduler` takes the model before that node, so their schedule runs at
-the model's default shift 8 (1, 0.9757, 0.9413, 0.8889, 0.8005, 0.616, 0).
-`tests/unit/nodes/test_nodes_scail2.py` checks that list with ComfyUI's own
-scheduler. The other references are in the table below.
+the model's default shift 8 (euler / `simple`, 6 steps: 1, 0.9757, 0.9413,
+0.8889, 0.8005, 0.616, 0). `tests/unit/nodes/test_nodes_scail2.py` checks that
+list with ComfyUI's own scheduler. The other references are in the table below.
 
 | Input / widget              | Type                | Notes                                                                 |
 |-----------------------------|---------------------|-----------------------------------------------------------------------|
@@ -416,7 +426,7 @@ LoRAs and settings, with their sources:
 
 | Setup | LoRAs | Sampling | Source |
 |-------|-------|----------|--------|
-| ComfyUI template, distill on (animation or replacement) | `lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16` @ 0.8 + `wan2.1_SCAIL_2_DPO_lora_bf16` @ 1.0 | `ModelSamplingSD3` 5, effective schedule shift 8 (the node's defaults), euler / simple, 6 steps, cfg 1 | ComfyUI SCAIL-2 templates (`video_wan21_scail2_character_replacement`, fp16 and int8) |
+| ComfyUI template, distill on (animation or replacement) | `lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16` @ 0.8 + `wan2.1_SCAIL_2_DPO_lora_bf16` @ 1.0 | `ModelSamplingSD3` 5, effective schedule shift 8, euler / simple, 6 steps, cfg 1 | ComfyUI SCAIL-2 templates (`video_wan21_scail2_character_replacement`, fp16 and int8) |
 | ComfyUI template, distill off | `wan2.1_SCAIL_2_DPO_lora_bf16` @ 1.0 | `ModelSamplingSD3` 5, effective schedule shift 8, euler / simple, 40 steps, cfg 5 | the same templates |
 | Replacement, optionally with relight | `lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank64_bf16` (+ `wan2.1_SCAIL_2_relight_lora_bf16`) | not published: strengths and steps are not given; the defaults above are a starting point | SCAIL-2 authors (issues #21, #25, #30) |
 | The authors' LoRA example | lightx2v I2V rank128 @ 1.0 | shift 1, 8 steps, cfg 1, `uni_pc` | SCAIL-2 README (`zai-org/SCAIL-2`, `wan-scail2` branch) |

@@ -9,7 +9,7 @@ WanAnimate2ToVideo and BCVSCAIL2LongVideoSampler wraps WanSCAILToVideo
 # comfy.* is imported inside the functions that use it, so this
 # module (and the package __init__) imports without a ComfyUI install.
 from ..libs.chunking import FULL, LAST_CHUNK
-from ..libs.sigmas import WAN_ANIMATE_1, WAN_BETA, WAN_DPMPP
+from ..libs.sigmas import BC_BETA, WAN_ANIMATE_1, WAN_DPMPP
 from ..libs.video import LAST_FRAME, TAIL_PADDING
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
@@ -37,7 +37,7 @@ class _LongVideoSampler:
     DEFAULT_CHUNK = 81
     DEFAULT_SHIFT = 5.0
     DEFAULT_SAMPLER = "euler"
-    DEFAULT_SCHEDULER = WAN_BETA
+    DEFAULT_SCHEDULER = BC_BETA
     DEFAULT_STEPS = 6
     DEFAULT_WIDTH = 720
     DEFAULT_HEIGHT = 1280
@@ -71,7 +71,7 @@ class _LongVideoSampler:
         import nodes as comfy_nodes
 
         samplers = list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP]
-        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [WAN_BETA, WAN_ANIMATE_1]
+        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [BC_BETA, WAN_ANIMATE_1]
         max_res = comfy_nodes.MAX_RESOLUTION
         required, optional = cls._animate_inputs(max_res)
         return {
@@ -90,7 +90,7 @@ class _LongVideoSampler:
                 "total_frames": ("INT", {"default": 81, "min": 0, "max": 100000, "tooltip": "Exact output length. 0 = the pose video's frame count."}),
                 "shift": ("FLOAT", {"default": cls.DEFAULT_SHIFT, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the model before the schedule is built."}),
                 "sampler_name": (samplers, {"default": _combo_default(samplers, cls.DEFAULT_SAMPLER), "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus wan_dpmpp: the DPM-Solver++ 2M the official Wan pipelines sample with (Wan's FlowDPMSolverMultistepScheduler), run as core's dpmpp_2m_sde with eta 0 (no noise) and the midpoint solver. Its official pairing is scheduler simple at the same shift: the native Wan pipelines' sigmas (evenly spaced, then shifted)."}),
-                "scheduler": (schedulers, {"default": _combo_default(schedulers, cls.DEFAULT_SCHEDULER), "tooltip": "ComfyUI schedulers, plus wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step; wan_animate_1: wan_beta with that near-zero last step moved to the top (shift 5: .9), the structure stop Wan Animate 1 needs (4 steps, shift 5: 1 / .9 / .731 / .293 / 0). Ignored when sigmas_override is connected."}),
+                "scheduler": (schedulers, {"default": _combo_default(schedulers, cls.DEFAULT_SCHEDULER), "tooltip": "ComfyUI schedulers, plus bc_beta: the evenly spread stops of WanVideoWrapper's euler/beta (diffusers beta sigmas) with the near-zero last stop raised to .1 at shift 5, every stop moved by the shift (4 steps, shift 5: 1 / .731 / .293 / .1 / 0; shift 3 lowers them, 8 raises them); wan_animate_1: WanVideoWrapper's euler/beta with that near-zero last stop moved to the top (shift 5: .9), the structure stop Wan Animate 1 needs (4 steps, shift 5: 1 / .9 / .731 / .293 / 0). Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": cls.DEFAULT_STEPS, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with. Ignored when sigmas_override is connected."}),
                 "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
                 "cfg": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost."}),
@@ -221,8 +221,10 @@ class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
                            "encodes it: the reference the VAE gets (center-cropped and resized to width x height; in replacement "
                            "mode with the character on black, as the authors require), stretched to 224x224 with bicubic "
                            "interpolation, without antialias or 8-bit rounding.")
-    DEFAULT_SHIFT = 8.0
-    DEFAULT_SCHEDULER = "simple"
+    # the tested setup with the lightx2v distill LoRA at 1.0: 4 steps of bc_beta at shift 5
+    DEFAULT_SHIFT = 5.0
+    DEFAULT_SCHEDULER = BC_BETA
+    DEFAULT_STEPS = 4
     DEFAULT_WIDTH = 704
     DEFAULT_HEIGHT = 1280
     SIZE_MIN = 32
@@ -233,9 +235,9 @@ class BCVSCAIL2LongVideoSampler(_LongVideoSampler):
                    "chunks internally, each seeded with the previous chunk's last previous_frame_count frames. last_chunk defaults "
                    "to full: every chunk, the last one included, runs the full frames_per_chunk (SCAIL-2 was trained on "
                    "65-81 frame segments); fit shortens the last chunk to the frames still needed. Either way the output is "
-                   "cut to total_frames exactly (0: the pose video's length); trim instead ends it at the last whole chunk. The defaults (shift 8, euler / simple, 6 steps, cfg 1, "
-                   "for a distill LoRA) are a starting point, not the SCAIL-2 authors' recipe. They give the sigmas the ComfyUI "
-                   "SCAIL-2 templates sample with: the templates set ModelSamplingSD3 to 5, but their BasicScheduler takes the model "
+                   "cut to total_frames exactly (0: the pose video's length); trim instead ends it at the last whole chunk. The defaults (shift 5, euler / bc_beta, 4 steps, cfg 1) "
+                   "are the setup tested with the lightx2v I2V distill LoRA at 1.0 (1, .731, .293, .1, 0), not the SCAIL-2 "
+                   "authors' recipe. The ComfyUI SCAIL-2 templates sample with other sigmas: the templates set ModelSamplingSD3 to 5, but their BasicScheduler takes the model "
                    "before that node, so their schedule runs at the model's default shift 8 (1, .9757, .9413, .8889, .8005, .616, 0). "
                    "The templates sample euler / simple, 6 steps, cfg 1 with lightx2v 0.8 + the SCAIL-2 DPO LoRA 1.0, and 40 steps, "
                    "cfg 5 without lightx2v (the DPO LoRA stays). Other references: the zai-org/SCAIL-2 README samples uni_pc, 40 "

@@ -31,7 +31,7 @@ from ..libs.chunking import (LAST_CHUNK, TRIM, format_plan, overlap_for_motion_f
                              snap_up, trimmed_total)
 from ..libs.color import apply_transfer, feather, lab_transfer
 from ..libs.log import active_bar, log_beside_bar
-from ..libs.sigmas import WAN_ANIMATE_1, WAN_BETA, WAN_DPMPP, wan_animate_1_sigmas, wan_beta_sigmas
+from ..libs.sigmas import BC_BETA, WAN_ANIMATE_1, WAN_DPMPP, bc_beta_sigmas, wan_animate_1_sigmas
 from ..libs.video import TAIL_PADDING, is_half, requantized
 from ..models.common import registry
 from ..models.common.core_nodes import call_node, node_class
@@ -203,8 +203,8 @@ def generate(
     if sigmas_override is not None:
         sigmas = sigmas_override
         logging.info("%s sigmas_override connected: scheduler / steps / denoise widgets are ignored.", log_prefix)
-    elif scheduler == WAN_BETA:
-        sigmas = wan_beta_sigmas(steps, shift, denoise)
+    elif scheduler == BC_BETA:
+        sigmas = bc_beta_sigmas(steps, shift, denoise)
     elif scheduler == WAN_ANIMATE_1:
         sigmas = wan_animate_1_sigmas(steps, shift, denoise)
     else:

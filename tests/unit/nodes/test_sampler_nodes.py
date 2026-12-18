@@ -32,9 +32,9 @@ def test_input_types_shared_widgets(node_module, node):
     # node's own widgets come after it
     assert spec["optional"]["color_anchor_strength"] == ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                                                    "tooltip": spec["optional"]["color_anchor_strength"][1]["tooltip"]})
-    # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by wan_beta and wan_animate_1
+    # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by bc_beta and wan_animate_1
     assert spec["required"]["sampler_name"][0] == [*comfy.samplers.SAMPLER_NAMES, "wan_dpmpp"]
-    assert spec["required"]["scheduler"][0] == [*comfy.samplers.SCHEDULER_NAMES, "wan_beta", "wan_animate_1"]
+    assert spec["required"]["scheduler"][0] == [*comfy.samplers.SCHEDULER_NAMES, "bc_beta", "wan_animate_1"]
     # every widget says what it does
     for section in ("required", "optional"):
         for name, (kind, *options) in spec[section].items():
@@ -57,9 +57,9 @@ def test_animate2_input_types(node_module):
     assert spec["required"]["frames_per_chunk"][1]["default"] == 81
     assert spec["required"]["shift"][1]["default"] == 5.0
     assert spec["required"]["sampler_name"][1]["default"] == "euler"
-    # 10 steps as the official distilled config; wan_beta because it won the user's A/B against beta and simple is one click away
-    assert spec["required"]["scheduler"][1]["default"] == "wan_beta"
-    assert spec["required"]["scheduler"][0][-2:] == ["wan_beta", "wan_animate_1"]
+    # 10 steps as the official distilled config; bc_beta, the pack's own beta schedule, moved by the shift
+    assert spec["required"]["scheduler"][1]["default"] == "bc_beta"
+    assert spec["required"]["scheduler"][0][-2:] == ["bc_beta", "wan_animate_1"]
     assert spec["required"]["steps"][1]["default"] == 10
     assert spec["required"]["attn_log_scale"][1]["default"] == -1.3
     assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29", "trim"]
