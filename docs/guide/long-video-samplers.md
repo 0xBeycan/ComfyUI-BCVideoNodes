@@ -82,7 +82,7 @@ Shared widgets:
 | `steps`, `denoise`         | 6 (Wan Animate 1: 4, Wan Animate 2: 10), 1.0 | Schedule length (`BasicScheduler`).                          |
 | `cfg`                      | 1.0            | Classifier-free guidance. At 1.0 the negative prompt is not evaluated (one model pass per step, the distilled setting). |
 | `seed`, `seed_mode`        | -, increment   | `increment`: chunk i uses `seed + i`. `fixed`: every chunk uses `seed`.  |
-| `last_chunk`               | fit (SCAIL-2: full) | How long the last chunk runs. `fit`: it shrinks to the frames still needed, snapped up to 4k+1. `full`: it runs the full `frames_per_chunk`, with the driving inputs extended past their end (`tail_padding`). `min29`: like `fit`, but never fewer than 29 frames (capped at `frames_per_chunk`), as the official Wan-Animate-2 pads its last clip. Either way the output is exactly `total_frames`; the extra frames are cut. See Length math. |
+| `last_chunk`               | full           | How long the last chunk runs. `full` (the official setups): it runs the full `frames_per_chunk`, with the driving inputs extended past their end (`tail_padding`). `fit`: it shrinks to the frames still needed, snapped up to 4k+1. `min29`: like `fit`, but never fewer than 29 frames (capped at `frames_per_chunk`), as the official Wan-Animate-2 pads its last clip. With these three the output is exactly `total_frames`; the extra frames are cut. `trim`: the partial last chunk is not generated; the output ends at the last whole chunk and is shorter than `total_frames` by design. See Length math. |
 | `tail_padding`             | last_frame     | How the driving inputs are extended past their last frame when a chunk needs frames beyond them. `last_frame`: the last frame is repeated (the motion stops). `ping_pong`: the input plays backwards from its end, as the official Wan Animate code pads (the motion continues along the same path in reverse). See Tail padding. The last required widget of every sampler. |
 | `color_anchor_strength`    | 0.0 (off)      | Optional. Above 0 every chunk after the first is colour-matched to the frames it was seeded with, blended in by this value (1 = fully). In replacement mode only the character. See Color anchor. The last widget the three samplers share; Wan Animate 2's `fused_self_attention` comes after it. |
 
@@ -401,7 +401,7 @@ first chunk has no history.
 resolution through the /16 patch grid); anything else is an error. 512 x 896
 and 704 x 1280 are the sizes the authors use.
 
-`last_chunk` defaults to `full` here: every chunk runs the full
+`last_chunk` defaults to `full`: every chunk runs the full
 `frames_per_chunk`, the last one too, because SCAIL-2 was trained on 65-81
 frame segments (issue #16) and a short last chunk is off its training
 distribution. The pose and its mask are extended past their end (`tail_padding`) up to the
@@ -461,14 +461,14 @@ section), so they are decoded again and trimmed.
   seeded the chunk with. If a chunk's `trim_image` ever differs from the
   overlap, the loop adopts it.
 - The `last_chunk` widget sets the last chunk's length:
-  - `fit` (default of both Animate nodes): the last chunk shrinks, the
+  - `full` (the default of all three, the official setups): the last chunk
+    runs the full `frames_per_chunk` like every other; the driving inputs
+    (pose, and face and background for Animate, the pose mask for SCAIL-2)
+    are extended past their end up to its end (see Tail padding), and
+    everything past `total_frames` is cut.
+  - `fit`: the last chunk shrinks, the
     remaining need (plus overlap) rounded up to the grid and capped at
     `frames_per_chunk`, so at most 3 extra frames are produced and cut.
-  - `full` (default of SCAIL-2): the last chunk runs the full
-    `frames_per_chunk` like every other; the driving inputs (pose, and face
-    and background for Animate, the pose mask for SCAIL-2) are extended past
-    their end up to its end (see Tail padding), and everything past
-    `total_frames` is cut.
   - `min29`: `fit`, but the last chunk never runs fewer than 29 frames
     (capped at `frames_per_chunk`), the official Wan-Animate-2 tail rule
     (`pipelines/utils/multiclip_utils.py` `get_padding_len` pads the last clip
@@ -478,6 +478,17 @@ section), so they are decoded again and trimmed.
     (`81 x 11 + 9 -> 889 produced`), `min29` in a 29-frame one
     (`81 x 11 + 29 -> 909 produced`); at 1110 frames the last chunk is 73
     frames and the two are the same.
+  - `trim`: the partial last chunk is not generated. `total_frames` is cut
+    to the most frames whole chunks give, `frames_per_chunk + k x
+    (frames_per_chunk - overlap)` for the largest `k` that fits (the
+    overlap above, so a changed `continue_motion_max_frames` or
+    `previous_frame_count` moves the cut), and every chunk runs in full. The
+    output is shorter than `total_frames` by design (Save Video cuts the audio
+    to the video's length); one INFO line gives the frames before and after,
+    the chunks and the frames dropped. 453 frames at chunk 81: overlap 1
+    (Wan Animate 1's setting) keeps 401 in 5 chunks, overlap 5 (SCAIL-2's
+    default) 385 in 5. `total_frames` shorter than one chunk is not cut and
+    runs as `full`.
 
   Example, 240 frames, chunk 81, overlap 5:
   `fit`: `81 + 81 + 81 + 13 -> 241 produced -> 240 frames`;
@@ -487,7 +498,7 @@ section), so they are decoded again and trimmed.
   Animate 2, chunk 81: `81 + 81 + 81 + 81 + 41 -> 361 produced -> 360 frames`;
   Animate, chunk 77, overlap 5: `77 + 77 + 77 + 77 + 73 -> 361 produced -> 360 frames`.
 - The loop is driven by the frames actually decoded, not by the plan, so the
-  output is exactly `total_frames` long.
+  output is exactly `total_frames` long (with `trim`, the cut `total_frames`).
 - The last chunk decodes only the latent frames `total_frames` needs: the Wan
   VAE decodes causally, so the frames past `total_frames` are sampled with the
   chunk but never decoded.

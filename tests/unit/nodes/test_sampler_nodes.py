@@ -62,8 +62,8 @@ def test_animate2_input_types(node_module):
     assert spec["required"]["scheduler"][0][-2:] == ["wan_beta", "wan_animate_1"]
     assert spec["required"]["steps"][1]["default"] == 10
     assert spec["required"]["attn_log_scale"][1]["default"] == -1.3
-    assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29"]
-    assert spec["required"]["last_chunk"][1]["default"] == "fit"
+    assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29", "trim"]
+    assert spec["required"]["last_chunk"][1]["default"] == "full"
     assert spec["required"]["tail_padding"][0] == ["last_frame", "ping_pong"]
     assert spec["required"]["tail_padding"][1]["default"] == "last_frame"
 
@@ -96,7 +96,7 @@ def test_animate1_input_types(node_module):
     assert spec["required"]["scheduler"][1]["default"] == "wan_animate_1"
     assert spec["required"]["steps"][1]["default"] == 4
     assert spec["optional"]["character_mask"][0] == "MASK"
-    assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29"]
-    assert spec["required"]["last_chunk"][1]["default"] == "fit"
+    assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29", "trim"]
+    assert spec["required"]["last_chunk"][1]["default"] == "full"
     assert spec["required"]["tail_padding"][0] == ["last_frame", "ping_pong"]
     assert spec["required"]["tail_padding"][1]["default"] == "last_frame"

@@ -27,7 +27,8 @@ import logging
 
 # torch and comfy.* are imported inside the functions that use them, so this
 # module (and the package __init__) imports without a ComfyUI install.
-from ..libs.chunking import LAST_CHUNK, format_plan, overlap_for_motion_frames, plan_chunks, produced_frames, snap_up
+from ..libs.chunking import (LAST_CHUNK, TRIM, format_plan, overlap_for_motion_frames, plan_chunks, produced_frames, snap_down,
+                             snap_up, trimmed_total)
 from ..libs.color import apply_transfer, feather, lab_transfer
 from ..libs.log import active_bar, log_beside_bar
 from ..libs.sigmas import WAN_ANIMATE_1, WAN_BETA, WAN_DPMPP, wan_animate_1_sigmas, wan_beta_sigmas
@@ -135,6 +136,16 @@ def generate(
     if pose_frames < 1:
         raise ValueError("pose_video has no frames.")
     total = int(total_frames) if total_frames > 0 else pose_frames
+    if last_chunk == TRIM:
+        kept = trimmed_total(total, frames_per_chunk, overlap)
+        if kept < total:
+            chunks = len(plan_chunks(kept, frames_per_chunk, overlap, chunk_length))
+            logging.info("%s last_chunk trim: %d -> %d frames, %d whole chunks; the last %d frames dropped (no partial last chunk).",
+                         log_prefix, total, kept, chunks, total - kept)
+        elif kept < snap_down(frames_per_chunk):
+            logging.info("%s last_chunk trim: %d frames are shorter than one chunk (%d); nothing to trim, the chunk runs "
+                         "in full and is cut to them.", log_prefix, total, snap_down(frames_per_chunk))
+        total = kept
 
     plan = plan_chunks(total, frames_per_chunk, overlap, chunk_length)
     logging.info("%s chunk plan: %s", log_prefix, format_plan(plan, produced_frames(plan, overlap), total, pose_frames, overlap))
