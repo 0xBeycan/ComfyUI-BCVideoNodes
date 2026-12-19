@@ -1,7 +1,9 @@
 """WanAnimate2ToVideo (Wan Animate 2) in the long-video loop: the overlap is the node's
 CONTINUE_MOTION_FRAMES, attn_log_scale installs the seed-frame attention bias and
-fused_self_attention the fused generation self-attention (attention.py), and clip_vision encodes the reference's CLIP vision once per run and the pose CLIP vision per chunk,
-both as official does (clip_vision_encode_official on the frame the VAE gets)."""
+fused_self_attention the fused generation self-attention (attention.py), reuse_pose_cache swaps core's WanAnimate2Cache
+for one whose host buffers every chunk of the run reuses (pose_cache.py), and clip_vision encodes the reference's CLIP
+vision once per run and the pose CLIP vision per chunk, both as official does (clip_vision_encode_official on the frame
+the VAE gets)."""
 
 import logging
 
@@ -9,8 +11,10 @@ from ..common.animate import ANIMATE_RESIZE, AnimateAdapter, check_pose_percents
 from ..common.core_nodes import clip_vision_encode_official, node_class
 from .attention import (CORE, SAGE, AttentionCounts, by_path, fused_forward_gen, lse_kernels, refusals,
                         seed_frame_attention_bias)
+from .pose_cache import reusing_pose_cache
 
 BLOCKS = "diffusion_model.blocks"  # core's WanAnimate2Model blocks, whose self_attn.forward_gen fused_self_attention replaces
+POSE_CACHE = "animate2_cache"  # where core's WanAnimate2Cache puts its PoseBranchCache in the transformer options
 
 
 def continue_motion_frames(animate_cls):
@@ -20,11 +24,14 @@ def continue_motion_frames(animate_cls):
 
 class WanAnimate2Adapter(AnimateAdapter):
     ANIMATE_NODE = "WanAnimate2ToVideo"
+    _reuse_cache = False  # the reuse_pose_cache widget, which prepare reads
+    _pose_cache = None  # the reusing cache patch_model installed, freed by after_run
 
     def prepare(self, animate_cls, animate_inputs, reference_image, width, height, frames_per_chunk):
         check_pose_percents(animate_inputs["pose_start_percent"], animate_inputs["pose_end_percent"])
         self._log_scale = float(animate_inputs.pop("attn_log_scale", -1.3))
         self._fused = bool(animate_inputs.pop("fused_self_attention", False))
+        self._reuse_cache = bool(animate_inputs.pop("reuse_pose_cache", False))
         self._counts = AttentionCounts()  # the calls the bias and the fused blocks ran, logged after every chunk
         self._clip_vision = animate_inputs.pop("clip_vision")
         self._width, self._height = width, height  # the size core resizes the pose frame to, which chunk_inputs encodes
@@ -53,7 +60,39 @@ class WanAnimate2Adapter(AnimateAdapter):
             set_while_sampling(patched, fused)
             logging.info("[%s] fused self-attention on %d blocks: the gen keys and the pose frames as two calls, combined "
                          "by their LSE, in place of core's per-frame loop.", self.node_name, blocks)
+        if self._reuse_cache:
+            self._pose_cache = self._reusing_cache(patched, options)
         return patched
+
+    def _reusing_cache(self, patched, options):
+        """Core's PoseBranchCache in `options` swapped for one whose host buffers every chunk reuses, recycled at the
+        end of each chunk's sampling (ON_CLEANUP, where core's node frees its cache); None, with a warning, when the
+        model carries no core cache on the CPU."""
+        import comfy.ldm.wan.model_animate2
+        import comfy.patcher_extension
+
+        cache = options.get(POSE_CACHE)
+        if type(cache) is not comfy.ldm.wan.model_animate2.PoseBranchCache:
+            logging.warning("[%s] reuse_pose_cache is on, but the model carries no WanAnimate2Cache (%s): there is no pose "
+                            "cache to reuse. Add core's WanAnimate2Cache (device cpu) before the sampler, or turn "
+                            "reuse_pose_cache off.", self.node_name, "none" if cache is None else type(cache).__name__)
+            return None
+        if cache.store_device.type != "cpu":
+            logging.warning("[%s] reuse_pose_cache is on, but WanAnimate2Cache keeps the cache on %s: it never reaches host "
+                            "memory, there is nothing to reuse. Set its device to cpu, or turn reuse_pose_cache off.",
+                            self.node_name, cache.store_device)
+            return None
+        reusing = reusing_pose_cache(cache.store_device, cache.dtype)
+        options[POSE_CACHE] = reusing
+        patched.add_callback(comfy.patcher_extension.CallbacksMP.ON_CLEANUP, lambda _patcher: reusing.recycle())
+        logging.info("[%s] reuse_pose_cache: the pose cache (%s) is written to host buffers pinned once and reused by "
+                     "every chunk, its copies off the compute stream.", self.node_name, cache.dtype)
+        return reusing
+
+    def after_run(self):
+        if self._pose_cache is not None:
+            self._pose_cache.free()
+            self._pose_cache = None
 
     def after_chunk(self, index):
         counts, chunk = self._counts, index + 1

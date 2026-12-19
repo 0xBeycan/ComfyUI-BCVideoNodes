@@ -211,6 +211,7 @@ class BCVWanAnimate2LongVideoSampler(_LongVideoSampler):
     def _last_inputs(cls):
         return {
             "fused_self_attention": ("BOOLEAN", {"default": False, "tooltip": "Off: core's generation self-attention, one call per latent frame (the frame's queries over every generation key plus that frame's pose keys). On: the same attention as two calls, every query over the generation keys and the frames over their pose frames as one batched call, combined exactly by their log-sum-exp (the same result up to rounding), so the shared keys are not read again for every frame. Runs on Patch Sage Attention (ComfyUI-BCNodes) when it is on the model, else on PyTorch's flash attention; a block neither takes runs core's loop, with a warning. For A/B runs."}),
+            "reuse_pose_cache": ("BOOLEAN", {"default": False, "tooltip": "With core's WanAnimate2Cache (device cpu) on the model. Off: core's cache, which allocates and pins its host memory again for every chunk (~29.5 GB at 720p in bf16) and copies each block there while the GPU waits. On: the same cache, its host buffers allocated and pinned once and reused by every chunk, each block's copy run beside the compute; the same output bit for bit, the buffers held between chunks and freed when the run ends. For A/B runs."}),
         }
 
 

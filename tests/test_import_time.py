@@ -136,6 +136,7 @@ CHECK3_MODULES = [
     "models.wan_animate2",
     "models.wan_animate2.adapter",
     "models.wan_animate2.attention",
+    "models.wan_animate2.pose_cache",
     "models.scail2",
     "models.scail2.adapter",
     "models.scail2.rope",

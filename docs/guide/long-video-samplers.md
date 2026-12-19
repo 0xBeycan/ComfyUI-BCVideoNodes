@@ -84,7 +84,7 @@ Shared widgets:
 | `seed`, `seed_mode`        | -, increment   | `increment`: chunk i uses `seed + i`. `fixed`: every chunk uses `seed`.  |
 | `last_chunk`               | full           | How long the last chunk runs. `full` (the official setups): it runs the full `frames_per_chunk`, with the driving inputs extended past their end (`tail_padding`). `fit`: it shrinks to the frames still needed, snapped up to 4k+1. `min29`: like `fit`, but never fewer than 29 frames (capped at `frames_per_chunk`), as the official Wan-Animate-2 pads its last clip. With these three the output is exactly `total_frames`; the extra frames are cut. `trim`: the partial last chunk is not generated; the output ends at the last whole chunk and is shorter than `total_frames` by design. See Length math. |
 | `tail_padding`             | last_frame     | How the driving inputs are extended past their last frame when a chunk needs frames beyond them. `last_frame`: the last frame is repeated (the motion stops). `ping_pong`: the input plays backwards from its end, as the official Wan Animate code pads (the motion continues along the same path in reverse). See Tail padding. The last required widget of every sampler. |
-| `color_anchor_strength`    | 0.0 (off)      | Optional. Above 0 every chunk after the first is colour-matched to the frames it was seeded with, blended in by this value (1 = fully). In replacement mode only the character. See Color anchor. The last widget the three samplers share; Wan Animate 2's `fused_self_attention` comes after it. |
+| `color_anchor_strength`    | 0.0 (off)      | Optional. Above 0 every chunk after the first is colour-matched to the frames it was seeded with, blended in by this value (1 = fully). In replacement mode only the character. See Color anchor. The last widget the three samplers share; Wan Animate 2's `fused_self_attention` and `reuse_pose_cache` come after it. |
 
 The sampling stack is built once per run in this order:
 `ModelSamplingSD3(model, shift)` -> `BasicScheduler(patched, ...)` (or
@@ -235,7 +235,8 @@ neither. All are a click apart.
 | `pose_start_percent`, `pose_end_percent` | FLOAT, 0.0 / 1.0 | Sampling window for the pose branch. start > end is an error. |
 | `attn_log_scale`            | FLOAT, default -1.3 | The official `log_scale`: a logit bias on every generation self-attention's keys of latent frame 1, the seed frame. -1.3 is the distilled checkpoint's config (`infer/wan_animate_2_distillation.yaml`); set 0.0 for the base checkpoint. Core has no equivalent; 0.0 is core's behaviour. |
 | `positive_pose`             | CONDITIONING (optional) | Prompt for the pose branch (motion, not character). Defaults to `positive`. The official pipeline never sends it empty; its default is `人物动作的参考视频` ("a reference video of the character's motion"). |
-| `fused_self_attention`      | BOOLEAN (optional, the last widget), default False | Off: core's generation self-attention, one call per latent frame. On: the same attention as two calls combined by their log-sum-exp (below). For A/B runs. |
+| `fused_self_attention`      | BOOLEAN (optional), default False | Off: core's generation self-attention, one call per latent frame. On: the same attention as two calls combined by their log-sum-exp (below). For A/B runs. |
+| `reuse_pose_cache`          | BOOLEAN (optional, the last widget), default False | With core's `WanAnimate2Cache` (device cpu) on the model. Off: core's cache. On: the same cache, its host buffers pinned once and reused by every chunk, each block's copy beside the compute (below); the same output bit for bit. For A/B runs. |
 
 The overlap is the core node's `CONTINUE_MOTION_FRAMES` (1 in current core),
 read from the class at run time.
@@ -298,6 +299,26 @@ keys and values again in every per-frame call); the attention itself is the
 same amount of work, so whether it is faster is measured, not assumed:
 `tests/compare_wan_animate2_attention.py` times one block both ways, and an
 A/B run settles it.
+
+`reuse_pose_cache` changes where core's `WanAnimate2Cache` writes, not what
+it stores. The cache keeps the pose branch's block inputs of a sampling
+run's first step in host memory (~29.5 GB at 720p in bf16, half in int8, a
+quarter in int4) and reads them back on the later steps. Core copies each
+block synchronously, into memory allocated for it and then pinned, and its
+node frees the cache when the run ends; this node samples every chunk as a
+run of its own, so each chunk's first step allocates, pins and fills the
+whole cache again while the GPU waits. On, the node swaps the cache for one
+(`models/wan_animate2/pose_cache.py`) that writes each tensor into a host
+buffer of its shape, allocated and pinned once and reused by every later
+chunk, through a non-blocking copy on the device's data stream beside the
+block's compute; it waits for that copy before the next write and before
+anything reads the buffer, and keeps the buffers from the end of a chunk's
+sampling to the start of the next (where core frees them) until the run
+ends, also on an error. A copy's source (one block input, ~0.8 GB at 720p
+in bf16) stays on the GPU until the copy has landed, at most one block
+longer than in core. The int8 / int4 storage and core's reads (the
+prefetch into reused device buffers) stay core's. With the widget on and no
+`WanAnimate2Cache`, or one on the GPU, the node warns and runs core's cache.
 
 The base Animate 2 checkpoint with a Wan 2.1 I2V distill LoRA (lightx2v) is
 not a combination the official repository runs; its fast path is the
