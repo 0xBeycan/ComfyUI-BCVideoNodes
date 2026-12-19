@@ -1,5 +1,5 @@
-"""Wan Animate 2's pose-branch cache with its host buffers kept from chunk to chunk (the sampler's
-reuse_pose_cache).
+"""Wan Animate 2's pose-branch cache with its host buffers kept from chunk to chunk (the sampler swaps it
+in for core's whenever the model carries WanAnimate2Cache with device cpu).
 
 Core's WanAnimate2Cache node puts a PoseBranchCache (comfy/ldm/wan/model_animate2.py) in the model's
 transformer_options as "animate2_cache": the first step of a sampling run stores the pose branch's

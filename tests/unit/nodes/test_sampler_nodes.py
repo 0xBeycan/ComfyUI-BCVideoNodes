@@ -51,12 +51,9 @@ def test_input_types_shared_widgets(node_module, node):
 def test_animate2_input_types(node_module):
     spec = node_module.BCVWanAnimate2LongVideoSampler.INPUT_TYPES()
     assert list(spec["required"]) == ANIMATE2_REQUIRED_ORDER + ["attn_log_scale", "last_chunk", "tail_padding"]
-    assert list(spec["optional"]) == ["positive_pose", "sigmas_override", "color_anchor_strength", "fused_self_attention",
-                                      "reuse_pose_cache"]
+    assert list(spec["optional"]) == ["positive_pose", "sigmas_override", "color_anchor_strength", "fused_self_attention"]
     assert spec["optional"]["fused_self_attention"][:1] == ("BOOLEAN",)
     assert spec["optional"]["fused_self_attention"][1]["default"] is False  # core's per-frame loop unless asked
-    assert spec["optional"]["reuse_pose_cache"][:1] == ("BOOLEAN",)
-    assert spec["optional"]["reuse_pose_cache"][1]["default"] is False  # core's cache unless asked
     assert spec["required"]["frames_per_chunk"][1]["default"] == 81
     assert spec["required"]["shift"][1]["default"] == 5.0
     assert spec["required"]["sampler_name"][1]["default"] == "euler"

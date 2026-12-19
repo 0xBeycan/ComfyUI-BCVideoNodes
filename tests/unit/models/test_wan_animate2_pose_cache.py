@@ -1,4 +1,4 @@
-"""reuse_pose_cache's pose-branch cache (models/wan_animate2/pose_cache.py) against core's PoseBranchCache
+"""The sampler's reusing pose-branch cache (models/wan_animate2/pose_cache.py) against core's PoseBranchCache
 (comfy/ldm/wan/model_animate2.py), driven as core's WanAnimate2Model.forward_orig drives it (select at a forward's
 start, put per block on the first step, take / prefetch on the later ones) and as the sampler's chunks end (core's
 node frees its cache, the sampler recycles this one), on the CPU:

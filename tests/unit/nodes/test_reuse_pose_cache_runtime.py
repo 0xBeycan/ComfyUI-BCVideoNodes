@@ -1,18 +1,23 @@
-"""reuse_pose_cache through ComfyUI's executor, in this process (the comfy_runtime fixture): prompts validated and run
-by core's PromptExecutor under torch.inference_mode, as ComfyUI's prompt worker runs them, so the cache's host
-buffers are made inside inference mode in one chunk and written again in the next. BCVWanAnimate2LongVideoSampler
-samples a tiny Wan Animate 2 (core's WanAnimate2Model, random weights) behind core's WanAnimate2Cache node, three
-chunks (9, 9 and 5 frames: the last one of another length), 2 steps:
+"""The sampler's reused pose cache through ComfyUI's executor, in this process (the comfy_runtime fixture): prompts
+validated and run by core's PromptExecutor under torch.inference_mode, as ComfyUI's prompt worker runs them, so the
+cache's host buffers are made inside inference mode in one chunk and written again in the next.
+BCVWanAnimate2LongVideoSampler samples a tiny Wan Animate 2 (core's WanAnimate2Model, random weights) behind core's
+WanAnimate2Cache node (device cpu), three chunks (9, 9 and 5 frames: the last one of another length), 2 steps. The
+sampler always swaps in its reusing cache there; the reference run keeps core's cache by stubbing the swap out.
 
-- on, the images equal the run on core's cache bit for bit, at the default dtype, int8 and int4, and the prompt run
-  again with the widget switched (the executor keeps WanAnimate2Cache's output) gives them again;
-- on, the cache's buffers are pinned once per chunk length, not per chunk as core pins them, and every buffer is
-  unpinned once by the end of the run; core's cache is left empty;
-- on without a WanAnimate2Cache: a warning, and the images of the run without it.
+- the images equal the run on core's cache bit for bit, at the default dtype, int8 and int4, and the sampler run
+  again on the same executor (WanAnimate2Cache's output kept by the executor's cache) gives them again;
+- the cache's buffers are pinned once per chunk length, not per chunk as core pins them, and every buffer is
+  unpinned once by the end of each run;
+- without a WanAnimate2Cache the node samples with no warning and pins nothing;
+- a workflow that still sends the removed reuse_pose_cache widget runs as before (ComfyUI's executor drops an input
+  the node does not declare).
 
 Pinning is core's pin_memory, which pins nothing on the CPU: replaced by a record that says pinned (as in
 tests/unit/models/test_wan_animate2_pose_cache.py).
 """
+
+import logging
 
 import comfy.ldm.wan.model_animate2 as core
 import comfy.model_management as mm
@@ -20,7 +25,7 @@ import pytest
 import torch
 
 from _prompt import N
-from sampler_fakes import ANIMATE2, CPU, FakeCLIPVision, IndexVAE, conditioning
+from sampler_fakes import ANIMATE2, CPU, FakeCLIPVision, IndexVAE, adapters, conditioning
 
 SEEN = []  # the images Record got, per run
 DIM, LAYERS = 64, 2
@@ -121,7 +126,7 @@ def run(comfy_runtime, monkeypatch):
     monkeypatch.setitem(nodes.NODE_CLASS_MAPPINGS, "TestRecord", Record)
     SEEN.clear()
 
-    def run(reuse, dtype="default", executor=None):
+    def run(dtype="default", executor=None, total_frames=0, **widgets):
         model = ["1", 0]
         prompt = {"1": N("TestTinyAnimate2")}
         if dtype is not None:
@@ -129,10 +134,10 @@ def run(comfy_runtime, monkeypatch):
             model = ["2", 0]
         prompt["3"] = N(ANIMATE2, model=model, vae=["1", 1], clip_vision=["1", 2], positive=["1", 3], negative=["1", 4],
                         reference_image=["1", 5], pose_video=["1", 6], width=32, height=64, frames_per_chunk=9,
-                        total_frames=0, shift=5.0, sampler_name="euler", scheduler="simple", steps=2, denoise=1.0,
+                        total_frames=total_frames, shift=5.0, sampler_name="euler", scheduler="simple", steps=2, denoise=1.0,
                         cfg=1.0, seed=7, seed_mode="increment", reference_image_strength=1.0, pose_strength=1.0,
                         pose_start_percent=0.0, pose_end_percent=1.0, attn_log_scale=-1.3, last_chunk="fit",
-                        tail_padding="last_frame", reuse_pose_cache=reuse)
+                        tail_padding="last_frame", **widgets)
         prompt["4"] = N("TestRecord", images=["3", 0])
         executor, valid = comfy_runtime.run(prompt, executor)
         assert valid[0], valid
@@ -145,22 +150,33 @@ def run(comfy_runtime, monkeypatch):
 @pytest.mark.parametrize("dtype", ["default", "int8", "int4"])
 def test_the_images_are_cores_bit_for_bit_and_every_buffer_is_unpinned_by_the_end(run, monkeypatch, dtype):
     pins = Pins(monkeypatch)
-    theirs, executor = run(False, dtype)
+    with pytest.MonkeyPatch.context() as core:  # the reference: the sampler's swap stubbed out, core's cache kept
+        core.setattr(adapters.WanAnimate2Adapter, "_reusing_cache", lambda self, patched, options: None)
+        theirs, _ = run(dtype)
     core_pinned, core_unpinned = pins.take()
-    ours, executor = run(True, dtype, executor)  # WanAnimate2Cache's output from the executor's cache
+    ours, executor = run(dtype)
     pinned, unpinned = pins.take()
-    again, _ = run(False, dtype, executor)
+    again, _ = run(dtype, executor, total_frames=21)  # the sampler again, on WanAnimate2Cache's output the executor kept
+    pinned_again, unpinned_again = pins.take()
 
     assert theirs.shape[0] == 21
     assert torch.equal(ours, theirs) and torch.equal(again, theirs)
     assert len(core_pinned) == 3 * LAYERS  # core: every block again every chunk (its scales stay pageable)
     per_block = 1 if dtype == "default" else 2  # int8 / int4: the data and its scale, both pinned here
-    assert len(pinned) == 2 * LAYERS * per_block  # here: once per chunk length (9, 9, 5 frames)
-    assert sorted(unpinned) == sorted(pinned) and sorted(core_unpinned) == sorted(core_pinned)
+    assert len(pinned) == len(pinned_again) == 2 * LAYERS * per_block  # here: once per chunk length (9, 9, 5 frames)
+    assert sorted(unpinned) == sorted(pinned) and sorted(unpinned_again) == sorted(pinned_again)
+    assert sorted(core_unpinned) == sorted(core_pinned)
 
 
-def test_without_a_cache_it_warns_and_samples_as_before(run, caplog):
-    without, _ = run(False, None)
-    on, _ = run(True, None)
-    assert torch.equal(on, without)
-    assert "reuse_pose_cache is on, but the model carries no WanAnimate2Cache (none)" in caplog.text
+def test_without_a_cache_it_samples_with_no_warning(run, monkeypatch, caplog):
+    pins = Pins(monkeypatch)
+    images, _ = run(None)
+    assert images.shape[0] == 21
+    assert pins.take() == ([], [])
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING and ANIMATE2 in r.getMessage()]
+
+
+def test_a_workflow_sending_the_removed_reuse_pose_cache_widget_runs_as_before(run):
+    images, _ = run()
+    for value in (False, True):
+        assert torch.equal(run(reuse_pose_cache=value)[0], images)
