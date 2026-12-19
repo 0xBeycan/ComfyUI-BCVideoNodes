@@ -1,7 +1,9 @@
 # Video nodes
 
 Load a video at the generation size of the model it is for, fit the reference
-image to it, save the result, compare two videos. Decoding and encoding use
+image to it, save the result, compare two videos, set the timing of an
+audio-video generation (AV Clock) and retime the generated frames on it (Frame
+Interpolate, Frame Resample). Decoding and encoding use
 PyAV, which comes with ComfyUI. Load Video, Save Video, the Video Comparer and
 Preview Video play in the node: the pack's player, drawn on the node, with a
 play button, a seek bar and, when the clip has sound, a mute button. Nothing plays until
@@ -373,3 +375,77 @@ a keyframe every second, into ComfyUI's temp folder (emptied when ComfyUI
 starts), with no workflow in the file. The frames keep their size, so a thin
 limb in a mask stays visible. When the temporary file is gone (after a
 restart), the node says "the file is gone: run the workflow again".
+
+## `BCVAVClock` — AV Clock
+
+The one timing of an audio-video generation, read by Frame Interpolate and
+Frame Resample; its `out_fps` goes to Save Video's `fps`.
+
+- widgets: `gen_fps` 16 (the model's generation rate: 16 for Wan 2.2, 25 for
+  CoInteract), `multiplier` 2 (how many times the frames are
+  interpolated), `out_fps` 30 (the saved file's rate), `retime` `interpolate`
+  (or `resample`)
+- out: `clock` (BCV_CLOCK), `out_fps` (FLOAT, for Save Video's `fps`)
+
+`retime` says how the generated frames reach `out_fps`, and so the rate the
+audio is mapped to them at, their play rate:
+
+| `retime` | The frames | Audio mapped at | Example |
+|----------|------------|-----------------|---------|
+| `interpolate` | interpolated `multiplier` times and played at `out_fps` | `out_fps / multiplier` | 16 -> x2 -> 30: 15 fps, generated frame n plays at n / 15 s |
+| `resample` | resampled from `gen_fps` to `out_fps` at their own times | `gen_fps` | 25 -> 30: 25 fps; `multiplier` is not used |
+
+The audio is never retimed; the frames follow it. Interpolated, N generated
+frames become (N - 1) x `multiplier` + 1: interpolate the whole clip once, as
+per chunk every seam loses a frame. Resampled 25 -> 30, 81 frames become 97.
+
+## `BCVFrameInterpolate` — Frame Interpolate
+
+Core's Run Frame Interpolation Model on the clock's `multiplier` (`retime` `interpolate`).
+
+- in: `interp_model` (core's Load Frame Interpolation Model: RIFE 4.25, or FILM at multipliers 2, 4,
+  8, 16), `images`, `clock`
+- out: `images`
+
+N frames become (N - 1) x `multiplier` + 1, generated frame n lands on output frame n x
+`multiplier`, and played at `out_fps` the frames keep the times the audio is mapped at. Feed it
+the whole sequence: interpolated chunk by chunk, every seam loses its in-between frame. A clock
+with `retime` `resample` is refused (Frame Resample retimes it).
+
+RIFE runs as core runs it. FILM runs in its official regime (google-research/frame-interpolation:
+the model is trained for the frame halfway between two others, and its own inference recurses on
+midpoints and pads to a multiple of 64): every frame zero-padded to a multiple of 64, centred, and
+cropped back; x2 is the midpoint, x4 the midpoint and then the midpoint of each half (each made
+frame an input of the next level), and so on, each frame's features computed once. So FILM takes
+multipliers 2, 4, 8 and 16 (1 passes the frames as they are); any other is refused, naming RIFE
+(rife_v4.25), which takes any timestep. Core gives FILM the fraction directly, unpadded: the pod
+experiment `film_direct_t` (see [Pod A/B switches](#pod-ab-switches)),
+not a widget.
+
+## `BCVFrameResample` — Frame Resample
+
+Any-ratio retiming from the clock's `gen_fps` to its `out_fps` at the frames' own times (`retime`
+`resample`, 25 -> 30), with core's frame interpolation model.
+
+- in: `interp_model`, `images`, `clock`
+- out: `images`
+
+Output frame j lies at input position j x `gen_fps` / `out_fps`: a whole position copies that
+input frame, a fractional one is the model's frame between its two neighbours at that fraction
+(RIFE takes the timestep directly). 25 -> 30 turns 81 frames into 97: frames 0, 5, 10, ... copied,
+the five between each at 5/6, 2/3, 1/2, 1/3 and 1/6. The model runs as core's node runs it (its
+memory reserved, each frame's features computed once, the frames of a pair batched). FILM runs its
+official recursive midpoints, as in Frame Interpolate, so it reaches only the fractions k / 2^n
+(15 -> 30, 15 -> 60); 25 -> 30 is refused, naming RIFE. A clock with `retime` `interpolate` is
+refused (Frame Interpolate retimes it).
+
+## Pod A/B switches
+
+Experiments that only bring back core's behaviour or pick one of the pack's own variants are not
+widgets: the pod harness sets them per job in the node's entry of the API prompt, `bcv_ab`
+({switch: value}; unknown switches and wrong types raise, every switch away from its default is
+logged as a warning). The defaults are the official behaviour above.
+
+| Node | Switch | Default | Arm |
+|------|--------|---------|-----|
+| Frame Interpolate, Frame Resample | `film_direct_t` | false | true: FILM gets core's direct fractional t on unpadded frames |

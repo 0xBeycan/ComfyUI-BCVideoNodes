@@ -9,6 +9,8 @@ from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2Pr
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
 from .nodes.video_output import BCVPreviewVideo, BCVSaveVideo, BCVVideoComparer
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
+from .nodes.av import BCVAVClock
+from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -36,6 +38,9 @@ NODE_CLASS_MAPPINGS = {
     "BCVVideoComparer": BCVVideoComparer,
     "BCVPreviewVideo": BCVPreviewVideo,
     "BCVKandinskyVideoUpscale": BCVKandinskyVideoUpscale,
+    "BCVAVClock": BCVAVClock,
+    "BCVFrameInterpolate": BCVFrameInterpolate,
+    "BCVFrameResample": BCVFrameResample,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -62,6 +67,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVVideoComparer": "Video Comparer",
     "BCVPreviewVideo": "Preview Video",
     "BCVKandinskyVideoUpscale": "Kandinsky Video Upscale",
+    "BCVAVClock": "AV Clock",
+    "BCVFrameInterpolate": "Frame Interpolate",
+    "BCVFrameResample": "Frame Resample",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt
