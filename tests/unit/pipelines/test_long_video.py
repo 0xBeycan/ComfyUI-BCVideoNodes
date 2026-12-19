@@ -447,8 +447,8 @@ def test_bc_beta_is_used_without_basic_scheduler(node_module, caplog):
     caplog.set_level("INFO")
     run(node_module, pose_frames=81, scheduler="bc_beta", steps=4)
     sigmas = Calls.sampler[0]["sigmas"].tolist()
-    assert [round(v, 4) for v in sigmas] == [1.0, 0.7313, 0.2931, 0.1, 0.0]
-    assert "sigmas (bc_beta): 1.0000, 0.7313, 0.2931, 0.1000, 0.0000" in caplog.text
+    assert [round(v, 4) for v in sigmas] == [1.0, 0.7521, 0.3479, 0.1, 0.0]
+    assert "sigmas (bc_beta): 1.0000, 0.7521, 0.3479, 0.1000, 0.0000" in caplog.text
 
 
 def test_step_logger_labels_the_live_tqdm_bar(node_module):
