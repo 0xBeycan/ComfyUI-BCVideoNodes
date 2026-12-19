@@ -54,6 +54,7 @@ adapters = Names("adapters", {
     **refs("models.scail2.adapter", "SCAIL2Adapter", "ROPE_ENCODE"),
 })
 fused = Names("fused", seams("models.wan_animate2.attention", "COMBINE_TOKENS"))
+pose_cache = Names("pose_cache", refs("models.wan_animate2.pose_cache", "reusing_pose_cache"))
 CPU = torch.device("cpu")
 
 

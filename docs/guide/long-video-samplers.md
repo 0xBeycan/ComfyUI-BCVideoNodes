@@ -299,6 +299,36 @@ same amount of work, so whether it is faster is measured, not assumed:
 `tests/compare_wan_animate2_attention.py` times one block both ways, and an
 A/B run settles it.
 
+With core's `WanAnimate2Cache` (device cpu) on the model, the node always
+reuses the pose cache's host memory from chunk to chunk; there is no widget
+for it. It changes where the cache writes, not what it stores. The cache
+keeps the pose branch's block inputs of a sampling run's first step in host
+memory (~29.5 GB at 720p in bf16, half in int8, a quarter in int4) and reads
+them back on the later steps. Core copies each block synchronously, into
+memory allocated for it and then pinned, and its node frees the cache when
+the run ends; this node samples every chunk as a run of its own, so with
+core's cache each chunk's first step allocates, pins and fills the whole
+cache again while the GPU waits. The node swaps the cache for one
+(`models/wan_animate2/pose_cache.py`) that writes each tensor into a host
+buffer of its shape, allocated and pinned once and reused by every later
+chunk, through a non-blocking copy on the device's data stream beside the
+block's compute; it waits for that copy before the next write and before
+anything reads the buffer. The int8 / int4 storage and core's reads (the
+prefetch into reused device buffers) stay core's, so the output is core's
+bit for bit: on an RTX 5090, a 15 s clip at 720p (six chunks) gave
+MD5-identical decoded frames with core's cache and this one at the default
+dtype, int8 and int4, and ran about 30 s faster per chunk (23:05 -> 20:00).
+
+The trade-off is host RAM between chunks: core frees the cache at the end
+of each chunk's sampling, this node keeps its pinned buffers (the full
+cache size above) from one chunk to the next and frees and unpins them
+when the run ends, also on an error or an interrupt; a chunk of another
+length (the last one) frees the idle buffers first. A copy's source (one
+block input, ~0.8 GB at 720p in bf16) stays on the GPU until the copy has
+landed, at most one block longer than in core. Without a
+`WanAnimate2Cache`, or with one on the GPU, the node runs core's behaviour
+as it is.
+
 The base Animate 2 checkpoint with a Wan 2.1 I2V distill LoRA (lightx2v) is
 not a combination the official repository runs; its fast path is the
 distilled checkpoint.
