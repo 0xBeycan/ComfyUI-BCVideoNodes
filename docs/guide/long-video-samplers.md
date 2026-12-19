@@ -92,37 +92,47 @@ The sampling stack is built once per run in this order:
 `wan_dpmpp`); every chunk samples with the patched model. The sigma list is
 logged at the start of every run.
 
-Both of the pack's schedules start from the one WanVideoWrapper's `euler/beta`
-samples with: diffusers `FlowMatchEulerDiscreteScheduler(shift,
-use_beta_sigmas=True)` (`libs/sigmas.py`, `wan_beta_sigmas`, checked against
-diffusers). diffusers shifts first and then spreads Beta(0.6, 0.6) quantiles
-between the shifted extremes, so its steps stay evenly spread and `shift` only
-moves its last stop before 0 (about .024 at shift 5, where the image is
-finished and a model call adds almost nothing). It is not ComfyUI's `beta`,
-which takes the quantiles on the timestep axis and reads them off the shifted
-table: that bunches the steps at high noise and leaves one long final step.
+Both of the pack's schedules are built the same way (`libs/sigmas.py`,
+`_beta_sigmas`): `steps` stops from 1 down to a last stop `low` at the
+quantiles of a Beta(alpha, beta) distribution, laid out at shift 5, then each
+stop taken back to the unshifted time and shifted by `shift`
+(sigma = s t / (1 + (s - 1) t)), then 0. Shift 5 is their neutral point: a
+higher shift (toward 10) moves every stop up, toward the structure; a lower one
+(toward 1) moves every stop down, toward the detail. Nothing else depends on
+the shift. Neither is ComfyUI's `beta`, which takes the quantiles on the
+timestep axis and reads them off the shifted table: that bunches the steps at
+high noise and leaves one long final step.
 
-`bc_beta` lays those stops out at shift 5, raises the last one to .1 (half the
-stop above it when that one is lower, at 8 steps and more, so the model calls
-stay `steps` and in order), takes every stop back to the unshifted time and
-shifts it by `shift`. At shift 5 it is the evenly spread schedule with a last
-stop that still works; any other shift moves every stop, as `simple` does.
+`bc_beta` uses Beta(0.6, 0.6) from 1 to .1. The distribution is symmetric, so
+its stops are dense near 1 and near .1 and sparse in the middle, mirrored at
+shift 5 around .55, the middle of 1 and .1. Up to 12 steps as many stops sit at
+or above .5 as below it; from 14 steps one or two more sit above. 0.6 is the value of the
+Beta-sampling paper (Lee et al. 2024, "Beta Sampling is All You Need"), also
+the default of ComfyUI's `beta` scheduler and of diffusers' beta sigmas.
 
-`wan_animate_1` takes WanVideoWrapper's last stop out and puts a stop in the 1
-to .85 band instead, where Wan Animate 1 lays out the structure and the evenly
-spread schedule has none at 4 steps. The new stop is .9 at shift 5, shifted by
-`shift`; the other stops are WanVideoWrapper's.
+`wan_animate_1` is for Wan Animate 1 alone: its alpha and beta (about 1.891
+and 0.811) are fitted so that 4 steps at shift 5 give exactly the schedule Wan
+Animate 1 was tested best with, 1 / .9 / .731 / .293 / 0, from 1 down to .293.
+The fit puts a stop in the 1 to .85 band, where Wan Animate 1 lays out the
+structure, and stops at .293, below which a model call adds little.
 
 The number of model calls stays `steps`; `denoise` below 1 keeps the last
 steps of the longer schedule. At 4 steps:
 
 | scheduler                   | sigmas                          |
 |-----------------------------|---------------------------------|
-| `bc_beta`, shift 5          | 1.000, 0.731, 0.293, 0.100, 0   |
-| `bc_beta`, shift 3          | 1.000, 0.620, 0.199, 0.063, 0   |
-| `bc_beta`, shift 8          | 1.000, 0.813, 0.399, 0.151, 0   |
+| `bc_beta`, shift 1          | 1.000, 0.378, 0.096, 0.022, 0   |
+| `bc_beta`, shift 3          | 1.000, 0.645, 0.242, 0.063, 0   |
+| `bc_beta`, shift 5          | 1.000, 0.752, 0.348, 0.100, 0   |
+| `bc_beta`, shift 10         | 1.000, 0.859, 0.516, 0.182, 0   |
+| `wan_animate_1`, shift 1    | 1.000, 0.643, 0.352, 0.077, 0   |
+| `wan_animate_1`, shift 3    | 1.000, 0.844, 0.620, 0.199, 0   |
 | `wan_animate_1`, shift 5    | 1.000, 0.900, 0.731, 0.293, 0   |
+| `wan_animate_1`, shift 10   | 1.000, 0.947, 0.845, 0.453, 0   |
 | ComfyUI `beta`, shift 5     | 1.000, 0.959, 0.834, 0.518, 0   |
+
+`bc_beta` at 10 steps, shift 5: 1.000, 0.958, 0.869, 0.752, 0.619, 0.481,
+0.348, 0.231, 0.142, 0.100, 0 (five stops at or above .5, five below).
 
 `wan_dpmpp` is the sampler the official Wan pipelines sample with:
 DPM-Solver++ (2M) in its flow-matching form (Wan `fm_solvers.py`
@@ -353,7 +363,7 @@ primary alone).
 
 Defaults: `frames_per_chunk` 81, `width` x `height` 704 x 1280, `shift` 5,
 `euler` / `bc_beta`, 4 steps, cfg 1, `previous_frame_count` 5: the setup
-tested with the lightx2v I2V distill LoRA at 1.0 (1, 0.731, 0.293, 0.1, 0),
+tested with the lightx2v I2V distill LoRA at 1.0 (1, 0.752, 0.348, 0.1, 0),
 not the SCAIL-2 authors' recipe. The official ComfyUI SCAIL-2 templates sample
 with other sigmas: they set `ModelSamplingSD3` to 5, but their
 `BasicScheduler` takes the model before that node, so their schedule runs at
