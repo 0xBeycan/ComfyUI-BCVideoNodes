@@ -16,8 +16,8 @@ LIMB_ENDS = [3, 6, 4, 7, 9, 12, 10, 13, 18, 19]  # elbows, wrists, knees, ankles
 # mask holding any of them belongs to the person.
 HANDS = ("keypoints_right_hand", "keypoints_left_hand")
 WHOLE_BODY = ("keypoints_body", "keypoints_left_hand", "keypoints_right_hand", "keypoints_face")
-# Only damage the diffusion model cannot absorb stops the workflow: a person the mask leaves empty,
-# the head or a whole limb outside the mask, a region of her the model loses, a large piece torn off
+# Only damage the diffusion model cannot absorb fails (blocks the sampler): a person the mask leaves empty,
+# the head or a whole limb outside the mask, a region of the person the model loses, a large piece torn off
 # the mask; for SCAIL-2 no person to drive and no character on the reference. Every other check is a
 # warning: reported, never stops.
 WARNINGS = {"pose_jump", "pose_spike", "subject_switch", "mask_leak", "mask_attached_leak", "driving_empty",
@@ -37,7 +37,7 @@ SCAIL2_DRIVING_CHECKS = ("no_driving_person", "driving_empty", "driving_fragment
 SCAIL2_REFERENCE_CHECKS = ("reference_empty", "reference_fragmented", "reference_misaligned")
 SCAIL2_CHECKS = SCAIL2_DRIVING_CHECKS + SCAIL2_REFERENCE_CHECKS
 # The SCAIL-2 guard's mask_loss needs pose_data: on its latent grid (LATENT_READ) a limb in motion
-# empties whole cells of a correct mask, which only the pose tells from a dropped part of her.
+# empties whole cells of a correct mask, which only the pose tells from a dropped part of the person.
 SCAIL2_POSE_FREE_CHECKS = ("no_driving_person", "driving_empty", "driving_fragmented")
 BOX_MARGIN = 0.10
 # pose_spike: a spike is out and back: the keypoint returns within this many frames to within half
@@ -46,14 +46,14 @@ SPIKE_RETURN = 3
 # mask_attached_leak compares the frame's mask with the union of the masks this many frames
 # either side, grown by 2% of the person's size, and leaves out LEAK_REACH body scales (the body
 # scale: body_scale) around the drawn skeleton: a limb in motion falls inside one or the other, a
-# patch of background that joins the mask for a frame does not. The same frames tell a piece of her
-# the mask split off (her part holds it on two of them) from a leak island (mask.mask_regions).
+# patch of background that joins the mask for a frame does not. The same frames tell a piece of the person
+# the mask split off (the person's part holds it on two of them) from a leak island (mask.mask_regions).
 LEAK_WINDOW = 2
 LEAK_REACH = 0.25
 # A limb's width, in body scales: a keypoint the pose model places closer to the frame edge than
 # that is out of the shot (out_of_shot).
 LIMB_WIDTH = 0.25
-# mask_loss: a region of her the model loses. The mask holds it on the frame before a run and drops
+# mask_loss: a region of the person the model loses. The mask holds it on the frame before a run and drops
 # it on every frame of the run: a closed run of up to LOSS_WINDOW frames (a quarter of a second)
 # that the frame after holds again, or, with pose_data, an open run to the last frame of a stretch
 # of frames with a mask (the clip's end, or an empty stretch) or from the first. A limb that moved
@@ -63,9 +63,9 @@ LIMB_WIDTH = 0.25
 # part is nowhere. Background that joins the mask around a run and is gone beyond it blinks off the
 # same way: the region counts when the pose has the body in it on a frame at the run's ends, or the
 # mask holds it on another frame within LOSS_WINDOW on each side it has.
-# Only a hand-sized loss or bigger counts: a piece of at least LOSS_HAND of her mask (on the frame
+# Only a hand-sized loss or bigger counts: a piece of at least LOSS_HAND of the person's mask (on the frame
 # the run is anchored on). Set on the test clips: the smallest real loss the models read was 2.1% of
-# her (a hand at the frame edge), the largest piece below it that passed every other test 1.15% (a
+# the person (a hand at the frame edge), the largest piece below it that passed every other test 1.15% (a
 # toy the mask took in blinking off); the crumbs a correct mask drops for a frame are well under 1%.
 LOSS_WINDOW = 8
 LOSS_REACH, LOSS_REACH_FRAMES = 0.05, 4
@@ -81,7 +81,7 @@ HEAD_OUT_SIDES = ("r_eye", "l_eye", "r_ear", "l_ear")
 # frame's own grown box, so the grid moves from frame to frame; every block that holds a grown pixel
 # is on (libs.mask.block_grid, libs.mask.final_blocks). `grow` and `block_size` are the guards'
 # widgets, WanAnimate Preprocess's (default 10 and 32). The model reads the final a block at a time:
-# a region of her it loses is a whole block (mask_loss), on the raw mask a block the final of the
+# a region of the person it loses is a whole block (mask_loss), on the raw mask a block the final of the
 # frame leaves off. The final's outline lies `grow` to `grow` + `block_size` beyond the raw mask's,
 # final_pad on average, and moves by up to a block between frames with no change in the raw mask, so
 # the measures of the final allow for it: mask_attached_leak grows the neighbouring frames' masks by
@@ -95,8 +95,8 @@ def final_pad(grow, block_size):
 # half the generation size and cuts each colour channel at 225/255, then _extract_mask_to_28ch
 # area-pools that 8x to the latent grid, one cell per 16 x 16 px of the generation, and stacks 4
 # frames per latent frame; nothing grows it and no noise mask follows. The model gets each cell as
-# the share of it the person fills, and a cell reads as her when she fills at least LATENT_READ of
-# it. A region of her the model loses is a whole cell of that grid (mask_loss); a drawn keypoint
+# the share of it the person fills, and a cell reads as the person when the person fills at least LATENT_READ of
+# it. A region of the person the model loses is a whole cell of that grid (mask_loss); a drawn keypoint
 # the reading holds is inside the mask (mask_head_out, mask_limb_out).
 LATENT_READ = 0.5
 # The box-based checks compare the mask with the detector's box, so they only mean anything
@@ -118,7 +118,7 @@ FRAGMENT_FRACTION = 0.05  # and above this one they count as a second object
 # both: the mask checks need the box motion. `detected` and `persons` are the detector's, kept as
 # data: the guard does not judge it. Without pose_data the mask row's pose-based measurements are
 # None (lists empty). head_out names the head keypoints outside the mask, limbs_out the limbs wholly
-# outside it (mask.keypoints_out), mask_loss the largest share of her mask the model loses on the
+# outside it (mask.keypoints_out), mask_loss the largest share of the person's mask the model loses on the
 # frame.
 class PoseRow(TypedDict):
     frame: int
@@ -218,7 +218,15 @@ class MaskReference(TypedDict):
 
 
 class GuardFailed(RuntimeError):
-    """An enabled check failed; the message is the report."""
+    """An enabled check failed; the message is the report. It carries the run's report, metrics and
+    timeline, so a guard node still returns them while it blocks its pass-through outputs
+    (nodes/guard.blocked_on_fail)."""
+
+    def __init__(self, report, metrics, timeline):
+        super().__init__(report)
+        self.report = report
+        self.metrics = metrics
+        self.timeline = timeline
 
 
 def _box_iou(a, b):

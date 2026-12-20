@@ -8,7 +8,7 @@ pipelines/s2v_long_video.py."""
 from ..libs import log
 from ..libs.av_timing import frames_to_cover
 from ..libs.av_types import AV_PLAN_TYPE, BERNINI_TYPE, CLOCK_TYPE, KEYFRAMES_TYPE, SPEECH_TYPE
-from ..libs.chunking import FIT, LAST_CHUNK
+from ..libs.chunking import FULL, LAST_CHUNK, TRIM
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE_MODELS, SPEECH_SOURCES, WAN_AUDIO, _config
 from .unused_outputs import LINK_INPUTS, heavy_wanted, wants
@@ -91,7 +91,7 @@ class BCVWanS2VLongVideoSampler:
                 "min_chunk_latents": ("INT", {"default": 12, "min": 1, "max": 256, "tooltip": "The shortest a chunk is cut to put its seam in a pause. Not above max_chunk_latents."}),
                 "shift": ("FLOAT", {"default": 3.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the models before the schedule is built. 3: the official Wan S2V-14B. ComfyUI's S2V template: 8; the lightx2v fast path on MoE trunks: 5. MoE grafts: docs/guide/wan-audio.md."}),
                 "sampler_name": (samplers, {"default": "wan_unipc", "tooltip": "ComfyUI's samplers, plus the official Wan solvers, which keep their state across an MoE trunk's expert split (one solver run). wan_unipc (with wan_flow): Wan's FlowUniPC, the official S2V-14B solver. wan_dpmpp: the official Wan DPM-Solver++ 2M. ComfyUI's S2V template: uni_pc."}),
-                "scheduler": (schedulers, {"default": "wan_flow", "tooltip": "ComfyUI's schedulers, plus wan_flow (the official Wan schedule: steps evenly spaced from 0.999 to 0, shifted, then 0) and wan_beta. wan_flow: the official S2V-14B; ComfyUI's S2V template: simple. Ignored when sigmas_override is connected."}),
+                "scheduler": (schedulers, {"default": "wan_flow", "tooltip": "ComfyUI's schedulers, plus wan_flow (the official Wan schedule: steps evenly spaced from 0.999 to 0, shifted, then 0), bc_beta and wan_animate_1 (libs/sigmas.py). wan_flow: the official S2V-14B; ComfyUI's S2V template: simple. Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": 40, "min": 1, "max": 10000, "tooltip": "Steps of the schedule every chunk samples with. 40 (cfg 4.5): the official S2V-14B; 20 (cfg 6): ComfyUI's S2V template, half the time; 4 (cfg 1) with a lightx2v 4-step LoRA: its fast path."}),
                 "split_step": ("INT", {"default": -1, "min": -1, "max": 10000, "tooltip": "With model_low: the high expert samples steps 0 to split_step - 1, the low expert the rest (core KSamplerAdvanced's split). -1: the trunk's official boundary on the schedule sampled (sigmas_override included), logged: the high expert while the timestep is at or above 900 on an I2V trunk, 875 on a T2V or Bernini-R trunk. 0: low only; at or past steps: high only. Ignored without model_low."}),
                 "denoise": DENOISE,
@@ -99,7 +99,7 @@ class BCVWanS2VLongVideoSampler:
                 "cfg_low": ("FLOAT", {"default": -1.0, "min": -1.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "With model_low: the low expert's guidance. -1: the same as cfg. Ignored without model_low."}),
                 "seed": CHUNK_SEED,
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official S2V loop). fixed: every chunk uses seed."}),
-                "last_chunk": (list(LAST_CHUNK), {"default": FIT, "tooltip": "How long the last chunk runs. fit: it runs the latents the clip still needs. full: it runs the full max_chunk_latents. min29: like fit, but never fewer than 29 frames (8 latents, capped at max_chunk_latents), as the official Wan-Animate-2 pads its last clip. The audio past the speech is silence, pose_video past its end black, Bernini's videos past their end their last frame. Either way the output is the duration's frames; the extra frames are cut."}),
+                "last_chunk": ([name for name in LAST_CHUNK if name != TRIM], {"default": FULL, "tooltip": "How long the last chunk runs. full (default): it runs the full max_chunk_latents. fit: it runs the latents the clip still needs. min29: like fit, but never fewer than 29 frames (8 latents, capped at max_chunk_latents), as the official Wan-Animate-2 pads its last clip. The audio past the speech is silence, pose_video past its end black, Bernini's videos past their end their last frame. Either way the output is the duration's frames; the extra frames are cut."}),
             },
             "optional": {
                 "model_low": ("MODEL", {"tooltip": "The low-noise expert of an MoE trunk with the S2V module, for the steps from split_step on. Leave empty for a dense S2V model."}),

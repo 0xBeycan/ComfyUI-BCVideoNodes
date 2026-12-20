@@ -26,7 +26,7 @@ import logging
 
 import torch
 
-from ...libs.chunking import FULL, overlap_for_motion_frames, snap_down
+from ...libs.chunking import FULL, TRIM, overlap_for_motion_frames, snap_down
 from ...libs.video import requantized
 from ..common.animate import AnimateAdapter, check_pose_percents, core_frame, mask_window
 from ..common.core_nodes import clip_vision_encode_official
@@ -105,7 +105,7 @@ class SCAIL2Adapter(AnimateAdapter):
         if not TRAINED_CHUNKS[0] <= chunk <= TRAINED_CHUNKS[1]:
             logging.warning("[%s] frames_per_chunk %d is outside %d-%d, the segment lengths SCAIL-2 was trained on.",
                             self.node_name, chunk, *TRAINED_CHUNKS)
-        if self.last_chunk == FULL:
+        if self.last_chunk in (FULL, TRIM):
             logging.info("[%s] every chunk runs the full %d frames (SCAIL-2 was trained on %d-%d frame segments); "
                          "the output is cut to total_frames.", self.node_name, chunk, *TRAINED_CHUNKS)
 

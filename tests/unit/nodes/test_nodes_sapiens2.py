@@ -33,10 +33,11 @@ def widgets(node_id):
 
 
 @pytest.mark.parametrize("node_id, after", [("BCVPoseDetection", []),
-                                            ("BCVWanAnimatePreprocess", ["grow", "block_size"]),
+                                            ("BCVWanAnimatePreprocess", ["grow", "block_size", "face_crop",
+                                                                         "face_crop_upscale"]),
                                             ("BCVSCAIL2Preprocess", [])])
 def test_pose_model_is_the_last_widget_with_vitpose_as_default(node_id, after):
-    # WanAnimate Preprocess's final mask widgets came after it
+    # WanAnimate Preprocess's final mask and face_crop widgets came after it
     assert widgets(node_id)[-1 - len(after):] == ["pose_model"] + after
     values, options = spec(node_id)["optional"]["pose_model"]
     assert values == POSE_MODELS and options["default"] == "ViTPose-H"
@@ -138,11 +139,12 @@ def test_scail2_face_crop_finds_the_face_with_pose_model_in_prompt_mode(fake_sap
     caplog.set_level("INFO")
     source = frames()[:1]
     out = nodes.BCVSCAIL2Preprocess().process(frames()[:4], frames()[:1], False, "prompt", "person",
-                                              reference_source=source, pose_model="Sapiens2 0.4b bf16", face_crop=True)
+                                              reference_source=source, pose_model="Sapiens2 0.4b bf16", face_crop="on")
     # the face box of Pose Detection with that pose_model on the source, though prompt mode runs no pose
     pose_data = nodes.BCVPoseDetection().detect(source, **WIDGETS, pose_model="Sapiens2 0.4b bf16")[1]
     face, _ = scail2.face_reference(source, scail2.face_box(pose_data, W, H), W, H, 2)
-    assert same(out[3][1:], face)
+    # the close-up on black outside the character, as SCAIL-2 Preprocess hands it to the sampler
+    assert same(out[3][1:], scail2.character_on_black(face, out[2][1:]))
     assert list(fake_sapiens2) == ["Sapiens2 0.4b bf16"]
     assert "pose_model not used" not in caplog.text
 

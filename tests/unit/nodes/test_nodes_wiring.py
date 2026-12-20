@@ -10,6 +10,7 @@ import comfy.cli_args as cli_args
 import numpy as np
 import pytest
 import torch
+from comfy_execution.graph_utils import ExecutionBlocker
 
 cli_args.args.disable_xformers = True
 
@@ -135,7 +136,7 @@ def test_the_guard_wrapper_reads_the_spike_threshold_of_its_pose_guard():
 
 @pytest.mark.parametrize("key", ["BCVMaskGuard", "BCVWanAnimatePreprocessGuard"])
 def test_the_guard_nodes_read_the_head_out_widget(key):
-    # her right ear drawn 60 px left of her rectangle from frame 20 on, beyond the final mask too:
+    # the person's right ear drawn 60 px left of the person's rectangle from frame 20 on, beyond the final mask too:
     # one ear alone is no check at the default head_out_eyes_ears 2, and fails at 1
     masks, pose_data = clip()
     for i in range(20, masks.shape[0]):
@@ -160,21 +161,21 @@ def test_the_guard_wrapper_is_the_two_guards_combined(mask_guard):
     pts[guard.TORSO, 0] += 0.5                       # a torso jump, a pose warning
     pose_data["pose_metas_original"][12]["keypoints_body"] = pts
     values = {**thresholds(POSE_THRESHOLDS), **thresholds(MASK_THRESHOLDS)}
-    try:
-        wrapped = nodes.BCVWanAnimatePreprocessGuard().check(masks, pose_data, mask_guard, **values)
-    except guard.GuardFailed as failure:
-        wrapped = failure
+    wrapped = nodes.BCVWanAnimatePreprocessGuard().check(masks, pose_data, mask_guard, **values)
     # the chain: each group measuring without stopping, then the combined report; the wrapper's
     # mask is the final mask of the Wan Animate workflow
     pose_metrics = guard.check_pose(pose_data, POSE_THRESHOLDS, stop_on_fail=False)[2]
     mask_metrics = guard.check_mask(masks, pose_data, MASK_THRESHOLDS, mask_guard, stop_on_fail=False, final=True)[2]
     if mask_guard:
-        assert isinstance(wrapped, guard.GuardFailed) and "mask_empty" in str(wrapped) and "pose_jump" in str(wrapped)
+        # a fail blocks the pass-throughs with the report and still returns the report, metrics and timeline
         with pytest.raises(guard.GuardFailed) as chained:
             guard.combine_guards(pose_metrics, mask_metrics)
-        assert str(wrapped) == str(chained.value)
+        failure = chained.value
+        assert "mask_empty" in failure.report and "pose_jump" in failure.report
+        assert all(isinstance(out, ExecutionBlocker) and out.message == failure.report for out in wrapped[:2])
+        assert wrapped[2] == failure.report and wrapped[3] == failure.metrics and torch.equal(wrapped[4], failure.timeline)
         return
-    assert not isinstance(wrapped, guard.GuardFailed), f"the wrapper stopped with mask_guard off: {wrapped}"
+    assert not any(isinstance(out, ExecutionBlocker) for out in wrapped), f"the wrapper blocked with mask_guard off: {wrapped}"
     report, metrics, timeline = guard.combine_guards(pose_metrics, mask_metrics)
     assert wrapped[0] is masks and wrapped[1] is pose_data
     assert wrapped[2] == report and wrapped[3] == metrics and torch.equal(wrapped[4], timeline)
@@ -224,8 +225,9 @@ def test_the_preprocess_wrapper_is_the_three_nodes_chained(fake_models, mode):
     face_images, face_bboxes = nodes.BCVFaceCrop().crop(images, pose_data, 8)
     # then the mask grown and blockified at the defaults, and the frames painted black under it
     final_mask = grown_and_blockified(mask, 10, 32)
+    # face_crop off: face_reference holds no image, at the frames' size
     chained = (pose_images, face_images, mask, pose_data, bboxes, key_points, face_bboxes, final_mask,
-               painted(images, final_mask))
+               painted(images, final_mask), torch.zeros(0, *images.shape[1:3], 3))
 
     assert len(wrapped) == len(nodes.BCVWanAnimatePreprocess.RETURN_NAMES)
     for name, a, b in zip(nodes.BCVWanAnimatePreprocess.RETURN_NAMES, wrapped, chained):
@@ -270,13 +272,18 @@ def test_the_final_mask_widgets_are_the_preprocess_s_on_both_guards():
             raw = spec("BCVMaskGuard")["optional"][name]
             assert raw[0] == kind and {**raw[1], "tooltip": None} == {**options, "min": 0, "tooltip": None}
             assert raw[1]["tooltip"].startswith(options["tooltip"] + " Mask Guard only: 0 models a final without blocks")
+    # the guards' last widgets; the preprocess's face_crop inputs come after them
     for key in keys:
-        assert list(spec(key)["optional"])[-2:] == ["grow", "block_size"], key
+        optional = list(spec(key)["optional"])
+        if key == "BCVWanAnimatePreprocess":
+            assert optional[-3:] == ["reference_source", "face_crop", "face_crop_upscale"]
+            optional = optional[:-3]
+        assert optional[-2:] == ["grow", "block_size"], key
     assert [f.name for f in dataclasses.fields(final.FinalMaskConfig)] == ["grow", "block_size"]
 
 
 def test_the_guard_nodes_judge_the_final_their_widgets_give():
-    # a 30 x 30 hole on her thigh on frame 20 that the default final fills; not grown and cut into
+    # a 30 x 30 hole on the person's thigh on frame 20 that the default final fills; not grown and cut into
     # 8 px blocks, the final loses it (tests/unit/pipelines/test_guard.py)
     masks, pose_data = clip()
     x1, y1 = origin(20)

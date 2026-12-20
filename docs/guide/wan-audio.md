@@ -129,7 +129,7 @@ to a model core's Load Diffusion Model loaded, so it samples the same):
   `audio_offset_frames`, `inject_scale` 1.0, `reference_only` on, `max_chunk_latents` 20,
   `min_chunk_latents` 12, `shift` 3, `sampler_name` wan_unipc, `scheduler` wan_flow, `steps` 40,
   `split_step` -1, `denoise` 1.0, `cfg` 4.5, `cfg_low` -1, `seed`, `seed_mode` increment, `last_chunk`
-  fit; optional `model_low`, `pose_video`, `bernini`, `sigmas_override`
+  full; optional `model_low`, `pose_video`, `bernini`, `sigmas_override`
 - out: `images` (the duration's frames), `frame_count` (INT, the output's frames), `chunk_plan`
   (STRING, the chunk plan as text), `av_plan` (BCV_AV_PLAN, for Segment Color Match)
 
@@ -151,15 +151,15 @@ bucket); each seam is moved into a pause between the speech's lines, from `max_c
 down to `min_chunk_latents`. With no pause in reach the chunk runs `max_chunk_latents` and the
 console names the line the seam falls in. The planner places seams at `audio_offset_frames` 0.
 
-`last_chunk` (the Wan samplers' widget): fit, the last chunk runs the latents the clip still
-needs; full, it runs `max_chunk_latents`; min29, like fit but never under 29 frames (8 latents,
+`last_chunk` (the Wan samplers' widget): full (the default), the last chunk runs `max_chunk_latents`;
+fit, it runs the latents the clip still needs; min29, like fit but never under 29 frames (8 latents,
 capped at `max_chunk_latents`). The latents past the clip are sampled (their audio is silence,
 the pose video past its end black, Bernini's videos past their end at their last frame), then cut: `images` is always the clip's frames, as
 with fit. The `av_plan` output is the plan as sampled (Segment Color Match cuts it to the clip);
 `chunk_plan` is the same plan as text, in latents: every chunk's latents, the frames they decode to,
 the frames `images` keeps and the last chunk's rule. 12 s of speech at 15 fps (46 latents):
-`20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)`; with full
-`20 + 20 + 20 latents -> 237 produced -> 181 frames (last_chunk full)`.
+`20 + 20 + 20 latents -> 237 produced -> 181 frames (last_chunk full)`; with fit
+`20 + 20 + 6 latents -> 181 produced -> 181 frames (last_chunk fit)`.
 
 Every image on the time axis comes from `keyframes`, the [Prompt Timeline](prompt-timeline.md)'s
 output: its keyframe at 0 s is the reference image (Per chunk, below), required ("place the reference

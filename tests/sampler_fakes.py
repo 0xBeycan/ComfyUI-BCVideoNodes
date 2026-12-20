@@ -9,13 +9,16 @@ official padding, and the `sampler` Names the test bodies read the sampler throu
 
 import functools
 import gc
+from typing import Any
 
 import comfy.ldm.wan.model
+import comfy.ldm.wan.model_animate
 import comfy.ops
 import torch
 
 from _prompt import node_class
 from names import Names, Ref, refs, seams
+from while_sampling_fakes import sampling  # noqa: F401  (the tests that run a body as core's sampler import it here)
 
 ANIMATE1 = "BCVWanAnimateLongVideoSampler"
 ANIMATE2 = "BCVWanAnimate2LongVideoSampler"
@@ -26,8 +29,7 @@ sampler = Names("sampler", {
     **refs("nodes.sampler", "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVSCAIL2LongVideoSampler",
            "_combo_default"),
     **refs("nodes.common", "CHUNK_SEED", "DENOISE", "SIGMAS_OVERRIDE"),
-    "_StepLogger": Ref("pipelines.sampling", "_StepLogger"),
-    "SOLVERS": Ref("pipelines.sampling", "SOLVERS"),
+    "_StepLogger": Ref("pipelines.long_video", "_StepLogger"),
     "_fix_replacement_mask": Ref("models.wan_animate.mask_repair", "fix_replacement_mask"),
     "_replacement_mask_rows": Ref("models.wan_animate.mask_repair", "replacement_mask_rows"),
     "_seed_frame_attention_bias": Ref("models.wan_animate2.attention", "seed_frame_attention_bias"),
@@ -35,7 +37,7 @@ sampler = Names("sampler", {
     **{"_" + name: Ref("models.wan_animate2.attention", name) for name in ("SAGE", "FLASH", "SDPA")},
     **refs("models.wan_animate2.adapter", "WanAnimate2Adapter"),
     "_call_node": Ref("models.common.core_nodes", "call_node"),
-    **refs("libs.sigmas", "wan_beta_sigmas"),
+    **refs("libs.sigmas", "bc_beta_sigmas", "wan_animate_1_sigmas"),
     **refs("models.common.animate", "AnimateAdapter"),
     **refs("models.common.while_sampling", "WHILE_SAMPLING"),
     "registry": Ref("models.common.registry"),
@@ -54,6 +56,7 @@ adapters = Names("adapters", {
     **refs("models.scail2.adapter", "SCAIL2Adapter", "ROPE_ENCODE"),
 })
 fused = Names("fused", seams("models.wan_animate2.attention", "COMBINE_TOKENS"))
+pose_cache = Names("pose_cache", refs("models.wan_animate2.pose_cache", "reusing_pose_cache"))
 CPU = torch.device("cpu")
 
 
@@ -185,6 +188,25 @@ def scripted_model(node, in_dim=None):
     model = config.get_model({})
     model.diffusion_model = diffusion(in_dim or channels, pose_frame)
     return comfy.model_patcher.ModelPatcher(model, load_device=CPU, offload_device=CPU)
+
+
+class AnimateLike(PoseFollowing):
+    """The scripted Wan Animate diffusion model (follows the pose from latent frame `pose_frame`)
+    with core's after_patch_embedding on a pose patch embedding, the method the patch replaces."""
+
+    def __init__(self, pose_frame=1):
+        super().__init__(36, pose_frame)
+        self.pose_patch_embedding = torch.nn.Conv3d(16, 4, kernel_size=(1, 2, 2), stride=(1, 2, 2))
+
+    def after_patch_embedding(self, x, pose_latents, face_pixel_values):
+        model: Any = self  # core's method on this stand-in: it reads only the modules set above
+        return comfy.ldm.wan.model_animate.AnimateWanModel.after_patch_embedding(model, x, pose_latents, face_pixel_values)
+
+
+def animate_like_model(pose_frame=1):
+    model = scripted_model(ANIMATE1)
+    model.model.diffusion_model = AnimateLike(pose_frame)
+    return model
 
 
 def conditioning(value=0.0):

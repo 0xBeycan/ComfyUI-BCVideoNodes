@@ -1,6 +1,6 @@
 """`prompt_pose` - prompt mode's track, and on every frame where the pose shows the track lost a
 whole forearm-and-hand or lower leg, that limb's drawn keypoints as positive points on the tracked
-object on that frame; on every frame of a short run where the mask drops a hand-sized region of her
+object on that frame; on every frame of a short run where the mask drops a hand-sized region of the person
 it holds on both sides, points inside that region. The sequence is Meta's SAM 3 video API chained as
 its predictor runs it (easy-sam3 @ 88fe578 vendors it): the text prompt with its full
 detector-and-tracker pass, points on the existing object, then the tracker-only re-propagation its
@@ -169,9 +169,9 @@ def dropped_regions(masks, pose_metas, draw_threshold, birth):
     `birth` (-1: none).
 
     The regions are the Mask Guard's mask_loss detection on closed runs (guard.mask.closed_losses):
-    a region of her the Wan Animate workflow's final mask (grow 10, blockify 32) loses for 1 to 8
+    a region of the person the Wan Animate workflow's final mask (grow 10, blockify 32) loses for 1 to 8
     frames and holds on the frames on both sides, a whole block of its grid, hand-sized (LOSS_HAND
-    of her mask) or bigger, with the pose's body in it (the guard's evidence: her body keypoints
+    of the person's mask) or bigger, with the pose's body in it (the guard's evidence: the person's body keypoints
     drawn at `draw_threshold`, no draw rule left out; a limb that crosses the region on an end frame
     and is not drawn on the run counts). Every frame of such a run is refined, except, as with the
     pose-driven rule, the frames before the birth and a frame whose mask is empty."""
@@ -195,7 +195,7 @@ def segment_by_prompt_pose(model, clip, images, prompt, config, pose_metas, draw
                            logits=None):
     """[N, H, W] float masks of the person in `images` [N, H, W, 3]: prompt mode's track, with Meta's
     point refine where the pose shows a limb the track lost, and where the mask drops a region of
-    her for a few frames (see the module docstring).
+    the person for a few frames (see the module docstring).
     `pose_metas`, `draw_threshold` and `hidden` are pose_data's keypoints, the threshold its images
     are drawn at and what its draw rules leave out of them (track.prompt_pose_inputs). `result`
     and `logits` are segment_by_prompt's; in the logits record the refined frames and the

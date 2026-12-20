@@ -7,8 +7,10 @@ import { PlayerWidget, drawMessage, guard, installPlayer, isRecord, isViewFile, 
 // three widgets to that codec's values and resets them to its defaults. A loaded workflow keeps
 // its saved values.
 //
-// The preview plays the file the last run saved (the node's "bcv_video" output).
+// The preview plays the file the last run saved (the node's "bcv_video" output). Preview Video plays its temporary
+// file with the same player; it has no codec widgets.
 const NODE = "BCVSaveVideo";
+const PREVIEW = "BCVPreviewVideo";
 const UI_KEY = "bcv_video";
 function isChoices(value) {
     return (isRecord(value) &&
@@ -62,10 +64,12 @@ function applyCodec(node, table, reset) {
     node.setDirtyCanvas(true, false);
 }
 class SavedVideoWidget extends PlayerWidget {
-    constructor(node) {
+    // kept: Save Video's file stays as saved; Preview Video's temporary one is gone after a restart.
+    constructor(node, kept = true) {
         super(node, "preview");
         this.seen = undefined; // the stored output the preview was built from
         this.info = null;
+        this.kept = kept;
     }
     // Follow the stored output: a new run, a tab switch, a history click, a fresh workflow.
     sync() {
@@ -76,7 +80,7 @@ class SavedVideoWidget extends PlayerWidget {
         const entries = out?.[UI_KEY];
         const info = Array.isArray(entries) ? entries[0] : undefined;
         if (info !== undefined && !isSavedFile(info))
-            throw new Error(`Save Video: the output ${JSON.stringify(info)} is not a saved file`);
+            throw new Error(`${this.kept ? "Save Video" : "Preview Video"}: the output ${JSON.stringify(info)} is not a saved file`);
         this.info = info ?? null;
         this.player.load(this.info ? viewUrl(this.info) : null);
     }
@@ -92,7 +96,7 @@ class SavedVideoWidget extends PlayerWidget {
         if (rect)
             this.drawPicture(ctx, rect, box);
         else if (p.failed)
-            drawMessage(ctx, "the browser cannot play this file (it is saved)", box);
+            drawMessage(ctx, this.kept ? "the browser cannot play this file (it is saved)" : "the file is gone: run the workflow again", box);
         else
             drawMessage(ctx, p.pending() ? "loading…" : "run the workflow to see the video", box);
     }
@@ -100,6 +104,8 @@ class SavedVideoWidget extends PlayerWidget {
 app.registerExtension({
     name: "BCVideoNodes.SaveVideo",
     beforeRegisterNodeDef(nodeType, nodeData) {
+        if (nodeData.name === PREVIEW)
+            installPlayer(nodeType, (node) => new SavedVideoWidget(node, false), [320, 320]);
         if (nodeData.name !== NODE)
             return;
         const table = nodeData.input?.required?.codec?.[1]?.bcv_codecs;

@@ -36,7 +36,7 @@ def sockets(cls):
         yield "output", name, kind
 
 
-LOCKED = 22  # the first 22 keys: the locked Animate / SCAIL-2 / video nodes and Kandinsky Video Upscale
+LOCKED = 23  # the first 23 keys: the locked Animate / SCAIL-2 / video nodes and Kandinsky Video Upscale
 NODES = sorted(list(nodes.NODE_CLASS_MAPPINGS)[LOCKED:])
 
 

@@ -174,18 +174,21 @@ def load_video(path, model, resolution, orientation, force_fps, start_frame, fra
 
 def _decode(path, source, width, height, how, rate, start_frame, count, model, dtype):
     """(the batch, its source indices, the frames of the range before the cut: frame_indices'):
-    each kept frame decoded once and fitted (resize.fit `how`) into a batch of `dtype` allocated at
+    each kept frame decoded once and fitted (resize.fit_each `how`, decoding while earlier frames
+    resize) into a batch of `dtype` allocated at
     its final size, a repeated frame copied there from its first position."""
     from comfy.utils import ProgressBar
 
     indices, ranged = frame_indices(source, rate, start_frame, count, model)
     images = torch.empty((len(indices), height, width, 3), dtype=dtype)
     bar = ProgressBar(len(indices))
-    for pixels, positions in video_decode.kept_frames(path, indices, source["frames"], to_end=count is None):
-        resize.fit(pixels, images[positions[0]], how)
+    def done(positions):
         for position in positions[1:]:
             images[position].copy_(images[positions[0]])
         bar.update_absolute(positions[-1] + 1, len(indices))
+
+    frames = video_decode.kept_frames(path, indices, source["frames"], to_end=count is None)
+    resize.fit_each(((pixels, images[positions[0]], positions) for pixels, positions in frames), how, done=done)
     return images, indices, ranged
 
 
@@ -287,7 +290,7 @@ def load_reference_image(path, width, height):
 
 def conform_video(images, how, method):
     """`images` fitted to the CONFORM_SIZES entry nearest its short edge, oriented as its frames
-    (video_sizes.conform_size), frame by frame into one preallocated batch of its dtype (a
+    (video_sizes.conform_size), frame by frame (resize.fit_each) into one preallocated batch of its dtype (a
     half-precision frame is resized requantized to float32: libs/video.requantized); the input
     itself when it already has that size."""
     frames, height, width, channels = images.shape
@@ -298,6 +301,6 @@ def conform_video(images, how, method):
     out = torch.empty((frames, target_height, target_width, channels), dtype=images.dtype, device=images.device)
     with log.step(f"conforming {frames} frames of {width}x{height} to {target_width}x{target_height} "
                   f"({how}, {method})"):
-        for index in range(frames):
-            resize.fit(requantized(images[index]), out[index], how, method)
+        resize.fit_each(((images[index], out[index], index) for index in range(frames)), how, method,
+                        prepare=requantized)
     return out

@@ -1,7 +1,7 @@
 """Checks on the preprocess output: warn or fail only for what really causes problems in diffusion.
 
 A check fails only on damage the diffusion model cannot absorb: a person the mask leaves empty, a
-region of her the model loses, a large piece torn off the mask, the head or a whole limb outside
+region of the person the model loses, a large piece torn off the mask, the head or a whole limb outside
 the mask. Pose errors the model tolerates - a knee the pose does not draw, a keypoint slightly off
 the arm - raise nothing; what stays a warning is reported and never stops (common.WARNINGS).
 
@@ -45,7 +45,7 @@ Mask checks, per frame, from the mask against `pose_data`:
                       keypoints - body, hands or face - is that same person, a hand the frame edge
                       cut away from the body; without pose_data so is a piece that runs off a side
                       of the frame the largest region also runs off. So is a speck-sized piece most
-                      of which her part holds on two of the frames around (a hair tip or a shoe the
+                      of which the person's part holds on two of the frames around (a hair tip or a shoe the
                       mask split off)
   mask_head_out       fail: the head outside the mask - the drawn nose, or `head_out_eyes_ears` or
                       more of the drawn eyes and ears, inside the frame and outside the (slightly
@@ -57,10 +57,10 @@ Mask checks, per frame, from the mask against `pose_data`:
                       each at least 0.07 of the frame's shorter side from it, its distal part at
                       least 90% outside - a whole limb lost, not a fingertip past the edge. The
                       report names the limbs
-  mask_loss           fail: a region of her the model loses (mask.dropouts): the mask holds it
+  mask_loss           fail: a region of the person the model loses (mask.dropouts): the mask holds it
                       around a run of frames and drops it on every frame of the run - a closed run
                       of up to 8 frames, or with pose_data a run to the end of the clip (or of a
-                      stretch with a mask) or from its start - and it is her (the pose has the body
+                      stretch with a mask) or from its start - and it is the person (the pose has the body
                       in it next to the run, or the mask holds it beyond), not a limb that moved
                       away. What counts is what the model reads: the Wan Animate workflow grows the
                       raw mask into the final mask (WanAnimate Preprocess's final_mask: grown by
@@ -69,7 +69,7 @@ Mask checks, per frame, from the mask against `pose_data`:
                       from the final of every frame of the run and hold a whole block of its grid.
                       With pose_data the body has to be in it on every frame of the run: the drawn
                       skeleton crosses it, or a limb that crosses it next to the run is lost by the
-                      pose too. And it has to be hand-sized: common.LOSS_HAND of her mask or more
+                      pose too. And it has to be hand-sized: common.LOSS_HAND of the person's mask or more
 
 The WanAnimate Preprocess Guard judges the final mask the sampler gets, the preprocess mask grown
 by `grow` and cut into blocks of about `block_size` px (WanAnimate Preprocess's final_mask), whose
@@ -86,8 +86,8 @@ With a reference image (the node finds the character on it with SAM 3.1 Multiple
 the default prompt) the Mask Guard and the WanAnimate Preprocess Guard also check the reference of
 the replacement run (reference.py), a warning:
 
-  reference_misaligned  the character on the reference, placed as core's Wan Animate node places
-                        the reference (center crop to the mask's aspect ratio, resized to its size),
+  reference_misaligned  the character on the reference, placed as the Wan Animate sampler places
+                        the reference (official padding_resize: scaled to fit, centred on black bars),
                         overlaps the mask on frame 0 by an IoU below `min_reference_iou`:
                         replacement expects the reference posed and placed like the first frame.
                         The Preprocess Guard compares final with final: the placed character grown
@@ -95,8 +95,10 @@ the replacement run (reference.py), a warning:
                         default is higher (ReferenceGuardConfig 0.4, FinalReferenceGuardConfig 0.5)
 
 Each group's fails are switched on separately (the Pose Guard has none). Everything measured is
-always reported and plotted; a failed check of an enabled group stops the workflow, since sampling
-on a wrong mask is wasted.
+always reported and plotted; a failed check of an enabled group raises GuardFailed (carrying the
+report, metrics and timeline), since sampling on a wrong mask is wasted: the guard node blocks its
+pass-through outputs with the report and still returns the report, metrics and timeline
+(nodes/guard.blocked_on_fail).
 
 SCAIL-2 has its own guard, `scail2.check_scail2`, on the colored masks its sampler reads, with
 an optional pose (see pipelines/guard/scail2.py); it runs the Mask Guard's checks on its latent

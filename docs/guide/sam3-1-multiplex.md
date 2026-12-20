@@ -42,8 +42,8 @@ connected, so the behaviour can be switched without rewiring:
   a loss over several frames, or one from the birth frame on, is refined on
   every frame it qualifies on. The frames the refine can reach are tracked
   again; the rest keep the track's mask. It also refines every frame of
-  a run of 1-8 frames where the mask drops a hand-sized region of her that it
-  holds on both sides and the pose has her body in (the Mask Guard's
+  a run of 1-8 frames where the mask drops a hand-sized region of the person that it
+  holds on both sides and the pose has the person's body in (the Mask Guard's
   `mask_loss` on closed runs), from up to 16 points inside that region. A
   clip where no frame needs points gets the track's mask exactly. Nothing
   is removed on pose grounds: there are no negative points. Limits: as
@@ -53,7 +53,7 @@ connected, so the behaviour can be switched without rewiring:
 
 How `prompt` mode repairs its track (one track), from the mask alone, no pose:
 
-1. The track: the detector finds her, the tracker carries her, the frames
+1. The track: the detector finds the person, the tracker carries the person, the frames
    before the birth (or before a gain) are tracked backwards. Nothing else
    changes it.
 2. A part lost for good: the largest 4-connected piece of a frame's mask that
@@ -64,8 +64,8 @@ How `prompt` mode repairs its track (one track), from the mask alone, no pose:
    on a memory of their own that holds nothing but the mask of the frame
    before the loss (no detection, no re-anchor, no points). The track's memory
    is built with the detector's anchors, whose masks leave out a limb the
-   detector does not see as her (a blurred hand reaching toward the camera),
-   and there the tracker lets the part go; a memory seeded from her whole mask
+   detector does not see as the person (a blurred hand reaching toward the camera),
+   and there the tracker lets the part go; a memory seeded from the person's whole mask
    keeps it. On the test clips it fires on exactly that hand, at three of four
    widths (pieces of 12-14% of the mask, the area at most 87-89% from there on);
    no other frame keeps its area at or under 92% to the end of its stretch,
@@ -74,12 +74,12 @@ How `prompt` mode repairs its track (one track), from the mask alone, no pose:
    alone, however long it lasts: on the test clips those are an arm swinging
    in front of the body, where the mask is right.
 3. A part dropped for a few frames: on the masks after step 2, where the mask
-   drops a part of her for 1-8 frames between two frames that hold it (each
-   of the two loses a part of 1.5% of her mask or more holding a whole block
+   drops a part of the person for 1-8 frames between two frames that hold it (each
+   of the two loses a part of 1.5% of the person's mask or more holding a whole block
    of the Wan Animate final at its defaults, `grow` 10 and `block_size` 32;
    the two parts overlap;
    neither moved away), every frame of the run is refined from up to 16
-   points where both frames hold her, together with the mask the tracker had
+   points where both frames hold the person, together with the mask the tracker had
    on that frame (Meta's point refine, as in `prompt_pose` step 3), and shows
    its mask and the refine's together (the larger of the two logits, at the
    decoder's 288 x 288). Nothing else is tracked again: no demotion, no
@@ -141,9 +141,9 @@ existing object, then the re-propagation its action history asks for):
    the Mask Guard's `mask_loss` detection on pass 1's masks, closed runs
    only, as the Wan Animate final reads them (WanAnimate Preprocess's
    `final_mask` at its defaults, `grow` 10 and `block_size` 32): a region
-   of her the final loses for 1-8
+   of the person the final loses for 1-8
    frames and holds on the frames on both sides, a whole block of its grid,
-   at least 1.5% of her mask, with the pose's body in it (a limb crosses it
+   at least 1.5% of the person's mask, with the pose's body in it (a limb crosses it
    on the frames around, and crosses it or is lost by the pose too on the
    run). Every frame of such a run from the birth on, its mask not empty, is
    refined from up to 16 points inside the region, spread over it and at

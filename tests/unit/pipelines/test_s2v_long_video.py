@@ -347,7 +347,7 @@ def test_the_sampler_node_s_widgets():
     # FlowUniPC solver (generate.py); split_step and cfg_low at "the official boundary" and "the same as cfg"
     assert defaults == {"width": 720, "height": 1280, "max_chunk_latents": 20, "min_chunk_latents": 12, "shift": 3.0,
                         "sampler_name": "wan_unipc", "scheduler": "wan_flow", "steps": 40, "split_step": -1, "cfg": 4.5,
-                        "cfg_low": -1.0, "seed_mode": "increment", "last_chunk": "fit"}
+                        "cfg_low": -1.0, "seed_mode": "increment", "last_chunk": "full"}
     # the default schedule is the official set_timesteps(40, shift=3) (tests/unit/libs/test_sigmas.py writes it out)
     sigmas, sampler = wan.sampling_stack(None, defaults["shift"], defaults["sampler_name"], defaults["scheduler"],
                                          defaults["steps"], required["denoise"][1]["default"], None, "[Test]")

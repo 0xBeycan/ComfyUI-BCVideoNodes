@@ -4,7 +4,7 @@ on the S2V model, the pose one with a pose video, the product image padded, ever
 conditioned and sampled). The model code is models/cointeract/, the flow pipelines/cointeract.py."""
 
 from ..libs.av_types import CLOCK_TYPE, COINTERACT_CONFIG_TYPE, SPEECH_TYPE
-from ..libs.chunking import FULL, LAST_CHUNK
+from ..libs.chunking import FULL, LAST_CHUNK, TRIM
 from .ab import ab_switches
 from .common import CHUNK_SEED, DENOISE, SIGMAS_OVERRIDE, SPEECH_SOURCES, WAN_AUDIO, _ConfigNode
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
@@ -46,13 +46,13 @@ class BCVCoInteractLongVideoSampler:
                 "duration": S2V_DURATION,
                 "shift": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the model before the schedule is built. 7: the official --sigma_shift."}),
                 "sampler_name": (samplers, {"default": "euler", "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus the official Wan solvers: wan_unipc, Wan's FlowUniPC (UniPC order 2, bh2, in the flow half-log-SNR), and wan_dpmpp, the DPM-Solver++ 2M of the official Wan pipelines (core's dpmpp_2m_sde at eta 0, midpoint). euler: CoInteract's official flow-match Euler step."}),
-                "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_flow: the official Wan schedule (steps evenly spaced from 0.999 to 0, shifted, then 0), and wan_beta: the sigmas WanVideoWrapper's euler/beta samples with (diffusers beta sigmas), evenly spread with a small last step. simple: CoInteract's official schedule (linspace(1, 0, steps + 1), shifted). Ignored when sigmas_override is connected."}),
+                "scheduler": (schedulers, {"default": "simple", "tooltip": "ComfyUI schedulers, plus wan_flow: the official Wan schedule (steps evenly spaced from 0.999 to 0, shifted, then 0), bc_beta (Beta(0.6, 0.6) quantiles from 1 to .1 laid out at shift 5, every stop moved by the shift) and wan_animate_1 (Wan Animate 1's tested schedule). simple: CoInteract's official schedule (linspace(1, 0, steps + 1), shifted). Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": 40, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with (official 40). Ignored when sigmas_override is connected."}),
                 "denoise": DENOISE,
                 "cfg": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost. 7: the official (the paper reports 5); the negative's audio is zeros."}),
                 "seed": CHUNK_SEED,
                 "seed_mode": (["increment", "fixed"], {"default": "increment", "tooltip": "increment: chunk i uses seed + i (the official loop: seed = chunk index, so seed 0 with increment). fixed: every chunk uses seed."}),
-                "last_chunk": (list(LAST_CHUNK), {"default": FULL, "tooltip": "How long the last chunk runs. full (the official): chunk_latents latents. fit: the latents the clip still needs. min29: like fit, but never fewer than 29 frames (8 latents, capped at chunk_latents). The audio past the speech is silence, pose_video past its end black. Either way the output is the duration's frames; the extra frames are cut."}),
+                "last_chunk": ([name for name in LAST_CHUNK if name != TRIM], {"default": FULL, "tooltip": "How long the last chunk runs. full (the official): chunk_latents latents. fit: the latents the clip still needs. min29: like fit, but never fewer than 29 frames (8 latents, capped at chunk_latents). The audio past the speech is silence, pose_video past its end black. Either way the output is the duration's frames; the extra frames are cut."}),
             },
             "optional": {
                 "product_image": ("IMAGE", {"tooltip": "The product photo as it is (the first frame is used; the official recommendation: a clean white-background photo): padded to width x height here, resized with its aspect to CoInteract Config's product_scale of the size that fits and centred on black. Without it: speech-driven only."}),

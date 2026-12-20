@@ -36,7 +36,9 @@ Beside ComfyUI's samplers and schedulers the combos hold the official Wan solver
   eta 0 with the midpoint solver.
 - `wan_flow`: the official Wan schedule, `steps` sigmas evenly spaced from 0.999 to 0, shifted, then
   0. `simple` starts at 1.0, which is the DiffSynth models' own (SVI, Stand-In, CoInteract).
-- `wan_beta`: the sigmas WanVideoWrapper's euler/beta samples with.
+- `bc_beta`: Beta(0.6, 0.6) quantiles from 1 to .1 laid out at shift 5, every stop moved by the shift
+  ([long-video samplers](long-video-samplers.md)).
+- `wan_animate_1`: Wan Animate 1's tested schedule (1 / .9 / .7313 / .2931 / 0 at shift 5, 4 steps).
 
 `wan_unipc` and `wan_dpmpp` keep their state across the expert split: the low expert's first step
 goes on with the history the high expert's steps left (one solver run, as official Wan steps one

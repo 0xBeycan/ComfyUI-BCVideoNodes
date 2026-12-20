@@ -1,23 +1,68 @@
-"""The wan_beta sigmas against the diffusers schedule they reproduce; wan_flow and the official expert
-boundaries against core's own simple schedule."""
+"""bc_beta and wan_animate_1: Beta quantiles laid out at the neutral shift 5, every stop moved by the shift;
+wan_flow and the official expert boundaries against core's own simple schedule."""
 
 import pytest
 import torch
 
+STEPS = range(1, 31)
+SHIFTS = (1.0, 3.0, 5.0, 8.0, 10.0)
+SCHEDULES = ("bc_beta_sigmas", "wan_animate_1_sigmas")
 
-def test_wan_beta_sigmas_match_diffusers(node_module):
-    # diffusers FlowMatchEulerDiscreteScheduler(shift, use_beta_sigmas=True).set_timesteps(steps), recorded from diffusers 0.40
-    expected = {
-        (4, 5.0): [1.0, 0.7313, 0.2931, 0.0244, 0.0],
-        (6, 5.0): [1.0, 0.8801, 0.6462, 0.3783, 0.1443, 0.0244, 0.0],
-        (4, 8.0): [1.0, 0.7412, 0.3190, 0.0602, 0.0],
-        (4, 3.0): [1.0, 0.7270, 0.2819, 0.0089, 0.0],
-    }
-    for (steps, shift), sigmas in expected.items():
-        got = node_module.wan_beta_sigmas(steps, shift).tolist()
-        assert [round(v, 4) for v in got] == sigmas, (steps, shift, got)
-    # denoise < 1 keeps the tail of a longer schedule, like BasicScheduler
-    assert node_module.wan_beta_sigmas(2, 5.0, denoise=0.5).tolist() == node_module.wan_beta_sigmas(4, 5.0).tolist()[-3:]
+
+def rounded(sigmas, digits=3):
+    return [round(v, digits) for v in sigmas.tolist()]
+
+
+def test_bc_beta_values(node_module):
+    f = node_module.bc_beta_sigmas
+    assert rounded(f(4, 1.0)) == [1.0, 0.378, 0.096, 0.022, 0.0]
+    assert rounded(f(4, 3.0), 4) == [1.0, 0.6455, 0.2425, 0.0625, 0.0]
+    assert rounded(f(4, 5.0)) == [1.0, 0.752, 0.348, 0.1, 0.0]
+    assert rounded(f(4, 10.0)) == [1.0, 0.859, 0.516, 0.182, 0.0]
+    assert rounded(f(10, 5.0)) == [1.0, 0.958, 0.869, 0.752, 0.619, 0.481, 0.348, 0.231, 0.142, 0.1, 0.0]
+
+
+def test_wan_animate_1_values(node_module):
+    f = node_module.wan_animate_1_sigmas
+    # the tested schedule (1 / .9 / .7313 / .2931 / 0, the values the earlier code gave) at shift 5
+    expected = [1.0, 0.9, 0.7313106665167521, 0.2931033959832479, 0.0]
+    assert f(4, 5.0).tolist() == pytest.approx(expected, abs=1e-6)
+    assert rounded(f(4, 1.0)) == [1.0, 0.643, 0.352, 0.077, 0.0]
+    assert rounded(f(4, 3.0)) == [1.0, 0.844, 0.62, 0.199, 0.0]
+    assert rounded(f(4, 10.0)) == [1.0, 0.947, 0.845, 0.453, 0.0]
+
+
+@pytest.mark.parametrize("name", SCHEDULES)
+def test_shape_order_and_shift(node_module, name):
+    f = getattr(node_module, name)
+    for steps in STEPS:
+        previous = None
+        for shift in SHIFTS:
+            sigmas = f(steps, shift).tolist()
+            assert len(sigmas) == steps + 1 and sigmas[0] == 1.0 and sigmas[-1] == 0.0, (steps, shift)
+            assert all(a > b for a, b in zip(sigmas, sigmas[1:])), (steps, shift, sigmas)
+            # a higher shift raises every interior stop
+            if previous is not None:
+                assert all(b > a for a, b in zip(previous[1:-1], sigmas[1:-1])), (steps, shift)
+            previous = sigmas
+            # denoise 0.5: the last half of twice the steps
+            assert f(steps, shift, denoise=0.5).tolist() == f(2 * steps, shift).tolist()[-(steps + 1):]
+
+
+def test_one_step_is_one_to_zero(node_module):
+    for name in SCHEDULES:
+        for shift in SHIFTS:
+            assert getattr(node_module, name)(1, shift).tolist() == [1.0, 0.0]
+
+
+def test_bc_beta_is_balanced_at_shift_5(node_module):
+    # Beta(0.6, 0.6) is symmetric: at the neutral shift the stops mirror around .55, the middle of 1 and .1,
+    # as many above as below; around .5 the same up to 12 steps (from 14 on one or two more sit above .5)
+    for steps in range(2, 31, 2):
+        stops = node_module.bc_beta_sigmas(steps, 5.0).tolist()[:-1]
+        assert sum(v >= 0.55 for v in stops) == sum(v < 0.55 for v in stops), (steps, stops)
+        if steps <= 12:
+            assert sum(v >= 0.5 for v in stops) == sum(v < 0.5 for v in stops), (steps, stops)
 
 
 # --- wan_flow and the official expert boundaries (real ComfyUI: core's own simple schedule) -------------------------
@@ -62,9 +107,8 @@ def test_wan_flow_is_the_official_wan_schedule(steps, shift):
 
 
 def test_denoise_0_is_an_empty_schedule_as_core_s_basic_scheduler_gives():
-    """BasicScheduler returns no sigmas at denoise 0 (or below), which sampling_stack refuses; wan_flow and wan_beta
-    do the same rather than sample the whole denoise-1 schedule."""
-    pytest.importorskip("scipy")
+    """BasicScheduler returns no sigmas at denoise 0 (or below), which sampling_stack refuses; wan_flow does the
+    same rather than sample the whole denoise-1 schedule."""
     from comfy_extras.nodes_custom_sampler import BasicScheduler
 
     from wan_fakes import wan
@@ -72,8 +116,8 @@ def test_denoise_0_is_an_empty_schedule_as_core_s_basic_scheduler_gives():
     core = BasicScheduler.execute(None, "simple", 4, 0.0).args[0]
     assert core.numel() == 0
     for denoise in (0.0, -0.5):
-        for sigmas in (wan.wan_flow_sigmas(4, 5.0, denoise), wan.wan_beta_sigmas(4, 5.0, denoise)):
-            assert sigmas.dtype == core.dtype and sigmas.shape == core.shape, (denoise, sigmas)
+        sigmas = wan.wan_flow_sigmas(4, 5.0, denoise)
+        assert sigmas.dtype == core.dtype and sigmas.shape == core.shape, (denoise, sigmas)
 
 
 def core_sampling(shift):

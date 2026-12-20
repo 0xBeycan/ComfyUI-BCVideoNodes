@@ -7,7 +7,7 @@ from .nodes.guard import BCVMaskGuard, BCVPoseGuard
 from .nodes.preprocess import BCVWanAnimatePreprocess, BCVWanAnimatePreprocessGuard
 from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2PreprocessGuard
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
-from .nodes.video_output import BCVSaveVideo, BCVVideoComparer
+from .nodes.video_output import BCVPreviewVideo, BCVSaveVideo, BCVVideoComparer
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
@@ -50,6 +50,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVConformVideo": BCVConformVideo,
     "BCVSaveVideo": BCVSaveVideo,
     "BCVVideoComparer": BCVVideoComparer,
+    "BCVPreviewVideo": BCVPreviewVideo,
     "BCVKandinskyVideoUpscale": BCVKandinskyVideoUpscale,
     "BCVAVClock": BCVAVClock,
     "BCVAudioMix": BCVAudioMix,
@@ -112,6 +113,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVConformVideo": "Conform Video",
     "BCVSaveVideo": "Save Video",
     "BCVVideoComparer": "Video Comparer",
+    "BCVPreviewVideo": "Preview Video",
     "BCVKandinskyVideoUpscale": "Kandinsky Video Upscale",
     "BCVAVClock": "AV Clock",
     "BCVAudioMix": "Audio Mix",
@@ -162,8 +164,8 @@ register_plan_route()
 # the Prompt Timeline editor's token meter, keyframe gallery and thumbnails (nodes/prompt_timeline.py)
 register_timeline_routes()
 
-# the frontend: the video player of Save Video, Video Comparer and Load Video, the output groups of
-# Get Video Info; the speech view of Speech Preview, Save Speech and Load Speech
+# the frontend: the video player of Save Video, Video Comparer, Preview Video and Load Video, the output
+# groups of Get Video Info; the speech view of Speech Preview, Save Speech and Load Speech
 WEB_DIRECTORY = "./web"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

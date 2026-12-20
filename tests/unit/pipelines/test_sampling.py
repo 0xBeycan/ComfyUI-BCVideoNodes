@@ -147,10 +147,10 @@ def test_sampling_stack_builds_the_pack_s_solvers_itself(core):
     assert not sampler.keeps_state and core.of("KSamplerSelect")[0]["sampler_name"] == "euler"
 
 
-@pytest.mark.parametrize("scheduler", ["wan_flow", "wan_beta"])
+@pytest.mark.parametrize("scheduler", ["wan_flow"])
 def test_denoise_0_is_refused_on_the_pack_s_schedules_as_on_core_s(core, scheduler):
-    """denoise 0: core's BasicScheduler gives no sigmas (test_sigmas.py), and so do wan_flow and wan_beta, which the
-    stack refuses as it refuses core's empty schedule (test_long_video.py: test_empty_schedule_is_an_error)."""
+    """denoise 0: core's BasicScheduler gives no sigmas (test_sigmas.py), and so does wan_flow, which the stack
+    refuses as it refuses core's empty schedule (test_long_video.py: test_empty_schedule_is_an_error)."""
     with pytest.raises(ValueError, match=r"The sigma schedule is empty \(denoise too low"):
         wan.sampling_stack("model", 5.0, "euler", scheduler, 4, 0.0, None, "[Test]")
 
@@ -159,9 +159,9 @@ def test_the_av_samplers_list_the_official_solver_and_schedule(core):
     import comfy.samplers
 
     assert wan.sampler_choices() == (list(comfy.samplers.SAMPLER_NAMES) + ["wan_dpmpp"],
-                                     list(comfy.samplers.SCHEDULER_NAMES) + ["wan_beta"])  # the locked Animate samplers
+                                     list(comfy.samplers.SCHEDULER_NAMES) + ["bc_beta", "wan_animate_1"])  # the locked Animate samplers
     assert wan.sampler_choices(av=True) == (list(comfy.samplers.SAMPLER_NAMES) + ["wan_dpmpp", "wan_unipc"],
-                                            list(comfy.samplers.SCHEDULER_NAMES) + ["wan_beta", "wan_flow"])
+                                            list(comfy.samplers.SCHEDULER_NAMES) + ["bc_beta", "wan_animate_1", "wan_flow"])
     assert wan.AB_DEFAULTS == {"solver_carry": True}
 
 

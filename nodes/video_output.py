@@ -1,9 +1,10 @@
-"""Save Video and Video Comparer: IMAGE frames written as a video file one frame at a time
+"""Save Video, Video Comparer and Preview Video: IMAGE frames written as a video file one frame at a time
 (libs/video_encode.py), shown in the node by the pack's player (web/js). Save Video gives the settings
 it writes with (save_config: codec, crf, preset, pix_fmt); the Video Comparer writes its two clips side
 by side into one temporary file (libs/video_compare.py) with those settings, so the comparison looks as
 the saved file does, and with Save Video's defaults when save_config is not linked. The comparer adds
-a keyframe every second, for its seek bar."""
+a keyframe every second, for its seek bar. Preview Video writes one clip into a temporary file with
+fixed, fast settings (PREVIEW_CONFIG), for looking at an intermediate layer."""
 
 from typing import TypedDict
 
@@ -27,6 +28,8 @@ class SaveConfig(TypedDict):  # what save_config holds
 DEFAULT_CONFIG: SaveConfig = {"codec": FIRST_CODEC, "crf": CODECS[FIRST_CODEC]["crf"]["default"],  # Save Video's defaults
                               "preset": CODECS[FIRST_CODEC]["preset"]["default"],
                               "pix_fmt": CODECS[FIRST_CODEC]["pix_fmt"]["default"]}
+# Preview Video's settings: the fastest h264 encode, in 8 bits; quality is not its job, and the size is kept
+PREVIEW_CONFIG: SaveConfig = {"codec": "h264-mp4", "crf": 28, "preset": "ultrafast", "pix_fmt": "yuv420p"}
 
 
 def _preview(file, subfolder, folder_type, fps, frames, audio, **extra):
@@ -108,6 +111,46 @@ class BCVSaveVideo:
                          format=f"video/{CODECS[codec]['extension']}")
         config: SaveConfig = {"codec": codec, "crf": crf, "preset": preset, "pix_fmt": pix_fmt}
         return {"ui": {UI_KEY: [entry]}, "result": (config,)}
+
+
+class BCVPreviewVideo:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "images": ("IMAGE", {"tooltip": "The frames, written one at a time at their own size."}),
+                "fps": FPS,
+            },
+            "optional": {
+                "audio": ("AUDIO", {"tooltip": "Muxed in and cut to the video's length. Take it from Get Video Info's audio output, not Load Video's: a link to Load Video keeps its whole decoded clip in memory until this node has run, at the end of the run."}),
+            },
+        }
+
+    RETURN_TYPES = ()
+    FUNCTION = "preview"
+    OUTPUT_NODE = True
+    CATEGORY = VIDEO
+    DESCRIPTION = "Plays the frames in the node, for looking at an intermediate layer (a mask, a pose video): written as fast as it can be into a temporary file, h264-mp4 at crf 28, preset ultrafast, yuv420p, at the frames' own size, with no metadata. Look at the final video with Save Video or the Video Comparer."
+
+    def preview(self, images, fps, audio=None):
+        import os
+        import uuid
+
+        import folder_paths
+
+        from ..libs.video_encode import has_audio, write_video
+
+        temp = folder_paths.get_temp_directory()
+        os.makedirs(temp, exist_ok=True)
+        config = PREVIEW_CONFIG
+        codec, crf, preset, pix_fmt = config["codec"], config["crf"], config["preset"], config["pix_fmt"]
+        file = f"bcv.preview.{uuid.uuid4().hex[:8]}.{CODECS[codec]['extension']}"
+        audio = audio if has_audio(audio) else None
+        keyframes = max(1, round(fps))  # a keyframe every second keeps the seek bar responsive
+        frames = write_video(os.path.join(temp, file), _counted(images), fps, codec, crf, preset, pix_fmt, audio,
+                             keyframe_interval=keyframes)
+        entry = _preview(file, "", "temp", fps, frames, audio is not None, format=f"video/{CODECS[codec]['extension']}")
+        return {"ui": {UI_KEY: [entry]}}
 
 
 class BCVVideoComparer:

@@ -1,19 +1,19 @@
-"""wan_dpmpp, the sampler_name entry for the official Wan DPM-Solver++ 2M, on the long-video samplers
-(the locked Animate / SCAIL-2 ones): the chunk loop runs the pack's own solver function (its math
-against core's dpmpp_2m_sde is tests/unit/pipelines/test_sampling.py's) through core's KSAMPLER, wrapped
-in the step logger like a KSamplerSelect sampler, KSamplerSelect never called, and every chunk a new
-solver run. The loop runs on core's real nodes, the sampler SamplerCustom is handed recorded around it.
+"""wan_dpmpp, the sampler_name entry for the official Wan DPM-Solver++ 2M: the chunk loop builds it
+as core's SamplerDPMPP_2M_SDE node builds it with eta 0, s_noise 1 and the midpoint solver, and wraps
+it in the step logger like a KSamplerSelect sampler. The expected sampler is core's own node's; the
+loop runs on core's real nodes, the sampler SamplerCustom is handed recorded around it.
 """
-import comfy.samplers
+import comfy_extras.nodes_custom_sampler as core
 
 from sampler_fakes import run, wrap_core
 
 
-def test_wan_dpmpp_is_the_pack_s_solver_a_new_run_every_chunk(node_module, monkeypatch):
+def test_wan_dpmpp_is_core_s_dpmpp_2m_sde_at_eta_0(node_module, monkeypatch):
+    expected = core.SamplerDPMPP_2M_SDE.execute(solver_type="midpoint", eta=0.0, s_noise=1.0, noise_device="cpu").args[0]
     samplers, selected = [], []
 
     def sample(call, **handed):
-        samplers.append((handed["sampler"], handed["sampler"].state))
+        samplers.append(handed["sampler"])
         return call(**handed)
 
     def select(call, **handed):  # wan_dpmpp does not go through it
@@ -24,8 +24,10 @@ def test_wan_dpmpp_is_the_pack_s_solver_a_new_run_every_chunk(node_module, monke
     wrap_core(monkeypatch, "KSamplerSelect", select)
 
     run(node_module, pose_frames=160, sampler_name="wan_dpmpp")
-    (first, first_state), (second, second_state) = samplers
-    assert first is second and isinstance(first, node_module._StepLogger) and selected == []
-    assert first.keeps_state and first._solver is node_module.SOLVERS["wan_dpmpp"]
-    assert type(first._sampler) is comfy.samplers.KSAMPLER and first._sampler.sampler_function is first._solver
-    assert first_state is None and second_state is None  # a new solver run per chunk: no carried state
+    assert len(samplers) == 2 and samplers[0] is samplers[1] and selected == []
+    assert isinstance(samplers[0], node_module._StepLogger)
+    built = samplers[0]._sampler
+    assert type(built) is type(expected)
+    assert built.sampler_function is expected.sampler_function
+    assert built.extra_options == expected.extra_options == {"eta": 0.0, "s_noise": 1.0, "solver_type": "midpoint"}
+    assert built.inpaint_options == expected.inpaint_options

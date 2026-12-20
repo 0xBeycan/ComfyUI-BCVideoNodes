@@ -64,7 +64,8 @@ def test_the_samplers_surfaces():
     assert i2v["required"]["conditioning"][1]["default"] == wan.SVI_PRO == "svi_pro" and wan.STANDARD == "standard"
     # every chunk runs the full 81 frames as every official SVI and Wan I2V clip, and standard seeds a chunk with
     # one frame, the official Wan I2V mask
-    assert i2v["required"]["last_chunk"][0] == list(wan.LAST_CHUNK) and i2v["required"]["last_chunk"][1]["default"] == wan.FULL
+    # the long-video Animate samplers' trim is not one of this sampler's
+    assert i2v["required"]["last_chunk"][0] == ["fit", "full", "min29"] and i2v["required"]["last_chunk"][1]["default"] == wan.FULL
     defaults = {name: options[1]["default"] for name, options in i2v["required"].items() if len(options) > 1 and "default" in options[1]}
     # one motion widget for both conditionings, 1 the official value of each (one SVI motion latent, one Wan I2V frame)
     motion = i2v["required"]["continue_motion"][1]

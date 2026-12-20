@@ -195,3 +195,52 @@ def test_comparer_keyframe_every_second(folders):
     for config in (None, {"codec": "vp9-webm", "crf": 30, "preset": "2", "pix_fmt": "yuv420p"}):
         (info,) = compare(video_a=clip(30, 32, 48), save_config=config)
         assert keyframes(str(temp / info["filename"])) == [0, 12, 24], config
+
+
+# ---- Preview Video -----------------------------------------------------------------------------
+
+def preview(**inputs):
+    return video.BCVPreviewVideo().preview(**{"images": clip(), "fps": 24.0, **inputs})
+
+
+def test_preview_inputs():
+    types = spec("BCVPreviewVideo")
+    assert list(types["required"]) == ["images", "fps"] and types["required"]["images"][0] == "IMAGE"
+    assert types["required"]["fps"] == spec("BCVSaveVideo")["required"]["fps"] == video.FPS  # loaded_fps wires into it
+    assert list(types["optional"]) == ["audio"] and types["optional"]["audio"][0] == "AUDIO"
+    assert "hidden" not in types  # no prompt, no workflow: nothing is written into the file
+    cls = video.BCVPreviewVideo
+    assert cls.RETURN_TYPES == () and cls.OUTPUT_NODE and cls.CATEGORY == "BCVideoNodes/Video"
+    assert video.PREVIEW_CONFIG == {"codec": "h264-mp4", "crf": 28, "preset": "ultrafast", "pix_fmt": "yuv420p"}
+
+
+def test_preview_writes_a_fast_temp_file_at_full_size(folders):
+    output, temp = folders
+    frames = torch.zeros(30, 64, 96, 3)
+    frames[:, :, 41] = 1.0  # a one-pixel line, as a thin limb in a mask
+    result = preview(images=frames, fps=12.0)
+    assert "result" not in result
+    (entry,) = result["ui"][video.UI_KEY]
+    assert entry["type"] == "temp" and entry["subfolder"] == "" and entry["filename"].startswith("bcv.preview.")
+    assert (entry["frames"], entry["fps"], entry["audio"], entry["format"]) == (30, 12.0, False, "video/mp4")
+    assert not any(output.iterdir())
+    path = temp / entry["filename"]
+    got = decode(str(path))
+    assert (got["codec"], got["pix_fmt"], got["width"], got["height"]) == ("h264", "yuv420p", 96, 64)
+    assert got["frames"].shape[0] == 30 and "audio_codec" not in got
+    settings = path.read_bytes()  # x264's settings SEI
+    assert b" crf=28.0 " in settings and b" subme=0 " in settings  # crf 28, preset ultrafast
+    assert not {"workflow", "prompt"} & {k.lower() for k in got["metadata"]}
+    line = got["frames"][..., 0]
+    assert line[:, :, 41].min() > 0.5 and line[:, :, 38].max() < 0.2  # the line stays visible, and thin
+    assert keyframes(str(path)) == [0, 12, 24]  # a keyframe every second, for the seek bar
+
+
+def test_preview_audio(folders):
+    _, temp = folders
+    (entry,) = preview(fps=30.0, audio=tone(3.0))["ui"][video.UI_KEY]
+    got = decode(str(temp / entry["filename"]))
+    assert entry["audio"] is True and got["audio_codec"] == "aac"
+    assert got["audio_samples"] <= video.audio_samples(9, 30.0, 44100) + 1024
+    (entry,) = preview(audio={"waveform": torch.zeros(1, 2, 0), "sample_rate": 44100})["ui"][video.UI_KEY]
+    assert entry["audio"] is False
