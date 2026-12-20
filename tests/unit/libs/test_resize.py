@@ -10,6 +10,51 @@ import torch
 from video_input_fakes import video
 
 
+# --- fit_each -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("how, method", [("crop", "lanczos"), ("pad", "lanczos"), ("crop", "bicubic")])
+def test_fit_each_equals_fit_frame_by_frame(how, method):
+    frames = [random_pixels(96, 54, seed=seed) for seed in range(4 * video.WORKERS + 3)]
+    expected = torch.empty((len(frames), 40, 24, 3))
+    for frame, out in zip(frames, expected):
+        video.fit(frame, out, how, method)
+    out = torch.empty_like(expected)
+    order = []
+    video.fit_each(((frame, out[index], index) for index, frame in enumerate(frames)), how, method,
+                   done=order.append)
+    assert torch.equal(out, expected)
+    assert order == list(range(len(frames)))  # done in the jobs' order, each once
+
+
+def test_fit_each_prepares_each_frame_on_its_way_in():
+    frames = torch.rand((5, 96, 54, 3), generator=torch.Generator().manual_seed(0))
+    expected = torch.empty((5, 40, 24, 3))
+    for frame, out in zip(frames, expected):
+        video.fit(1 - frame, out)
+    out = torch.empty_like(expected)
+    video.fit_each(((frame, out[index], index) for index, frame in enumerate(frames)), prepare=lambda f: 1 - f)
+    assert torch.equal(out, expected)
+
+
+def test_fit_each_reads_a_generator_no_faster_than_it_resizes():
+    read, finished = [], []
+
+    def frames():
+        for index in range(6 * video.WORKERS):
+            read.append(index)
+            # the frames read never run more than 2 * WORKERS ahead of the ones done
+            assert index - len(finished) <= 2 * video.WORKERS
+            yield random_pixels(96, 54, seed=index), torch.empty((40, 24, 3)), index
+
+    video.fit_each(frames(), done=finished.append)
+    assert finished == read
+
+
+def test_fit_each_raises_what_a_fit_raises():
+    with pytest.raises(ValueError, match="method 'nope'"):
+        video.fit_each([(random_pixels(96, 54), torch.empty((40, 24, 3)), 0)], "crop", "nope")
+
+
 # --- boxes ----------------------------------------------------------------------------------------
 
 def test_crop_box_cuts_the_centre_to_the_target_aspect():
