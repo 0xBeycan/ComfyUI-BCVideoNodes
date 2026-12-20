@@ -1,7 +1,7 @@
 """The SCAIL-2 nodes: SCAIL-2 Preprocess computes exactly what Pose Detection (in the modes that
 read the pose), SAM 3.1 Multiplex Video Track and SCAIL-2 Colored Mask compute when chained, and
 the SCAIL-2 Long Video Sampler's widget order
-and defaults (the tested bc_beta schedule), and the sigmas the official ComfyUI SCAIL-2 template samples
+and defaults (bc_beta, 4 steps, shift 5), and the sigmas the official ComfyUI SCAIL-2 template samples
 with, computed by ComfyUI itself, as its description gives them. Fake SAM model, synthetic frames.
 """
 import inspect
@@ -425,10 +425,10 @@ def test_the_sampler_widgets_and_defaults(node_module):
     assert required["previous_frame_count"][1]["step"] == 4
 
 
-def test_the_default_schedule_is_the_tested_bc_beta(node_module):
+def test_the_default_schedule_is_bc_beta_4_steps_at_shift_5(node_module):
     node = scail2.BCVSCAIL2LongVideoSampler
     sigmas = node_module.bc_beta_sigmas(node.DEFAULT_STEPS, node.DEFAULT_SHIFT)
-    assert [round(v, 4) for v in sigmas.tolist()] == [1.0, 0.7313, 0.2931, 0.1, 0.0]
+    assert [round(v, 4) for v in sigmas.tolist()] == [1.0, 0.7521, 0.3479, 0.1, 0.0]
 
 
 def test_the_template_s_schedule_is_the_one_the_description_gives():

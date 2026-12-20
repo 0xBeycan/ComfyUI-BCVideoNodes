@@ -1,19 +1,32 @@
 """bc_beta, wan_animate_1 and wan_dpmpp, the schedules and the sampler the long-video samplers offer
-beside ComfyUI's own, built on the sigmas WanVideoWrapper's euler/beta scheduler samples with
-(wan_beta_sigmas), and the official Wan DPM-Solver++."""
+beside ComfyUI's own. Both schedules are Beta-distribution quantiles laid out at the neutral shift 5
+and then moved, every stop alike, by the run's shift (_beta_sigmas); only their parameters differ.
+wan_dpmpp is the official Wan DPM-Solver++."""
 
-# wan_beta's evenly spread stops at shift 5, their near-zero last stop raised to .1, and every stop
-# moved by the shift: 4 steps at shift 5 give 1 / .731 / .293 / .1 / 0 (bc_beta_sigmas)
+# Beta(0.6, 0.6) quantiles between 1 and .1 at shift 5, every stop moved by the shift: symmetric,
+# dense at both ends and sparse in the middle, its stops mirrored around .55 (the middle of 1 and .1),
+# so it keeps as many stops at high noise (structure) as at low (detail); around .5 the same up to 12
+# steps. 4 steps at shift 5 give 1 / .752 / .348 / .1 / 0 (bc_beta_sigmas)
 BC_BETA = "bc_beta"
-# the shift bc_beta's stops are laid out at; any other shift moves them all from there
-BC_BETA_REFERENCE_SHIFT = 5.0
-# bc_beta's last stop before 0 at the reference shift
-BC_BETA_FLOOR = 0.1
-# wan_beta with its near-zero last stop moved into the 1-.85 band, where Wan Animate 1 lays out the
-# structure: 4 steps at shift 5 give 1 / .9 / .731 / .293 / 0 (wan_animate_1_sigmas)
+# Beta(0.6, 0.6): the value of the Beta-sampling paper (Lee et al. 2024, "Beta Sampling is All You
+# Need"), also the default of ComfyUI's beta scheduler and of diffusers' use_beta_sigmas
+BC_BETA_ALPHA = 0.6
+BC_BETA_BETA = 0.6
+# bc_beta's last stop before 0 at the neutral shift
+BC_BETA_LOW = 0.1
+# Beta quantiles fitted to Wan Animate 1's tested schedule: 4 steps at shift 5 give
+# 1 / .9 / .7313 / .2931 / 0 (wan_animate_1_sigmas)
 WAN_ANIMATE_1 = "wan_animate_1"
-# the high-band stop, before the shift: shifted by 5 it is .9 (sigma = s t / (1 + (s - 1) t))
-WAN_ANIMATE_1_HIGH = 9 / 14
+# Fitted with scipy (fsolve on log alpha and log beta): beta.ppf(2/3) and beta.ppf(1/3) are the tested
+# stops .9 and .7313106665167521 normalised to [WAN_ANIMATE_1_LOW, 1], so 4 steps at shift 5 give
+# them to float precision
+WAN_ANIMATE_1_ALPHA = 1.890610482687734
+WAN_ANIMATE_1_BETA = 0.8113019027957459
+# wan_animate_1's last stop before 0 at the neutral shift (the tested schedule's .2931)
+WAN_ANIMATE_1_LOW = 0.2931033959832479
+# the shift the schedules' stops are laid out at: a higher shift moves every stop up (structure), a
+# lower one down (detail)
+NEUTRAL_SHIFT = 5.0
 # the sampler_name entry for the DPM-Solver++ (2M) the official Wan pipelines sample with (Wan
 # fm_solvers.py FlowDPMSolverMultistepScheduler, arXiv 2211.01095), in its flow-matching form:
 # ComfyUI's dpmpp_2m_sde with eta 0 (no noise, so the deterministic 2M) and the midpoint solver
@@ -21,31 +34,6 @@ WAN_ANIMATE_1_HIGH = 9 / 14
 # in -log(sigma) (the variance-exploding form), not in the flow model's half-log-SNR, and the
 # listed dpmpp_2m_sde samples with eta 1 (stochastic).
 WAN_DPMPP = "wan_dpmpp"
-
-
-def wan_beta_sigmas(steps, shift, denoise=1.0, alpha=0.6, beta=0.6):
-    """The sigmas WanVideoWrapper's 'euler/beta' scheduler samples with:
-    diffusers FlowMatchEulerDiscreteScheduler(shift, use_beta_sigmas=True).
-
-    Not ComfyUI's 'beta' scheduler. diffusers shifts first and then spreads
-    Beta(0.6, 0.6) quantiles between the shifted extremes, so shift only
-    moves sigma_min (1/1000 shifted twice: once in __init__, once in
-    set_timesteps) and the steps stay evenly spread. ComfyUI's beta takes
-    the quantiles on the timestep axis and reads them off the shifted table,
-    which at shift 5 and 4 steps gives 1 / .959 / .834 / .518 / 0 against
-    the wrapper's 1 / .731 / .293 / .024 / 0.
-    """
-    import numpy
-    import scipy.stats
-    import torch
-
-    total = int(steps / denoise) if 0.0 < denoise < 1.0 else int(steps)
-    sigma_min = 1.0 / 1000
-    for _ in range(2):
-        sigma_min = shift * sigma_min / (1 + (shift - 1) * sigma_min)
-    quantiles = scipy.stats.beta.ppf(1 - numpy.linspace(0, 1, total), alpha, beta)
-    sigmas = [float(sigma_min + q * (1.0 - sigma_min)) for q in quantiles] + [0.0]
-    return torch.FloatTensor(sigmas[-(int(steps) + 1):])
 
 
 def _shifted(t, shift):
@@ -58,42 +46,35 @@ def _unshifted(sigma, shift):
     return sigma / (shift - (shift - 1) * sigma)
 
 
-def bc_beta_sigmas(steps, shift, denoise=1.0):
-    """wan_beta's stops, moved by the shift. wan_beta (wan_beta_sigmas) spreads its stops evenly
-    whatever the shift, which only moves its last stop before 0 (about .024 at shift 5, where the
-    image is already finished and a model call adds almost nothing). bc_beta lays wan_beta's stops
-    out at BC_BETA_REFERENCE_SHIFT, raises that last stop to BC_BETA_FLOOR (half the stop above it
-    when that one is lower, so the stops stay `steps` and in order), takes every stop back to the
-    unshifted time and shifts it by `shift`. At shift 5 it is wan_beta with the last stop at .1:
-    4 steps give 1 / .731 / .293 / .1 / 0; shift 3 lowers every stop (1 / .62 / .2 / .06 / 0),
-    shift 8 raises them (1 / .81 / .4 / .15 / 0). Denoise below 1 keeps the last steps of the
-    longer schedule, as wan_beta does."""
+def _beta_sigmas(steps, shift, denoise, alpha, beta, low):
+    """`steps` stops from 1 down to `low` at Beta(alpha, beta) quantiles, laid out at NEUTRAL_SHIFT,
+    each taken back to the unshifted time and shifted by `shift`, then 0. Denoise below 1 keeps the
+    last steps of the longer schedule (steps / denoise), as BasicScheduler does."""
+    import numpy
+    import scipy.stats
     import torch
 
     total = int(steps / denoise) if 0.0 < denoise < 1.0 else int(steps)
-    stops = [float(v) for v in wan_beta_sigmas(total, BC_BETA_REFERENCE_SHIFT)][:-1]
-    if len(stops) >= 2:
-        above = stops[-2]
-        stops[-1] = BC_BETA_FLOOR if above > BC_BETA_FLOOR else above / 2
-    sigmas = [_shifted(_unshifted(v, BC_BETA_REFERENCE_SHIFT), shift) for v in stops] + [0.0]
+    quantiles = scipy.stats.beta.ppf(1 - numpy.linspace(0, 1, total), alpha, beta)  # 1 .. 0
+    at_neutral = [low + float(q) * (1.0 - low) for q in quantiles]
+    sigmas = [_shifted(_unshifted(v, NEUTRAL_SHIFT), shift) for v in at_neutral] + [0.0]
     return torch.FloatTensor(sigmas[-(int(steps) + 1):])
+
+
+def bc_beta_sigmas(steps, shift, denoise=1.0):
+    """Beta(0.6, 0.6) quantiles from 1 to .1 at shift 5, every stop moved by the shift. Symmetric:
+    dense near 1 and near the last stop, sparse in the middle, mirrored around .55 at shift 5; up to
+    12 steps as many stops at or above .5 as below (10 steps: 1 / .958 / .869 / .752 / .619 / .481 /
+    .348 / .231 / .142 / .1 / 0), from 14 steps one or two more above.
+    4 steps give 1 / .752 / .348 / .1 / 0 at shift 5; shift toward 10 raises every stop
+    (1 / .859 / .516 / .182 / 0), toward 1 lowers them (1 / .378 / .096 / .022 / 0)."""
+    return _beta_sigmas(steps, shift, denoise, BC_BETA_ALPHA, BC_BETA_BETA, BC_BETA_LOW)
 
 
 def wan_animate_1_sigmas(steps, shift, denoise=1.0):
-    """wan_beta's sigmas (wan_beta_sigmas) with their last stop before 0 - about .024 at shift 5,
-    where the image is already finished and a model call adds almost nothing - taken out and a stop
-    put in the 1-.85 band instead, where Wan Animate 1 lays out the structure and wan_beta at 4 steps
-    has none (its first jump is 1 -> .731). The new stop is WAN_ANIMATE_1_HIGH shifted like the
-    rest: .9 at shift 5, so 4 steps at shift 5 give 1 / .9 / .731 / .293 / 0 (Wan Animate 1's
-    tested schedule). The model calls stay `steps`; denoise below 1 keeps
-    the last steps of the longer schedule, as wan_beta does."""
-    import torch
-
-    total = int(steps / denoise) if 0.0 < denoise < 1.0 else int(steps)
-    if total < 2:
-        return wan_beta_sigmas(steps, shift, denoise)
-    base = [float(v) for v in wan_beta_sigmas(total, shift)]
-    high = shift * WAN_ANIMATE_1_HIGH / (1 + (shift - 1) * WAN_ANIMATE_1_HIGH)
-    kept = base[:-2]  # without the last stop before 0 and without the 0
-    sigmas = sorted(set(kept + [high]), reverse=True) + [0.0]
-    return torch.FloatTensor(sigmas[-(int(steps) + 1):])
+    """Wan Animate 1's schedule: Beta quantiles fitted (WAN_ANIMATE_1_ALPHA, WAN_ANIMATE_1_BETA) to
+    its tested 4 steps at shift 5, 1 / .9 / .7313 / .2931 / 0, from 1 down to .2931, every stop moved
+    by the shift. The fit puts a stop in the 1-.85 band, where Wan Animate 1 lays out the structure,
+    and stops at .2931, below which a model call adds little. Shift 3 gives 1 / .844 / .62 / .199 / 0,
+    shift 10 1 / .947 / .845 / .453 / 0."""
+    return _beta_sigmas(steps, shift, denoise, WAN_ANIMATE_1_ALPHA, WAN_ANIMATE_1_BETA, WAN_ANIMATE_1_LOW)
