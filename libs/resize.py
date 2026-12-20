@@ -5,11 +5,14 @@ between black bars: a contain), with one of the methods of comfy.utils.common_up
 
 A frame is [H, W] or [H, W, C], either uint8 pixels (numpy; what a decoder gives) or a float
 tensor in [0, 1] (an IMAGE frame). It is written into `out`, a float tensor of the target size,
-so a batch is filled frame by frame into one preallocated tensor.
+so a batch is filled frame by frame into one preallocated tensor; fit_each fills it on a few
+threads, each frame by the same call.
 
 center_crop is core's own rule for the same cut (comfy.utils.common_upscale, "center"), for code
 that has to land where core lands: the guards placing a reference, the pose drawn at a ControlNet's
 size."""
+import os
+
 import numpy as np
 import torch
 
@@ -20,6 +23,9 @@ CUT = "cut"
 LANCZOS = "lanczos"
 # comfy.utils.common_upscale's methods; lanczos is PIL's, the others torch's interpolate and bislerp
 METHODS = [LANCZOS, "bicubic", "bilinear", "area", "nearest-exact", "bislerp"]
+# fit_each's threads: PIL's resampling and torch's copies release the GIL, so frames resize side by
+# side; past 8 the gain is gone on a 1080p source (each thread holds a frame and its resize)
+WORKERS = max(1, min(8, os.cpu_count() or 1))
 
 
 def crop_box(width, height, target_width, target_height):
@@ -75,6 +81,40 @@ def fit(frame, out, how=CROP, method=LANCZOS):
         store(frame[y:y + target_height, x:x + target_width], out)
     else:
         raise ValueError(f"fit {how!r} is not one of {', '.join([*FITS, CUT])}.")
+
+
+def fit_each(jobs, how=CROP, method=LANCZOS, prepare=None, done=None):
+    """fit over `jobs`, (frame, out, key) triples, on WORKERS threads: `prepare(frame)` (when given)
+    and then fit(frame, out, how, method), the call a frame-by-frame loop makes, so every `out` holds
+    the same values. `done(key)` runs on the calling thread for each job in the order of `jobs`, once
+    its `out` is written. At most 2 * WORKERS frames wait at a time, so a generator of decoded frames
+    is read no faster than they are resized. Each `out` must be its own memory. The threads run in
+    the caller's inference mode (thread-local in torch): ComfyUI runs a node in it, and an inference
+    tensor, such as a batch the node allocated, takes an in-place write only inside it."""
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    inference = torch.is_inference_mode_enabled()
+
+    def job(frame, out):
+        with torch.inference_mode(inference):
+            fit(frame if prepare is None else prepare(frame), out, how, method)
+
+    pending = deque()
+
+    def finish():
+        future, key = pending.popleft()
+        future.result()
+        if done is not None:
+            done(key)
+
+    with ThreadPoolExecutor(WORKERS, thread_name_prefix="bcv-resize") as pool:
+        for frame, out, key in jobs:
+            pending.append((pool.submit(job, frame, out), key))
+            if len(pending) >= 2 * WORKERS:
+                finish()
+        while pending:
+            finish()
 
 
 def _resize(frame, out, method):
