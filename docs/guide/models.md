@@ -99,3 +99,7 @@ holds the files:
 
 Which LoRAs each sampler takes, at which strength and with which settings:
 [Long video samplers](long-video-samplers.md).
+
+Frame Interpolate and Frame Resample take the frame interpolation model from
+`ComfyUI/models/frame_interpolation/` (e.g. Comfy-Org's `rife_v4.25.safetensors`), loaded by
+core's Load Frame Interpolation Model.
