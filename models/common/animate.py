@@ -224,3 +224,7 @@ class AnimateAdapter:
     def after_chunk(self, index):
         """Called once per chunk after it is sampled and decoded; ``index`` counts the chunks from 0."""
         return None
+
+    def after_run(self):
+        """Called once when the run ends, also after an error or an interrupt: frees what the run held."""
+        return None
