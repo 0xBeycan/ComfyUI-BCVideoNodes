@@ -28,6 +28,7 @@ LATENT_DOWN = 8
 sampler = Names("sampler", {
     **refs("nodes.sampler", "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVSCAIL2LongVideoSampler",
            "_combo_default"),
+    **refs("nodes.sigmas", "BCVDynamicSigmas"),
     "_StepLogger": Ref("pipelines.long_video", "_StepLogger"),
     "_fix_replacement_mask": Ref("models.wan_animate.mask_repair", "fix_replacement_mask"),
     "_replacement_mask_rows": Ref("models.wan_animate.mask_repair", "replacement_mask_rows"),
@@ -36,7 +37,7 @@ sampler = Names("sampler", {
     **{"_" + name: Ref("models.wan_animate2.attention", name) for name in ("SAGE", "FLASH", "SDPA")},
     **refs("models.wan_animate2.adapter", "WanAnimate2Adapter"),
     "_call_node": Ref("models.common.core_nodes", "call_node"),
-    **refs("libs.sigmas", "bc_beta_sigmas", "wan_animate_1_sigmas"),
+    **refs("libs.sigmas", "bc_beta_sigmas", "dynamic_sigmas", "wan_animate_1_sigmas"),
     **refs("models.common.animate", "AnimateAdapter", "WHILE_SAMPLING"),
     "registry": Ref("models.common.registry"),
     **refs("models.wan_animate.adapter", "WanAnimateAdapter"),

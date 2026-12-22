@@ -69,11 +69,16 @@ VIDEO_DIFFUSION = {
     "BCVKandinskyVideoUpscale": ("Kandinsky Video Upscale", "BCVideoNodes/Video", ("images",)),
 }
 
+# id -> (display name, category, output names): the schedules
+SCHEDULES = {
+    "BCVDynamicSigmas": ("Dynamic Sigmas", "BCVideoNodes/Sampling", ("sigmas",)),
+}
+
 
 def test_mappings():
     nodes = importlib.import_module("bcvideonodes")
-    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION)
-    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION)
+    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION) | set(SCHEDULES)
+    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION) | set(SCHEDULES)
     assert nodes.WEB_DIRECTORY == "./web"
 
 
@@ -98,7 +103,7 @@ def test_the_package_imports_with_the_standard_library_alone():
     # -B: -I ignores PYTHONPYCACHEPREFIX too, and the import would write its bytecode into the checkout
     out = subprocess.run([sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.split() == ["True", *sorted({*SAMPLERS, *PREPROCESS, *AV, *VIDEO_OUTPUT, *VIDEO_DIFFUSION})]
+    assert out.stdout.split() == ["True", *sorted({*SAMPLERS, *PREPROCESS, *AV, *VIDEO_OUTPUT, *VIDEO_DIFFUSION, *SCHEDULES})]
 
 
 @pytest.mark.parametrize("node_id", sorted(SAMPLERS))
@@ -122,10 +127,10 @@ def test_node_contract(node_id):
     assert not (set(required) & set(optional))
 
 
-@pytest.mark.parametrize("node_id", sorted(PREPROCESS) + sorted(AV))
+@pytest.mark.parametrize("node_id", sorted(PREPROCESS) + sorted(AV) + sorted(SCHEDULES))
 def test_preprocess_node_contract(node_id):
     nodes = importlib.import_module("bcvideonodes")
-    display_name, category, outputs = {**PREPROCESS, **AV}[node_id]
+    display_name, category, outputs = {**PREPROCESS, **AV, **SCHEDULES}[node_id]
     assert nodes.NODE_DISPLAY_NAME_MAPPINGS[node_id] == display_name
 
     cls = nodes.NODE_CLASS_MAPPINGS[node_id]

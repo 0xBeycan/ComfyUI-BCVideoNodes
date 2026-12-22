@@ -1,4 +1,5 @@
-"""bc_beta and wan_animate_1: Beta quantiles laid out at the neutral shift 5, every stop moved by the shift."""
+"""bc_beta and wan_animate_1: Beta quantiles laid out at the neutral shift 5, every stop moved by the shift.
+dynamic_sigmas: ComfyUI's simple with its stops spread by the spacing."""
 
 import pytest
 
@@ -61,3 +62,43 @@ def test_bc_beta_is_balanced_at_shift_5(node_module):
         assert sum(v >= 0.55 for v in stops) == sum(v < 0.55 for v in stops), (steps, stops)
         if steps <= 12:
             assert sum(v >= 0.5 for v in stops) == sum(v < 0.5 for v in stops), (steps, stops)
+
+
+def test_dynamic_sigmas_values(node_module):
+    f = node_module.dynamic_sigmas
+    # noise ratio sigma / (1 - sigma) = shift x simple's ratio ** spacing; 4 steps: simple's ratios are 3, 1, 1/3
+    assert rounded(f(4, 1.0, 1.0)) == [1.0, 0.75, 0.5, 0.25, 0.0]
+    assert rounded(f(4, 2.0, 1.5)) == [1.0, 0.912, 0.667, 0.278, 0.0]
+    assert rounded(f(6, 2.0, 0.8)) == [1.0, 0.879, 0.777, 0.667, 0.535, 0.356, 0.0]
+
+
+@pytest.mark.parametrize("shift", (1.0, 2.0, 5.0, 8.0))
+def test_dynamic_sigmas_at_spacing_1_is_comfyuis_simple(node_module, shift):
+    from comfy.model_sampling import ModelSamplingDiscreteFlow
+    from comfy.samplers import simple_scheduler
+
+    model_sampling = ModelSamplingDiscreteFlow()
+    model_sampling.set_parameters(shift=shift)
+    for steps in STEPS:
+        # core reads its 1000-row table, so a step count that does not divide 1000 is off by up to one row
+        row = 0.0 if 1000 % steps == 0 else shift / 1000
+        expected = simple_scheduler(model_sampling, steps).tolist()
+        assert node_module.dynamic_sigmas(steps, shift, 1.0).tolist() == pytest.approx(expected, abs=row + 1e-6), steps
+
+
+def test_spacing_opens_both_ends_around_the_middle(node_module):
+    f = node_module.dynamic_sigmas
+    for steps in STEPS:
+        for shift in (0.1, 1.0, 5.0, 100.0):
+            previous = None
+            for spacing in (0.1, 0.5, 1.0, 1.5, 3.0):
+                sigmas = f(steps, shift, spacing).tolist()
+                assert len(sigmas) == steps + 1 and sigmas[0] == 1.0 and sigmas[-1] == 0.0, (steps, shift, spacing)
+                assert all(a > b for a, b in zip(sigmas, sigmas[1:])), (steps, shift, spacing, sigmas)
+                middle = shift / (1 + shift)
+                for i in range(1, steps):
+                    if 2 * i == steps:
+                        assert sigmas[i] == pytest.approx(middle, abs=1e-6)
+                    elif previous is not None:
+                        assert (sigmas[i] > previous[i]) == (2 * i < steps), (steps, shift, spacing, i)
+                previous = sigmas

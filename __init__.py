@@ -11,6 +11,7 @@ from .nodes.video_output import BCVPreviewVideo, BCVSaveVideo, BCVVideoComparer
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
+from .nodes.sigmas import BCVDynamicSigmas
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -41,6 +42,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVAVClock": BCVAVClock,
     "BCVFrameInterpolate": BCVFrameInterpolate,
     "BCVFrameResample": BCVFrameResample,
+    "BCVDynamicSigmas": BCVDynamicSigmas,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -70,6 +72,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVAVClock": "AV Clock",
     "BCVFrameInterpolate": "Frame Interpolate",
     "BCVFrameResample": "Frame Resample",
+    "BCVDynamicSigmas": "Dynamic Sigmas",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

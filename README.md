@@ -54,7 +54,8 @@ download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). Th
 - [SCAIL-2 Preprocess](docs/guide/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
   one node, and its guard.
 - [Long video samplers](docs/guide/long-video-samplers.md): the three samplers, their wiring and
-  defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
+  defaults, the Dynamic Sigmas schedule, frames_per_chunk by VRAM, the length math, tail padding and
+  the color anchor.
 - [Models](docs/guide/models.md): what is downloaded, from where, into which folder and by which node,
   and the models you load yourself.
 - [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is

@@ -59,7 +59,7 @@ NODE_KEYS = [
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
     "BCVSaveVideo", "BCVVideoComparer", "BCVPreviewVideo", "BCVKandinskyVideoUpscale", "BCVAVClock",
-    "BCVFrameInterpolate", "BCVFrameResample",
+    "BCVFrameInterpolate", "BCVFrameResample", "BCVDynamicSigmas",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
