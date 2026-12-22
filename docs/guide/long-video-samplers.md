@@ -63,7 +63,7 @@ Shared by all three nodes:
 | `clip_vision`     | CLIP_VISION         | `Load CLIP Vision` with `clip_vision_h`. The node checks only that it is a CLIP vision model: a SigLIP or DINO model is an error, another CLIP ViT (G, L) is not caught. The node encodes the reference itself as the official code does (each node's section says how); no `CLIP Vision Encode` node. |
 | `reference_image` | IMAGE               | The character. (SCAIL-2: more than one image for multi-reference, see its section.) |
 | `pose_video`      | IMAGE               | Driving video, already preprocessed to the pose format the model expects. (SCAIL-2: the driving video itself, SCAIL-2 Preprocess's `pose_video`.) |
-| `sigmas_override` | SIGMAS (optional)   | Replaces the internal schedule. `scheduler`, `steps`, `denoise` are then ignored (one console line says so). `shift` still applies to the model. |
+| `sigmas_override` | SIGMAS (optional)   | Replaces the internal schedule. `scheduler`, `steps`, `denoise` are then ignored (one console line says so). `shift` still applies to the model and does not change the list. [Dynamic Sigmas](#bcvdynamicsigmas--dynamic-sigmas) makes one from three numbers. |
 
 Outputs: `images` (IMAGE, exactly `total_frames` frames), `frame_count`
 (INT), `chunk_plan` (STRING, e.g.
@@ -477,6 +477,44 @@ LoRAs and settings, with their sources:
 
 Prompt: SCAIL-2 wants a long, descriptive prompt that describes the resulting
 video; in replacement mode, the video after the replacement.
+
+## `BCVDynamicSigmas` — Dynamic Sigmas
+
+A sigma list from three numbers, for `sigmas_override` or any sampler that
+takes SIGMAS. It is ComfyUI's `simple` scheduler with a second dial: shift
+alone moves the whole list, so raising it empties the low end and lowering it
+empties the high end; `spacing` sets how far apart the stops stand.
+
+| Widget    | Default | Meaning                                                             |
+|-----------|---------|---------------------------------------------------------------------|
+| `steps`   | 4       | Sampling steps (1 to 100): this many stops from 1 down, then 0.     |
+| `shift`   | 1.0     | Moves every stop: higher up (structure), lower down (detail). 1 is neutral. |
+| `spacing` | 1.0     | Above 1 the stops open toward both ends, below 1 they close on the middle, which stays. 1 is neutral: `simple` at the same shift. |
+
+Output: `sigmas` (SIGMAS).
+
+Written as the ratio of noise to picture, n = sigma / (1 - sigma), `simple`'s
+stop i is (steps - i) / i, and the node's is
+
+    n = shift x ((steps - i) / i) ^ spacing,   sigma = n / (1 + n)
+
+Shift multiplies every stop alike, so the factor from one stop to the next
+never changes with it (3 at 4 steps); spacing is a power on that factor. As
+with `simple`, more steps also reach further toward both ends; a lower spacing
+holds the ends where they were.
+
+| steps, shift, spacing | sigmas                                        |
+|-----------------------|-----------------------------------------------|
+| 4, 1, 1               | 1.000, 0.750, 0.500, 0.250, 0 (`simple`)      |
+| 4, 1, 1.4             | 1.000, 0.823, 0.500, 0.177, 0 (ComfyUI `beta`, within .005) |
+| 4, 5, 1               | 1.000, 0.938, 0.833, 0.625, 0 (`simple`)      |
+| 4, 2, 0.7             | 1.000, 0.812, 0.667, 0.481, 0                 |
+| 4, 2, 1.5             | 1.000, 0.912, 0.667, 0.278, 0                 |
+| 6, 2, 0.8             | 1.000, 0.879, 0.777, 0.667, 0.535, 0.356, 0   |
+
+No model input: the list is for flow models (Wan, Flux, SD3, Qwen), whose
+sigma runs from 1 to 0, and `shift` is its whole shift; one set on the model
+is not added to it. SDXL and SD1.5 use another sigma scale.
 
 ## frames_per_chunk by VRAM
 

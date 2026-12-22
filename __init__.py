@@ -25,6 +25,7 @@ from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
 from .nodes.speech_edit import BCVStepAudioEdit
 from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
 from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
+from .nodes.sigmas import BCVDynamicSigmas
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -89,6 +90,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVSpeechPreview": BCVSpeechPreview,
     "BCVSaveSpeech": BCVSaveSpeech,
     "BCVLoadSpeech": BCVLoadSpeech,
+    "BCVDynamicSigmas": BCVDynamicSigmas,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -152,6 +154,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVSpeechPreview": "Speech Preview",
     "BCVSaveSpeech": "Save Speech",
     "BCVLoadSpeech": "Load Speech",
+    "BCVDynamicSigmas": "Dynamic Sigmas",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

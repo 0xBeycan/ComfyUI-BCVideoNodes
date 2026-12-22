@@ -80,6 +80,7 @@ NODE_KEYS = [
     "BCVStepAudioEdit",
     "BCVCoInteractLongVideoSampler", "BCVCoInteractConfig",
     "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech",
+    "BCVDynamicSigmas",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [

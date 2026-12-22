@@ -1,9 +1,9 @@
-"""The schedules and samplers the pack's samplers offer beside ComfyUI's own, and where Wan 2.2's two
-experts switch. bc_beta and wan_animate_1 are Beta-distribution quantiles laid out at the neutral
-shift 5 and then moved, every stop alike, by the run's shift (_beta_sigmas); only their parameters
-differ. wan_flow is the official Wan schedule; wan_dpmpp and wan_unipc are the official Wan solvers
-(their sampler functions are pipelines/sampling.py's); the official expert boundaries come with the
-split they give on a schedule."""
+"""The schedules and samplers the pack's samplers offer beside ComfyUI's own, the Dynamic Sigmas node's
+schedule (dynamic_sigmas), and where Wan 2.2's two experts switch. bc_beta and wan_animate_1 are
+Beta-distribution quantiles laid out at the neutral shift 5 and then moved, every stop alike, by the
+run's shift (_beta_sigmas); only their parameters differ. wan_flow is the official Wan schedule;
+wan_dpmpp and wan_unipc are the official Wan solvers (their sampler functions are
+pipelines/sampling.py's); the official expert boundaries come with the split they give on a schedule."""
 
 # Beta(0.6, 0.6) quantiles between 1 and .1 at shift 5, every stop moved by the shift: symmetric,
 # dense at both ends and sparse in the middle, its stops mirrored around .55 (the middle of 1 and .1),
@@ -142,3 +142,17 @@ def boundary_split(sigmas, boundary):
     fm_solvers_unipc.py set_timesteps: int64(sigma x 1000) from the float64 sigmas)."""
     steps = len(sigmas) - 1
     return next((k for k in range(steps) if float(sigmas[k].float() * 1000) < boundary * 1000), steps)
+
+
+def dynamic_sigmas(steps, shift, spacing):
+    """ComfyUI's simple with the spread of its stops as a second dial. In the noise ratio
+    n = sigma / (1 - sigma), simple's stop i of `steps` is (steps - i) / i, and here
+    n = shift x simple's n ** spacing. `shift` is the usual time shift: it moves every stop alike and
+    leaves the factor between two stops as it is. `spacing` is a power on that factor: above 1 the
+    stops open toward 1 and 0, below 1 they close on the middle, shift / (1 + shift), which stays.
+    Spacing 1 is simple at that shift; 4 steps give 1 / .75 / .5 / .25 / 0 at shift 1, spacing 1, and
+    1 / .912 / .667 / .278 / 0 at shift 2, spacing 1.5. For flow models (sigma from 1 to 0)."""
+    import torch
+
+    ratios = [shift * ((steps - i) / i) ** spacing for i in range(1, steps)]
+    return torch.FloatTensor([1.0, *(n / (1 + n) for n in ratios), 0.0])

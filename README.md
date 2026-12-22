@@ -64,7 +64,8 @@ nodes' engines are optional too, each imported only by the node that needs it (`
 - [SCAIL-2 Preprocess](docs/guide/scail2-preprocess.md): the SCAIL-2 colored masks, the preprocess in
   one node, and its guard.
 - [Long video samplers](docs/guide/long-video-samplers.md): the three samplers, their wiring and
-  defaults, frames_per_chunk by VRAM, the length math, tail padding and the color anchor.
+  defaults, the Dynamic Sigmas schedule, frames_per_chunk by VRAM, the length math, tail padding and
+  the color anchor.
 - [Wan video](docs/guide/wan.md): one Wan 2.2 T2V clip, and long I2V videos chained chunk by chunk
   (SVI 2.0 Pro in latent space, or the official I2V conditioning) from a start image or after a
   given clip.

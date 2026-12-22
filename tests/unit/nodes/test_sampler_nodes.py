@@ -103,3 +103,14 @@ def test_animate1_input_types(node_module):
     assert spec["required"]["last_chunk"][1]["default"] == "full"
     assert spec["required"]["tail_padding"][0] == ["last_frame", "ping_pong"]
     assert spec["required"]["tail_padding"][1]["default"] == "last_frame"
+
+
+def test_dynamic_sigmas_node(node_module):
+    node = node_module.BCVDynamicSigmas
+    widgets = node.INPUT_TYPES()["required"]
+    # no model input; the defaults are the neutral point, ComfyUI's simple at shift 1
+    assert {name: (kind, options["default"], options["min"], options["max"]) for name, (kind, options) in widgets.items()} == {
+        "steps": ("INT", 4, 1, 100), "shift": ("FLOAT", 1.0, 0.01, 100.0), "spacing": ("FLOAT", 1.0, 0.1, 3.0)}
+    assert node.RETURN_TYPES == ("SIGMAS",)
+    (sigmas,) = getattr(node(), node.FUNCTION)(**{name: options["default"] for name, (_, options) in widgets.items()})
+    assert sigmas.tolist() == [1.0, 0.75, 0.5, 0.25, 0.0]
