@@ -451,6 +451,15 @@ def test_bc_beta_is_used_without_basic_scheduler(node_module, caplog):
     assert "sigmas (bc_beta): 1.0000, 0.7521, 0.3479, 0.1000, 0.0000" in caplog.text
 
 
+def test_animate1_default_schedule_is_simple_at_shift_3(node_module):
+    # the node's widget defaults, through BasicScheduler on the shift-patched model: simple's evenly
+    # spaced t = 1, .75, .5, .25, 0, each shifted by 3 t / (1 + 2 t)
+    required = node_module.BCVWanAnimateLongVideoSampler.INPUT_TYPES()["required"]
+    defaults = {name: required[name][1]["default"] for name in ("scheduler", "shift", "steps")}
+    run(node_module, pose_frames=81, node=ANIMATE1, **defaults)
+    assert Calls.sampler[0]["sigmas"].tolist() == pytest.approx([1.0, 0.9, 0.75, 0.5, 0.0], abs=1e-4)
+
+
 def test_step_logger_labels_the_live_tqdm_bar(node_module):
     import io
 
