@@ -65,4 +65,4 @@ def test_the_route_is_registered_only_on_a_server(comfy_runtime, monkeypatch, ca
     # every widget the loader reads; not the seconds slider, which it ignores
     widgets = video.BCVLoadVideo.INPUT_TYPES()
     assert video.PLAN_PARAMS == (*widgets["required"], *(name for name in widgets["optional"] if name != video.SECONDS))
-    assert list(widgets["optional"])[-1] == video.SECONDS == "seconds"
+    assert list(widgets["optional"])[-2:] == [video.SECONDS, "fps_mode"] and video.SECONDS == "seconds"
