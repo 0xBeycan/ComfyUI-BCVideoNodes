@@ -4,7 +4,7 @@ last widgets, fp16 by default), seconds ignored by the loader, ComfyUI's validat
 (each error on the input at fault; a resolution of another model stops the run), its file of the
 output or temp folder the value names (a video dragged from the queue) and never one outside it,
 Get Video Info's outputs in video_info's order (Load Video's audio itself first), Load Reference
-Image's preview payload, Conform Video. ComfyUI's input, output and temp folders are a test's tmp
+Image's outputs without a preview of its own, Conform Video. ComfyUI's input, output and temp folders are a test's tmp
 dir (comfy_folders)."""
 import os
 import re
@@ -173,7 +173,7 @@ def test_get_video_info_hands_on_load_videos_audio(comfy_folders):
     assert audio is not None and video.BCVGetVideoInfo().get(info)[0] is audio
 
 
-def test_load_reference_image_fits_and_previews(comfy_folders):
+def test_load_reference_image_fits_without_a_preview(comfy_folders):
     from PIL import Image
 
     Image.new("RGBA", (30, 40), (255, 0, 0, 128)).save(comfy_folders / "input" / "ref.png")
@@ -181,15 +181,15 @@ def test_load_reference_image_fits_and_previews(comfy_folders):
     assert list(required) == ["image", "video_info"] and required["image"][1]["image_upload"] is True
     assert required["image"][0] == ["ref.png"]
     out = video.BCVLoadReferenceImage().load("ref.png", {"loaded_width": 12, "loaded_height": 16})
-    image, mask, source_image, source_mask = out["result"]
+    # a plain tuple: no ui payload, so the node keeps the upload widget's preview of the file itself
+    assert isinstance(out, tuple)
+    image, mask, source_image, source_mask = out
     assert image.shape == (1, 16, 12, 3) and mask.shape == (1, 16, 12)
     assert torch.allclose(mask, torch.full((1, 16, 12), 1 - 128 / 255))
     # the source outputs at the file's own 30x40, not fitted to the video
     assert torch.equal(source_image, torch.tensor([1.0, 0.0, 0.0]).expand(1, 40, 30, 3))
     assert torch.allclose(source_mask, torch.full((1, 40, 30), 1 - 128 / 255))
     assert video.BCVLoadReferenceImage.RETURN_NAMES == ("resized_image", "resized_mask", "source_image", "source_mask")
-    (preview,) = out["ui"]["images"]
-    assert preview["type"] == "temp" and (comfy_folders / "temp" / preview["subfolder"] / preview["filename"]).is_file()
     assert video.BCVLoadReferenceImage.VALIDATE_INPUTS(image="gone.png") == "Invalid image file: gone.png"
 
 
