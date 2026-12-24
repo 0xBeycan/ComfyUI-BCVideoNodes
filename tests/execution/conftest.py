@@ -193,3 +193,10 @@ def comfy_server(tmp_path_factory):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+
+
+def pytest_configure(config):
+    # testmon traces this process only, not the ComfyUI server the prompts run in: it would deselect tests whose
+    # nodes changed. pyproject.toml turns it on for every run; these runs clear it with -o addopts=.
+    if config.getoption("testmon", default=False):
+        raise pytest.UsageError("run the execution tests with -o addopts= (testmon cannot see the server process)")
