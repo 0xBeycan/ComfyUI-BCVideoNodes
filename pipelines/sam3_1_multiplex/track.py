@@ -118,6 +118,15 @@ def prompt_pose_inputs(pose_data: PoseData, N):
     return metas, threshold, hidden
 
 
+def prompt_parts(prompt):
+    """The parts of `prompt` between its commas, split by core's own rule (its SAM 3 tokenizer's): core
+    encodes the first one as the prompt and puts the others in an extra output encode_prompt does not
+    read. A prompt of one part comes back exactly as written."""
+    from comfy.text_encoders.sam3_clip import _parse_prompts
+    parts = [part for part, _ in _parse_prompts(prompt)]
+    return parts if len(parts) > 1 else [prompt]
+
+
 # --- entry point ---------------------------------------------------------------------------
 
 # Set to a callable to receive every run's low-res logits (see `track`); the test dump sets it,
@@ -158,6 +167,10 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
       Its first pass is the track alone: prompt mode's repairs are not run. `bboxes`, the coords,
       `max_objects` and `object_index` are not used.
 
+    A `prompt` with commas (prompt and prompt_pose modes) is one object per part: the first part is
+    what the mode tracks, and each further part (a held object, say) is tracked on its own as prompt
+    mode does at max_objects 1 and added to the mask. A part that is not found adds nothing.
+
     `max_objects` is how many tracks may be born and kept. 1 is the single-person policy
     (`segment_by_prompt`, the track, and its repairs); above 1, prompt mode only,
     `segment_by_prompt_multi` runs instead and
@@ -195,7 +208,8 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
     logits ("raw" false, "mask_index" None). In prompt_pose mode the record is its first pass's, the
     track's, with every frame the mode refined or shows from its second pass replaced: a "prompt"
     frame whose logits are the ones before the cleaning ("raw" true), its "mask_index" the second
-    pass's (None on a refined frame); "anchors" are the first pass's slots."""
+    pass's (None on a refined frame); "anchors" are the first pass's slots. With commas in the prompt the
+    record is the first part's alone, while the mask is every part's."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, found {mode!r}")
     if not isinstance(max_objects, int) or max_objects < 1:
@@ -218,21 +232,24 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
     dump = {"logits": collected} if collected is not None else {}
 
     result = {}
+    others = []                           # the prompt's parts after the first
     with log.step(f"segmenting the person with SAM3 ({mode}) on {N} frames", result):
         if mode == MODE_PROMPT:
             unused = [n for n, v in (("pose_data", pose_data), ("bboxes", bboxes), ("positive_coords", positive_coords),
                                      ("negative_coords", negative_coords)) if v is not None]
             unused += [f"sam3_config.{n}" for tag in ("[box_keypoint]", "[prompt_pose]") for n in changed_fields(config, tag)]
+            if not prompt or not prompt.strip():
+                raise ValueError("prompt mode needs a text prompt, found an empty one")
+            prompt, *others = prompt_parts(prompt)
             if max_objects == 1:
                 unused += [f"sam3_config.{n} (max_objects 1)" for n in changed_fields(config, "[prompt, max_objects > 1]")]
             else:
-                unused += [f"sam3_config.{n} (max_objects > 1)" for n in changed_fields(config, "[prompt, max_objects 1]")]
+                if not others:            # a further part is tracked at max_objects 1 and reads them
+                    unused += [f"sam3_config.{n} (max_objects > 1)" for n in changed_fields(config, "[prompt, max_objects 1]")]
                 if sink is not None:
                     unused.append("the logits sink (max_objects > 1)")
             if unused:
                 log.info(f"prompt mode segments from the text alone; {', '.join(unused)} not used")
-            if not prompt or not prompt.strip():
-                raise ValueError("prompt mode needs a text prompt, found an empty one")
             if max_objects == 1:
                 mask = segment_by_prompt_repaired(model, clip, images, prompt, config, result=result, **dump)
             else:
@@ -253,6 +270,7 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
                          f"{', '.join(unused)} not used")
             if not prompt or not prompt.strip():
                 raise ValueError("prompt_pose mode needs a text prompt, found an empty one")
+            prompt, *others = prompt_parts(prompt)
             mask = segment_by_prompt_pose(model, clip, images, prompt, config, pose_metas, draw_threshold, hidden,
                                           result=result, **dump)
         else:
@@ -278,6 +296,8 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
                                    result=result, **dump)
         if mode == MODE_PROMPT and object_index == 0 and max_objects == 1 and not bool(mask.any()):
             raise ValueError("object_index 0: 0 objects were tracked (numbered from 0)")
+        for part in others:
+            torch.maximum(mask, segment_by_prompt_repaired(model, clip, images, part, config), out=mask)
         # in float32, a few frames at a time: a float16 mask's whole-clip mean would run in float16
         coverage = torch.cat([mask[s:s + 16].float().mean(dim=(1, 2)) for s in range(0, len(mask), 16)])
         result["frames without a mask"] = int((coverage == 0).sum())

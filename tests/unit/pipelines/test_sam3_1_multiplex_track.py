@@ -169,6 +169,102 @@ def test_the_default_wiring_ignores_nothing(fake_segment, caplog, mode):
     assert not_used_lines(caplog) == []
 
 
+# --- a prompt with commas --------------------------------------------------------------------
+
+@pytest.fixture
+def masks_by_prompt(monkeypatch):
+    """The three text segmenters as stand-ins that mask, for each prompt, columns of their own; records
+    (segmenter, prompt) in call order."""
+    columns = {"a man": 0, "a glass": 3, "a hat": 5}
+    calls = []
+
+    def segmenter(name):
+        def segment(model, clip, images, prompt, *args, **kwargs):
+            calls.append((name, prompt))
+            mask = torch.zeros(images.shape[:3])
+            if prompt in columns:
+                mask[:, :, columns[prompt]] = 1
+            return mask
+        return segment
+
+    for name in ("segment_by_prompt_repaired", "segment_by_prompt_multi", "segment_by_prompt_pose"):
+        monkeypatch.setattr(sam3, name, segmenter(name))
+    return calls
+
+
+@pytest.mark.parametrize("mode, max_objects, first", [("prompt", 1, "segment_by_prompt_repaired"),
+                                                      ("prompt", 2, "segment_by_prompt_multi"),
+                                                      ("prompt_pose", 1, "segment_by_prompt_pose")])
+def test_each_comma_part_of_the_prompt_is_tracked_and_the_mask_is_their_union(masks_by_prompt, mode, max_objects, first):
+    # core's tokenizer splits at the commas and hands on the first part alone as the main embedding
+    mask = sam3.track((None, None), torch.zeros(2, 8, 8, 3), pose_data=pose_data_2(), mode=mode,
+                      max_objects=max_objects, prompt="a man, a glass , ,a hat,")
+    assert masks_by_prompt == [(first, "a man"), ("segment_by_prompt_repaired", "a glass"),
+                               ("segment_by_prompt_repaired", "a hat")]
+    assert mask[:, 0].tolist() == [[1, 0, 0, 1, 0, 1, 0, 0]] * 2
+
+
+def test_a_comma_part_that_is_not_found_leaves_the_others(masks_by_prompt):
+    mask = sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a man, a dog")
+    assert mask[0, 0].tolist() == [1, 0, 0, 0, 0, 0, 0, 0]
+
+
+def test_a_prompt_of_one_part_reaches_the_tracker_as_written(masks_by_prompt):
+    sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt=" a man,")
+    assert masks_by_prompt == [("segment_by_prompt_repaired", " a man,")]
+
+
+@pytest.mark.parametrize("prompt", ["a man, a glass", "a man:2, a glass", "a man (tall), a glass"])
+def test_the_first_part_is_what_core_encodes_as_the_prompt(masks_by_prompt, prompt):
+    # core's real tokenizer: the part handed on alone gives the tokens the whole prompt's main output holds
+    from comfy.text_encoders.sam3_clip import SAM3TokenizerWrapper
+
+    sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt=prompt)
+    first = masks_by_prompt[0][1]
+    tokenizer = SAM3TokenizerWrapper()
+    whole = tokenizer.tokenize_with_weights(prompt)
+    assert len(whole["sam3_per_prompt"]) == len(masks_by_prompt) == 2
+    alone = tokenizer.tokenize_with_weights(first)
+    assert "sam3_per_prompt" not in alone and alone[tokenizer.clip_name] == whole[tokenizer.clip_name]
+
+
+def test_object_index_0_raises_when_only_a_further_part_is_found(masks_by_prompt):
+    # object 0 is the first part's: the glass does not stand in for a man who was not found
+    with pytest.raises(ValueError, match="object_index 0: 0 objects were tracked"):
+        sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a dog, a glass", object_index=0)
+
+
+def test_above_one_object_the_fields_a_further_part_reads_are_not_named_as_unused(masks_by_prompt, caplog):
+    config = sam3.SAM3Config(clear_on_anchor=True)
+    with caplog.at_level("INFO"):
+        sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a man, a glass", max_objects=2, config=config)
+    assert not_used_lines(caplog) == []
+
+
+def test_the_logits_sink_gets_the_first_part_s_record_alone(monkeypatch):
+    sunk, dumps = [], []
+
+    def segment(model, clip, images, prompt, config, result=None, logits=None):
+        dumps.append((prompt, logits is not None))
+        if logits is not None:
+            logits.update(logits=[prompt], cut=["prompt"])
+        return torch.zeros(images.shape[:3])
+
+    monkeypatch.setattr(sam3, "segment_by_prompt_repaired", segment)
+    sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a man, a glass",
+               logits_sink=lambda logits, info: sunk.append(logits))
+    assert dumps == [("a man", True), ("a glass", False)] and sunk == [["a man"]]
+
+
+def test_box_keypoint_mode_names_the_whole_prompt_it_ignores(fake_segment, caplog):
+    with caplog.at_level("INFO"):
+        sam3.track((None, None), torch.zeros(2, 8, 8, 3), pose_data=pose_data_2(), mode="box_keypoint",
+                   prompt="a man, a glass")
+    (line,) = not_used_lines(caplog)
+    assert "prompt 'a man, a glass'" in line
+    assert [kind for kind, *_ in fake_segment] == ["pose"]
+
+
 # --- the model's parts -----------------------------------------------------------------------
 
 def parts_model(sam):
