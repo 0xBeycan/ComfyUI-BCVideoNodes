@@ -720,7 +720,9 @@ def segment_by_prompt_multi(model, clip, images, prompt, config, max_objects, ob
     """[N, H, W] float masks of up to `max_objects` people in `images` [N, H, W, 3], from the
     text prompt alone: the union of all of them when `object_index` is -1, else only object
     `object_index`, objects numbered in birth order (on the same frame, the higher score
-    first). Raises when fewer objects than that were tracked.
+    first). Raises when fewer objects than that were tracked. `object_index` None: every object
+    apart, as one [N, H, W] uint8 label map, k + 1 on object k and 0 elsewhere (the masks are
+    disjoint, so one byte a pixel holds them all).
 
     Every track runs the single-object policy of `segment_by_prompt` on its own tracker state -
     birth, probation, reconditioning, memory clearing, backwards fill - and Meta's
@@ -873,10 +875,11 @@ def segment_by_prompt_multi(model, clip, images, prompt, config, max_objects, ob
                 propagate_from(tracker, backbone, backbone_fn, frames, t["seed"], t["birth"], -1, emit,
                                device, dtype, c)
 
-    if object_index >= len(objects):
+    apart = object_index is None
+    if not apart and object_index >= len(objects):
         raise ValueError(f"object_index {object_index}: {len(objects)} object(s) were tracked "
                          f"for '{prompt}' (numbered from 0)")
-    masks = torch.zeros(N, H, W, dtype=images.dtype)
+    masks = torch.zeros(N, H, W, dtype=torch.uint8 if apart else images.dtype)
     ids = [t["id"] for t in objects]
     for f in range(N):
         present = [i for i in ids if i in outputs[f]]
@@ -884,7 +887,10 @@ def segment_by_prompt_multi(model, clip, images, prompt, config, max_objects, ob
             continue
         binary = torch.stack([to_frame_size(outputs[f][i][0], H, W) > 0 for i in present])
         binary = non_overlapping(binary, torch.tensor([outputs[f][i][1] for i in present]))
-        if object_index < 0:
+        if apart:
+            for i, on in zip(present, binary):
+                masks[f][on] = ids.index(i) + 1
+        elif object_index < 0:
             masks[f] = binary.any(dim=0).float()
         elif ids[object_index] in present:
             masks[f] = binary[present.index(ids[object_index])].float()

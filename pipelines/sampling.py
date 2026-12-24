@@ -1,7 +1,7 @@
 """The sampling stack the pack's Wan samplers sample with (the three long-video Animate / SCAIL-2
 samplers build theirs in pipelines/long_video.py, wan_dpmpp there as core's SamplerDPMPP_2M_SDE
 builds it; their combos are sampler_choices()'s): the sigma schedule, read off a
-shifted model (core ModelSamplingSD3) by core's BasicScheduler or built as bc_beta, wan_animate_1 or
+shifted model (core ModelSamplingSD3) by core's BasicScheduler or built as bc_beta or
 wan_flow (libs/sigmas.py), or a connected sigmas_override; the sampler, core's KSamplerSelect or one of the
 pack's own solvers, wan_dpmpp and wan_unipc, whose state carries across Wan 2.2's expert split so
 the two experts' passes are one solver run, as in official Wan (one scheduler, stepped every step,
@@ -16,8 +16,7 @@ import logging
 import math
 
 from ..libs.log import active_bar, log_beside_bar
-from ..libs.sigmas import (BC_BETA, WAN_ANIMATE_1, WAN_DPMPP, WAN_FLOW, WAN_UNIPC, bc_beta_sigmas, boundary_split,
-                           wan_animate_1_sigmas, wan_flow_sigmas)
+from ..libs.sigmas import BC_BETA, WAN_DPMPP, WAN_FLOW, WAN_UNIPC, bc_beta_sigmas, boundary_split, wan_flow_sigmas
 from ..models.common.core_nodes import call_node
 
 
@@ -182,20 +181,20 @@ AB_DEFAULTS = {"solver_carry": True}
 
 def sampler_choices(av=False):
     """(the sampler names, the scheduler names) sampling_stack takes, the samplers' combos: ComfyUI's,
-    plus wan_dpmpp, bc_beta and wan_animate_1; for the AV samplers (`av`) also wan_unipc and wan_flow.
+    plus wan_dpmpp and bc_beta; for the AV samplers (`av`) also wan_unipc and wan_flow.
     The three Animate / SCAIL-2 samplers keep the lists their locked surface has."""
     import comfy.samplers
 
     samplers = list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP] + ([WAN_UNIPC] if av else [])
-    return samplers, list(comfy.samplers.SCHEDULER_NAMES) + [BC_BETA, WAN_ANIMATE_1] + ([WAN_FLOW] if av else [])
+    return samplers, list(comfy.samplers.SCHEDULER_NAMES) + [BC_BETA] + ([WAN_FLOW] if av else [])
 
 
 def sampling_stack(model, shift, sampler_name, scheduler, steps, denoise, sigmas_override, log_prefix):
     """(sigmas, sampler) a sampler node samples every chunk with. `model` is the model the schedule
     is read from: ModelSamplingSD3's clone at `shift`, read before the pack's patches go on (T2V, the
     chunk loop) or after them (the S2V and CoInteract samplers, the Animate adapters), the same values
-    either way: BasicScheduler reads only its model_sampling, which no pack patch changes. bc_beta,
-    wan_animate_1 and wan_flow build their sigmas from `shift` themselves. A connected sigmas_override replaces the schedule
+    either way: BasicScheduler reads only its model_sampling, which no pack patch changes. bc_beta
+    and wan_flow build their sigmas from `shift` themselves. A connected sigmas_override replaces the schedule
     (scheduler, steps and denoise are then ignored). The sampler is a _StepLogger: set its `label`
     before each sampling call."""
     if sigmas_override is not None:
@@ -203,8 +202,6 @@ def sampling_stack(model, shift, sampler_name, scheduler, steps, denoise, sigmas
         logging.info("%s sigmas_override connected: scheduler / steps / denoise widgets are ignored.", log_prefix)
     elif scheduler == BC_BETA:
         sigmas = bc_beta_sigmas(steps, shift, denoise)
-    elif scheduler == WAN_ANIMATE_1:
-        sigmas = wan_animate_1_sigmas(steps, shift, denoise)
     elif scheduler == WAN_FLOW:
         sigmas = wan_flow_sigmas(steps, shift, denoise)
     else:

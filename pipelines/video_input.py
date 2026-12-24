@@ -30,6 +30,13 @@ def parse_force_fps(value):
     return rate
 
 
+def check_fps_mode(value):
+    """fps_mode, one of video_sizes.FPS_MODES; raises ValueError for any other value."""
+    if value not in sizes.FPS_MODES:
+        raise ValueError(f"fps_mode must be one of {', '.join(sizes.FPS_MODES)}; got {value!r}.")
+    return value
+
+
 def parse_frame_count(value):
     """frame_count's text as a count: None when empty (every frame from start_frame on), else a
     whole number of at least 1."""
@@ -64,21 +71,25 @@ def loaded_frames(kept, start_frame, frame_count, step, force_fps=None):
     return chosen[:(len(chosen) - 1) // step * step + 1]
 
 
-def plan(path, model, resolution, orientation, force_fps, frame_count, precision=FP16, probe=None):
+def plan(path, model, resolution, orientation, force_fps, frame_count, precision=FP16, fps_mode=sizes.MAX,
+         probe=None):
     """Load Video's widgets checked against the video at `path`, before a frame is loaded:
-    {"source": the probe (video_decode.probe's dict), "rate": force_fps's rate, the loaded rate
-    exactly as typed (None when empty: the source's), "count": frame_count or None, "orientation":
+    {"source": the probe (video_decode.probe's dict), "rate": the rate frames are kept at
+    (video_decode.grid_rate: force_fps as typed, or None for the source's own: force_fps empty, or
+    at fps_mode max a source no faster than it), "count": frame_count or None, "orientation":
     portrait or landscape, "width", "height": the loaded size, "fit": how a frame gets there
     (resize.CROP, or resize.CUT for source), "dtype": the batch's (libs/video.precision_dtype)}. Raises ValueError,
     saying what to change, in the order load_video meets them: the widgets, then the file. `probe`
     reads the file (video_decode.probe when None)."""
     size = sizes.model_size(model, resolution)
-    rate = parse_force_fps(force_fps)
+    typed = parse_force_fps(force_fps)
+    check_fps_mode(fps_mode)
     count = parse_frame_count(frame_count)
     if orientation not in sizes.ORIENTATIONS:
         raise ValueError(f"orientation {orientation!r} is not one of {', '.join(sizes.ORIENTATIONS)}.")
     dtype = precision_dtype(precision)
     source = (probe or video_decode.probe)(path)
+    rate = video_decode.grid_rate(source["fps"], typed, fps_mode)
     own = sizes.orientation_of(source["width"], source["height"])
     turned = own if orientation == sizes.AUTO else orientation
     if size is not None:
@@ -112,8 +123,8 @@ def frame_indices(source, rate, start_frame, count, model):
 
 
 def loaded_rate(rate, source):
-    """The loaded frame rate: force_fps's `rate`, or the rate of the video probed as `source` when
-    it is None."""
+    """The loaded frame rate: `rate` (plan's, the grid frames are kept on), or the rate of the
+    video probed as `source` when it is None."""
     return rate if rate is not None else source["fps"]
 
 
@@ -132,13 +143,14 @@ def video_info(model, resolution, planned, frames):
                                  loaded_width=planned["width"], loaded_height=planned["height"])
 
 
-def load_video(path, model, resolution, orientation, force_fps, start_frame, frame_count, precision=FP16):
+def load_video(path, model, resolution, orientation, force_fps, start_frame, frame_count, precision=FP16,
+               fps_mode=sizes.MAX):
     """(IMAGE [N, H, W, 3], AUDIO or None, VideoInfo) of the video file at `path`, as Load Video's
     widgets say; the IMAGE float16 at precision fp16, the default (every 8-bit level k / 255 is
     kept: libs/video.requantized gives back the float32 values exactly), float32 at fp32. N is fixed before the
     batch is allocated: the container's packets give the frame count; should the decoder disagree,
     the load runs once more with the decoder's count."""
-    planned = plan(path, model, resolution, orientation, force_fps, frame_count, precision)
+    planned = plan(path, model, resolution, orientation, force_fps, frame_count, precision, fps_mode)
     source, rate, width, height = planned["source"], planned["rate"], planned["width"], planned["height"]
     result = {}
     stored = "" if precision == FP32 else f" as {precision}"
@@ -193,8 +205,8 @@ def _decode(path, source, width, height, how, rate, start_frame, count, model, d
 
 
 class FrameRange(TypedDict):
-    """The counts frame_count can take for a file, model, force_fps and start_frame, which Load
-    Video's seconds slider spans: the loaded frame rate (force_fps, or the source's), the model's
+    """The counts frame_count can take for a file, model, force_fps, fps_mode and start_frame, which
+    Load Video's seconds slider spans: the loaded frame rate (loaded_rate), the model's
     frame step (counts of the form step * n + 1: 4 for Wan and SCAIL, 1 for None) and the largest
     count, what an empty frame_count loads (on the frame rule already)."""
     fps: float
@@ -206,8 +218,8 @@ class LoadPreview(TypedDict):
     """What Load Video's preview shows, from the file's header and packets (no frame is loaded):
     the probe of the file (None when it cannot be read), the video_info the loader outputs without
     its audio (no sample is read; the probe says whether the file has audio; None on an error), the frames from start_frame on at the kept rate (what an empty frame_count stands
-    for, before the cut to the model's frame rule; None when force_fps or start_frame is wrong), the
-    FrameRange (None when force_fps, start_frame or model is wrong; it does not depend on
+    for, before the cut to the model's frame rule; None when force_fps, fps_mode or start_frame is
+    wrong), the FrameRange (None when force_fps, fps_mode, start_frame or model is wrong; it does not depend on
     frame_count, so it comes with frame_count's own errors too) and the error the loader raises,
     word for word (None when it loads)."""
     source: Optional[dict]
@@ -217,7 +229,8 @@ class LoadPreview(TypedDict):
     error: Optional[str]
 
 
-def preview(path, model, resolution, orientation, force_fps, start_frame, frame_count, precision=FP16, probe=None):
+def preview(path, model, resolution, orientation, force_fps, start_frame, frame_count, precision=FP16,
+            fps_mode=sizes.MAX, probe=None):
     """The LoadPreview of Load Video's widget values on the video at `path`, from the loader's own
     checks and frame selection. Its counts are the container's: should the decoder disagree when
     the video loads, the loader goes by the decoder's (load_video). `probe` as plan's."""
@@ -228,17 +241,17 @@ def preview(path, model, resolution, orientation, force_fps, start_frame, frame_
     probe = lru_cache(maxsize=1)(probe or video_decode.probe)
     answer = LoadPreview(source=None, info=None, available=None, frame_range=None, error=None)
     try:
-        planned = plan(path, model, resolution, orientation, force_fps, frame_count, precision, probe)
+        planned = plan(path, model, resolution, orientation, force_fps, frame_count, precision, fps_mode, probe)
         indices, _ = frame_indices(planned["source"], planned["rate"], start_frame, planned["count"], model)
         answer["info"] = video_info(model, resolution, planned, len(indices))
     except (ValueError, FFmpegError) as error:
         answer["error"] = str(error)
-    # what the file and force_fps alone give, whatever else is wrong: an error met here is one
-    # plan or frame_indices raises too, so "error" above already names it or one met before it
+    # what the file, force_fps and fps_mode alone give, whatever else is wrong: an error met here
+    # is one plan or frame_indices raises too, so "error" above already names it or one met before it
     try:
         source = probe(path)
         answer["source"] = dict(source)
-        rate = parse_force_fps(force_fps)
+        rate = video_decode.grid_rate(source["fps"], parse_force_fps(force_fps), check_fps_mode(fps_mode))
         kept = video_decode.select_frames(source["fps"], source["frames"], rate)
         if 1 <= start_frame <= len(kept):
             answer["available"] = len(kept) - start_frame + 1

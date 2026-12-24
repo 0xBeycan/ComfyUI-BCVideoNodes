@@ -1,10 +1,10 @@
 """The video input nodes' ComfyUI surface: Load Video's widgets as the contract fixes them (order,
-defaults, the resolution sizes for the frontend, no core video upload, precision then seconds the
-last widgets, fp16 by default), seconds ignored by the loader, ComfyUI's validation of its values
+defaults, the resolution sizes for the frontend, no core video upload, precision, seconds and fps_mode
+the last widgets, fp16 and max by default), seconds ignored by the loader, ComfyUI's validation of its values
 (each error on the input at fault; a resolution of another model stops the run), its file of the
 output or temp folder the value names (a video dragged from the queue) and never one outside it,
 Get Video Info's outputs in video_info's order (Load Video's audio itself first), Load Reference
-Image's preview payload, Conform Video. ComfyUI's input, output and temp folders are a test's tmp
+Image's outputs without a preview of its own, Conform Video. ComfyUI's input, output and temp folders are a test's tmp
 dir (comfy_folders)."""
 import os
 import re
@@ -56,9 +56,11 @@ def test_load_video_widgets(comfy_folders):
     assert required["start_frame"][1]["min"] == 1
     assert required["frame_count"][0] == "STRING" and required["frame_count"][1]["default"] == ""
     # the last widgets, optional: a workflow saved before them keeps its widget values (and gets
-    # fp16, and the seconds slider at its right end, the whole clip)
+    # fp16, the seconds slider at its right end, the whole clip, and fps_mode max)
     optional = video.BCVLoadVideo.INPUT_TYPES()["optional"]
-    assert list(optional) == ["precision", "seconds"]
+    assert list(optional) == ["precision", "seconds", "fps_mode"]
+    assert optional["fps_mode"][0] == ["exact", "max"] and optional["fps_mode"][1]["default"] == "max"
+    assert set(optional["fps_mode"][1]) == {"default", "tooltip"}
     assert optional["precision"][0] == ["fp32", "fp16"] and optional["precision"][1]["default"] == "fp16"
     assert set(optional["precision"][1]) == {"default", "tooltip"}
     kind, options = optional["seconds"]
@@ -89,6 +91,8 @@ def test_load_video_validation_reports_each_error_on_its_input(comfy_folders, va
     assert validate(load, LOAD_VIDEO | {"video": "gone.mp4"}) == [("video", "video - Invalid video file: gone.mp4")]
     assert [name for name, _ in validate(load, LOAD_VIDEO | {"resolution": "999p"})] == ["resolution"]
     assert [name for name, _ in validate(load, LOAD_VIDEO | {"model": "Hunyuan"})] == ["model"]
+    assert validate(load, LOAD_VIDEO | {"fps_mode": "exact"}) == []
+    assert [name for name, _ in validate(load, LOAD_VIDEO | {"fps_mode": "min"})] == ["fps_mode"]
 
 
 @pytest.mark.parametrize("model, resolution, labels", [
@@ -151,16 +155,18 @@ def test_get_video_info_outputs_every_field_in_order():
 
 
 def test_a_typed_force_fps_is_the_rate_save_video_writes(comfy_folders):
-    # Load Video -> Get Video Info's loaded_fps -> Save Video: the file's rate is force_fps as typed,
-    # and with force_fps empty the video's own
+    # Load Video -> Get Video Info's loaded_fps -> Save Video: the file's rate is force_fps as typed
+    # at fps_mode exact; at max a 29.97 fps video under force_fps 30, and with force_fps empty, the video's own
     from fractions import Fraction
 
     from video_output_fakes import decode
     from video_output_fakes import video as output
 
     grey_clip(comfy_folders / "input" / "clip.mkv", 9, Fraction(30000, 1001))
-    for force, rate in (("30", Fraction(30)), ("", Fraction(30000, 1001))):
-        images, _, info = video.BCVLoadVideo().load("clip.mkv", "None", "source", "auto", force, 1, "", "fp32")
+    for force, mode, rate in (("30", "exact", Fraction(30)), ("", "exact", Fraction(30000, 1001)),
+                              ("30", "max", Fraction(30000, 1001)), ("", "max", Fraction(30000, 1001))):
+        images, _, info = video.BCVLoadVideo().load("clip.mkv", "None", "source", "auto", force, 1, "", "fp32",
+                                                    fps_mode=mode)
         fps = video.BCVGetVideoInfo().get(info)[list(info).index("loaded_fps")]
         saved = output.BCVSaveVideo().save(images, fps, "clip", "h264-mp4", 19, "medium", "yuv420p", True, False)
         assert decode(str(comfy_folders / "output" / saved["ui"][output.UI_KEY][0]["filename"]))["rate"] == rate
@@ -173,7 +179,7 @@ def test_get_video_info_hands_on_load_videos_audio(comfy_folders):
     assert audio is not None and video.BCVGetVideoInfo().get(info)[0] is audio
 
 
-def test_load_reference_image_fits_and_previews(comfy_folders):
+def test_load_reference_image_fits_without_a_preview(comfy_folders):
     from PIL import Image
 
     Image.new("RGBA", (30, 40), (255, 0, 0, 128)).save(comfy_folders / "input" / "ref.png")
@@ -181,15 +187,15 @@ def test_load_reference_image_fits_and_previews(comfy_folders):
     assert list(required) == ["image", "video_info"] and required["image"][1]["image_upload"] is True
     assert required["image"][0] == ["ref.png"]
     out = video.BCVLoadReferenceImage().load("ref.png", {"loaded_width": 12, "loaded_height": 16})
-    image, mask, source_image, source_mask = out["result"]
+    # a plain tuple: no ui payload, so the node keeps the upload widget's preview of the file itself
+    assert isinstance(out, tuple)
+    image, mask, source_image, source_mask = out
     assert image.shape == (1, 16, 12, 3) and mask.shape == (1, 16, 12)
     assert torch.allclose(mask, torch.full((1, 16, 12), 1 - 128 / 255))
     # the source outputs at the file's own 30x40, not fitted to the video
     assert torch.equal(source_image, torch.tensor([1.0, 0.0, 0.0]).expand(1, 40, 30, 3))
     assert torch.allclose(source_mask, torch.full((1, 40, 30), 1 - 128 / 255))
     assert video.BCVLoadReferenceImage.RETURN_NAMES == ("resized_image", "resized_mask", "source_image", "source_mask")
-    (preview,) = out["ui"]["images"]
-    assert preview["type"] == "temp" and (comfy_folders / "temp" / preview["subfolder"] / preview["filename"]).is_file()
     assert video.BCVLoadReferenceImage.VALIDATE_INPUTS(image="gone.png") == "Invalid image file: gone.png"
 
 

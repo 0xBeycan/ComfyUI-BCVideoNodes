@@ -186,14 +186,21 @@ def test_the_guard_wrapper_is_the_two_guards_combined(mask_guard):
 # --- the preprocess wrapper ----------------------------------------------------------------
 
 class FakeSAM3:
-    """track() stand-in: a mask from the images, marked by what it was given."""
+    """track() stand-in: a mask from the images, marked by what it was given. With object_index None, a label
+    map of up to max_objects objects: 1 where red is above 0.5, 2 where green is, 3 where blue is."""
 
     def __init__(self):
         self.calls = []
 
     def __call__(self, model, images, pose_data=None, bboxes=None, positive_coords=None, negative_coords=None,
                  mode=sam3.MODE_PROMPT, prompt=sam3.PROMPT, max_objects=1, object_index=-1, config=None):
-        self.calls.append({"mode": mode, "prompt": prompt, "pose_data": pose_data is not None, "config": config})
+        self.calls.append({"mode": mode, "prompt": prompt, "pose_data": pose_data is not None, "config": config,
+                           "max_objects": max_objects, "object_index": object_index})
+        if object_index is None:
+            labels = torch.zeros(images.shape[:3], dtype=torch.uint8)
+            for k in range(min(max_objects, 3), 0, -1):
+                labels[images[..., k - 1] > 0.5] = k
+            return labels
         return (images[..., 0] > 0.5).float() + (0.0 if pose_data is None else 0.25)
 
 
@@ -328,7 +335,8 @@ def test_the_guard_nodes_segment_the_reference_as_scail2_preprocess_does(fake_mo
     else:
         out = nodes.BCVWanAnimatePreprocessGuard().check(masks, pose_data, True, reference_image=image, **values)
         metrics = out[3]
-    assert fake_models.calls == [{"mode": sam3.MODE_PROMPT, "prompt": sam3.PROMPT, "pose_data": False, "config": None}]
+    assert fake_models.calls == [{"mode": sam3.MODE_PROMPT, "prompt": sam3.PROMPT, "pose_data": False, "config": None,
+                                  "max_objects": 1, "object_index": -1}]
     (reference,) = nodes.BCVSAM3VideoTrack().track(image, sam3.MODE_PROMPT, sam3.PROMPT, 1, -1)
     direct = guard.check_mask(masks, pose_data, MASK_THRESHOLDS, stop_on_fail=False, final=key != "BCVMaskGuard",
                               reference=reference)

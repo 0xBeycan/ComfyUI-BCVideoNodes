@@ -78,7 +78,7 @@ Shared widgets:
 | `total_frames`             | 81             | Exact output length. 0 = the pose video's frame count. At the default the output is 81 frames, whatever the pose video's length. |
 | `shift`                    | see per node   | `ModelSamplingSD3` shift, applied before the schedule is built.          |
 | `sampler_name`             | euler          | Any sampler ComfyUI has (list from `comfy.samplers`), plus `wan_dpmpp` (see below). |
-| `scheduler`                | bc_beta (Wan Animate 1: wan_animate_1) | Any scheduler ComfyUI has, plus `bc_beta` and `wan_animate_1` (see below). |
+| `scheduler`                | bc_beta (Wan Animate 1: simple) | Any scheduler ComfyUI has, plus `bc_beta` (see below). |
 | `steps`, `denoise`         | 6 (Wan Animate 1 and SCAIL-2: 4, Wan Animate 2: 10), 1.0 | Schedule length (`BasicScheduler`).                          |
 | `cfg`                      | 1.0            | Classifier-free guidance. At 1.0 the negative prompt is not evaluated (one model pass per step, the distilled setting). |
 | `seed`, `seed_mode`        | -, increment   | `increment`: chunk i uses `seed + i`. `fixed`: every chunk uses `seed`.  |
@@ -88,18 +88,17 @@ Shared widgets:
 
 The sampling stack is built once per run in this order:
 `ModelSamplingSD3(model, shift)` -> `BasicScheduler(patched, ...)` (or
-`bc_beta`, `wan_animate_1`, or `sigmas_override`) -> `KSamplerSelect(sampler_name)` (or
+`bc_beta`, or `sigmas_override`) -> `KSamplerSelect(sampler_name)` (or
 `wan_dpmpp`); every chunk samples with the patched model. The sigma list is
 logged at the start of every run.
 
-Both of the pack's schedules are built the same way (`libs/sigmas.py`,
-`_beta_sigmas`): `steps` stops from 1 down to a last stop `low` at the
-quantiles of a Beta(alpha, beta) distribution, laid out at shift 5, then each
-stop taken back to the unshifted time and shifted by `shift`
-(sigma = s t / (1 + (s - 1) t)), then 0. Shift 5 is their neutral point: a
-higher shift (toward 10) moves every stop up, toward the structure; a lower one
-(toward 1) moves every stop down, toward the detail. Nothing else depends on
-the shift. Neither is ComfyUI's `beta`, which takes the quantiles on the
+The pack's schedule is built this way (`libs/sigmas.py`, `_beta_sigmas`):
+`steps` stops from 1 down to a last stop `low` at the quantiles of a
+Beta(alpha, beta) distribution, laid out at shift 5, then each stop taken back
+to the unshifted time and shifted by `shift` (sigma = s t / (1 + (s - 1) t)),
+then 0. Shift 5 is its neutral point: a higher shift (toward 10) moves every
+stop up, toward the structure; a lower one (toward 1) moves every stop down,
+toward the detail. Nothing else depends on the shift. It is not ComfyUI's `beta`, which takes the quantiles on the
 timestep axis and reads them off the shifted table: that bunches the steps at
 high noise and leaves one long final step.
 
@@ -110,12 +109,6 @@ or above .5 as below it; from 14 steps one or two more sit above. 0.6 is the val
 Beta-sampling paper (Lee et al. 2024, "Beta Sampling is All You Need"), also
 the default of ComfyUI's `beta` scheduler and of diffusers' beta sigmas.
 
-`wan_animate_1` is for Wan Animate 1 alone: its alpha and beta (about 1.891
-and 0.811) are fitted so that 4 steps at shift 5 give exactly the schedule Wan
-Animate 1 was tested best with, 1 / .9 / .731 / .293 / 0, from 1 down to .293.
-The fit puts a stop in the 1 to .85 band, where Wan Animate 1 lays out the
-structure, and stops at .293, below which a model call adds little.
-
 The number of model calls stays `steps`; `denoise` below 1 keeps the last
 steps of the longer schedule. At 4 steps:
 
@@ -125,10 +118,7 @@ steps of the longer schedule. At 4 steps:
 | `bc_beta`, shift 3          | 1.000, 0.645, 0.242, 0.063, 0   |
 | `bc_beta`, shift 5          | 1.000, 0.752, 0.348, 0.100, 0   |
 | `bc_beta`, shift 10         | 1.000, 0.859, 0.516, 0.182, 0   |
-| `wan_animate_1`, shift 1    | 1.000, 0.643, 0.352, 0.077, 0   |
-| `wan_animate_1`, shift 3    | 1.000, 0.844, 0.620, 0.199, 0   |
-| `wan_animate_1`, shift 5    | 1.000, 0.900, 0.731, 0.293, 0   |
-| `wan_animate_1`, shift 10   | 1.000, 0.947, 0.845, 0.453, 0   |
+| ComfyUI `simple`, shift 3   | 1.000, 0.900, 0.750, 0.500, 0   |
 | ComfyUI `beta`, shift 5     | 1.000, 0.959, 0.834, 0.518, 0   |
 
 `bc_beta` at 10 steps, shift 5: 1.000, 0.958, 0.869, 0.752, 0.619, 0.481,
@@ -149,10 +139,8 @@ spaced, then shifted).
 
 ### `BCVWanAnimateLongVideoSampler` — Wan Animate Long Video Sampler (`WanAnimateToVideo`)
 
-Defaults: `frames_per_chunk` 81, `shift` 5, `euler` / `wan_animate_1`, 4
-steps, cfg 1 (with the lightx2v distill LoRA on the model): 1 / .9 / .731 /
-.293 / 0, the schedule Wan Animate 1 was tested best with (see
-`wan_animate_1` above). The official Wan 2.2 Animate template samples 77-frame
+Defaults: `frames_per_chunk` 81, `shift` 3, `euler` / `simple`, 4 steps,
+cfg 1 (with the lightx2v distill LoRA on the model): 1 / .9 / .75 / .5 / 0. The official Wan 2.2 Animate template samples 77-frame
 windows with `euler` / `simple` at shift 8.
 
 | Input / widget                | Type                | Notes                                                              |

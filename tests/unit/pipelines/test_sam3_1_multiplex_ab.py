@@ -264,6 +264,19 @@ def test_a6_a7_are_read_with_several_objects(rig):
     assert ours["false starts"] == 1 and "false starts" not in meta
 
 
+def test_the_objects_apart_are_one_label_map_of_the_same_run(rig):
+    union, _, _ = rig(config(), detections=two_people, multi=2)
+
+    def run(object_index):
+        return sam3.segment_by_prompt_multi(FakeModel(), object(), torch.zeros(N, H, W, 3), "p", config(), 2, object_index)
+
+    labels = run(None)
+    assert labels.dtype == torch.uint8 and labels.shape == (N, H, W)
+    assert torch.equal((labels > 0).float(), union)
+    for k in (0, 1):    # object k, in birth order, is label k + 1
+        assert (labels == k + 1).any() and torch.equal((labels == k + 1).float(), run(k))
+
+
 def test_anchor_output_propagated_shows_the_tracked_mask_and_tracks_the_same(rig):
     """A re-anchor frame shows the mask the tracker propagated onto it instead of the taller
     detection; the tracker is asked exactly the same, so every other frame is unchanged."""

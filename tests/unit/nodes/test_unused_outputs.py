@@ -464,6 +464,15 @@ def test_scail2_preprocess_drops_what_is_not_linked(fake_models, monkeypatch, dr
     assert len(cropped) == 1
 
 
+def test_scail2_preprocess_with_several_objects_drops_what_is_not_linked(fake_models):
+    cls = nodes.BCVSCAIL2Preprocess
+    images, reference = frames(), frames()[:1]
+    full = cls().process(images, reference, False, "prompt", "person", max_objects=2)
+    for linked in (["pose_video_mask"], ["mask"], []):
+        out = cls().process(images, reference, False, "prompt", "person", max_objects=2, **hidden(cls, linked))
+        check_outputs(cls, out, full, {"pose_video", "pose_video_mask", "mask"} - set(linked))
+
+
 def test_load_video_drops_unlinked_frames(input_folder):
     from video_input_fakes import grey_clip
 

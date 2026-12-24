@@ -1,7 +1,9 @@
 // Load Video (web/js/load_video.js), as a user drives it: a file picked in the video list or uploaded with the node's
 // button plays in the preview, labelled with what the loader will load; an upload the server refuses shows an error
 // naming the file; resolution offers the chosen model's labels;
-// an empty force_fps or frame_count shows what it stands for; frame_count and the seconds slider follow each other;
+// an empty force_fps or frame_count shows what it stands for; fps_mode max keeps a video slower than force_fps at its
+// own rate, exact repeats frames, and a workflow saved before fps_mode keeps its widget values; frame_count and the
+// seconds slider follow each other;
 // a value the loader would refuse shows the loader's error over the picture (docs/guide/video-nodes.md, Load Video).
 import { expect, test } from "./fixtures.ts";
 import { CLIP_COLORS, CLIPS } from "./pack.ts";
@@ -308,4 +310,60 @@ test("a file the browser cannot play keeps its label beside the message", async 
 	const message = (await drawnSince(comfy, since)).find((d) => CANNOT_PLAY.test(d.text));
 	if (!message) throw new Error("the message is not drawn");
 	await waitForDrawn(comfy, LABEL, message.at);
+});
+
+test("fps_mode max loads a video slower than force_fps at its own rate, exact repeats frames", async ({ comfy }) => {
+	await recordText(comfy);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	await waitForDrawn(comfy, LABEL, since);
+	expect(await widgetValue(comfy, id, "fps_mode"), "the default").toBe("max");
+
+	await test.step("max, force_fps 50 on the 25 fps clip: its own 25 fps, every frame", async () => {
+		since = await pageTime(comfy);
+		await typeValue(comfy, id, "force_fps", "50");
+		await waitForDrawn(comfy, LABEL, since);
+		await expect.poll(async () => (await span(comfy, id, "seconds")).max).toBeCloseTo(1, 6); // 25 frames at 25 fps
+	});
+
+	await test.step("exact: 50 fps, frame 0 once then every frame twice (49 frames)", async () => {
+		since = await pageTime(comfy);
+		await pick(comfy, id, "fps_mode", "exact");
+		await waitForDrawn(comfy, /^1280x720 · 49 frames @ 50 fps$/, since);
+		await expect.poll(async () => (await span(comfy, id, "seconds")).max).toBeCloseTo(49 / 50, 6);
+	});
+});
+
+test("a workflow saved before fps_mode keeps its precision and seconds and gets fps_mode max", async ({ comfy }) => {
+	await recordText(comfy);
+	let since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	await waitForDrawn(comfy, LABEL, since);
+	since = await pageTime(comfy);
+	await typeValue(comfy, id, "frame_count", "13");
+	await pick(comfy, id, "precision", "fp32");
+	await waitForDrawn(comfy, SHORT_LABEL, since);
+	await expect.poll(async () => Number(await widgetValue(comfy, id, "seconds"))).toBeCloseTo(13 / 25, 6);
+	since = await pageTime(comfy);
+	// the graph as the frontend saved it before fps_mode: the widget values end with precision and seconds
+	const values = await comfy.page.evaluate(async (id) => {
+		const { app } = window;
+		if (!app) throw new Error("the frontend is not loaded");
+		const graph = app.rootGraph.serialize(); // deprecated-kept: the graph as the frontend saves it (changeTracker.ts:518)
+		const node = graph.nodes.find((n) => String(n.id) === String(id));
+		const saved = node?.widgets_values;
+		if (!node || !Array.isArray(saved) || saved.at(-1) !== "max")
+			throw new Error(`fps_mode is not last: ${JSON.stringify(node ?? graph.nodes.map((n) => n.id))}`);
+		node.widgets_values = saved.slice(0, -1);
+		app.rootGraph.clear();
+		await app.handleFile(new File([JSON.stringify(graph)], "workflow.json", { type: "application/json" }));
+		return node.widgets_values;
+	}, id);
+	await comfy.settle();
+	expect(values.slice(-2)).toEqual(["fp32", 13 / 25]);
+	await waitForDrawn(comfy, SHORT_LABEL, since);
+	expect(await widgetValue(comfy, id, "precision")).toBe("fp32");
+	expect(Number(await widgetValue(comfy, id, "seconds"))).toBeCloseTo(13 / 25, 6);
+	expect(await widgetValue(comfy, id, "fps_mode")).toBe("max");
+	expect(await widgetValue(comfy, id, "frame_count")).toBe("13");
 });

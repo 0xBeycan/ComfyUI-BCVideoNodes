@@ -38,7 +38,7 @@ sampler = Names("sampler", {
     **{"_" + name: Ref("models.wan_animate2.attention", name) for name in ("SAGE", "FLASH", "SDPA")},
     **refs("models.wan_animate2.adapter", "WanAnimate2Adapter"),
     "_call_node": Ref("models.common.core_nodes", "call_node"),
-    **refs("libs.sigmas", "bc_beta_sigmas", "dynamic_sigmas", "wan_animate_1_sigmas"),
+    **refs("libs.sigmas", "bc_beta_sigmas", "dynamic_sigmas"),
     **refs("models.common.animate", "AnimateAdapter"),
     **refs("models.common.while_sampling", "WHILE_SAMPLING"),
     "registry": Ref("models.common.registry"),

@@ -1,7 +1,8 @@
 # SCAIL-2 preprocess nodes
 
-The inputs of the SCAIL-2 Long Video Sampler, one person (multi-person
-is a later phase).
+The inputs of the SCAIL-2 Long Video Sampler, for one object (a person, an
+animal, a character) or for up to 6, each in a colour of its own
+([Several objects](#several-objects)).
 
 ## `BCVSCAIL2ColoredMask` — SCAIL-2 Colored Mask
 
@@ -16,7 +17,9 @@ pure, as core's `SCAIL2ColoredMask` renders them, so `WanSCAILToVideo`'s
 empty one) the reference mask is the background alone, as in core: in
 animation mode that is logged, since the mode can then collapse into
 replacement behaviour (SCAIL-2 README); in replacement mode it is an error,
-since the reference would be cut out to black.
+since the reference would be cut out to black. One
+MASK is one object, as core treats a plain MASK; several are SCAIL-2
+Preprocess's `max_objects`.
 
 Set the sampler's `replacement_mode` the same way. Replacement mode lets the
 driving person's face leak into the character: the model reads the raw
@@ -27,7 +30,8 @@ when the face covers few pixels in the reference image.
 
 ## `BCVSCAIL2Preprocess` — SCAIL-2 Preprocess
 
-SAM 3.1 Multiplex Video Track (one object) in the chosen `mode` on the whole
+SAM 3.1 Multiplex Video Track (one object, or up to `max_objects`) in
+the chosen `mode` on the whole
 driving video once, and in prompt mode on the reference image unless
 `reference_mask` is connected, then SCAIL-2 Colored Mask. Tracking the whole
 clip once keeps the mask's shape and colour the same across the sampler's
@@ -56,8 +60,10 @@ is not read.
   `crop_margin` (default 0.05, 0 to 1, read by `bbox` and `steady_bbox`),
   `face_crop` (`auto` default, `on`, `off`),
   `face_crop_upscale` (default 2, 1 to 5, read with `face_crop` on),
-  `pose_model` (last; `ViTPose-H` default, or `Sapiens2 <model>`; read in the
-  pose modes, and with `face_crop` on in every mode)
+  `pose_model` (`ViTPose-H` default, or `Sapiens2 <model>`; read in the
+  pose modes, and with `face_crop` on in every mode),
+  `max_objects` (last; default 1, 1 to 6, read in prompt mode;
+  [Several objects](#several-objects))
 - out: `pose_video` (the driving video, which SCAIL-2's end-to-end mode reads
   as its pose input in animation and replacement mode alike),
   `pose_video_mask`, `reference_image_mask`, `reference_images`, `mask`,
@@ -156,6 +162,52 @@ logged as not used, so switching the mode needs no second switch. `crop_margin`
 off its default with
 `off` or `mask` is logged as not used.
 
+### Several objects
+
+SCAIL-2 pairs an object of the driving video with a character on the reference
+image by colour: the same palette colour on `pose_video_mask` and on
+`reference_image_mask`. `max_objects` above 1 tracks that many objects on both
+and gives each its own colour; the palette SCAIL-2 was trained on has 6. At 1
+(the default) the node is what it was before the widget: one object, in blue.
+
+**The prompt has to fit.** Write a plain noun every object matches ("person",
+"man", "dog") as the first part, then any held objects after commas ("person,
+glass"). The default prompt, "main person in the foreground", favours one
+person whatever `max_objects` says; the node logs one line when it is still
+the first part, and changes nothing.
+
+- The driving video and the reference image are each tracked once, in prompt
+  mode, for up to `max_objects` objects. The log says when fewer are found
+  than asked for (the number found, the number asked for and the prompt), and
+  when the two numbers differ, with both: SCAIL-2 invents a character for a
+  driving object whose colour the reference lacks.
+- The colours go from left to right on each, in the order core's
+  `SCAIL2ColoredMask` gives them by default: an object that enters the shot on
+  a later frame comes after those already in it, and of those that appear on
+  the same frame the one further left comes first. So the leftmost object of
+  the driving video's first frame moves the leftmost character of the
+  reference image: place the characters in that order.
+- A held object takes the colour of the object that holds it: the one its mask
+  touches on the most frames, of several the one it touches with the most
+  pixels. It keeps that colour on the whole clip, also where it passes in
+  front of another object. One that touches none is left out, with a log line.
+- `driving_crop` reads every object: `mask` keeps the pixels of all, `bbox` a
+  box around each (overlapping ones merged), `steady_bbox` one box over all.
+- `mask` and `reference_mask` are every object together.
+- `reference_mask` connected is an error: one MASK does not say which object
+  is which. Leave it unconnected and the reference image is tracked with the
+  prompt.
+- `face_crop` `on` is an error, since the close-up is one character's face;
+  `auto` leaves it out, logged when `reference_source` is connected.
+- `box_keypoint` and `prompt_pose` read the pose of one object, so there
+  `max_objects` is not used, with a log line.
+
+On the reference image every object has to score the config's
+`birth_threshold` (0.70): the lower `new_object_threshold` (0.50) applies once
+a track runs from an earlier frame, and the reference has one frame. If the
+log says fewer were found there than on the driving video, try a plainer noun,
+then a lower `birth_threshold` in `sam3_config`.
+
 ### Segmentation reuse
 
 ComfyUI re-runs the whole node when any widget changes, so the node keeps its
@@ -166,8 +218,8 @@ unchanged)`, and one for the reference). The outputs are a fresh run's.
 
 | Segmentation | Run again when one of these changes |
 |---|---|
-| driving (Pose Detection where the mode reads the pose, then the track) | `images`, `mode`, `prompt`, `sam3_config`; in `box_keypoint` and `prompt_pose` also `pose_config` and `pose_model` |
-| reference (not run with `reference_mask` connected) | `reference_image`, `prompt`, `sam3_config` |
+| driving (Pose Detection where the mode reads the pose, then the track) | `images`, `mode`, `prompt`, `sam3_config`, `max_objects`; in `box_keypoint` and `prompt_pose` also `pose_config` and `pose_model` |
+| reference (not run with `reference_mask` connected) | `reference_image`, `prompt`, `sam3_config`, `max_objects` |
 
 `replacement_mode`, `driving_crop`, `crop_margin`, `face_crop`,
 `face_crop_upscale` and `reference_source` reuse both; the face close-up
@@ -178,7 +230,8 @@ Like ComfyUI's own output cache, the reuse relies on no node writing into a
 tensor it was given (ComfyUI runs nodes in inference mode, whose tensors keep
 no version counter to tell).
 Only the last of each is kept, held in RAM until the next segmentation
-replaces it (the driving one is one float per pixel per frame).
+replaces it (the driving one is one float per pixel per frame, with several
+objects one byte, however many they are).
 
 ## `BCVSCAIL2PreprocessGuard` — SCAIL-2 Preprocess Guard
 
@@ -235,3 +288,20 @@ scale against the first driving frame.
   `metrics` (JSON: `"guard": "scail2"`, the driving frames, the primary
   reference's record, and with extra references `"extra_references"`, one
   record each: `index`, `area`, `fragments`, `flags`), `timeline` (IMAGE)
+
+With several objects ([Several objects](#several-objects)) every colour on the
+driving mask or on the primary reference mask is an object, checked on its own
+as above and named by its colour in the report (`- driving_fragmented (fail):
+red object: ...`). So being several fails nothing, and these do: an object
+torn on a driving frame, one the reference has no character for
+(`reference_empty`), a character no driving object moves
+(`no_driving_person`). A piece that another object joins to the rest of the
+object is not a tear: an arm in front of someone cuts their mask in two. So a
+tear right where two objects touch can pass. A colour that never covers 1% of
+the largest one's area is no object but the stray pixels of a mask that went
+through a lossy image. An extra reference may show any of the objects.
+`pose_data` is the pose of one, so with several it is not used, and the report
+says so. In `metrics` `"objects"` has one record each (`color`, `flags`,
+`reference`, `frames`); `flags` is then every object's together, `reference`
+and `frames` the first object's. `timeline` has one image per object, in the
+palette's order (blue, red, green, magenta, cyan, yellow).

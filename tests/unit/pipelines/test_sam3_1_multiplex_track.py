@@ -169,6 +169,181 @@ def test_the_default_wiring_ignores_nothing(fake_segment, caplog, mode):
     assert not_used_lines(caplog) == []
 
 
+# --- a prompt with commas --------------------------------------------------------------------
+
+@pytest.fixture
+def masks_by_prompt(monkeypatch):
+    """The three text segmenters as stand-ins that mask, for each prompt, columns of their own; records
+    (segmenter, prompt) in call order."""
+    columns = {"a man": 0, "a glass": 3, "a hat": 5}
+    calls = []
+
+    def segmenter(name):
+        def segment(model, clip, images, prompt, *args, **kwargs):
+            calls.append((name, prompt))
+            mask = torch.zeros(images.shape[:3])
+            if prompt in columns:
+                mask[:, :, columns[prompt]] = 1
+            return mask
+        return segment
+
+    for name in ("segment_by_prompt_repaired", "segment_by_prompt_multi", "segment_by_prompt_pose"):
+        monkeypatch.setattr(sam3, name, segmenter(name))
+    return calls
+
+
+@pytest.mark.parametrize("mode, max_objects, first", [("prompt", 1, "segment_by_prompt_repaired"),
+                                                      ("prompt", 2, "segment_by_prompt_multi"),
+                                                      ("prompt_pose", 1, "segment_by_prompt_pose")])
+def test_each_comma_part_of_the_prompt_is_tracked_and_the_mask_is_their_union(masks_by_prompt, mode, max_objects, first):
+    # core's tokenizer splits at the commas and hands on the first part alone as the main embedding
+    mask = sam3.track((None, None), torch.zeros(2, 8, 8, 3), pose_data=pose_data_2(), mode=mode,
+                      max_objects=max_objects, prompt="a man, a glass , ,a hat,")
+    assert masks_by_prompt == [(first, "a man"), ("segment_by_prompt_repaired", "a glass"),
+                               ("segment_by_prompt_repaired", "a hat")]
+    assert mask[:, 0].tolist() == [[1, 0, 0, 1, 0, 1, 0, 0]] * 2
+
+
+def test_a_comma_part_that_is_not_found_leaves_the_others(masks_by_prompt):
+    mask = sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a man, a dog")
+    assert mask[0, 0].tolist() == [1, 0, 0, 0, 0, 0, 0, 0]
+
+
+def test_a_prompt_of_one_part_reaches_the_tracker_as_written(masks_by_prompt):
+    sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt=" a man,")
+    assert masks_by_prompt == [("segment_by_prompt_repaired", " a man,")]
+
+
+@pytest.mark.parametrize("prompt", ["a man, a glass", "a man:2, a glass", "a man (tall), a glass"])
+def test_the_first_part_is_what_core_encodes_as_the_prompt(masks_by_prompt, prompt):
+    # core's real tokenizer: the part handed on alone gives the tokens the whole prompt's main output holds
+    from comfy.text_encoders.sam3_clip import SAM3TokenizerWrapper
+
+    sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt=prompt)
+    first = masks_by_prompt[0][1]
+    tokenizer = SAM3TokenizerWrapper()
+    whole = tokenizer.tokenize_with_weights(prompt)
+    assert len(whole["sam3_per_prompt"]) == len(masks_by_prompt) == 2
+    alone = tokenizer.tokenize_with_weights(first)
+    assert "sam3_per_prompt" not in alone and alone[tokenizer.clip_name] == whole[tokenizer.clip_name]
+
+
+def test_object_index_0_raises_when_only_a_further_part_is_found(masks_by_prompt):
+    # object 0 is the first part's: the glass does not stand in for a man who was not found
+    with pytest.raises(ValueError, match="object_index 0: 0 objects were tracked"):
+        sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a dog, a glass", object_index=0)
+
+
+def test_above_one_object_the_fields_a_further_part_reads_are_not_named_as_unused(masks_by_prompt, caplog):
+    config = sam3.SAM3Config(clear_on_anchor=True)
+    with caplog.at_level("INFO"):
+        sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a man, a glass", max_objects=2, config=config)
+    assert not_used_lines(caplog) == []
+
+
+def test_the_logits_sink_gets_the_first_part_s_record_alone(monkeypatch):
+    sunk, dumps = [], []
+
+    def segment(model, clip, images, prompt, config, result=None, logits=None):
+        dumps.append((prompt, logits is not None))
+        if logits is not None:
+            logits.update(logits=[prompt], cut=["prompt"])
+        return torch.zeros(images.shape[:3])
+
+    monkeypatch.setattr(sam3, "segment_by_prompt_repaired", segment)
+    sam3.track((None, None), torch.zeros(1, 8, 8, 3), prompt="a man, a glass",
+               logits_sink=lambda logits, info: sunk.append(logits))
+    assert dumps == [("a man", True), ("a glass", False)] and sunk == [["a man"]]
+
+
+def test_box_keypoint_mode_names_the_whole_prompt_it_ignores(fake_segment, caplog):
+    with caplog.at_level("INFO"):
+        sam3.track((None, None), torch.zeros(2, 8, 8, 3), pose_data=pose_data_2(), mode="box_keypoint",
+                   prompt="a man, a glass")
+    (line,) = not_used_lines(caplog)
+    assert "prompt 'a man, a glass'" in line
+    assert [kind for kind, *_ in fake_segment] == ["pose"]
+
+
+# --- the objects apart: object_index None --------------------------------------------------------
+
+def side_by_side(frames=3, size=32):
+    """A label map as the tracker hands it over: object 1 (first born) in columns 18-25, object 2 in columns
+    4-11, rows 8-23 each."""
+    labels = torch.zeros(frames, size, size, dtype=torch.uint8)
+    labels[:, 8:24, 18:26] = 1
+    labels[:, 8:24, 4:12] = 2
+    return labels
+
+
+@pytest.fixture
+def apart(monkeypatch):
+    """run(labels, prompt, **held): track() with object_index None, the tracker standing in with `labels` for the
+    first part and with `held` (prompt part -> [N, H, W] mask) for the others."""
+    def run(labels, prompt="a man", **held):
+        def multi(model, clip, images, prompt, config, max_objects, object_index, result=None):
+            assert object_index is None and max_objects == 3
+            return labels.clone()
+
+        monkeypatch.setattr(sam3, "segment_by_prompt_multi", multi)
+        monkeypatch.setattr(sam3, "segment_by_prompt_repaired", lambda model, clip, images, prompt, config: held[prompt])
+        return sam3.track((None, None), torch.zeros(*labels.shape, 3), prompt=prompt, max_objects=3, object_index=None)
+    return run
+
+
+def test_the_objects_apart_are_numbered_from_left_to_right(apart):
+    labels = side_by_side()
+    out = apart(labels)
+    assert out.dtype == torch.uint8
+    assert torch.equal(out == 1, labels == 2) and torch.equal(out == 2, labels == 1)
+
+
+def test_an_object_that_appears_earlier_is_numbered_first(apart):
+    labels = side_by_side()
+    labels[0][labels[0] == 2] = 0          # the left one enters on frame 1
+    assert torch.equal(apart(labels), labels)
+
+
+def test_the_objects_apart_need_prompt_mode_and_more_than_one_object():
+    for kwargs in ({"max_objects": 1}, {"max_objects": 2, "mode": "box_keypoint"}, {"max_objects": 2, "mode": "prompt_pose"}):
+        with pytest.raises(ValueError, match="object_index None"):
+            sam3.track((None, None), torch.zeros(1, 8, 8, 3), pose_data=pose_data_2(), object_index=None, **kwargs)
+
+
+def held_at(columns, frames=3, size=32, rows=slice(14, 17)):
+    mask = torch.zeros(frames, size, size)
+    mask[:, rows, columns] = 1.0
+    return mask
+
+
+def test_a_held_object_goes_to_the_object_it_touches(apart):
+    # columns 26-28: against the right one's edge, out over the background
+    out = apart(side_by_side(), prompt="a man, glass", glass=held_at(slice(26, 29)))
+    assert (out[:, 14:17, 26:29] == 2).all() and int((out == 2).sum()) == 3 * (16 * 8 + 9)
+
+
+def test_a_held_object_goes_to_the_one_it_touches_on_the_most_frames(apart):
+    # the right one holds it on every frame; on frame 2 it passes in front of the left one, over more pixels
+    glass = held_at(slice(26, 27))
+    glass[2, 8:24, 4:12] = 1.0
+    out = apart(side_by_side(), prompt="a man, glass", glass=glass)
+    assert (out[2, 8:24, 4:12] == 2).all()                # its pixels are its holder's, in front of the other too
+    assert (out[:2, 8:24, 4:12] == 1).all()
+
+
+def test_a_held_object_that_touches_none_is_left_out_and_logged(apart, caplog):
+    labels = side_by_side()
+    out = apart(labels, prompt="a man, glass", glass=held_at(slice(28, 31)))
+    assert torch.equal(out > 0, labels > 0)
+    assert "'glass' touches none of the 2 objects" in caplog.text
+
+
+def test_a_held_object_that_is_not_found_leaves_the_objects(apart, caplog):
+    labels = side_by_side()
+    assert torch.equal(apart(labels, prompt="a man, glass", glass=torch.zeros(3, 32, 32)) > 0, labels > 0)
+    assert "touches none" not in caplog.text              # the tracker already says it was not found
+
+
 # --- the model's parts -----------------------------------------------------------------------
 
 def parts_model(sam):

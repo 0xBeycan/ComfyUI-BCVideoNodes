@@ -7,6 +7,8 @@ range (an untagged stream gets FFmpeg's default, BT.601 limited), the picture tu
 stream's display matrix says."""
 import numpy as np
 
+from .video_sizes import MAX
+
 
 class FrameCountChanged(Exception):
     """The decoder gave `frames` frames where the container's packets promised another count."""
@@ -48,6 +50,15 @@ def probe(path):
         stream = _video_stream(container, path)
         frames = sum(1 for packet in container.demux(stream) if packet.size and not packet.is_discard)
     return {"fps": float(rate), "frames": frames, "width": width, "height": height, "start": start, "audio": audio}
+
+
+def grid_rate(fps, force_fps, mode):
+    """The rate select_frames keeps frames at for a video at `fps`: `force_fps` (None: empty, the
+    source's own grid) in fps_mode `mode`. At MAX a source no faster than force_fps gives None: its
+    own grid, every frame (video_sizes.FPS_MODES)."""
+    if force_fps is None or (mode == MAX and fps <= force_fps):
+        return None
+    return force_fps
 
 
 def select_frames(fps, frames, force_fps=None):

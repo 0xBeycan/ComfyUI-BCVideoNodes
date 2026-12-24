@@ -60,7 +60,7 @@ the full-resolution clip never sits in memory.
 - widgets: `model` `Wan` (or `SCAIL`, `None`), `resolution` `720p`, `orientation` `auto`,
   `force_fps` (empty), `start_frame` 1, `frame_count` (empty), `precision`
   `fp16` (or `fp32`), `seconds` (a slider: `frame_count` as a duration; the
-  loader ignores it)
+  loader ignores it), `fps_mode` `max` (or `exact`)
 - out: `images` (IMAGE), `audio` (AUDIO of the loaded range; none when the
   file has no audio), `video_info` (BCV_VIDEO_INFO, for Get Video Info and
   Load Reference Image)
@@ -97,17 +97,27 @@ is loaded.
 Which frames are loaded:
 
 - `force_fps`: empty keeps the video's own frame rate as it is (a 29.97 fps
-  video loads at 29.97). A number above 0 is the loaded frame rate exactly as
-  typed (`30` loads at 30, also from a 29.97 fps video), and the frames are
-  the video's real frames on that rate's time grid: output frame m is the
-  first frame at or after m / `force_fps` seconds. Below the video's rate
-  frames are dropped (30 to 24 drops one frame in five), above it frames are
-  repeated (16 to 32: the first frame once, then every frame twice; 29.97 to
-  30: one frame in a thousand shows twice); a frame is never blended or
-  interpolated. A rate a hair below the video's drops a frame early: 29.97 on
-  a 30000/1001 clip skips the second frame, then keeps every frame for about
-  a million (some nine hours at that rate). Leave `force_fps` empty to keep
-  every frame at the video's own rate.
+  video loads at 29.97), whatever `fps_mode`. A number above 0 sets the
+  loaded frame rate as `fps_mode` says:
+  - `max` (the default): `force_fps` is an upper limit. A video faster than
+    it is brought down to it; a video at or below it loads at its own rate,
+    every frame, none repeated (with `30`: 60 fps loads at 30, 24 fps at 24,
+    16 fps at 16, 29.97 fps at 29.97).
+  - `exact`: the loaded rate is `force_fps` exactly as typed (`30` loads at
+    30, also from a 29.97 or a 16 fps video).
+
+  The frames are the video's real frames on the loaded rate's time grid:
+  output frame m is the first frame at or after m / that rate seconds. Below
+  the video's rate frames are dropped (30 to 24 drops one frame in five);
+  above it, with `exact` only, frames are repeated (16 to 32: the first frame
+  once, then every frame twice; 29.97 to 30: one frame in a thousand shows
+  twice); a frame is never blended or interpolated. A rate a hair below the
+  video's drops a frame early, in both modes: 29.97 on a 30000/1001 clip
+  skips the second frame, then keeps every frame for about a million (some
+  nine hours at that rate). Leave `force_fps` empty to keep every frame at
+  the video's own rate. A workflow saved before `fps_mode` existed gets
+  `max`: a `force_fps` above its video's rate now loads the video's own rate;
+  pick `exact` for the repeated frames it loaded before.
 - `start_frame` (counted from 1) and `frame_count` (empty: every frame from
   `start_frame` on) count the frames `force_fps` kept. A `start_frame` past
   the last frame, or a `frame_count` that runs past it, is an error that says
@@ -116,16 +126,17 @@ Which frames are loaded:
   with `None`, 100): the range's last frames are dropped, the audio ends with
   the loaded frames, and the console names the cut ("100 frames -> 97 for
   Wan's 4n+1: the last 3 dropped, audio cut to match").
-- A `force_fps` or a `frame_count` that is not a number is an error.
+- A `force_fps` or a `frame_count` that is not a number is an error, and so
+  is an `fps_mode` other than `max` or `exact` (an API prompt).
 
 `frame_count` and `seconds` follow each other in the node, at the loaded
-frame rate (`force_fps`, or the video's own):
+frame rate (`force_fps` as `fps_mode` makes it, or the video's own):
 
 - A `frame_count` typed in the node is set, once you leave the field or press
   Enter, to the nearest count of the model's frame rule (Wan, SCAIL: 4n+1; a
   tie goes to the smaller: 220 -> 221, 219 -> 217, 218 -> 217; `None`: as
   typed), and to at most the maximum: what an empty `frame_count` loads for
-  the file, `model`, `force_fps` and `start_frame` (a 233-frame clip from
+  the file, `model`, `force_fps`, `fps_mode` and `start_frame` (a 233-frame clip from
   frame 1: 999 -> 233). Empty stays empty, the whole clip; a value that is not
   a whole number of at least 1 stays as typed and shows the loader's error.
 - Moving `seconds` sets `frame_count` to the nearest valid count for that
@@ -133,7 +144,7 @@ frame rate (`force_fps`, or the video's own):
   duration, in steps of 0.1 s; at its right end `frame_count` is empty (the
   whole clip), which is also where it sits for an empty `frame_count`, its
   default.
-- A change of the file, `model`, `force_fps` or `start_frame` moves the
+- A change of the file, `model`, `force_fps`, `fps_mode` or `start_frame` moves the
   slider's span, and sets a `frame_count` into it (to the new maximum when it
   is above it, to the nearest count of a new model's rule). Loading a workflow
   never changes its `frame_count`: an older workflow gets the slider at its
@@ -180,11 +191,11 @@ audio is the video's own, never stretched, so it stays in sync whether
 `model` (`None` for no model), the `resolution` and the resolved
 `orientation`, then the source's `source_fps`, `source_frame_count`,
 `source_duration`, `source_width` and `source_height` (as displayed), then
-the loaded batch's `loaded_fps` (`force_fps` as typed, or the source's rate),
+the loaded batch's `loaded_fps` (the loaded rate `force_fps` and `fps_mode` give, or the source's rate),
 `loaded_frame_count`, `loaded_duration`, `loaded_width` and `loaded_height`.
 
 The preview plays the source file in the browser as the loader will take it:
-sampled at `force_fps`, looping over `start_frame` / `frame_count`, the part
+sampled at the loaded rate when it is not the video's own, looping over `start_frame` / `frame_count`, the part
 the crop cuts away dimmed. The browser's frame at a tick can be one off the
 loader's. What the loader will load comes from the server, which answers from
 the loader's own code (a probe of the file, no full decode): the label shows

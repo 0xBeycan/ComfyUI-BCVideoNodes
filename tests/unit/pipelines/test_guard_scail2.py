@@ -438,6 +438,121 @@ def test_an_extra_reference_is_never_misaligned():
     assert "reference_misaligned" not in report
 
 
+# --- several objects, each in its own colour (SCAIL-2 Preprocess's max_objects) -------------------
+
+def pair(frames=N):
+    """A label map of two still objects: 1 (blue) in columns 20-89, 2 (red) in columns 130-199, rows 40-279."""
+    labels = torch.zeros(frames, H, W, dtype=torch.uint8)
+    labels[:, 40:280, 20:90] = 1
+    labels[:, 40:280, 130:200] = 2
+    return labels
+
+
+def rendered_pair(replacement_mode=False, driving=None, reference=None):
+    driving = pair() if driving is None else driving
+    return scail2.colored_masks(driving, replacement_mode, pair(1) if reference is None else reference, dtype=torch.float32)
+
+
+def several_run(pose_video_mask, reference_image_mask, **kwargs):
+    """(passed, {colour: its record}, report, metrics record), without stopping."""
+    out = scail2.check_scail2(pose_video_mask, reference_image_mask, stop_on_fail=False, **kwargs)
+    record = json.loads(out[3])
+    assert out[4].shape[0] == len(record["objects"])      # one timeline per object
+    return out[2].startswith("SCAIL-2 guard: passed"), {o["color"]: o for o in record["objects"]}, out[2], record
+
+
+@pytest.mark.parametrize("replacement_mode", [False, True])
+def test_several_clean_objects_pass_each_on_its_own(replacement_mode):
+    passed, objects, report, record = several_run(*rendered_pair(replacement_mode))
+    assert passed and record["flags"] == {} and list(objects) == ["blue", "red"], report
+    for found in objects.values():
+        assert tuple(found) == scail2.SCAIL2_OBJECT and found["flags"] == {} and found["reference"]["flags"] == []
+        assert found["reference"]["iou_first_frame"] == 1.0 and len(found["frames"]) == N
+    assert "blue object: driving mask: passed" in report and "red object: driving mask: passed" in report
+    # the keys one object's record has, and the objects'
+    assert list(record) == ["guard", "thresholds", "enabled", "flags", "reference", "objects", "frames"]
+    assert record["reference"] == objects["blue"]["reference"] and record["frames"] == objects["blue"]["frames"]
+
+
+def test_a_torn_object_fails_by_its_colour_and_leaves_the_other():
+    driving = pair()
+    driving[7, 100:140] = torch.where(driving[7, 100:140] == 2, 0, driving[7, 100:140])   # the red one cut in two
+    passed, objects, report, record = several_run(*rendered_pair(driving=driving))
+    assert not passed and record["flags"] == {"driving_fragmented": [7]}, report
+    assert objects["red"]["flags"] == {"driving_fragmented": [7]} and objects["blue"]["flags"] == {}
+    assert "- driving_fragmented (fail): red object: 1 frame(s)" in report
+
+
+def test_an_object_cut_in_two_by_one_in_front_is_not_torn():
+    driving, reference = pair(), pair(1)
+    for labels in (driving, reference):      # the blue one's arm across the red one, a pixel short of touching it
+        labels[:, 119:161, 90:240] = torch.where(labels[:, 119:161, 90:240] == 2, 0, labels[:, 119:161, 90:240])
+        labels[:, 120:160, 90:240] = 1
+    passed, objects, report, _ = several_run(*rendered_pair(driving=driving, reference=reference))
+    assert passed and objects["red"]["flags"] == {} and objects["red"]["reference"]["flags"] == [], report
+
+
+def test_a_piece_apart_is_torn_wherever_the_other_object_is():
+    driving = pair()
+    driving[4, 40:110, 210:240] = 2                            # past the red one's far side, clear of the blue one
+    driving[4, 40:110, 200:210] = 0
+    _, objects, report, _ = several_run(*rendered_pair(driving=driving))
+    assert objects["red"]["flags"] == {"driving_fragmented": [4]}, report
+
+
+def test_an_object_the_reference_lacks_fails():
+    reference = pair(1)
+    reference[reference == 2] = 0
+    pose_video_mask, reference_image_mask = rendered_pair(reference=reference)
+    passed, objects, report, record = several_run(pose_video_mask, reference_image_mask)
+    assert not passed and record["flags"] == {} and objects["blue"]["reference"]["flags"] == [], report
+    assert objects["red"]["reference"]["flags"] == ["reference_empty"]
+    assert "- reference_empty (fail): red object: reference 0: the reference mask has no red character" in report
+    with pytest.raises(scail2.GuardFailed, match="no red character"):
+        scail2.check_scail2(pose_video_mask, reference_image_mask)
+
+
+def test_a_character_no_driving_object_moves_fails():
+    driving = pair()
+    driving[driving == 2] = 0
+    passed, objects, report, _ = several_run(*rendered_pair(driving=driving))
+    assert not passed and objects["red"]["flags"] == {"no_driving_person": list(range(N))}, report
+
+
+def test_an_object_that_leaves_the_shot_is_a_warning_on_its_frames():
+    driving = pair()
+    driving[30:][driving[30:] == 2] = 0
+    passed, objects, report, _ = several_run(*rendered_pair(driving=driving))
+    assert passed and objects["red"]["flags"] == {"driving_empty": list(range(30, N))}, report
+    assert "- driving_empty (warning): red object: 10 frame(s)" in report
+
+
+def test_with_several_objects_the_pose_is_not_read_and_the_report_says_so():
+    # the pose is the drifting person's of the clip: judged against either object it would fail
+    passed, objects, report, record = several_run(*rendered_pair(), pose_data=clip()[1])
+    assert passed and record["thresholds"]["draw_threshold"] is None, report
+    assert "- 2 objects (blue, red); pose_data is the pose of one, not used; not checked: mask_empty" in report
+
+
+def test_an_extra_reference_may_show_any_of_the_objects():
+    driving, reference = rendered_pair()
+    red, green = torch.zeros(2, 1, H, W, 3)
+    red[0, 40:200, 60:180] = torch.tensor(scail2.PALETTE[1])
+    green[0, 40:200, 60:180] = torch.tensor(scail2.PALETTE[2])          # a colour no object has
+    passed, _, report, record = several_run(driving, torch.cat([reference, red, green]))
+    assert not passed and [extra["flags"] for extra in record["extra_references"]] == [[], ["reference_empty"]], report
+
+
+def test_stray_pixels_of_another_colour_are_no_object():
+    # one object whose masks went through a lossy image: cyan pixels where its edge meets the white
+    pose_video_mask, reference_image_mask = rendered(False)
+    clean = guard_run(pose_video_mask, reference_image_mask)
+    reference_image_mask[0, 100:110, 0] = torch.tensor(scail2.PALETTE[4])
+    pose_video_mask[3, 100, 0] = torch.tensor(scail2.PALETTE[1])
+    passed, flags, _, report, record = guard_run(pose_video_mask, reference_image_mask)
+    assert passed and flags == {} and "objects" not in record and list(record) == list(clean[4]), report
+
+
 def warnings_logged(caplog):
     """The messages the run logged at WARNING."""
     return [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]

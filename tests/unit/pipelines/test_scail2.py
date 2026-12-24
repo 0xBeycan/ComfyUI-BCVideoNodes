@@ -102,6 +102,58 @@ def test_the_reference_mask_is_what_core_renders_for_a_plain_mask(replacement_mo
     assert torch.equal(reference_image_mask, rendered.to(device="cpu", dtype=torch.float32))
 
 
+def crowd(frames=4, height=64, width=64):
+    """[frames, 3, H, W] booleans, three tracks in the order SAM gave them: one on the right from frame 0, one on
+    the left that enters on frame 2, one in the middle from frame 0; never two on a pixel."""
+    tracks = torch.zeros(frames, 3, height, width, dtype=torch.bool)
+    for f in range(frames):
+        step = f % 4
+        tracks[f, 0, 10:50, 44 - step:56 - step] = True
+        tracks[f, 1, 10:50, 2:12] = f >= 2
+        tracks[f, 2, 10:50, 20 + step:30 + step] = True
+    return tracks
+
+
+def label_map(tracks):
+    """[T, H, W] uint8: track k of the disjoint [T, K, H, W] booleans is k + 1."""
+    return (tracks * torch.arange(1, tracks.shape[1] + 1).view(1, -1, 1, 1)).sum(1).to(torch.uint8)
+
+
+@pytest.mark.parametrize("replacement_mode", [False, True])
+def test_several_objects_are_coloured_as_core_colours_its_tracks(monkeypatch, replacement_mode):
+    # core's own node on the same tracks, its colours given from left to right
+    from comfy.ldm.sam3.tracker import pack_masks
+
+    def tracked(tracks):
+        monkeypatch.setattr(sam3, "segment_by_prompt_multi", lambda *args, **kwargs: label_map(tracks))
+        return sam3.track((None, None), torch.zeros(len(tracks), 64, 64, 3), prompt="man", max_objects=3, object_index=None)
+
+    driving, reference = crowd(), crowd()[2:3]
+    ours = scail2.colored_masks(tracked(driving), replacement_mode, tracked(reference), dtype=torch.float32)
+    data = [{"packed_masks": pack_masks(tracks), "orig_size": (64, 64)} for tracks in (driving, reference)]
+    cores = core().SCAIL2ColoredMask.execute(data[0], "", "left_to_right", replacement_mode, data[1]).result
+    for a, b in zip(ours, cores):
+        assert torch.equal(a, b.to(device="cpu", dtype=torch.float32))
+    # three on the driving video: the middle one is first, then the right one, the late one last
+    assert [tuple(ours[0][3, 30, x].tolist()) for x in (24, 45, 5)] == list(scail2.PALETTE[:3])
+
+
+def test_several_objects_are_rendered_in_the_clip_s_dtype_and_not_when_unlinked():
+    labels = label_map(crowd(20))
+    driving, reference = scail2.colored_masks(labels, False, labels[:1], render_driving=False, dtype=torch.float16)
+    assert driving.shape == (0, 64, 64, 3) and driving.dtype == reference.dtype == torch.float16
+    assert torch.equal(scail2.colored_masks(labels, False, labels[:1], dtype=torch.float16)[0].float(),
+                       scail2.colored_masks(labels, False, labels[:1], dtype=torch.float32)[0])
+
+
+def test_several_objects_with_none_on_the_reference_are_as_one(caplog):
+    labels = label_map(crowd())
+    with pytest.raises(ValueError, match="reference_mask marks no pixel"):
+        scail2.colored_masks(labels, True, torch.zeros_like(labels[:1]), dtype=torch.float32)
+    _, reference = scail2.colored_masks(labels, False, torch.zeros_like(labels[:1]), dtype=torch.float32)
+    assert (reference == 1).all() and "the reference mask is plain white" in caplog.text
+
+
 @pytest.mark.parametrize("replacement_mode", [False, True])
 def test_the_adapter_reads_the_mode_the_masks_were_rendered_for(replacement_mode):
     _, reference_image_mask = scail2.colored_masks(person(), replacement_mode, person(1))
@@ -297,6 +349,17 @@ def test_the_box_crops_cut_chunk_by_chunk_as_at_once(crop):
     whole = scail2.crop_driving(images, mask, crop, 0.3, chunk=37)
     assert torch.equal(scail2.crop_driving(images, mask, crop, 0.3), whole)
     assert torch.equal(scail2.crop_driving(images, mask, crop, 0.3, chunk=1), whole)
+
+
+@pytest.mark.parametrize("crop", ["off", "mask", "bbox", "steady_bbox"])
+def test_the_crops_of_a_label_map_are_those_of_a_mask_per_object(crop):
+    tracks, images = crowd(37), driving(37, 64, 64)
+    masks = [tracks[:, k].float() for k in range(3)]
+    assert torch.equal(scail2.crop_driving(images, label_map(tracks), crop, 0.1), scail2.crop_driving(images, masks, crop, 0.1))
+
+
+def test_the_bbox_crop_of_a_label_map_without_an_object_is_black():
+    assert (scail2.crop_driving(driving(), torch.zeros(5, 64, 32, dtype=torch.uint8), "bbox") == 0).all()
 
 
 def test_an_unknown_crop_is_an_error():
@@ -527,6 +590,55 @@ def test_face_crop_auto_is_on_in_replacement_mode_with_a_source(caplog):
     assert "not used" not in caplog.text
     assert scail2.resolve_face_crop("auto", True, None) is False
     assert "face_crop auto: reference_source is not connected; face_crop not used" in caplog.text
+
+
+def test_face_crop_auto_is_off_with_several_objects_and_on_is_an_error():
+    source = torch.zeros(1, 8, 8, 3)
+    assert scail2.resolve_face_crop("auto", True, source, 2) is False
+    assert scail2.resolve_face_crop("off", True, source, 2) is False
+    with pytest.raises(ValueError, match="face_crop is on with max_objects 2.*Set face_crop to auto or off, or max_objects to 1"):
+        scail2.resolve_face_crop("on", True, source, 2)
+
+
+# --- max_objects ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("mode", ["box_keypoint", "prompt_pose"])
+def test_the_pose_modes_do_not_read_max_objects_and_say_so_in_one_line(caplog, mode):
+    caplog.set_level(logging.INFO, logger="BCVideoNodes")
+    assert scail2.check_max_objects(3, mode, "main person in the foreground", torch.ones(1, 8, 8)) == 1
+    assert [r.getMessage() for r in caplog.records] == [
+        f"[BCVideoNodes] {mode} mode tracks the one object the pose describes; max_objects 3 not used"]
+
+
+def test_a_reference_mask_with_several_objects_is_an_error():
+    with pytest.raises(ValueError, match="reference_mask is connected with max_objects 3.*Disconnect reference_mask"):
+        scail2.check_max_objects(3, "prompt", "man", torch.ones(1, 8, 8))
+
+
+@pytest.mark.parametrize("prompt, logged", [("main person in the foreground", True),
+                                            ("main person in the foreground, glass", True),
+                                            ("man", False), ("man, glass", False)])
+def test_the_default_prompt_with_several_objects_is_named_once(caplog, prompt, logged):
+    assert scail2.check_max_objects(3, "prompt", prompt, None) == 3
+    assert len(caplog.records) == logged
+    assert ("write a plain noun every object matches" in caplog.text) is logged
+
+
+def counted(*counts):
+    """One label map per count, holding that many objects."""
+    return [torch.arange(count + 1, dtype=torch.uint8).view(1, 1, -1) for count in counts]
+
+
+@pytest.mark.parametrize("driving, reference, lines", [
+    (3, 3, []),
+    (2, 2, ["2 of the 3 objects asked for (max_objects) found on the driving video with the prompt 'man'",
+            "2 of the 3 objects asked for (max_objects) found on the reference image with the prompt 'man'"]),
+    (3, 1, ["1 of the 3 objects asked for (max_objects) found on the reference image with the prompt 'man'",
+            "3 object(s) on the driving video but 1 on the reference image"])])
+def test_the_objects_found_are_counted_against_those_asked_for_and_each_other(caplog, driving, reference, lines):
+    scail2.check_object_counts(*counted(driving, reference), 3, "man")
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == len(lines) and all(line in message for line, message in zip(lines, messages))
 
 
 def test_an_unknown_face_crop_raises():

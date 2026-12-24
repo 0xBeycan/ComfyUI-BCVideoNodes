@@ -159,9 +159,9 @@ def test_the_av_samplers_list_the_official_solver_and_schedule(core):
     import comfy.samplers
 
     assert wan.sampler_choices() == (list(comfy.samplers.SAMPLER_NAMES) + ["wan_dpmpp"],
-                                     list(comfy.samplers.SCHEDULER_NAMES) + ["bc_beta", "wan_animate_1"])  # the locked Animate samplers
+                                     list(comfy.samplers.SCHEDULER_NAMES) + ["bc_beta"])  # the locked Animate samplers
     assert wan.sampler_choices(av=True) == (list(comfy.samplers.SAMPLER_NAMES) + ["wan_dpmpp", "wan_unipc"],
-                                            list(comfy.samplers.SCHEDULER_NAMES) + ["bc_beta", "wan_animate_1", "wan_flow"])
+                                            list(comfy.samplers.SCHEDULER_NAMES) + ["bc_beta", "wan_flow"])
     assert wan.AB_DEFAULTS == {"solver_carry": True}
 
 

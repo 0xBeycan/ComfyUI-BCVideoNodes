@@ -25,12 +25,13 @@ import { PlayerWidget, changeTracker, drawError, drawMessage, drawTag, guard, in
 // frame_range): typed, it is set to the nearest such count once the field is left or Enter is
 // pressed; from the slider, the nearest count for its duration. The slider spans one frame to that
 // maximum; at its right end frame_count is empty (the whole clip). A workflow's frame_count is
-// never changed when it loads: only a later change of the file, model, force_fps or start_frame
+// never changed when it loads: only a later change of the file, model, force_fps, fps_mode or start_frame
 // sets it into the new range. The loader ignores the slider's value. What a plan answer sets is no
 // edit of its own: it goes into the state the change tracker holds (answerWrite), so it never makes
 // an undo step, clears the redo history or marks a workflow just opened as modified.
 //
-// The preview plays the source file. With force_fps the picture is sampled at that rate (the frame
+// The preview plays the source file. At a loaded rate other than the source's (force_fps as fps_mode
+// makes it, the plan answer's loaded_fps) the picture is sampled at that rate (the frame
 // under the playhead at each tick); playback loops over the loaded frames' time span; the part the
 // crop to the model's size cuts away is dimmed. The browser's frame at a tick can differ by one
 // from the loader's.
@@ -46,8 +47,9 @@ const PLAN_PARAMS = [
     "start_frame",
     "frame_count",
     "precision",
+    "fps_mode",
 ];
-// the slider that shows frame_count as a duration (the last input; the loader ignores it)
+// the slider that shows frame_count as a duration (the input after precision; the loader ignores it)
 const SECONDS = "seconds";
 // ms without a widget change before the route is asked
 const ASK_DELAY = 120;
@@ -151,7 +153,7 @@ function setPlaceholder(w, text) {
 }
 // ---- frame_count and seconds ---------------------------------------------------------------
 // the widgets a frame_range depends on (frame_count does not change it)
-const RANGE_PARAMS = ["video", "model", "force_fps", "start_frame"];
+const RANGE_PARAMS = ["video", "model", "force_fps", "fps_mode", "start_frame"];
 // The count of the frame rule (step * n + 1, n >= 0) nearest `count`, a tie to the smaller one.
 function nearestValid(count, step) {
     const lower = Math.floor((Math.max(count, 1) - 1) / step) * step + 1;
@@ -259,12 +261,12 @@ class FrameSync {
     widget(name) {
         return widget(this.node, name);
     }
-    // The frame_range of the current file, model, force_fps and start_frame, or null.
+    // The frame_range of the current file, model, force_fps, fps_mode and start_frame, or null.
     current() {
         return this.range && this.key === rangeKey((name) => this.widget(name)?.value) ? this.range : null;
     }
-    // The route answered `query` with `answer` (SourceWidget.apply). Another file, model, force_fps
-    // or start_frame than the last answer's sets frame_count into the new range; the first answer
+    // The route answered `query` with `answer` (SourceWidget.apply). Another file, model, force_fps,
+    // fps_mode or start_frame than the last answer's sets frame_count into the new range; the first answer
     // after a load does not.
     answered(query, answer) {
         if (!query || !answer)
@@ -438,7 +440,7 @@ class SourceWidget extends PlayerWidget {
         this.answered = query;
         const info = answer?.info;
         const p = this.player;
-        // force_fps samples the picture only when the loader keeps frames on its grid
+        // the picture is sampled only when the loader keeps frames on another grid than the source's
         p.setStep(info && info.loaded_fps !== info.source_fps ? info.loaded_fps : null);
         // the loaded frames' time span, as the loader cuts the audio
         const start = info ? (Number(new URLSearchParams(String(query)).get("start_frame")) - 1) / info.loaded_fps : 0;
@@ -455,7 +457,7 @@ class SourceWidget extends PlayerWidget {
     controls() {
         return { audio: !!this.answer?.source?.audio };
     }
-    // The rate the loader loads at: force_fps, else the source's.
+    // The rate the loader loads at: force_fps as fps_mode makes it, else the source's.
     fps() {
         return this.answer?.info?.loaded_fps ?? null;
     }

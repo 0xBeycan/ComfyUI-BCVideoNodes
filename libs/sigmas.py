@@ -1,9 +1,9 @@
 """The schedules and samplers the pack's samplers offer beside ComfyUI's own, the Dynamic Sigmas node's
-schedule (dynamic_sigmas), and where Wan 2.2's two experts switch. bc_beta and wan_animate_1 are
-Beta-distribution quantiles laid out at the neutral shift 5 and then moved, every stop alike, by the
-run's shift (_beta_sigmas); only their parameters differ. wan_flow is the official Wan schedule;
-wan_dpmpp and wan_unipc are the official Wan solvers (their sampler functions are
-pipelines/sampling.py's); the official expert boundaries come with the split they give on a schedule."""
+schedule (dynamic_sigmas), and where Wan 2.2's two experts switch. bc_beta is Beta-distribution
+quantiles laid out at the neutral shift 5 and then moved, every stop alike, by the run's shift
+(_beta_sigmas). wan_flow is the official Wan schedule; wan_dpmpp and wan_unipc are the official Wan
+solvers (their sampler functions are pipelines/sampling.py's); the official expert boundaries come
+with the split they give on a schedule."""
 
 # Beta(0.6, 0.6) quantiles between 1 and .1 at shift 5, every stop moved by the shift: symmetric,
 # dense at both ends and sparse in the middle, its stops mirrored around .55 (the middle of 1 and .1),
@@ -16,17 +16,7 @@ BC_BETA_ALPHA = 0.6
 BC_BETA_BETA = 0.6
 # bc_beta's last stop before 0 at the neutral shift
 BC_BETA_LOW = 0.1
-# Beta quantiles fitted to Wan Animate 1's tested schedule: 4 steps at shift 5 give
-# 1 / .9 / .7313 / .2931 / 0 (wan_animate_1_sigmas)
-WAN_ANIMATE_1 = "wan_animate_1"
-# Fitted with scipy (fsolve on log alpha and log beta): beta.ppf(2/3) and beta.ppf(1/3) are the tested
-# stops .9 and .7313106665167521 normalised to [WAN_ANIMATE_1_LOW, 1], so 4 steps at shift 5 give
-# them to float precision
-WAN_ANIMATE_1_ALPHA = 1.890610482687734
-WAN_ANIMATE_1_BETA = 0.8113019027957459
-# wan_animate_1's last stop before 0 at the neutral shift (the tested schedule's .2931)
-WAN_ANIMATE_1_LOW = 0.2931033959832479
-# the shift the schedules' stops are laid out at: a higher shift moves every stop up (structure), a
+# the shift bc_beta's stops are laid out at: a higher shift moves every stop up (structure), a
 # lower one down (detail)
 NEUTRAL_SHIFT = 5.0
 # the official Wan / Bernini schedule (Wan2.2 wan/utils/fm_solvers_unipc.py and fm_solvers.py
@@ -87,15 +77,6 @@ def bc_beta_sigmas(steps, shift, denoise=1.0):
     4 steps give 1 / .752 / .348 / .1 / 0 at shift 5; shift toward 10 raises every stop
     (1 / .859 / .516 / .182 / 0), toward 1 lowers them (1 / .378 / .096 / .022 / 0)."""
     return _beta_sigmas(steps, shift, denoise, BC_BETA_ALPHA, BC_BETA_BETA, BC_BETA_LOW)
-
-
-def wan_animate_1_sigmas(steps, shift, denoise=1.0):
-    """Wan Animate 1's schedule: Beta quantiles fitted (WAN_ANIMATE_1_ALPHA, WAN_ANIMATE_1_BETA) to
-    its tested 4 steps at shift 5, 1 / .9 / .7313 / .2931 / 0, from 1 down to .2931, every stop moved
-    by the shift. The fit puts a stop in the 1-.85 band, where Wan Animate 1 lays out the structure,
-    and stops at .2931, below which a model call adds little. Shift 3 gives 1 / .844 / .62 / .199 / 0,
-    shift 10 1 / .947 / .845 / .453 / 0."""
-    return _beta_sigmas(steps, shift, denoise, WAN_ANIMATE_1_ALPHA, WAN_ANIMATE_1_BETA, WAN_ANIMATE_1_LOW)
 
 
 def _denoised(steps, denoise, schedule, *args):

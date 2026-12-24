@@ -1,6 +1,6 @@
 """Masks at a frame's resolution: mask logits resized to the frame and cut, the largest piece of a
 binary mask, a person's binary mask cleaned of small enclosed holes and of islands far smaller
-than the body, a mask rendered as a colored image, and the final mask of the Wan Animate workflow
+than the body, a mask or a label map rendered as a colored image, and the final mask of the Wan Animate workflow
 (the raw mask grown and blockified) with the frames painted black under it."""
 from dataclasses import dataclass, field
 
@@ -91,6 +91,17 @@ def render_identity(mask, color, background, threshold=0.5, chunk=16):
     for s in range(0, len(mask), chunk):
         on = (mask[s:s + chunk].float() > threshold).unsqueeze(-1)
         torch.where(on, color, background, out=out[s:s + chunk])
+    return out
+
+
+def render_labels(labels, colors, dtype, chunk=16):
+    """A [T, H, W] uint8 label map as a [T, H, W, 3] image of `dtype`: on each pixel the one of `colors` (RGB in
+    0..1) its label numbers, 0 the background. Looked up `chunk` frames at a time: the index is 8 bytes a
+    pixel."""
+    colors = torch.tensor(colors, dtype=dtype, device=labels.device)
+    out = torch.empty(*labels.shape, 3, dtype=dtype, device=labels.device)
+    for s in range(0, len(labels), chunk):
+        out[s:s + chunk] = colors[labels[s:s + chunk].long()]
     return out
 
 

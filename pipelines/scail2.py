@@ -1,4 +1,4 @@
-"""SCAIL-2's colored masks: a person MASK rendered in an identity colour on the background each
+"""SCAIL-2's colored masks: each object rendered in its identity colour on the background each
 mode was trained with, in the form core's WanSCAILToVideo reads (float 0..1, pure colours, which
 its 28-channel extraction thresholds at 225/255); the driving video under SCAIL-Pose's optional
 end-to-end crops (the person's silhouette, its box per frame, or one steady box, the rest black);
@@ -6,13 +6,15 @@ and the mask of the face close-up (pipelines/face.py face_reference), an extra r
 multi-reference (zai-org/SCAIL-2 README, Experimental Functions: Multi-Reference): the character in
 the identity colour on black in both modes.
 
-Single identity only: the person is palette colour 0 (blue). Multi-person is phase 2; it renders
-each identity with the same render_identity (libs/mask.py) in its own palette colour.
+SCAIL-2 binds a driving object to a character by colour: the same palette colour on the driving mask
+and on the reference mask. One object is a MASK and palette colour 0 (blue). Several are a label map
+([T, H, W] uint8, 0 where there is none: sam3_1_multiplex.track, object_index None), object k in
+palette colour k - 1; the objects are disjoint, so one byte a pixel holds them all.
 """
 import torch
 
 from ..libs import log
-from ..libs.mask import render_identity
+from ..libs.mask import render_identity, render_labels
 
 # core's palette (comfy_extras/nodes_scail.py DEFAULT_PALETTE): "Model was trained on these exact
 # colors". Blue, red, green, magenta, cyan, yellow.
@@ -33,9 +35,23 @@ def _frames(mask):
     return mask.unsqueeze(0) if mask.ndim == 2 else mask
 
 
-def colored_masks(driving_mask, replacement_mode, reference_mask=None, render_driving=True):
+def _is_labels(masks):
+    """Whether `masks` is a label map (several objects, see above) and not a MASK."""
+    return isinstance(masks, torch.Tensor) and masks.dtype == torch.uint8
+
+
+def _colored(mask, background, dtype):
+    """`mask` in its identity colours on `background`: a MASK is one object, in the MASK's dtype; a label map
+    several, in `dtype`."""
+    if _is_labels(mask):
+        return render_labels(mask, (background, *PALETTE), dtype)
+    return render_identity(mask, PALETTE[0], background, MASK_THRESHOLD)
+
+
+def colored_masks(driving_mask, replacement_mode, reference_mask=None, render_driving=True, dtype=None):
     """(pose_video_mask [T, H, W, 3], reference_image_mask [N, H, W, 3]) for WanSCAILToVideo from
-    the person's driving MASK [T, H, W] and reference MASK [N, H, W], both on above 0.5.
+    the person's driving MASK [T, H, W] and reference MASK [N, H, W], both on above 0.5, or from two
+    label maps of several objects, rendered in `dtype` (the images').
     `render_driving` False: pose_video_mask is not rendered, [0, H, W, 3]; the reference mask does
     not read it.
 
@@ -45,7 +61,7 @@ def colored_masks(driving_mask, replacement_mode, reference_mask=None, render_dr
     black out the whole reference."""
     driving_background, reference_background = backgrounds(replacement_mode)
     driving = _frames(driving_mask)
-    pose_video_mask = render_identity(driving if render_driving else driving[:0], PALETTE[0], driving_background, MASK_THRESHOLD)
+    pose_video_mask = _colored(driving if render_driving else driving[:0], driving_background, dtype)
     reference = None if reference_mask is None else _frames(reference_mask)
     if reference is None or not bool((reference > MASK_THRESHOLD).any()):
         what = "no reference_mask is connected" if reference is None else "reference_mask marks no pixel"
@@ -58,8 +74,49 @@ def colored_masks(driving_mask, replacement_mode, reference_mask=None, render_dr
                     "of the character on the reference image.")
         if reference is None:
             reference = torch.zeros(1, *driving.shape[1:], device=driving.device)
-    reference_image_mask = render_identity(reference, PALETTE[0], reference_background, MASK_THRESHOLD)
+    reference_image_mask = _colored(reference, reference_background, dtype)
     return pose_video_mask, reference_image_mask
+
+
+def check_max_objects(max_objects, mode, prompt, reference_mask):
+    """How many objects the run tracks when `max_objects` is above 1: `max_objects` in prompt mode, 1 in the
+    pose modes, which read one object's pose (logged as not used, as SAM 3.1 Multiplex Video Track does).
+    Raises with a reference_mask, one MASK that does not say which object is which; logs a prompt still
+    at the default, which names one. Called before any model runs."""
+    from .sam3_1_multiplex.track import MODE_PROMPT, PROMPT, prompt_parts
+
+    if mode != MODE_PROMPT:
+        log.info(f"{mode} mode tracks the one object the pose describes; max_objects {max_objects} not used")
+        return 1
+    if reference_mask is not None:
+        raise ValueError(f"reference_mask is connected with max_objects {max_objects}: a MASK does not say which object is "
+                         "which, and each needs its own colour on the reference. Disconnect reference_mask (the reference "
+                         "image is then tracked with the prompt), or set max_objects to 1.")
+    if prompt_parts(prompt)[0].strip() == PROMPT:
+        log.warning(f"max_objects {max_objects} with the default prompt: '{PROMPT}' favours one object; write a plain noun "
+                    "every object matches (person, man, dog), then any held objects after commas")
+    return max_objects
+
+
+def check_object_counts(driving, reference, max_objects, prompt):
+    """Logs, from the label maps of the driving video and the reference image, fewer objects found than
+    `max_objects` asked for, and a different number on the two: SCAIL-2 pairs them by colour, and was
+    measured to invent a character for a driving object whose colour the reference lacks."""
+    counts = {"driving video": int(driving.max()), "reference image": int(reference.max())}
+    for where, count in counts.items():
+        if count < max_objects:
+            log.warning(f"{count} of the {max_objects} objects asked for (max_objects) found on the {where} with the prompt "
+                        f"'{prompt}'")
+    on_driving, on_reference = counts.values()
+    if on_driving != on_reference:
+        log.warning(f"{on_driving} object(s) on the driving video but {on_reference} on the reference image: SCAIL-2 pairs "
+                    "them by colour and invents a character for an object the reference lacks. Use a reference image with "
+                    "as many characters, a prompt that finds them all, or max_objects at the lower count.")
+
+
+def union(labels, dtype):
+    """Every object of a label map as one MASK of `dtype`."""
+    return labels.to(dtype).clamp_(max=1)
 
 
 # SCAIL-Pose's crops of the driving video in end-to-end mode (NLFPoseExtract/process_animation_aio.py,
@@ -89,15 +146,21 @@ def check_driving_crop(driving_crop, crop_margin, replacement_mode):
 FACE_CROPS = ("auto", "on", "off")
 
 
-def resolve_face_crop(face_crop, replacement_mode, reference_source):
+def resolve_face_crop(face_crop, replacement_mode, reference_source, max_objects=1):
     """Whether the face close-up is added: `on` always (check_face_crop raises without
     reference_source), `off` never, `auto` in replacement mode with reference_source connected
     (logged as not used without it) and never in animation mode. Replacement mode lets the driving
     person's face take over the character (the model reads the raw driving video); the close-up
     holds the identity there. In animation mode it brought no visible gain and moved the framing
-    closer, softer and paler, the close-up's face being larger than the primary's."""
+    closer, softer and paler, the close-up's face being larger than the primary's. With several
+    objects (`max_objects` above 1) `auto` never adds it and `on` raises: it is one character's face."""
     if face_crop not in FACE_CROPS:
         raise ValueError(f"face_crop {face_crop!r} is not one of {', '.join(FACE_CROPS)}")
+    if max_objects > 1:
+        if face_crop == "on":
+            raise ValueError(f"face_crop is on with max_objects {max_objects}: the close-up is one character's face. "
+                             "Set face_crop to auto or off, or max_objects to 1.")
+        return False
     if face_crop != "auto":
         return face_crop == "on"
     if not replacement_mode:
@@ -135,7 +198,8 @@ def check_face_crop(face_crop, reference_source, reference_image, reference_mask
 
 def _persons(masks, frames):
     """Each person's MASK as [frames, H, W]: `masks` is one person's MASK [T, H, W] (a single
-    mask is every frame's) or a sequence of them, one per person."""
+    mask is every frame's) or a sequence of them, one per person. A label map counts as one: above
+    MASK_THRESHOLD it is every object's union."""
     persons = [masks] if isinstance(masks, torch.Tensor) else list(masks)
     return [_frames(mask).expand(frames, -1, -1) for mask in persons]
 
@@ -217,7 +281,7 @@ def crop_driving(images, masks, crop, margin=CROP_MARGIN, chunk=16):
     """The driving video `images` [T, H, W, C] as SCAIL-Pose's end-to-end mode hands it to SCAIL-2
     under each crop (v2_helper.py, write_kept_driving_video): the kept pixels unchanged, the rest
     black, at the same size. `masks`: the person's MASK [T, H, W] (on above 0.5, as the colored
-    masks cut it; a single mask is every frame's), or a sequence of them, one per person.
+    masks cut it; a single mask is every frame's), a sequence of them, one per person, or a label map.
 
     - off: `images` itself.
     - mask: the pixels inside any person's silhouette (--crop_e2e_mask).
@@ -234,6 +298,7 @@ def crop_driving(images, masks, crop, margin=CROP_MARGIN, chunk=16):
         raise ValueError(f"crop {crop!r} is not one of {', '.join(DRIVING_CROPS)}")
     frames, height, width = images.shape[:3]
     persons = _persons(masks, frames)
+    count = int(masks.max()) if _is_labels(masks) else 0
     steady = None
     if crop == "steady_bbox":
         box = steady_box(persons, frames, margin, chunk)
@@ -250,6 +315,8 @@ def crop_driving(images, masks, crop, margin=CROP_MARGIN, chunk=16):
                 for other in on[1:]:
                     keep = keep | other
             else:
+                if count:
+                    on = [persons[0][s:s + chunk] == k for k in range(1, count + 1)]  # each object of the label map
                 rows = [o.any(dim=2).cpu() for o in on]  # [chunk, H] per person
                 cols = [o.any(dim=1).cpu() for o in on]  # [chunk, W] per person
                 keep = torch.stack([_box_keep(_frame_boxes([r[f] for r in rows], [c[f] for c in cols], margin),

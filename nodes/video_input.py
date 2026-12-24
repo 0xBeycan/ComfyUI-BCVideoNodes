@@ -5,13 +5,15 @@ from functools import lru_cache, partial
 from ..libs import log
 from ..libs.server import prompt_server
 from ..libs.video import FP16, PRECISIONS
+from ..libs.video_sizes import FPS_MODES, MAX
 from ..libs.video_info import COMFY_TYPES, VideoInfo
 from .common import VIDEO, _annotated_path, _chosen_file, _file_changed, _input_files, _missing_file
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
 # GET, with Load Video's widget values as the query (PLAN_PARAMS): web/js/load_video.js
 PLAN_ROUTE = "/bcvideonodes/load_video/plan"
-PLAN_PARAMS = ("video", "model", "resolution", "orientation", "force_fps", "start_frame", "frame_count", "precision")
+PLAN_PARAMS = ("video", "model", "resolution", "orientation", "force_fps", "start_frame", "frame_count", "precision",
+               "fps_mode")
 # Load Video's seconds slider: frame_count shown as a duration, kept in sync by the frontend
 # (web/js/load_video.js). The loader ignores its value (frame_count is what loads), so it is not
 # one of PLAN_PARAMS. Its range is set by the frontend per file; SECONDS_MAX, the default, is the
@@ -34,7 +36,7 @@ class BCVLoadVideo:
                     "bcv_sizes": {name: model["sizes"] for name, model in sizes.MODELS.items()},
                     "tooltip": "The generation size by its short edge; the labels follow model. Wan: 480p (480x832), 720p (720x1280). SCAIL: 512p (512x896), 704p (704x1280). None: 480p (480x854), 720p (720x1280), 1080p (1080x1920). Portrait sizes; landscape swaps them. The video is centre-cropped to that aspect and resized with lanczos. source (every model): the video's own pixels, no resize; the other orientation is a centre crop that keeps the short side (1920x1080 as portrait: 608x1080); Wan and SCAIL then cut each side centred down to their grid (Wan 16, SCAIL 32: 1920x1080 is 1920x1072 for Wan, 1920x1056 for SCAIL)."}),
                 "orientation": (sizes.ORIENTATIONS, {"default": sizes.AUTO, "tooltip": "auto: portrait when the video is taller than wide, otherwise landscape (a square video is landscape). landscape / portrait: that orientation, reached by a centre crop, never by a rotation."}),
-                "force_fps": ("STRING", {"default": "", "tooltip": "Empty: the video's own frame rate, as it is (a 29.97 fps video loads at 29.97). A number above 0: the loaded frame rate, exactly as typed (30 loads at 30). The real frames on that rate's time grid are loaded: below the video's rate frames are dropped, above it frames are repeated; never blended or interpolated. The audio is the video's own over the loaded frames' span, so it stays in sync."}),
+                "force_fps": ("STRING", {"default": "", "tooltip": "Empty: the video's own frame rate, as it is (a 29.97 fps video loads at 29.97). A number above 0: the loaded frame rate, as fps_mode says: at most this (max, the default: with 30, a 60 fps video loads at 30, a 24 or 29.97 fps one at its own rate) or exactly this (exact: 30 loads at 30). The real frames on the loaded rate's time grid are loaded: below the video's rate frames are dropped, above it (exact only) frames are repeated; never blended or interpolated. The audio is the video's own over the loaded frames' span, so it stays in sync."}),
                 "start_frame": ("INT", {"default": 1, "min": 1, "max": 2 ** 31 - 1, "step": 1, "tooltip": "The first frame loaded, counted from 1, after force_fps."}),
                 "frame_count": ("STRING", {"default": "", "tooltip": "Empty: every frame from start_frame on. A whole number of at least 1: that many frames, counted after force_fps. Typed in the node, the count is set, once you leave the field or press Enter, to the nearest count of the model's frame rule (Wan, SCAIL: 4n+1, a tie to the smaller; None: as typed) and to at most what an empty frame_count loads. A count that reaches the loader off the rule (an API prompt) is cut down to the model's 4n+1."}),
             },
@@ -43,7 +45,10 @@ class BCVLoadVideo:
                 "precision": (list(PRECISIONS), {"default": FP16, "tooltip": "The dtype the frames are stored in. fp16 (the default): float16, half the RAM of fp32's clip; every 8-bit level of the video is kept exactly, and the BCVideoNodes nodes read it back as those float32 values a frame at a time (the samplers a chunk's window at a time), so their results are fp32's. Nodes of other packs, core's included, get the float16 clip. fp32: float32, as every IMAGE."}),
                 # after precision, the last widget, so older workflows keep their widget values;
                 # the loader ignores it (SECONDS)
-                SECONDS: ("FLOAT", {"default": SECONDS_MAX, "min": 0.0, "max": SECONDS_MAX, "step": 0.1, "display": "slider", "tooltip": "frame_count as a duration, in seconds at the loaded frame rate (force_fps, or the video's own); the two follow each other. Moving it sets frame_count to the nearest count of the model's frame rule for that duration; at its right end frame_count is empty, the whole clip from start_frame on (the default). It spans one frame to what an empty frame_count loads, for the current file, model, force_fps and start_frame. Only a display: the loader reads frame_count, never this value."}),
+                SECONDS: ("FLOAT", {"default": SECONDS_MAX, "min": 0.0, "max": SECONDS_MAX, "step": 0.1, "display": "slider", "tooltip": "frame_count as a duration, in seconds at the loaded frame rate (force_fps with fps_mode, or the video's own); the two follow each other. Moving it sets frame_count to the nearest count of the model's frame rule for that duration; at its right end frame_count is empty, the whole clip from start_frame on (the default). It spans one frame to what an empty frame_count loads, for the current file, model, force_fps, fps_mode and start_frame. Only a display: the loader reads frame_count, never this value."}),
+                # after seconds, the last widget, so a workflow saved before it keeps its widget
+                # values (and gets the default)
+                "fps_mode": (FPS_MODES, {"default": MAX, "tooltip": "How force_fps sets the loaded frame rate; an empty force_fps is the video's own rate in both. max (the default): force_fps is an upper limit, a faster video is brought down to it (frames dropped), one at or below it loads at its own rate, every frame, none repeated. exact: force_fps is the loaded rate exactly, frames dropped below the video's rate and repeated above it."}),
             },
             "hidden": dict(LINK_INPUTS),
         }
@@ -58,13 +63,13 @@ class BCVLoadVideo:
     DESCRIPTION = "Loads a video one frame at a time, centre-cropped and resized (lanczos) to the model's generation size straight into the output, so the full-resolution clip never sits in memory (resolution source keeps the video's own size, no resize). Colours follow the file's own colour tags. The frames are float16 at precision fp16 (the default; every 8-bit level kept exactly), float32 at fp32. Outputs the frames, the audio of the loaded range (None when the file has no audio) and video_info."
 
     def load(self, video, model, resolution, orientation, force_fps, start_frame, frame_count, precision=FP16,
-             seconds=None, prompt_graph=None, unique_id=None):
+             seconds=None, fps_mode=MAX, prompt_graph=None, unique_id=None):
         from ..pipelines import video_input
 
         del seconds  # frame_count's display (SECONDS): what loads is frame_count alone
         path = _chosen_file(video, "video", "video")
         return drop_unlinked_heavy(type(self), video_input.load_video(path, model, resolution, orientation, force_fps,
-                                                                      start_frame, frame_count, precision),
+                                                                      start_frame, frame_count, precision, fps_mode),
                                    prompt_graph, unique_id)
 
     @classmethod
@@ -118,7 +123,7 @@ async def plan_route(request):
     # the probe reads the whole container: off the event loop
     answer = await asyncio.get_running_loop().run_in_executor(None, partial(
         video_input.preview, path, query["model"], query["resolution"], query["orientation"], query["force_fps"],
-        start_frame, query["frame_count"], query["precision"], probe=_probe))
+        start_frame, query["frame_count"], query["precision"], query["fps_mode"], probe=_probe))
     return web.json_response(answer)
 
 
@@ -169,13 +174,10 @@ class BCVLoadReferenceImage:
     DESCRIPTION = "Loads an image as core's Load Image does (EXIF orientation, alpha as the mask, 1 - alpha; core's 64x64 zeros without alpha). resized_image and resized_mask (the reference_image of the sampler and the preprocess): fitted to the video's loaded size by a centre crop and lanczos, the fit Load Video gives its frames at a sized resolution; at resolution source, where Load Video cuts its frames without a resize, the image is still cropped and resized to that size. source_image and source_mask: the same image at its own resolution, not resized (SCAIL-2 Preprocess's reference_source, which its face_crop cuts the face close-up from)."
 
     def load(self, image, video_info):
-        from comfy_api.latest import ui
-
         from ..pipelines import video_input
 
         path = _chosen_file(image, "image", "image")
-        loaded = video_input.load_reference_image(path, video_info["loaded_width"], video_info["loaded_height"])
-        return {"ui": ui.PreviewImage(loaded[0]).as_dict(), "result": loaded}
+        return video_input.load_reference_image(path, video_info["loaded_width"], video_info["loaded_height"])
 
     @classmethod
     def IS_CHANGED(cls, image, **kwargs):
