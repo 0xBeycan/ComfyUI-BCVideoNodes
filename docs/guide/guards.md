@@ -37,7 +37,8 @@ headline says `passed`.
 The [WanAnimate Preprocess Guard](wan-animate-preprocess.md#bcvwananimatepreprocessguard--wananimate-preprocess-guard)
 runs both nodes' checks on the final mask, and the
 [SCAIL-2 Preprocess Guard](scail2-preprocess.md#bcvscail2preprocessguard--scail-2-preprocess-guard)
-runs the Mask Guard's checks on SCAIL-2's colored mask.
+runs the Mask Guard's checks on SCAIL-2's colored mask, of several objects on
+each one's colour.
 
 ## `BCVPoseGuard` — Pose Guard
 

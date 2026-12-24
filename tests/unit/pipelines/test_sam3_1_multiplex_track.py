@@ -265,6 +265,85 @@ def test_box_keypoint_mode_names_the_whole_prompt_it_ignores(fake_segment, caplo
     assert [kind for kind, *_ in fake_segment] == ["pose"]
 
 
+# --- the objects apart: object_index None --------------------------------------------------------
+
+def side_by_side(frames=3, size=32):
+    """A label map as the tracker hands it over: object 1 (first born) in columns 18-25, object 2 in columns
+    4-11, rows 8-23 each."""
+    labels = torch.zeros(frames, size, size, dtype=torch.uint8)
+    labels[:, 8:24, 18:26] = 1
+    labels[:, 8:24, 4:12] = 2
+    return labels
+
+
+@pytest.fixture
+def apart(monkeypatch):
+    """run(labels, prompt, **held): track() with object_index None, the tracker standing in with `labels` for the
+    first part and with `held` (prompt part -> [N, H, W] mask) for the others."""
+    def run(labels, prompt="a man", **held):
+        def multi(model, clip, images, prompt, config, max_objects, object_index, result=None):
+            assert object_index is None and max_objects == 3
+            return labels.clone()
+
+        monkeypatch.setattr(sam3, "segment_by_prompt_multi", multi)
+        monkeypatch.setattr(sam3, "segment_by_prompt_repaired", lambda model, clip, images, prompt, config: held[prompt])
+        return sam3.track((None, None), torch.zeros(*labels.shape, 3), prompt=prompt, max_objects=3, object_index=None)
+    return run
+
+
+def test_the_objects_apart_are_numbered_from_left_to_right(apart):
+    labels = side_by_side()
+    out = apart(labels)
+    assert out.dtype == torch.uint8
+    assert torch.equal(out == 1, labels == 2) and torch.equal(out == 2, labels == 1)
+
+
+def test_an_object_that_appears_earlier_is_numbered_first(apart):
+    labels = side_by_side()
+    labels[0][labels[0] == 2] = 0          # the left one enters on frame 1
+    assert torch.equal(apart(labels), labels)
+
+
+def test_the_objects_apart_need_prompt_mode_and_more_than_one_object():
+    for kwargs in ({"max_objects": 1}, {"max_objects": 2, "mode": "box_keypoint"}, {"max_objects": 2, "mode": "prompt_pose"}):
+        with pytest.raises(ValueError, match="object_index None"):
+            sam3.track((None, None), torch.zeros(1, 8, 8, 3), pose_data=pose_data_2(), object_index=None, **kwargs)
+
+
+def held_at(columns, frames=3, size=32, rows=slice(14, 17)):
+    mask = torch.zeros(frames, size, size)
+    mask[:, rows, columns] = 1.0
+    return mask
+
+
+def test_a_held_object_goes_to_the_object_it_touches(apart):
+    # columns 26-28: against the right one's edge, out over the background
+    out = apart(side_by_side(), prompt="a man, glass", glass=held_at(slice(26, 29)))
+    assert (out[:, 14:17, 26:29] == 2).all() and int((out == 2).sum()) == 3 * (16 * 8 + 9)
+
+
+def test_a_held_object_goes_to_the_one_it_touches_on_the_most_frames(apart):
+    # the right one holds it on every frame; on frame 2 it passes in front of the left one, over more pixels
+    glass = held_at(slice(26, 27))
+    glass[2, 8:24, 4:12] = 1.0
+    out = apart(side_by_side(), prompt="a man, glass", glass=glass)
+    assert (out[2, 8:24, 4:12] == 2).all()                # its pixels are its holder's, in front of the other too
+    assert (out[:2, 8:24, 4:12] == 1).all()
+
+
+def test_a_held_object_that_touches_none_is_left_out_and_logged(apart, caplog):
+    labels = side_by_side()
+    out = apart(labels, prompt="a man, glass", glass=held_at(slice(28, 31)))
+    assert torch.equal(out > 0, labels > 0)
+    assert "'glass' touches none of the 2 objects" in caplog.text
+
+
+def test_a_held_object_that_is_not_found_leaves_the_objects(apart, caplog):
+    labels = side_by_side()
+    assert torch.equal(apart(labels, prompt="a man, glass", glass=torch.zeros(3, 32, 32)) > 0, labels > 0)
+    assert "touches none" not in caplog.text              # the tracker already says it was not found
+
+
 # --- the model's parts -----------------------------------------------------------------------
 
 def parts_model(sam):

@@ -206,6 +206,16 @@ class Scail2ExtraReference(TypedDict):
     flags: list[str]
 
 
+class Scail2Object(TypedDict):
+    """What the SCAIL-2 guard found of one object, of a mask holding several: its identity colour's name, its
+    driving-frame checks (name -> frames), its record on the primary reference mask and its rows; "objects"
+    in its metrics."""
+    color: str
+    flags: dict[str, list[int]]
+    reference: Scail2Reference
+    frames: list[Scail2Row]
+
+
 class MaskReference(TypedDict):
     """The Mask Guard's measurements of the character on a connected reference image (one record per
     run: reference.mask_reference), the "reference" of its metrics and of the WanAnimate Preprocess

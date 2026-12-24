@@ -52,14 +52,15 @@ def with_warning_count(report):
 REPORT_NAMES = {"pose_spike": "limb_spikes", "mask_head_out": "head_out", "mask_limb_out": "limbs_out"}
 
 
-def write_report(title, rows: Union[list[PoseRow], list[MaskRow], list[PreprocessRow], list[Scail2Row]], flags, enabled):
-    """The report text and whether the enabled checks all passed."""
+def write_report(title, rows: Union[list[PoseRow], list[MaskRow], list[PreprocessRow], list[Scail2Row]], flags, enabled, about=""):
+    """The report text and whether the enabled checks all passed; `about` opens each check line's message
+    (which of several objects it is about)."""
     n = len(rows)
     failed = [name for name in flags if name in enabled and name not in WARNINGS]
     lines = [f"{title}: {'FAILED' if failed else 'passed'} - "
              f"{len(failed)} check(s) failed on {len({i for name in failed for i in flags[name]})}/{n} frames"]
     for name, frames in flags.items():
-        line = check_line(name, enabled, f"{len(frames)} frame(s), longest run {longest_run(frames)}: {log.frame_ranges(frames)}")
+        line = check_line(name, enabled, f"{about}{len(frames)} frame(s), longest run {longest_run(frames)}: {log.frame_ranges(frames)}")
         key = REPORT_NAMES.get(name)
         if key:
             missed = {}

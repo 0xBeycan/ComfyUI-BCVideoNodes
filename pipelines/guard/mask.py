@@ -121,7 +121,7 @@ def _sides(stats, i, H, W):
     return {side for side, on in (("left", x == 0), ("top", y == 0), ("right", x2 == W), ("bottom", y2 == H)) if on}
 
 
-def mask_regions(mask, person_kps, pad=0, around=()):
+def mask_regions(mask, person_kps, pad=0, around=(), others=None):
     """The person's part of `mask` and the regions detached from it, as fractions of its
     largest region, each region measured with `pad` px taken off its outline (the final mask's
     padding, common.final_pad; 0 on a raw mask).
@@ -144,7 +144,11 @@ def mask_regions(mask, person_kps, pad=0, around=()):
     the person's part holds on at least two of them is the person's, split off on this frame: a hair tip
     or a shoe the mask cut from the body. A leak island is not: an object beside the person joins the person's
     part for a frame at most before it is detached or gone. A bigger piece is the mask torn in
-    two, whoever it belongs to."""
+    two, whoever it belongs to.
+
+    `others()`, when given, is where the other objects of a mask of several are on the frame ([H, W]
+    booleans, read only when there is a detached region): a piece they join to the largest region
+    (grown by 2% of its size, _grown) is the person's, cut off by an object in front."""
     import cv2
 
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
@@ -160,6 +164,10 @@ def mask_regions(mask, person_kps, pad=0, around=()):
         xs = person_kps[:, 0].astype(int)
         ys = person_kps[:, 1].astype(int)
         person = (set(labels[ys, xs].tolist()) - {0}) | {main}
+    if others is not None:
+        whole = mask | _grown(others(), np.sqrt(areas[main - 1]))
+        _, joined = cv2.connectedComponents(whole.astype(np.uint8), connectivity=8)
+        person |= set(np.unique(labels[joined == joined[labels == main][0]]).tolist()) - {0}
     if pad:
         core = cv2.erode(mask.astype(np.uint8), np.ones((2 * pad + 1, 2 * pad + 1), np.uint8)).astype(bool)
         areas = np.bincount(labels[core], minlength=count)[1:]
@@ -627,7 +635,7 @@ def keypoints_out(seen, shape, poses, areas, pose_metas: list[PoseMeta], draw_th
 
 def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: Optional[list[Detection]],
                        draw_threshold, read, final=False, read_keypoints=None, loss_without_pose=True, grow=GROW,
-                       block_size=BLOCK_SIZE) -> list[MaskRow]:
+                       block_size=BLOCK_SIZE, others=None) -> list[MaskRow]:
     """One dict of raw mask measurements per frame (MaskRow); thresholds are applied
     afterwards. `masks` is [N, H, W] booleans, or reads as them (lost_regions), on the frames the
     pose was found on; without a pose (`pose_metas` None) the pose-based measurements are None
@@ -636,7 +644,8 @@ def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: 
     workflow, grown by `grow` and blockified by `block_size`, measured as common.final_pad
     describes (it needs a pose). `read_keypoints(f)`, when given, is a reading the keypoint tests
     count as the mask too: a drawn keypoint SCAIL-2's latent grid reads as the person is inside the mask.
-    With `loss_without_pose` False, mask_loss is not measured without a pose (None)."""
+    With `loss_without_pose` False, mask_loss is not measured without a pose (None). `others(f)`, when
+    given, is where the other objects are on frame f (mask_regions)."""
     N, H, W = masks.shape
     assert (pose_metas is None) == (detections is None)  # pose_of gives both or neither
     posed = pose_metas is not None and detections is not None
@@ -655,9 +664,12 @@ def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: 
     loss = dropouts(masks, read, evidence) if posed else (dropouts(masks, read) if loss_without_pose else [None] * N)
     alone = {}                             # frame -> its mask_regions by that frame alone
 
+    def of_frame(f, around=()):
+        return mask_regions(masks[f], whole[f] if posed else None, pad, around, others and (lambda: others(f)))
+
     def regions(f):
         if f not in alone:
-            alone[f] = mask_regions(masks[f], whole[f] if posed else None, pad)
+            alone[f] = of_frame(f)
         return alone[f]
 
     rows: list[MaskRow] = []
@@ -672,7 +684,7 @@ def mask_frame_metrics(masks, pose_metas: Optional[list[PoseMeta]], detections: 
         # is the person's on the frames around it is the person's on this one too
         person, fragments = regions(i) if area else (mask, [])
         if any(f < FRAGMENT_FRACTION for f in fragments):
-            person, fragments = mask_regions(mask, whole[i] if posed else None, pad, [regions(j)[0] for j in near])
+            person, fragments = of_frame(i, [regions(j)[0] for j in near])
         # the pose-based measurements as they stay without a pose
         m: MaskRow = {"frame": i, "mask_area": area / (H * W), "mask_to_box": None, "box_reliable": False,
                       "mask_outside_box": None, "attached_leak": None, "fragments": fragments, "head_out": [],

@@ -13,6 +13,7 @@ from comfy.ldm.sam3.tracker import MultiplexState, _prep_frame, fill_holes_in_ma
 from ...libs import log
 from ...libs.bbox import point_in_frame, supplied_boxes
 from ...libs.draw_rules import hidden_by_rules
+from ...libs.mask import masked_frames
 from ...libs.pose_data import PoseData
 # re-exported: the node loads the model through this module
 from ...models.sam3_1_multiplex.loader import load_sam3_1_multiplex as load_sam3_1_multiplex
@@ -127,6 +128,58 @@ def prompt_parts(prompt):
     return parts if len(parts) > 1 else [prompt]
 
 
+# --- the objects apart: a label map, [N, H, W] uint8, 0 where there is none ------------------------
+
+def left_to_right(labels):
+    """The label map `labels` renumbered from 1, in place, in the order core's SCAIL2ColoredMask gives its
+    colours by default (sort_by left_to_right): an object that appears on an earlier frame first, and
+    of those that appear on the same frame the one whose centroid lies further left."""
+    first, count = {}, int(labels.max())
+    for f, frame in enumerate(labels):
+        for k in [k for k in range(1, count + 1) if k not in first]:
+            columns = (frame == k).nonzero()[:, 1]
+            if len(columns):
+                first[k] = (f, float(columns.double().mean()))
+        if len(first) == count:
+            break
+    order = sorted(first, key=lambda k: first[k])
+    if order != list(range(1, count + 1)):
+        number = torch.zeros(count + 1, dtype=torch.uint8)
+        number[order] = torch.arange(1, len(order) + 1, dtype=torch.uint8)
+        for f in range(len(labels)):
+            labels[f] = number[labels[f].long()]
+    return labels
+
+
+# The side of the decoder's square mask, which every frame's mask is cut from: what lies within one of
+# its pixels touches.
+DECODER_SIZE = 288
+
+
+def add_to_holder(labels, held, part):
+    """Give the mask `held` [N, H, W] of the prompt part `part`, one object, to the object of the label map
+    `labels` that holds it, in place: the one it touches on the most frames, of several the one it
+    touches with the most pixels. One holder over the whole clip, so its colour never changes; its
+    pixels are the holder's in front of another object too. Touching none on any frame, it is left
+    out, with a warning."""
+    import cv2
+    N, H, W = labels.shape
+    count = int(labels.max())
+    reach = np.ones((2 * -(-H // DECODER_SIZE) + 1, 2 * -(-W // DECODER_SIZE) + 1), np.uint8)
+    frames = masked_frames(held).nonzero()[:, 0].tolist()
+    touched = np.zeros((len(frames), count + 1), np.int64)
+    for i, f in enumerate(frames):
+        near = cv2.dilate((held[f] > 0).numpy().astype(np.uint8), reach) > 0
+        touched[i] = np.bincount(labels[f].numpy()[near], minlength=count + 1)
+    on, pixels = (touched > 0).sum(axis=0), touched.sum(axis=0)
+    holder = max(range(1, count + 1), key=lambda k: (on[k], pixels[k]), default=0)
+    if holder and on[holder]:
+        for f in frames:
+            labels[f].masked_fill_(held[f] > 0, holder)
+    elif frames:
+        log.warning(f"'{part}' touches none of the {count} objects on any frame, so it belongs to none; left out")
+
+
 # --- entry point ---------------------------------------------------------------------------
 
 # Set to a callable to receive every run's low-res logits (see `track`); the test dump sets it,
@@ -176,7 +229,10 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
     `segment_by_prompt_multi` runs instead and
     nothing of it runs at 1. `object_index` -1 is the union of every tracked object, k is object
     k alone, objects numbered from 0 in birth order; asking for an object that was not tracked
-    raises with the count found.
+    raises with the count found. `object_index` None (prompt mode, max_objects above 1) is every object
+    apart: a [N, H, W] uint8 label map, 0 where there is none, numbered from 1 in the order core
+    colours them in (left_to_right); a further part of the prompt gets the number of the object that
+    holds it (add_to_holder).
 
     Whatever the mode does not read is ignored, never raised on, so the mode can be switched
     without rewiring: a connected input, a widget or a config field changed from its default
@@ -214,9 +270,13 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
         raise ValueError(f"mode must be one of {MODES}, found {mode!r}")
     if not isinstance(max_objects, int) or max_objects < 1:
         raise ValueError(f"max_objects must be an integer of at least 1, found {max_objects!r}")
-    if not isinstance(object_index, int) or object_index < -1:
+    apart = object_index is None
+    if apart and (mode != MODE_PROMPT or max_objects == 1):
+        raise ValueError("object_index None (every object apart) needs prompt mode with max_objects above 1, found "
+                         f"{mode} mode with max_objects {max_objects}")
+    if not apart and (not isinstance(object_index, int) or object_index < -1):
         raise ValueError(f"object_index must be -1 (every object) or an object number, found {object_index!r}")
-    if mode == MODE_PROMPT and object_index >= max_objects:
+    if mode == MODE_PROMPT and not apart and object_index >= max_objects:
         raise ValueError(f"object_index {object_index}: at most {max_objects} object(s) are tracked "
                          f"(max_objects), numbered from 0")
     if config is None:
@@ -296,10 +356,16 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
                                    result=result, **dump)
         if mode == MODE_PROMPT and object_index == 0 and max_objects == 1 and not bool(mask.any()):
             raise ValueError("object_index 0: 0 objects were tracked (numbered from 0)")
+        if apart:
+            mask = left_to_right(mask)
         for part in others:
-            torch.maximum(mask, segment_by_prompt_repaired(model, clip, images, part, config), out=mask)
+            held = segment_by_prompt_repaired(model, clip, images, part, config)
+            if apart:
+                add_to_holder(mask, held, part)
+            else:
+                torch.maximum(mask, held, out=mask)
         # in float32, a few frames at a time: a float16 mask's whole-clip mean would run in float16
-        coverage = torch.cat([mask[s:s + 16].float().mean(dim=(1, 2)) for s in range(0, len(mask), 16)])
+        coverage = torch.cat([(mask[s:s + 16] > 0).float().mean(dim=(1, 2)) for s in range(0, len(mask), 16)])
         result["frames without a mask"] = int((coverage == 0).sum())
         result["mask coverage"] = f"{coverage.min() * 100:.1f}-{coverage.max() * 100:.1f}%"
     if sink is not None and collected is not None:

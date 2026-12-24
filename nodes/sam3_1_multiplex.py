@@ -57,11 +57,14 @@ class BCVSAM3VideoTrack:
         return (mask,)
 
 
-def track_reference(reference_image, prompt, sam3_config=None):
+def track_reference(reference_image, prompt, sam3_config=None, max_objects=1):
     """The character on a reference image: SAM 3.1 Multiplex Video Track in prompt mode with `prompt`,
     whatever mode tracks the driving video - the pose modes are video modes, and the reference is
-    one image. SCAIL-2 Preprocess's reference mask, and the Wan Animate guards' reference check."""
+    one image. SCAIL-2 Preprocess's reference mask, and the Wan Animate guards' reference check.
+    With `max_objects` above 1 (SCAIL-2 Preprocess) the characters apart, as a label map (track,
+    object_index None)."""
     from ..pipelines.sam3_1_multiplex import track as sam3
 
-    (mask,) = BCVSAM3VideoTrack().track(reference_image, sam3.MODE_PROMPT, prompt, 1, -1, sam3_config=sam3_config)
+    (mask,) = BCVSAM3VideoTrack().track(reference_image, sam3.MODE_PROMPT, prompt, max_objects,
+                                        -1 if max_objects == 1 else None, sam3_config=sam3_config)
     return mask

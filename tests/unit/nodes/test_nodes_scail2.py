@@ -161,8 +161,14 @@ def test_the_preprocess_widgets_mode_before_prompt_then_driving_crop_its_margin_
     required, optional = spec["required"], spec["optional"]
     assert list(required) == ["images", "reference_image", "replacement_mode", "mode", "prompt", "driving_crop",
                               "crop_margin", "face_crop", "face_crop_upscale"]
-    # reference_source first, its socket right below reference_image's; pose_model the last widget
-    assert list(optional) == ["reference_source", "reference_mask", "pose_config", "sam3_config", "pose_model"]
+    # reference_source first, its socket right below reference_image's; max_objects the last widget, after pose_model,
+    # the last one of the workflows saved before it
+    assert list(optional) == ["reference_source", "reference_mask", "pose_config", "sam3_config", "pose_model", "max_objects"]
+    kind, options = optional["max_objects"]
+    assert kind == "INT" and {k: options[k] for k in ("default", "min", "max", "step")} == {
+        "default": 1, "min": 1, "max": 6, "step": 1}
+    for tooltip in (options["tooltip"], required["prompt"][1]["tooltip"]):
+        assert "a plain noun every object matches" in tooltip and "commas" in tooltip
     # mode is SAM 3.1 Multiplex Video Track's widget, as on WanAnimate Preprocess
     track = nodes.BCVSAM3VideoTrack.INPUT_TYPES()["required"]
     assert required["mode"] == track["mode"]
@@ -348,6 +354,108 @@ def test_the_face_crop_inputs_and_outputs():
     assert cls.RETURN_NAMES == ("pose_video", "pose_video_mask", "reference_image_mask", "reference_images", "mask",
                                 "reference_mask", "replacement_mode")
     assert cls.RETURN_TYPES == ("IMAGE", "IMAGE", "IMAGE", "IMAGE", "MASK", "MASK", "BOOLEAN")
+
+
+# --- max_objects: several objects, each in its own colour --------------------------------------------
+
+def crowd_frames(n=4, dtype=torch.float32):
+    """Frames the stand-in tracker finds three objects in: red, green and blue blocks side by side."""
+    images = torch.rand(n, 64, 32, 3, generator=torch.Generator().manual_seed(7)) * 0.4 + 0.01
+    for channel in range(3):
+        images[:, 20:40, 2 + 10 * channel:10 + 10 * channel, channel] = 0.9
+    return images.to(dtype)
+
+
+def test_max_objects_1_is_the_node_without_it(fake_models):
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    without = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person")
+    assert [(c["max_objects"], c["object_index"]) for c in fake_models.calls] == [(1, -1)] * 2
+    one = nodes.BCVSCAIL2Preprocess().process(images.clone(), reference.clone(), False, "prompt", "person", max_objects=1)
+    assert [(c["max_objects"], c["object_index"]) for c in fake_models.calls] == [(1, -1)] * 4
+    for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, one, without):
+        assert same(a, b), name
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+@pytest.mark.parametrize("replacement_mode", [False, True])
+def test_several_objects_each_get_their_colour_on_both_masks(fake_models, caplog, replacement_mode, dtype):
+    images, reference = crowd_frames(dtype=dtype), crowd_frames(1, dtype=dtype)
+    out = dict(zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, nodes.BCVSCAIL2Preprocess().process(
+        images, reference, replacement_mode, "prompt", "person", max_objects=3)))
+    # the driving video and the reference image, each once, the objects apart
+    assert [(c["mode"], c["max_objects"], c["object_index"]) for c in fake_models.calls] == [("prompt", 3, None)] * 2
+    for name, background in zip(("pose_video_mask", "reference_image_mask"), scail2.backgrounds(replacement_mode)):
+        expected = torch.tensor(background).repeat(len(out[name]), 64, 32, 1)
+        for k in range(3):
+            expected[:, 20:40, 2 + 10 * k:10 + 10 * k] = torch.tensor(scail2.PALETTE[k])
+        assert same(out[name], expected.to(dtype)), name
+    # the two masks are everyone's union
+    assert same(out["mask"], (images > 0.5).any(-1).to(dtype))
+    assert same(out["reference_mask"], (reference > 0.5).any(-1).to(dtype))
+    assert out["pose_video"] is images and out["reference_images"] is reference
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize("driving_crop", ["mask", "bbox", "steady_bbox"])
+def test_driving_crop_reads_every_object(fake_models, driving_crop):
+    images, reference = crowd_frames(), crowd_frames(1)
+    out = nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person", driving_crop=driving_crop,
+                                              crop_margin=0.1, max_objects=3)
+    masks = [(images[..., k] > 0.5).float() for k in range(3)]
+    assert same(out[0], scail2.crop_driving(images, masks, driving_crop, 0.1)) and not same(out[0], images)
+
+
+def test_a_different_number_of_objects_on_the_two_is_logged_with_both_counts(fake_models, caplog):
+    reference = crowd_frames(1)
+    reference[..., 2] = 0
+    nodes.BCVSCAIL2Preprocess().process(crowd_frames(), reference, False, "prompt", "person", max_objects=3)
+    assert "3 object(s) on the driving video but 2 on the reference image" in caplog.text
+
+
+@pytest.mark.parametrize("change", [{"replacement_mode": True}, {"driving_crop": "bbox"}])
+def test_a_later_widget_reuses_the_objects(fake_models, change):
+    images, reference = crowd_frames(), crowd_frames(1)
+    nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person", max_objects=3)
+    widgets = {"replacement_mode": False, "mode": "prompt", "prompt": "person", "max_objects": 3, **change}
+    out = nodes.BCVSCAIL2Preprocess().process(images, reference, **widgets)
+    assert len(fake_models.calls) == 2
+    fresh = nodes.BCVSCAIL2Preprocess().process(images.clone(), reference.clone(), **widgets)
+    for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, out, fresh):
+        assert same(a, b), name
+
+
+def test_max_objects_decides_both_tracks(fake_models):
+    images, reference = crowd_frames(), crowd_frames(1)
+    for max_objects in (1, 2, 3, 3):
+        nodes.BCVSCAIL2Preprocess().process(images, reference, False, "prompt", "person", max_objects=max_objects)
+    assert [c["max_objects"] for c in fake_models.calls] == [1, 1, 2, 2, 3, 3]
+
+
+@pytest.mark.parametrize("mode", ["box_keypoint", "prompt_pose"])
+def test_a_pose_mode_ignores_max_objects(fake_models, caplog, mode):
+    caplog.set_level("INFO")
+    images, reference = clip_frames(), clip_frames(1, seed=1)
+    several = nodes.BCVSCAIL2Preprocess().process(images, reference, False, mode, "person", max_objects=3)
+    assert f"{mode} mode tracks the one object the pose describes; max_objects 3 not used" in caplog.text
+    one = nodes.BCVSCAIL2Preprocess().process(images.clone(), reference.clone(), False, mode, "person")
+    for name, a, b in zip(nodes.BCVSCAIL2Preprocess.RETURN_NAMES, several, one):
+        assert same(a, b), name
+
+
+@pytest.mark.parametrize("inputs, message", [({"reference_mask": torch.ones(1, 64, 32)}, "reference_mask is connected"),
+                                             ({"face_crop": "on", "reference_source": torch.zeros(1, 200, 150, 3)},
+                                              "face_crop is on")])
+def test_what_several_objects_cannot_use_raises_before_any_model(fake_models, inputs, message):
+    with pytest.raises(ValueError, match=f"{message} with max_objects 2"):
+        nodes.BCVSCAIL2Preprocess().process(crowd_frames(), crowd_frames(1), True, "prompt", "person", max_objects=2, **inputs)
+    assert fake_models.calls == []
+
+
+def test_face_crop_auto_is_left_out_with_several_objects(fake_models, caplog):
+    caplog.set_level("INFO")
+    out = nodes.BCVSCAIL2Preprocess().process(crowd_frames(), crowd_frames(1), True, "prompt", "person",
+                                              reference_source=source_image(), max_objects=2)
+    assert out[3].shape[0] == out[2].shape[0] == 1 and "face_crop is off; reference_source not used" in caplog.text
 
 
 def widget_defaults(config_cls):
