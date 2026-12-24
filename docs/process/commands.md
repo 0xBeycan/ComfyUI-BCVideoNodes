@@ -41,9 +41,9 @@ them:
 | `uv lock` | `uv.lock` (committed) in step with `pyproject.toml`'s dependencies, after a change to them |
 | `uv audit --locked --preview-features audit-command --python-platform <linux, macos, windows>` | `uv.lock`'s packages, for each platform, against the known vulnerabilities (OSV); a finding fails, and so does a `uv.lock` out of step |
 | `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.11` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
-| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit --testmon` | unit — affected: the tests a change can affect (per change) |
-| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — full: every test passes, 0 skipped (not per change; when: below) |
-| `PYTHONPATH="$COMFYUI_DIR" COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution [file ...]` | execution: the real server, the prompts of the files named (all without a name); 0 skipped |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — affected: the tests a change can affect (testmon is on by default, `pyproject.toml`; its data is the main checkout's, shared by its worktrees) (per change) |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit -o addopts=` | unit — full: every test passes, 0 skipped (not per change; when: below) |
+| `PYTHONPATH="$COMFYUI_DIR" COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution -o addopts= [file ...]` | execution: the real server, the prompts of the files named (all without a name); 0 skipped |
 | `PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py` | the import-time gate |
 | `python tools/check_shared_models.py /path/to/ComfyUI-BCNodes` | the two packs' shared models, against a ComfyUI-BCNodes checkout: `models/shared/` and the tool the same in both, every model file both packs name defined there (`docs/process/conventions.md`, Adding a model) |
 | `pnpm install`, `pnpm exec playwright install --with-deps chromium` | the web tooling the lockfile pins (pnpm 12, Node 26) |

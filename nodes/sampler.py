@@ -9,7 +9,7 @@ WanAnimate2ToVideo and BCVSCAIL2LongVideoSampler wraps WanSCAILToVideo
 # comfy.* is imported inside the functions that use it, so this
 # module (and the package __init__) imports without a ComfyUI install.
 from ..libs.chunking import FULL, LAST_CHUNK
-from ..libs.sigmas import BC_BETA, WAN_ANIMATE_1, WAN_DPMPP
+from ..libs.sigmas import BC_BETA, WAN_DPMPP
 from ..libs.video import LAST_FRAME, TAIL_PADDING
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
@@ -71,7 +71,7 @@ class _LongVideoSampler:
         import nodes as comfy_nodes
 
         samplers = list(comfy.samplers.SAMPLER_NAMES) + [WAN_DPMPP]
-        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [BC_BETA, WAN_ANIMATE_1]
+        schedulers = list(comfy.samplers.SCHEDULER_NAMES) + [BC_BETA]
         max_res = comfy_nodes.MAX_RESOLUTION
         required, optional = cls._animate_inputs(max_res)
         return {
@@ -90,7 +90,7 @@ class _LongVideoSampler:
                 "total_frames": ("INT", {"default": 81, "min": 0, "max": 100000, "tooltip": "Exact output length. 0 = the pose video's frame count."}),
                 "shift": ("FLOAT", {"default": cls.DEFAULT_SHIFT, "min": 0.0, "max": 100.0, "step": 0.01, "tooltip": "ModelSamplingSD3 shift, applied to the model before the schedule is built."}),
                 "sampler_name": (samplers, {"default": _combo_default(samplers, cls.DEFAULT_SAMPLER), "tooltip": "ComfyUI's samplers (as KSamplerSelect runs them), plus wan_dpmpp: the DPM-Solver++ 2M the official Wan pipelines sample with (Wan's FlowDPMSolverMultistepScheduler), run as core's dpmpp_2m_sde with eta 0 (no noise) and the midpoint solver. Its official pairing is scheduler simple at the same shift: the native Wan pipelines' sigmas (evenly spaced, then shifted)."}),
-                "scheduler": (schedulers, {"default": _combo_default(schedulers, cls.DEFAULT_SCHEDULER), "tooltip": "ComfyUI schedulers, plus bc_beta: Beta(0.6, 0.6) quantiles from 1 to .1 laid out at shift 5, symmetric, dense at both ends (4 steps, shift 5: 1 / .752 / .348 / .1 / 0); wan_animate_1: Beta quantiles fitted to Wan Animate 1's tested schedule, from 1 to .293 at shift 5 (4 steps: 1 / .9 / .731 / .293 / 0). Shift 5 is their neutral point: a higher shift moves every stop up (structure), a lower one down (detail). Ignored when sigmas_override is connected."}),
+                "scheduler": (schedulers, {"default": _combo_default(schedulers, cls.DEFAULT_SCHEDULER), "tooltip": "ComfyUI schedulers, plus bc_beta: Beta(0.6, 0.6) quantiles from 1 to .1 laid out at shift 5, symmetric, dense at both ends (4 steps, shift 5: 1 / .752 / .348 / .1 / 0). Shift 5 is its neutral point: a higher shift moves every stop up (structure), a lower one down (detail). Ignored when sigmas_override is connected."}),
                 "steps": ("INT", {"default": cls.DEFAULT_STEPS, "min": 1, "max": 10000, "tooltip": "Sampling steps of the schedule every chunk samples with. Ignored when sigmas_override is connected."}),
                 "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."}),
                 "cfg": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 100.0, "step": 0.1, "round": 0.01, "tooltip": "Classifier-free guidance scale. At 1.0 the negative prompt is not evaluated: one model pass per step, the setting for distilled checkpoints and distill LoRAs. Above 1.0 every step also runs the negative prompt and pushes away from it, at twice the cost."}),
@@ -153,9 +153,9 @@ class BCVWanAnimateLongVideoSampler(_LongVideoSampler):
     CLIP_VISION_TOOLTIP = ("CLIP vision model (clip_vision_h). The reference is encoded once per run as official Wan 2.2 "
                            "Animate encodes it: the reference the VAE gets (scaled to fit width x height and padded with black "
                            "as official padding_resize), stretched to 224x224 with bicubic interpolation, without antialias or 8-bit rounding.")
-    # Wan Animate 1's tested schedule: 4 steps of wan_animate_1 at shift 5
-    DEFAULT_SHIFT = 5.0
-    DEFAULT_SCHEDULER = WAN_ANIMATE_1
+    # Wan Animate 1's schedule: 4 steps of ComfyUI's simple at shift 3, 1 / .9 / .75 / .5 / 0
+    DEFAULT_SHIFT = 3.0
+    DEFAULT_SCHEDULER = "simple"
     DEFAULT_STEPS = 4
     DESCRIPTION = "Generates an arbitrarily long Wan 2.2 Animate video by chaining fixed-size chunks internally. Output length equals total_frames exactly (0: the pose video's length)."
 

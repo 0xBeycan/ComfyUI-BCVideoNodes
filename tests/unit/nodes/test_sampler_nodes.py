@@ -32,9 +32,9 @@ def test_input_types_shared_widgets(node_module, node):
     # node's own widgets come after it
     assert spec["optional"]["color_anchor_strength"] == ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                                                    "tooltip": spec["optional"]["color_anchor_strength"][1]["tooltip"]})
-    # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by bc_beta and wan_animate_1
+    # ComfyUI's samplers, then wan_dpmpp, as ComfyUI's schedulers are followed by bc_beta
     assert spec["required"]["sampler_name"][0] == [*comfy.samplers.SAMPLER_NAMES, "wan_dpmpp"]
-    assert spec["required"]["scheduler"][0] == [*comfy.samplers.SCHEDULER_NAMES, "bc_beta", "wan_animate_1"]
+    assert spec["required"]["scheduler"][0] == [*comfy.samplers.SCHEDULER_NAMES, "bc_beta"]
     # every widget says what it does
     for section in ("required", "optional"):
         for name, (kind, *options) in spec[section].items():
@@ -59,7 +59,6 @@ def test_animate2_input_types(node_module):
     assert spec["required"]["sampler_name"][1]["default"] == "euler"
     # 10 steps as the official distilled config; bc_beta, the pack's own beta schedule, moved by the shift
     assert spec["required"]["scheduler"][1]["default"] == "bc_beta"
-    assert spec["required"]["scheduler"][0][-2:] == ["bc_beta", "wan_animate_1"]
     assert spec["required"]["steps"][1]["default"] == 10
     assert spec["required"]["attn_log_scale"][1]["default"] == -1.3
     assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29", "trim"]
@@ -90,10 +89,10 @@ def test_animate1_input_types(node_module):
     # core node + official template defaults
     assert spec["required"]["frames_per_chunk"][1]["default"] == 81
     assert spec["required"]["continue_motion_max_frames"][1] == {"default": 5, "min": 1, "max": 16384, "step": 4, "tooltip": spec["required"]["continue_motion_max_frames"][1]["tooltip"]}
-    # Wan Animate 1's tested schedule: 4 steps of wan_animate_1 at shift 5
-    assert spec["required"]["shift"][1]["default"] == 5.0
+    # Wan Animate 1's schedule: 4 steps of ComfyUI's simple at shift 3 (1 / .9 / .75 / .5 / 0)
+    assert spec["required"]["shift"][1]["default"] == 3.0
     assert spec["required"]["sampler_name"][1]["default"] == "euler"
-    assert spec["required"]["scheduler"][1]["default"] == "wan_animate_1"
+    assert spec["required"]["scheduler"][1]["default"] == "simple"
     assert spec["required"]["steps"][1]["default"] == 4
     assert spec["optional"]["character_mask"][0] == "MASK"
     assert spec["required"]["last_chunk"][0] == ["fit", "full", "min29", "trim"]

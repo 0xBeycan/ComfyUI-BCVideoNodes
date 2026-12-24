@@ -83,8 +83,7 @@ def loader_error(path, **widgets):
     """The message load_video raises for these widgets."""
     values = {**WIDGETS, **widgets}
     with pytest.raises(ValueError) as error:
-        video.load_video(str(path), values["model"], values["resolution"], values["orientation"], values["force_fps"],
-                         values["start_frame"], values["frame_count"], values["precision"])
+        video.load_video(str(path), **values)
     return str(error.value)
 
 
@@ -121,13 +120,16 @@ def test_audio_longer_than_the_video_gives_the_loaders_count(folders, ask):
     ({"resolution": "source", "orientation": "portrait", "frame_count": "10"}, 9, 60),  # 16x32, on Wan's grid
     ({"model": "SCAIL", "resolution": "source", "start_frame": 50}, 9, 11),
     ({"precision": "fp16"}, 57, 60),  # the same frames, stored in float16
+    # fps_mode max: force_fps caps the rate; at or above the video's 30 fps, every frame at 30
+    ({"force_fps": "24", "start_frame": 3, "fps_mode": "max"}, 45, 46),
+    ({"force_fps": "30", "fps_mode": "max"}, 57, 60),
+    ({"force_fps": "60", "fps_mode": "max"}, 57, 60),
 ])
 def test_the_answer_is_the_loaders_video_info(folders, ask, widgets, info_frames, available):
     path = grey_clip(folders / "input" / "clip.mkv", 60)
     status, answer = ask("clip.mkv", **widgets)
     values = {**WIDGETS, **widgets}
-    _, _, info = video.load_video(path, values["model"], values["resolution"], values["orientation"],
-                                  values["force_fps"], values["start_frame"], values["frame_count"], values["precision"])
+    _, _, info = video.load_video(path, **values)
     assert status == 200 and answer["error"] is None and answer["info"] == without_audio(info)
     assert answer["info"]["loaded_frame_count"] == info_frames and answer["available"] == available
     assert answer["source"]["audio"] is False
@@ -148,6 +150,7 @@ def test_the_answer_is_the_loaders_video_info(folders, ask, widgets, info_frames
     ({"model": "SCAIL", "resolution": "source", "orientation": "portrait"}, True, 30),  # 16x32: under the grid
     ({"orientation": "sideways"}, True, 30),
     ({"precision": "fp8"}, True, 30),
+    ({"fps_mode": "min"}, True, None),  # the frames kept depend on it, as on force_fps
 ])
 def test_errors_are_the_loaders_messages(folders, ask, widgets, has_source, available):
     path = grey_clip(folders / "input" / "clip.mkv", 30)
@@ -162,6 +165,8 @@ def test_errors_are_the_loaders_messages(folders, ask, widgets, has_source, avai
     ({"frame_count": "11"}, {"fps": 30.0, "step": 4, "maximum": 57}),  # frame_count does not change it
     ({"start_frame": 5}, {"fps": 30.0, "step": 4, "maximum": 53}),  # 56 left
     ({"force_fps": "24", "start_frame": 3}, {"fps": 24.0, "step": 4, "maximum": 45}),  # 46 left at 24 fps
+    ({"force_fps": "60"}, {"fps": 60.0, "step": 4, "maximum": 117}),  # exact: 119 on the 60 fps grid
+    ({"force_fps": "60", "fps_mode": "max"}, {"fps": 30.0, "step": 4, "maximum": 57}),  # max: the video's own 30
     ({"model": "SCAIL", "resolution": "704p"}, {"fps": 30.0, "step": 4, "maximum": 57}),
     ({"model": "None", "resolution": "720p", "start_frame": 3}, {"fps": 30.0, "step": 1, "maximum": 58}),
     # with frame_count's own errors and a resolution of another model: the range still comes
@@ -171,6 +176,7 @@ def test_errors_are_the_loaders_messages(folders, ask, widgets, has_source, avai
     # what it depends on is wrong: none
     ({"start_frame": 61}, None),
     ({"force_fps": "fast"}, None),
+    ({"fps_mode": "min"}, None),
     ({"model": "Other"}, None),
 ])
 def test_the_frame_range_is_what_an_empty_frame_count_loads(folders, ask, widgets, frame_range):
@@ -179,8 +185,7 @@ def test_the_frame_range_is_what_an_empty_frame_count_loads(folders, ask, widget
     assert status == 200 and answer["frame_range"] == frame_range
     if frame_range is not None and "resolution" not in widgets:
         values = {**WIDGETS, **widgets, "frame_count": ""}
-        _, _, info = video.load_video(path, values["model"], values["resolution"], values["orientation"],
-                                      values["force_fps"], values["start_frame"], "", values["precision"])
+        _, _, info = video.load_video(path, **values)
         assert (info["loaded_frame_count"], info["loaded_fps"]) == (frame_range["maximum"], frame_range["fps"])
 
 
@@ -238,7 +243,8 @@ def test_anything_outside_the_three_folders_is_refused(folders, ask, name):
 
 
 @pytest.mark.parametrize("query, text", [
-    ({"video": "clip.mkv", "model": "Wan"}, "missing resolution, orientation, force_fps, start_frame, frame_count, precision"),
+    ({"video": "clip.mkv", "model": "Wan"}, "missing resolution, orientation, force_fps, start_frame, frame_count, precision, "
+                                                  "fps_mode"),
     ({**WIDGETS, "video": "clip.mkv", "start_frame": "two"}, "start_frame is not a whole number"),
 ])
 def test_a_malformed_query_is_refused(comfy_server, query, text):

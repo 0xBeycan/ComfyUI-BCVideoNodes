@@ -12,8 +12,10 @@ from video_input_fakes import (grey_clip, grey_index, levels, ramp_audio, record
 
 
 def load(path, model="Wan", resolution="480p", orientation="auto", force_fps="", start_frame=1, frame_count="",
-         precision="fp32"):
-    return video.load_video(str(path), model, resolution, orientation, force_fps, start_frame, frame_count, precision)
+         precision="fp32", fps_mode="exact"):
+    # fps_mode exact unless a test says otherwise: force_fps as the loaded rate exactly
+    return video.load_video(str(path), model, resolution, orientation, force_fps, start_frame, frame_count, precision,
+                            fps_mode)
 
 
 def frame_indices(images):
@@ -70,6 +72,7 @@ def test_errors_say_what_to_change(tmp_path):
         ({"model": "None", "resolution": "512p"}, "resolution '512p' does not belong to model None; pick one of 480p, "
                                                   "720p, 1080p, source."),
         ({"precision": "fp8"}, "precision must be one of fp32, fp16; got 'fp8'."),
+        ({"fps_mode": "min"}, "fps_mode must be one of exact, max; got 'min'."),
     ]
     for widgets, message in cases:
         with pytest.raises(ValueError) as error:
@@ -116,6 +119,51 @@ def test_a_typed_force_fps_is_the_loaded_rate_exactly(tmp_path, rate, frames, fo
     assert frame_indices(images) == expected
     assert info["loaded_fps"] == (info["source_fps"] if loaded is None else loaded)
     assert info["source_fps"] == pytest.approx(rate, abs=1e-9)
+
+
+@pytest.mark.parametrize("rate, frames, force, expected, loaded", [
+    (16, 9, "30", list(range(9)), None),  # slower than force_fps: its own rate, no repeated frame
+    (24, 9, "30", list(range(9)), None),
+    (30, 9, "30", list(range(9)), None),  # equal: every frame, at its own rate
+    (30000 / 1001, 9, "30", list(range(9)), None),  # 29.97 stays 29.97
+    (60, 18, "30", [0, 2, 4, 6, 8, 10, 12, 14, 16], 30.0),  # faster: brought down to force_fps, as exact does
+    (30, 22, "24", [0, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 17, 18, 19, 20], 24.0),
+    (16, 9, "", list(range(9)), None),  # empty: the video's own rate
+])
+def test_fps_mode_max_caps_the_rate_at_force_fps(tmp_path, rate, frames, force, expected, loaded):
+    from fractions import Fraction
+
+    path = grey_clip(tmp_path / "clip.mkv", frames, Fraction(rate).limit_denominator(1001))
+    images, _, info = load(path, force_fps=force, fps_mode="max")
+    assert frame_indices(images) == expected
+    assert info["loaded_fps"] == (info["source_fps"] if loaded is None else loaded)
+    assert info["source_fps"] == pytest.approx(rate, abs=1e-9)
+    assert info["loaded_frame_count"] == len(expected)
+    assert info["loaded_duration"] == pytest.approx(len(expected) / info["loaded_fps"])
+
+
+def test_fps_mode_exact_repeats_frames_above_the_source_rate(tmp_path):
+    # the same 16 fps clip and force_fps 32: exact repeats real frames, max keeps the clip's own 16
+    path = grey_clip(tmp_path / "clip.mkv", 5, 16)
+    images, _, info = load(path, force_fps="32", fps_mode="exact")
+    assert frame_indices(images) == [0, 1, 1, 2, 2, 3, 3, 4, 4] and info["loaded_fps"] == 32.0
+    images, _, info = load(path, force_fps="32", fps_mode="max")
+    assert frame_indices(images) == [0, 1, 2, 3, 4] and info["loaded_fps"] == 16.0
+
+
+def test_the_default_fps_mode_is_max(tmp_path):
+    path = grey_clip(tmp_path / "clip.mkv", 5, 16)
+    images, _, info = video.load_video(str(path), "Wan", "480p", "auto", "32", 1, "", "fp32")
+    assert frame_indices(images) == [0, 1, 2, 3, 4] and info["loaded_fps"] == 16.0
+
+
+def test_audio_with_fps_mode_max_spans_the_frames_at_the_sources_rate(tmp_path):
+    # a 24 fps clip with force_fps 30 at max: the audio of frames 3-11 at 24 fps, from 2 / 24 s
+    samples, rate = ramp_audio(1.0)
+    path = grey_clip(tmp_path / "clip.mkv", 24, 24, audio=(samples, rate))
+    _, audio, info = load(path, force_fps="30", start_frame=3, frame_count="9", fps_mode="max")
+    assert info["loaded_fps"] == 24.0  # 9 frames of 1 / 24 s from 2 / 24 s: samples 4000 to 22000
+    assert np.array_equal(audio["waveform"][0].numpy(), (samples[:, 4000:4000 + 18000] / 32768).astype(np.float32))
 
 
 def test_the_spec_range_example():
