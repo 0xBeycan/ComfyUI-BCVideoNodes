@@ -60,6 +60,9 @@ unused-ignore-comment = "error"
 # set, and ComfyUI-Docker's dev image, which sets it, also blocks pytest's cache.
 [tool.pytest]
 testpaths = ["tests"]
+# testmon on by default: a run selects the tests a change can affect. CI and the execution tests (testmon cannot see
+# the server process) run with -o addopts=.
+addopts = ["--testmon"]
 cache_dir = "tests/results/pytest-cache"
 # A warning fails the test that raised it. The one kept is ComfyUI core's own call of a function Python 3.14
 # deprecates (comfy_api/internal/__init__.py), which the pack cannot change.
