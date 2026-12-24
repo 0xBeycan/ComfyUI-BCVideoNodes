@@ -28,8 +28,8 @@ MASK = guard.MaskGuardConfig(min_mask_to_box=0.15, max_mask_outside_box=0.10, ma
 
 # The keys of each metrics row and record, in the order the metrics JSON lists them (a locked contract:
 # docs/architecture/overview.md, Contracts): the Pose Guard's rows, the Mask Guard's, the WanAnimate
-# Preprocess Guard's (both), the SCAIL-2 guard's; the SCAIL-2 guard's reference record and its extra
-# references' records; the Mask Guard's reference record.
+# Preprocess Guard's (both), the SCAIL-2 guard's; the SCAIL-2 guard's reference record, its extra
+# references' records and its record of one of several objects; the Mask Guard's reference record.
 POSE_ROW = ("frame", "detected", "persons", "pose_conf", "drawn_keypoints", "drawn_limbs", "box_iou_prev", "torso_jump",
             "limb_spikes")
 MASK_ROW = ("frame", "mask_area", "mask_to_box", "box_reliable", "mask_outside_box", "attached_leak", "fragments",
@@ -41,6 +41,7 @@ SCAIL2_ROW = ("frame", "mask_area", "fragments", "latent_kept", "mask_loss", "ma
               "mask_outside_box", "attached_leak", "head_out", "limbs_out", "box_iou_prev")
 SCAIL2_REFERENCE = ("mode", "area", "fragments", "cropped", "iou_first_frame", "scale_first_frame", "flags")
 SCAIL2_EXTRA_REFERENCE = ("index", "area", "fragments", "flags")
+SCAIL2_OBJECT = ("color", "flags", "reference", "frames")
 MASK_REFERENCE = ("area", "cropped", "iou_first_frame", "scale_first_frame", "flags")
 
 LEGS = [8, 9, 10, 11, 12, 13, 18, 19]   # the keypoints of both legs and both feet

@@ -68,6 +68,19 @@ def test_the_prompt_or_the_mode_tracks_again(comfy_runtime, fake_models, change)
     assert len(fake_models.calls) > tracks
 
 
+def test_a_saved_workflow_without_max_objects_tracks_one_and_a_higher_value_tracks_again(comfy_runtime, fake_models):
+    ex = run(comfy_runtime, comfy_runtime.executor(), BASE)
+    ex = run(comfy_runtime, ex, changed(max_objects=2))
+    assert [(c["max_objects"], c["object_index"]) for c in fake_models.calls] == [(1, -1)] * 2 + [(2, None)] * 2
+    several = changed(max_objects=2, replacement_mode=True)
+    reused = outputs(run(comfy_runtime, ex, several))
+    assert len(fake_models.calls) == 4  # the label maps are kept as one object's masks are
+    fresh = outputs(run(comfy_runtime, comfy_runtime.executor(), several))
+    for a, b in zip(reused, fresh):
+        if hasattr(a, "shape"):
+            assert a.shape == b.shape and a.dtype == b.dtype and bool((a == b).all())
+
+
 def test_a_new_driving_clip_tracks_the_driving_clip_again_and_reuses_the_reference(comfy_runtime, fake_models):
     ex = run(comfy_runtime, comfy_runtime.executor(), BASE)
     prompt = copy.deepcopy(BASE)

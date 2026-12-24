@@ -73,6 +73,28 @@ def test_a_rate_a_hair_below_the_source_drops_frame_1():
     assert video.select_frames(30000 / 1001, 10, 29.97) == [0, 2, 3, 4, 5, 6, 7, 8, 9]
 
 
+# --- the grid rate of fps_mode --------------------------------------------------------------------
+# exact: force_fps is the grid as typed; max: force_fps caps the source's rate, a source at or below
+# it keeps every frame (None, the source's own grid); an empty force_fps (None) is the source's in both.
+
+@pytest.mark.parametrize("fps, force, mode, rate", [
+    (16, 30.0, "exact", 30.0), (24, 30.0, "exact", 30.0), (60, 30.0, "exact", 30.0),
+    (30000 / 1001, 30.0, "exact", 30.0), (30, 30.0, "exact", 30.0), (16, 32.0, "exact", 32.0),
+    (16, None, "exact", None),
+    (16, 30.0, "max", None), (24, 30.0, "max", None), (30000 / 1001, 30.0, "max", None),
+    (30, 30.0, "max", None),  # equal: the source's own grid, every frame
+    (60, 30.0, "max", 30.0), (30, 24.0, "max", 24.0),
+    (30000 / 1001, 29.97, "max", 29.97),  # 29.97002997...: a hair faster than 29.97, so capped
+    (16, None, "max", None),
+])
+def test_grid_rate(fps, force, mode, rate):
+    assert video.grid_rate(fps, force, mode) == rate
+
+
+def test_fps_modes():
+    assert video.FPS_MODES == ["exact", "max"]
+
+
 def test_a_one_frame_video():
     assert video.select_frames(30, 1, 24) == [0]
 

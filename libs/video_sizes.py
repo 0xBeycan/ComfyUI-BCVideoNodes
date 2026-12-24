@@ -1,10 +1,17 @@
 """The sizes the video nodes work to: the model table Load Video loads to, and the ladder Conform
-Video fits to. Sizes are [width, height], portrait; a landscape frame gets them swapped."""
+Video fits to. Sizes are [width, height], portrait; a landscape frame gets them swapped. Also Load
+Video's fps_mode values."""
 import math
 from typing import TypedDict
 
 PORTRAIT, LANDSCAPE, AUTO = "portrait", "landscape", "auto"
 ORIENTATIONS = [AUTO, LANDSCAPE, PORTRAIT]
+
+# How Load Video's force_fps sets the loaded rate (video_decode.grid_rate): exact, the rate as typed
+# (frames dropped below the source's rate, repeated above it); max, force_fps an upper limit (a
+# faster source dropped to it, one at or below it kept at its own rate, every frame)
+EXACT, MAX = "exact", "max"
+FPS_MODES = [EXACT, MAX]
 
 # the platform ladder Conform Video fits to (9:16, landscape 16:9)
 CONFORM_SIZES: dict[str, list[int]] = {"480p": [480, 854], "720p": [720, 1280], "1080p": [1080, 1920]}

@@ -1,11 +1,11 @@
-"""bc_beta and wan_animate_1: Beta quantiles laid out at the neutral shift 5, every stop moved by the shift.
+"""bc_beta: Beta quantiles laid out at the neutral shift 5, every stop moved by the shift.
 dynamic_sigmas: ComfyUI's simple with its stops spread by the spacing."""
 
 import pytest
 
 STEPS = range(1, 31)
 SHIFTS = (1.0, 3.0, 5.0, 8.0, 10.0)
-SCHEDULES = ("bc_beta_sigmas", "wan_animate_1_sigmas")
+SCHEDULES = ("bc_beta_sigmas",)
 
 
 def rounded(sigmas, digits=3):
@@ -19,16 +19,6 @@ def test_bc_beta_values(node_module):
     assert rounded(f(4, 5.0)) == [1.0, 0.752, 0.348, 0.1, 0.0]
     assert rounded(f(4, 10.0)) == [1.0, 0.859, 0.516, 0.182, 0.0]
     assert rounded(f(10, 5.0)) == [1.0, 0.958, 0.869, 0.752, 0.619, 0.481, 0.348, 0.231, 0.142, 0.1, 0.0]
-
-
-def test_wan_animate_1_values(node_module):
-    f = node_module.wan_animate_1_sigmas
-    # the tested schedule (1 / .9 / .7313 / .2931 / 0, the values the earlier code gave) at shift 5
-    expected = [1.0, 0.9, 0.7313106665167521, 0.2931033959832479, 0.0]
-    assert f(4, 5.0).tolist() == pytest.approx(expected, abs=1e-6)
-    assert rounded(f(4, 1.0)) == [1.0, 0.643, 0.352, 0.077, 0.0]
-    assert rounded(f(4, 3.0)) == [1.0, 0.844, 0.62, 0.199, 0.0]
-    assert rounded(f(4, 10.0)) == [1.0, 0.947, 0.845, 0.453, 0.0]
 
 
 @pytest.mark.parametrize("name", SCHEDULES)

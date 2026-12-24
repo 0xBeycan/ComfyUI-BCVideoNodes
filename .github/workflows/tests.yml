@@ -94,7 +94,7 @@ jobs:
       - name: Unit tests and the layer rule
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.gates == 'tests' }}
         run: |
-          PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit -q -rs | tee "$RUNNER_TEMP/unit.log"
+          PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit -o addopts= -q -rs | tee "$RUNNER_TEMP/unit.log"
           if grep '^SKIPPED' "$RUNNER_TEMP/unit.log"; then
             echo "::error::pytest skipped the tests above"
             exit 1
@@ -103,7 +103,7 @@ jobs:
       - name: Execution tests (the real server)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.gates == 'tests' }}
         run: |
-          PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/execution -q -rs | tee "$RUNNER_TEMP/execution.log"
+          PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/execution -o addopts= -q -rs | tee "$RUNNER_TEMP/execution.log"
           if grep '^SKIPPED' "$RUNNER_TEMP/execution.log"; then
             echo "::error::pytest skipped the tests above"
             exit 1

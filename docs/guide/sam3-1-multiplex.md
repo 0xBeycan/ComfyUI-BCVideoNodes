@@ -51,6 +51,16 @@ connected, so the behaviour can be switched without rewiring:
   dropped for up to 8 frames between two frames that hold them, are
   recovered.
 
+`prompt` can hold several parts separated by commas (`person, glass`), split
+where ComfyUI's own SAM 3 text encoder splits them. The first part is what the
+mode tracks (with its `max_objects` and `object_index`, and in `prompt_pose`
+its points); each further part, an object the person holds for example, is
+tracked on its own as `prompt` mode does with one track, and the mask is all
+of them together. A part that is not found adds nothing, with a console line.
+Each further part costs one more track of the clip. A prompt without a comma
+is one part. Every node that tracks with a prompt reads it this way:
+WanAnimate Preprocess and SCAIL-2 Preprocess too.
+
 How `prompt` mode repairs its track (one track), from the mask alone, no pose:
 
 1. The track: the detector finds the person, the tracker carries the person, the frames

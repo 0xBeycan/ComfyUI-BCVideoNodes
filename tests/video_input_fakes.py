@@ -6,10 +6,10 @@ from fractions import Fraction
 from names import Names, Ref, Seam, refs
 
 video = Names("video", {
-    **refs("libs.video_decode", "select_frames", "kept_frames", "read_audio", "rgb", "FrameCountChanged"),
+    **refs("libs.video_decode", "select_frames", "grid_rate", "kept_frames", "read_audio", "rgb", "FrameCountChanged"),
     "probe": Seam(Ref("libs.video_decode", "probe")),
     **refs("libs.resize", "fit", "fit_each", "WORKERS", "crop_box", "contain_box", "CROP", "PAD", "CUT", "FITS", "LANCZOS", "METHODS"),
-    **refs("libs.video_sizes", "MODELS", "RESOLUTIONS", "ORIENTATIONS", "CONFORM_SIZES", "conform_size",
+    **refs("libs.video_sizes", "FPS_MODES", "MODELS", "RESOLUTIONS", "ORIENTATIONS", "CONFORM_SIZES", "conform_size",
            "model_size", "orientation_of", "oriented"),
     **refs("libs.video_info", "VideoInfo", "COMFY_TYPES"),
     **refs("pipelines.video_input", "load_video", "loaded_frames", "parse_force_fps", "parse_frame_count",
@@ -30,7 +30,7 @@ LUMA_STEP = 2
 
 # Load Video's widget values the plan route is asked with, in this process and on the server
 PLAN_WIDGETS = {"model": "Wan", "resolution": "480p", "orientation": "auto", "force_fps": "", "start_frame": 1,
-                "frame_count": "", "precision": "fp32"}
+                "frame_count": "", "precision": "fp32", "fps_mode": "exact"}
 
 
 def yuv_frame(y, u, v):
