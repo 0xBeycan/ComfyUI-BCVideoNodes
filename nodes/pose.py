@@ -1,6 +1,10 @@
-"""Pose Config and Pose Detection, and the pose models its `pose_model` widget offers."""
+"""Pose Config and Pose Detection, and the pose models its `pose_model` widget offers.
 
-from .common import PREPROCESS, _ConfigNode
+Pose Detection keeps its last pose estimate (the models' step) and reuses it while the inputs that decide
+it are unchanged, so a drawing widget re-runs the drawing alone."""
+
+from ..libs import log
+from .common import PREPROCESS, LastResult, _ConfigNode
 from .unused_outputs import LINK_INPUTS, drop_unwanted, heavy_wanted, wants
 
 # Pose Detection's optional width and height: the size the pose images are drawn at.
@@ -79,14 +83,36 @@ class BCVPoseDetection:
     DESCRIPTION = "Wholebody pose on every frame: YOLOv10x finds the person (skipped when bboxes are connected) and the pose model gives the 133 keypoints: ViTPose-H, or with a Sapiens2 pose_model Sapiens2 (Meta) for the body, the feet and the hands, on its own 1024x768 crop, with the 68 face keypoints from ViTPose-H on the same box, so Face Crop and the guards read the face ViTPose-H gives. The pose images are drawn at the frame size, or at width x height when both are connected. key_frame_body_points is frame 0's confident body keypoints as a points JSON string (KJNodes PointsEditor format). The models are downloaded on first use."
 
     def detect(self, images, body_stick_width, hand_stick_width, draw_head, draw_threshold, bboxes=None, pose_config=None,
-               width=None, height=None, pose_model=VITPOSE, prompt_graph=None, unique_id=None, *, wanted=None):
-        """`wanted`: the heavy outputs a wrapper needs, in place of the link stamp's."""
+               width=None, height=None, pose_model=VITPOSE, prompt_graph=None, unique_id=None, *, wanted=None, kept=True):
+        """`wanted`: the heavy outputs a wrapper needs, in place of the link stamp's. `kept` False: the estimate
+        neither reused nor kept (a wrapper that keeps its own result)."""
         size = _draw_size(width, height)
         wanted = heavy_wanted(type(self), prompt_graph, unique_id, wanted)
-        estimate = estimate_pose(images, bboxes, pose_config, pose_model)
+        estimate = (_kept_estimate(images, bboxes, pose_config, pose_model) if kept
+                    else estimate_pose(images, bboxes, pose_config, pose_model))
         outputs = pose_outputs(images, estimate, pose_config, body_stick_width, hand_stick_width, draw_head,
                                draw_threshold, wants(wanted, "pose_images"), size)
         return drop_unwanted(type(self), outputs, wanted)
+
+
+# The last pose estimate: a drawing widget (body_stick_width, hand_stick_width, draw_head, draw_threshold, width,
+# height) re-runs the node, and it is reused.
+_LAST_POSE = LastResult()
+
+
+def _kept_estimate(images, bboxes, pose_config, pose_model):
+    """estimate_pose's result, kept on the frames, the boxes (as parse_bboxes reads them, the one reader the
+    pose pipelines use), pose_config and pose_model, and reused while they are unchanged."""
+    from ..libs.bbox import parse_bboxes
+
+    key = (None if bboxes is None else tuple(parse_bboxes(bboxes, len(images))), pose_config, pose_model)
+    estimate = _LAST_POSE.reused(images, key)
+    if estimate is not None:
+        log.info(f"Pose Detection: pose reused ({len(images)} frames, inputs unchanged)")
+        return estimate
+    estimate = estimate_pose(images, bboxes, pose_config, pose_model)
+    _LAST_POSE.keep(images, key, estimate)
+    return estimate
 
 
 def estimate_pose(images, bboxes, pose_config, pose_model):
@@ -126,7 +152,9 @@ def default_pose_data(images, pose_config, pose_model):
     """Pose Detection's pose_data on `images` at its default widgets, pose_config and pose_model, for a node
     that only reads the keypoints (SCAIL-2 Preprocess's track, the face close-up's face box): it carries the
     default draw_threshold prompt_pose picks its points at; the pose images are not drawn (wanted: none of
-    its heavy outputs)."""
+    its heavy outputs). Not through Pose Detection's kept estimate: each caller keeps its own result, so the
+    estimate is not held twice."""
     widgets = {name: options[1]["default"] for name, options in BCVPoseDetection.INPUT_TYPES()["required"].items()
                if name != "images"}
-    return BCVPoseDetection().detect(images, **widgets, pose_config=pose_config, pose_model=pose_model, wanted=set())[1]
+    return BCVPoseDetection().detect(images, **widgets, pose_config=pose_config, pose_model=pose_model, wanted=set(),
+                                     kept=False)[1]
