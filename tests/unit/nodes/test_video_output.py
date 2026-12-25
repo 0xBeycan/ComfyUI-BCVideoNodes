@@ -97,6 +97,56 @@ def test_the_workflow_in_the_file(folders, monkeypatch):
     assert not {"workflow", "prompt"} & set(tags())
 
 
+PERFORMANCE = {"elapsed_s": 12.5, "ram_peak_bytes": 3 << 30, "ram_limit_bytes": None, "vram_device_peak_bytes": 5 << 30,
+               "vram_allocated_peak_bytes": None, "source": "BCNodes Process Monitor"}
+
+
+@pytest.fixture
+def performance(folders, comfy_runtime, monkeypatch):
+    """tags(provider, **save values): the metadata tags of a file saved with `provider` (a stand-in for
+    ComfyUI-BCNodes' Process Monitor) as PromptServer.instance's bc_performance_metadata; no attribute for
+    the provider None. The failure log is fresh for each test."""
+    from bcvideonodes.nodes import common
+
+    output, _ = folders
+    monkeypatch.setattr(common, "_performance_failed", [])
+
+    def tags(provider, **values):
+        monkeypatch.delattr(comfy_runtime.server, common.PERFORMANCE_METADATA, raising=False)
+        if provider is not None:
+            monkeypatch.setattr(comfy_runtime.server, common.PERFORMANCE_METADATA, provider, raising=False)
+        entry = save(filename_prefix="p", prompt={"1": {}}, **values)["ui"][video.UI_KEY][0]
+        return {k.lower(): v for k, v in decode(str(output / entry["filename"]))["metadata"].items()}
+
+    return tags
+
+
+def test_the_process_monitor_s_performance_in_the_file(performance, monkeypatch):
+    written = performance(lambda: PERFORMANCE)
+    assert json.loads(written["bc_performance"]) == PERFORMANCE and json.loads(written["prompt"]) == {"1": {}}
+    assert "bc_performance" not in performance(lambda: PERFORMANCE, save_metadata=False)
+    monkeypatch.setattr(cli_args.args, "disable_metadata", True)
+    assert "bc_performance" not in performance(lambda: PERFORMANCE)
+
+
+@pytest.mark.parametrize("provider", [None, lambda: None], ids=["no attribute (BCNodes missing or older)", "None"])
+def test_no_performance_writes_nothing_more(performance, provider):
+    written = performance(provider)
+    assert "bc_performance" not in written and "prompt" in written
+
+
+def test_a_failing_process_monitor_never_fails_the_save_and_is_logged_once(performance, caplog):
+    def fails():
+        raise RuntimeError("monitor stopped")
+
+    caplog.set_level("WARNING")
+    for provider in (fails, fails, lambda: ["not", "a", "dict"], lambda: {"elapsed_s": object()}):
+        written = performance(provider)
+        assert "bc_performance" not in written and "prompt" in written
+    lines = [r.getMessage() for r in caplog.records if "bc_performance_metadata" in r.getMessage()]
+    assert len(lines) == 1 and "monitor stopped" in lines[0]
+
+
 def test_a_file_outside_the_folder_is_never_written(folders, tmp_path, monkeypatch):
     # core's get_save_image_path refuses a prefix whose folder resolves outside (a "..", a link that leads out); the
     # node checks the file it opens again, at the write (docs/process/security.md, Untrusted input)

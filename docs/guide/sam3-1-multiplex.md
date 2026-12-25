@@ -194,6 +194,34 @@ and kept conditioning frames and the seconds of each pass. `pose_data`'s
 `draw_head` and stick widths are node widgets, not in `pose_data`, so a part a
 stick width of 0 leaves out still counts as drawn.
 
+### Object reuse
+
+ComfyUI re-runs the whole node when any widget changes, so in `prompt` mode
+with `max_objects` above 1 the node keeps every object of its last track and
+picks `object_index` from them while the inputs that decide the track are
+unchanged, with a log line (`SAM 3.1 Multiplex Video Track: tracking reused
+(453 frames, inputs unchanged)`). The mask is a fresh run's: the objects are
+disjoint, so object k (or, at -1, their union) is exactly the mask the track
+gives for that index, with the prompt's further parts added as before.
+
+| Step | Run again when one of these changes |
+|---|---|
+| track of several objects (`prompt` mode, `max_objects` above 1) | `images`, `prompt`, `max_objects`, `sam3_config` |
+
+`object_index` reuses it. An `object_index` above `max_objects` - 1 fails
+before any track, and one past the objects tracked fails with the same error
+as before; the objects stay kept, so the next index needs no track.
+`pose_data`, `bboxes` and the coords, which `prompt` mode does not read,
+reuse it too. With `max_objects` 1 and in the other modes, which ignore
+`object_index`, nothing is kept. An image counts as unchanged when it is the
+same upstream output (ComfyUI passes an unchanged output as the same tensor),
+not by its frames: a new output with the same frames tracks again. Like
+ComfyUI's own output cache, the reuse relies on no node writing into a tensor
+it was given. Only the last track's objects are kept, held in RAM until the
+next such track replaces them: one byte per pixel per frame (about 410 MB for
+453 frames at 704 x 1280), and with commas in the prompt also the further
+parts' union, one float per pixel per frame (about 1.6 GB there).
+
 ## `BCVSAM3Config` — SAM 3.1 Multiplex Config
 
 Optional; generated from `SAM3_1MultiplexConfig` in `pipelines/sam3_1_multiplex/config.py`. Each tooltip

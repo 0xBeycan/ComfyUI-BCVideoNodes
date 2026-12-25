@@ -223,7 +223,7 @@ class BCVWanAnimatePreprocessGuard:
         # each group measures without stopping; the combined report decides
         _, _, pose_metrics, _ = guard.check_pose(pose_data, _config(guard.PoseGuardConfig, thresholds), stop_on_fail=False)
         _, _, mask_metrics, _ = guard.check_mask(mask, pose_data, _config(guard.MaskGuardConfig, thresholds), enabled=mask_guard,
-                                                 stop_on_fail=False, final=True, reference=_reference_mask(reference_image),
+                                                 stop_on_fail=False, final=True, reference=_reference_mask(reference_image, "WanAnimate Preprocess Guard"),
                                                  reference_config=_config(guard.FinalReferenceGuardConfig, thresholds),
                                                  **_final_widgets(thresholds))
         return blocked_on_fail(type(self), lambda: (mask, pose_data, *guard.combine_guards(pose_metrics, mask_metrics)))

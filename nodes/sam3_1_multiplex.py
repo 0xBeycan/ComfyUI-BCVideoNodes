@@ -2,9 +2,13 @@
 
 Their node keys (BCVSAM3Config, BCVSAM3VideoTrack), the SAM3_CONFIG type and their input names keep
 the spelling they were released with, because saved workflows use them; every other name is the
-model's, SAM 3.1 Multiplex."""
+model's, SAM 3.1 Multiplex.
 
-from .common import PREPROCESS, _ConfigNode
+SAM 3.1 Multiplex Video Track keeps the objects its last prompt-mode track of several objects found, so
+another object_index picks from them without a track."""
+
+from ..libs import log
+from .common import PREPROCESS, LastResult, _ConfigNode
 
 
 class BCVSAM3Config(_ConfigNode):
@@ -51,10 +55,27 @@ class BCVSAM3VideoTrack:
               negative_coords=None, sam3_config=None):
         from ..pipelines.sam3_1_multiplex import track as sam3
 
-        mask = sam3.track(sam3.load_sam3_1_multiplex(), images, pose_data=pose_data, bboxes=bboxes, positive_coords=positive_coords,
-                          negative_coords=negative_coords, mode=mode, prompt=prompt, max_objects=max_objects,
-                          object_index=object_index, config=sam3_config)
+        def run(**sink):
+            return sam3.track(sam3.load_sam3_1_multiplex(), images, pose_data=pose_data, bboxes=bboxes,
+                              positive_coords=positive_coords, negative_coords=negative_coords, mode=mode, prompt=prompt,
+                              max_objects=max_objects, object_index=object_index, config=sam3_config, **sink)
+
+        if mode != sam3.MODE_PROMPT or max_objects == 1 or object_index is None:
+            return (run(),)
+        # prompt mode reads the text alone: pose_data, bboxes and the coords decide nothing here
+        key = (prompt, max_objects, sam3_config)
+        objects = _LAST_OBJECTS.reused(images, key)
+        if objects is None:
+            return (run(objects_sink=lambda objects: _LAST_OBJECTS.keep(images, key, objects)),)
+        sam3.check_object_index(object_index, mode, max_objects)
+        mask = sam3.object_mask(objects, object_index, images.dtype)
+        log.info(f"SAM 3.1 Multiplex Video Track: tracking reused ({len(images)} frames, inputs unchanged)")
         return (mask,)
+
+
+# The objects of the last prompt-mode track of several objects (object_index not None): object_index re-runs the
+# node, and they are reused. The wrappers' calls (one object, or every object apart) never go through it.
+_LAST_OBJECTS = LastResult()
 
 
 def track_reference(reference_image, prompt, sam3_config=None, max_objects=1):
