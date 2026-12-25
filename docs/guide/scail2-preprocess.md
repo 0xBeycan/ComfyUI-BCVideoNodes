@@ -220,10 +220,16 @@ unchanged)`, and one for the reference). The outputs are a fresh run's.
 |---|---|
 | driving (Pose Detection where the mode reads the pose, then the track) | `images`, `mode`, `prompt`, `sam3_config`, `max_objects`; in `box_keypoint` and `prompt_pose` also `pose_config` and `pose_model` |
 | reference (not run with `reference_mask` connected) | `reference_image`, `prompt`, `sam3_config`, `max_objects` |
+| face box on `reference_source` (`face_crop` on or auto) | `reference_source`, `pose_model` |
+| face close-up segmentation (`face_crop` on or auto) | `reference_source`, `pose_model`, `face_crop_upscale`, `reference_image`'s size, `prompt`, `sam3_config` |
 
 `replacement_mode`, `driving_crop`, `crop_margin`, `face_crop`,
-`face_crop_upscale` and `reference_source` reuse both; the face close-up
-(`face_crop`) is segmented on every run. An image counts as unchanged when it
+`face_crop_upscale` and `reference_source` reuse the driving and the
+reference segmentation; `replacement_mode`, `driving_crop` and `crop_margin`
+also the face box and the close-up's segmentation (log line `SCAIL-2
+Preprocess: face close-up segmentation reused (inputs unchanged)`), and
+`face_crop_upscale` the face box. A face box Pose Detection does not find is
+looked for again on every run. An image counts as unchanged when it
 is the same upstream output (ComfyUI passes an unchanged output as the same
 tensor), not by its frames: a new output with the same frames segments again.
 Like ComfyUI's own output cache, the reuse relies on no node writing into a
@@ -231,7 +237,8 @@ tensor it was given (ComfyUI runs nodes in inference mode, whose tensors keep
 no version counter to tell).
 Only the last of each is kept, held in RAM until the next segmentation
 replaces it (the driving one is one float per pixel per frame, with several
-objects one byte, however many they are).
+objects one byte, however many they are; the face close-up's one float per
+pixel of the generation size).
 
 ## `BCVSCAIL2PreprocessGuard` — SCAIL-2 Preprocess Guard
 
