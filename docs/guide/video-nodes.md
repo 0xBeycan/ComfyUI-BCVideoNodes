@@ -288,7 +288,9 @@ Writes the frames as a video file, one frame at a time.
   `save_output` (on: the output folder; off: the
   temp folder, which ComfyUI empties when it starts), `save_metadata` (on: the
   workflow and the prompt are written into the file, so dropping it on
-  ComfyUI loads the workflow; ComfyUI's `--disable-metadata` turns it off)
+  ComfyUI loads the workflow, and the run's performance with ComfyUI-BCNodes'
+  Process Monitor, [below](#performance-metadata); ComfyUI's
+  `--disable-metadata` turns it off)
 - out: `save_config` (`BCV_SAVE_CONFIG`): the `codec`, `crf`, `preset` and
   `pix_fmt` it writes with, for the Video Comparer; the node plays the saved
   file
@@ -335,6 +337,26 @@ Chromium (checked on version 157) plays `yuv444p` and 10-bit H.264
 (`h264-mp4` with `yuv420p10le`) with the right colours. A browser that cannot
 play a file (with or without sound) says so in the preview, "the browser
 cannot play this file (it is saved)", and the file is saved as chosen.
+
+### Performance metadata
+
+With `save_metadata` on and ComfyUI-BCNodes installed, the file also carries
+the running prompt's performance up to the save, read from ComfyUI-BCNodes'
+Process Monitor, as a JSON string under the container tag `bc_performance`
+(next to `prompt` and `workflow`):
+
+```json
+{"elapsed_s": 412.7, "ram_peak_bytes": 30064771072, "ram_limit_bytes": null,
+ "vram_device_peak_bytes": 25769803776, "vram_allocated_peak_bytes": null,
+ "source": "BCNodes Process Monitor"}
+```
+
+The two packs share it through an attribute of ComfyUI's server,
+`PromptServer.instance.bc_performance_metadata`: a callable without
+arguments that returns that dict, or None. Without ComfyUI-BCNodes, with a
+version that does not publish it, or when it returns None, nothing more is
+written. When it fails (raises, or returns no JSON-serialisable dict) the
+save goes on without the tag and the console says why, the first time only.
 
 ## `BCVVideoComparer` — Video Comparer
 
