@@ -70,6 +70,29 @@ A connected input beats the setting it replaces: connected `bboxes` skip the
 detector and its `detection_threshold`, and an unused setting is named in one
 console line ([Input precedence](sam3-1-multiplex.md#input-precedence)).
 
+### Pose reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps its
+last pose estimate (the detector and the pose model on every frame) and
+reuses it while the inputs that decide it are unchanged, with a log line
+(`Pose Detection: pose reused (453 frames, inputs unchanged)`). The pose
+images and the other outputs are made on every run. The outputs are a fresh
+run's.
+
+| Step | Run again when one of these changes |
+|---|---|
+| pose estimate | `images`, `bboxes` (the boxes as they are read: the same boxes written otherwise count as unchanged), `pose_config`, `pose_model` |
+
+`body_stick_width`, `hand_stick_width`, `draw_head`, `draw_threshold`,
+`width` and `height` reuse it. An image counts as unchanged when it is the
+same upstream output (ComfyUI passes an unchanged output as the same tensor),
+not by its frames: a new output with the same frames runs the pose again.
+Like ComfyUI's own output cache, the reuse relies on no node writing into a
+tensor it was given. Only the last estimate is kept, held in RAM until the
+next estimate replaces it: the keypoints and boxes, about 5 KB per frame
+(about 2 MB for 453 frames). WanAnimate Preprocess and SCAIL-2 Preprocess
+keep their own results and do not go through this one.
+
 ## `BCVPoseConfig` — Pose Config
 
 Optional; without it Pose Detection runs with the measured defaults, which are

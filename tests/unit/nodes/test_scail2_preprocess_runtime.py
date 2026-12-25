@@ -88,3 +88,44 @@ def test_a_new_driving_clip_tracks_the_driving_clip_again_and_reuses_the_referen
     calls = len(fake_models.calls)
     run(comfy_runtime, ex, prompt)
     assert len(fake_models.calls) == calls + 1
+
+
+def with_face_crop(**inputs):
+    """BASE with face_crop on, reference_source a red 150 x 200 image (larger than the fake detector's person box)."""
+    prompt = changed(face_crop="on", reference_source=["5", 0], **inputs)
+    prompt["5"] = N("EmptyImage", width=150, height=200, batch_size=1, color=0xE61A1A)
+    return prompt
+
+
+@pytest.mark.parametrize("change", [{"replacement_mode": True}, {"driving_crop": "mask"}])
+def test_a_later_widget_reuses_the_face_close_up_s_pose_and_segmentation(comfy_runtime, fake_models, monkeypatch, caplog,
+                                                                         change):
+    from pose_fakes import loader
+
+    poses = []
+    load = loader.load_pose_models
+    monkeypatch.setattr(loader, "load_pose_models", lambda detector=True: poses.append(detector) or load(detector))
+    caplog.set_level("INFO")
+    ex = run(comfy_runtime, comfy_runtime.executor(), with_face_crop())
+    tracks = len(fake_models.calls)
+    assert (len(poses), tracks) == (1, 3)  # the face box; the driving clip, the reference and the close-up
+    ex = run(comfy_runtime, ex, with_face_crop(**change))
+    assert (len(poses), len(fake_models.calls)) == (1, tracks)
+    assert "SCAIL-2 Preprocess: face close-up segmentation reused (inputs unchanged)" in caplog.text
+    reused = outputs(ex)
+    fresh = outputs(run(comfy_runtime, comfy_runtime.executor(), with_face_crop(**change)))
+    for a, b in zip(reused, fresh):
+        if hasattr(a, "shape"):
+            assert a.shape == b.shape and a.dtype == b.dtype and bool((a == b).all())
+
+
+def test_face_crop_upscale_segments_the_close_up_again_from_the_kept_face_box(comfy_runtime, fake_models, monkeypatch):
+    from pose_fakes import loader
+
+    poses = []
+    load = loader.load_pose_models
+    monkeypatch.setattr(loader, "load_pose_models", lambda detector=True: poses.append(detector) or load(detector))
+    ex = run(comfy_runtime, comfy_runtime.executor(), with_face_crop())
+    tracks = len(fake_models.calls)
+    run(comfy_runtime, ex, with_face_crop(face_crop_upscale=3))
+    assert (len(poses), len(fake_models.calls)) == (1, tracks + 1)

@@ -277,6 +277,41 @@ def test_the_objects_apart_are_one_label_map_of_the_same_run(rig):
         assert (labels == k + 1).any() and torch.equal((labels == k + 1).float(), run(k))
 
 
+@pytest.mark.parametrize("prompt", ["p", "p, glass"])
+def test_the_objects_sink_gives_what_picks_every_index_as_its_own_track(rig, monkeypatch, prompt):
+    # track() with the sink picks object_index from every object apart (track.object_mask); without it
+    # segment_by_prompt_multi picks it: the same mask for every index, the prompt's further parts added alike
+    rig(config(), detections=two_people, multi=2)
+    glass = torch.zeros(N, H, W)
+    glass[:, 0:3, 0:3] = 1.0
+    monkeypatch.setattr(sam3, "segment_by_prompt_repaired", lambda *args, **kwargs: glass.clone())
+    images = torch.zeros(N, H, W, 3)
+
+    def run(object_index, max_objects=2, **sink):
+        return sam3.track((FakeModel(), object()), images, prompt=prompt, max_objects=max_objects,
+                          object_index=object_index, config=config(), **sink)
+
+    sunk = []
+    for k in (-1, 0, 1):
+        assert torch.equal(run(k, objects_sink=sunk.append), run(k)), k
+    (objects, *_) = sunk
+    assert objects.count == 2 and objects.labels.dtype == torch.uint8 and (objects.parts is None) == (prompt == "p")
+    for k in (-1, 0, 1):
+        assert torch.equal(sam3.object_mask(objects, k, images.dtype), run(k)), k
+    # an index past max_objects raises before any track; past the objects tracked as before, with the sink after
+    # the objects went to it
+    sunk.clear()
+    with pytest.raises(ValueError, match="object_index 2: at most 2"):
+        run(2, objects_sink=sunk.append)
+    assert sunk == []
+    errors = []
+    for sink in ({}, {"objects_sink": sunk.append}):
+        with pytest.raises(ValueError, match="object_index 15: [0-9]+ object\\(s\\) were tracked for 'p'") as raised:
+            run(15, max_objects=16, **sink)
+        errors.append(str(raised.value))
+    assert errors[0] == errors[1] and len(sunk) == 1
+
+
 def test_anchor_output_propagated_shows_the_tracked_mask_and_tracks_the_same(rig):
     """A re-anchor frame shows the mask the tracker propagated onto it instead of the taller
     detection; the tracker is asked exactly the same, so every other frame is unchanged."""

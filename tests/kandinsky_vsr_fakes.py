@@ -16,8 +16,8 @@ kvsr = Names("kandinsky_vsr", {
            "pre_upscaled_size", "closest_base", "tile_size", "padded_source_size", "pad_bottom_right",
            "axis_positions_even", "tile_grid", "latent_grid", "hann_window_2d", "target_size", "TileGrid"),
     **seams("models.kandinsky6_vsr.geometry", "BASE_RESOLUTIONS"),
-    **refs("models.kandinsky6_vsr.piflow", "DXPolicy", "shift_timesteps", "policy_rollout_fm", "segments", "sample"),
-    **seams("models.kandinsky6_vsr.piflow", "degraded_start"),
+    **refs("models.kandinsky6_vsr.piflow", "DXPolicy", "shift_timesteps", "policy_rollout_fm", "segments"),
+    **seams("models.kandinsky6_vsr.piflow", "degraded_start", "sample"),
     **refs("models.kandinsky6_vsr.nabla", "local_patching", "local_merge", "fractal_flatten_batch",
            "fractal_unflatten_batch", "fractal_flatten_grid", "validate_shape"),
     **refs("models.kandinsky6_vsr.dit", "Kandinsky6SRDiT", "NABLA"),
@@ -35,7 +35,8 @@ kvsr = Names("kandinsky_vsr", {
            "DECODE_MEASURED_PIXELS", "Sizes", "sizes", "window_overlap", "plan_windows", "join_weights",
            "window_batches", "upscaler_piece", "decode_bytes", "auto_decode_segment", "stage_bytes",
            "attention_options", "source_frames", "upscale_tile", "sample_windows", "Stitcher", "Output", "upscale"),
-    **refs("nodes.kandinsky_vsr", "BCVKandinskyVideoUpscale", "CHUNK_FRAMES", "CHUNK_OVERLAP"),
+    **seams("pipelines.kandinsky_vsr", "encode"),
+    **refs("nodes.kandinsky_vsr", "BCVKandinskyVideoUpscale", "CHUNK_FRAMES", "CHUNK_OVERLAP", "_KEPT"),
 })
 
 # a tiny SR DiT: 2 heads of 16, 2 blocks, 4 latent channels, a 3-wide π-Flow head

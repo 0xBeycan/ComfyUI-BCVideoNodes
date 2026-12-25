@@ -9,7 +9,7 @@ fixed, fast settings (PREVIEW_CONFIG), for looking at an intermediate layer."""
 from typing import TypedDict
 
 from ..libs.video_encode import CODECS, union, widget_values
-from .common import VIDEO
+from .common import VIDEO, performance_metadata
 
 UI_KEY = "bcv_video"  # the ui payload the web player reads
 FIRST_CODEC = next(iter(CODECS))
@@ -67,7 +67,7 @@ class BCVSaveVideo:
                 "pix_fmt": (union("pix_fmt"), {"default": CODECS[FIRST_CODEC]["pix_fmt"]["default"],
                                                "tooltip": "yuv420p plays everywhere. yuv420p10le: 10 bits, less banding, not every player. yuv444p (h264): no chroma subsampling, for editing; browsers do not play it."}),
                 "save_output": ("BOOLEAN", {"default": True, "tooltip": "On: into the output folder. Off: into the temp folder, which ComfyUI empties when it starts."}),
-                "save_metadata": ("BOOLEAN", {"default": True, "tooltip": "Writes the workflow and the prompt into the file, so dropping the file on ComfyUI loads the workflow. ComfyUI's --disable-metadata turns it off for every saver."}),
+                "save_metadata": ("BOOLEAN", {"default": True, "tooltip": "Writes the workflow and the prompt into the file, so dropping the file on ComfyUI loads the workflow, and, with ComfyUI-BCNodes' Process Monitor, the run's performance so far (bc_performance). ComfyUI's --disable-metadata turns it off for every saver."}),
             },
             "optional": {
                 "audio": ("AUDIO", {"tooltip": "Muxed in and cut to the video's length. Take it from Get Video Info's audio output, not Load Video's: a link to Load Video keeps its whole decoded clip in memory until this node has run, at the end of the run."}),
@@ -108,6 +108,9 @@ class BCVSaveVideo:
         metadata = None
         if save_metadata and not args.disable_metadata:
             metadata = {**(extra_pnginfo or {}), **({"prompt": prompt} if prompt is not None else {})}
+            performance = performance_metadata()  # ComfyUI-BCNodes' Process Monitor, when it publishes it
+            if performance is not None:
+                metadata["bc_performance"] = performance
         audio = audio if has_audio(audio) else None
         frames = write_video(path, _counted(images), fps, codec, crf, preset, pix_fmt, audio, metadata)
         entry = _preview(file, subfolder, "output" if save_output else "temp", fps, frames, audio is not None,

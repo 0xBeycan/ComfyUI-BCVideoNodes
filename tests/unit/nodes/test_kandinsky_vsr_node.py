@@ -45,8 +45,9 @@ def test_the_node_hands_its_widgets_to_the_pipeline(monkeypatch):
     from bcvideonodes.pipelines import kandinsky_vsr
 
     seen = []
-    monkeypatch.setattr(kandinsky_vsr, "upscale", lambda *args: seen.append(args) or "frames")
+    monkeypatch.setattr(kandinsky_vsr, "upscale", lambda *args, **kwargs: seen.append((args, kwargs)) or "frames")
     node = kvsr.BCVKandinskyVideoUpscale()
     out = node.upscale("images", "m", "v", "4x", 7, 2, 0.3, "hd", True, 121, 8, "2", "sage")
     assert out == ("frames",)
-    assert seen == [("images", "m", "v", "4x", 7, 2, 0.3, "hd", True, 121, 8, "2", "sage")]
+    # and the node's last encode and denoised latents, which the pipeline reuses (test_kandinsky_vsr_runtime.py)
+    assert seen == [(("images", "m", "v", "4x", 7, 2, 0.3, "hd", True, 121, 8, "2", "sage"), {"kept": kvsr._KEPT})]

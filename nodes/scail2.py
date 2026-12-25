@@ -168,9 +168,12 @@ class BCVSCAIL2Preprocess:
 
 # The last driving and reference segmentation: a widget that does not decide them (replacement_mode, driving_crop,
 # crop_margin, face_crop, face_crop_upscale) re-runs the node, and they are reused. With several objects each is a
-# label map.
+# label map. The face close-up's face box (reference_source, pose_model) and its segmentation (and face_crop_upscale,
+# the size, prompt and sam3_config) likewise: replacement_mode, driving_crop and crop_margin re-run neither.
 _LAST_DRIVING = LastResult()
 _LAST_REFERENCE = LastResult()
+_LAST_FACE_BOX = LastResult()
+_LAST_FACE_TRACK = LastResult()
 
 
 def _with_face_reference(reference_image, reference_image_mask, reference_source, face_crop_upscale, prompt, sam3_config,
@@ -188,15 +191,25 @@ def _with_face_reference(reference_image, reference_image_mask, reference_source
     from ..pipelines import scail2
 
     height, width = reference_image.shape[1:3]
-    try:
-        box = reference_face_box(reference_source, pose_model)
-    except ValueError:
-        if not optional:
-            raise
-        log.info("face_crop auto: Pose Detection found no person on reference_source; face_crop not used")
-        return None
+    box = _LAST_FACE_BOX.reused(reference_source, pose_model)
+    if box is None:
+        try:
+            box = reference_face_box(reference_source, pose_model)
+        except ValueError:
+            if not optional:
+                raise
+            log.info("face_crop auto: Pose Detection found no person on reference_source; face_crop not used")
+            return None
+        _LAST_FACE_BOX.keep(reference_source, pose_model, box)
     face, covered = faces.face_reference(reference_source, box, width, height, face_crop_upscale)
-    tracked = track_reference(face, prompt, sam3_config)
+    # the close-up is decided by reference_source, the box's pose_model, face_crop_upscale and the size
+    face_key = (pose_model, face_crop_upscale, width, height, prompt, sam3_config)
+    tracked = _LAST_FACE_TRACK.reused(reference_source, face_key)
+    if tracked is None:
+        tracked = track_reference(face, prompt, sam3_config)
+        _LAST_FACE_TRACK.keep(reference_source, face_key, tracked)
+    else:
+        log.info("SCAIL-2 Preprocess: face close-up segmentation reused (inputs unchanged)")
     if optional and not bool(((tracked > scail2.MASK_THRESHOLD) & covered.to(tracked.device)).any()):
         log.info("face_crop auto: the prompt found no character on the face close-up; face_crop not used")
         return None

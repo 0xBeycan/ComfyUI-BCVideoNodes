@@ -23,6 +23,39 @@ def prompt_server():
     return getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
 
 
+# ComfyUI-BCNodes' Process Monitor publishes the running prompt's performance through this (the contract, shared
+# with ComfyUI-BCNodes): an attribute of PromptServer.instance, a no-argument callable returning a JSON-serialisable
+# dict {"elapsed_s", "ram_peak_bytes", "ram_limit_bytes", "vram_device_peak_bytes", "vram_allocated_peak_bytes",
+# "source"}, or None. Missing when ComfyUI-BCNodes is not installed or is older.
+PERFORMANCE_METADATA = "bc_performance_metadata"
+_performance_failed = []  # holds True once a failing callable was logged
+
+
+def performance_metadata():
+    """The running prompt's performance so far as a JSON string, from ComfyUI-BCNodes' Process Monitor
+    (PERFORMANCE_METADATA); None when the attribute is missing, the callable returns None, or it fails (raises,
+    or returns what is not a JSON-serialisable dict), which is logged the first time and never raised."""
+    import json
+
+    provider = getattr(prompt_server(), PERFORMANCE_METADATA, None)
+    if provider is None:
+        return None
+    try:
+        value = provider()
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise TypeError(f"expected a dict or None, got {type(value).__name__}")
+        return json.dumps(value)
+    except Exception as e:
+        if not _performance_failed:
+            from ..libs import log
+
+            log.warning(f"Save Video: the performance metadata from {PERFORMANCE_METADATA} is left out: {e!r}")
+            _performance_failed.append(True)
+        return None
+
+
 def _config(config_cls, values):
     """`config_cls` built from the widget values that are its fields; the rest are left out."""
     import dataclasses

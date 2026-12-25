@@ -113,3 +113,32 @@ whole result at the upscaled size as 8-bit pixels. In a long clip each of these 
 while the VRAM of every stage does not: the latent upscaler and the DiT run on windows of at most
 `chunk_frames`, the encode and the decode segment by segment; only a tile's upscaled and denoised
 latent sequences sit on the GPU whole (a few hundred kB per latent frame).
+
+### Encode and latent reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps its
+last KVAE encode of the clip and the last denoised latents of its tiles (the
+DiT's result, before the decode) and reuses each while the inputs that decide
+it are unchanged, with a log line (`Kandinsky Video Upscale: encode reused
+(361 frames, inputs unchanged)`, and `... upscaled latents reused ...` for the
+latents). The decode, the blend and the `target_resolution` resize run on
+every run. The output is a fresh run's.
+
+| Step | Run again when one of these changes |
+|---|---|
+| KVAE encode | `images`, `vae`, `scale` (the size the frames are pre-upscaled and padded to before the encode; 2x and 4x encode the same frames when the padding is the same) |
+| latent upscaler and DiT (the denoised latents) | the encode's inputs, `model`, `seed`, `tiles_batch_size`, `overlap`, `use_nabla`, `attention`; for a clip longer than `chunk_frames` also `chunk_frames` and `chunk_overlap` (the DiT windows they give) |
+
+`decode_segment` and `target_resolution` reuse both; the latent upscaler and
+DiT's widgets reuse the encode. `chunk_frames` and `chunk_overlap` change
+nothing for a clip that fits in one pass, and reuse both there. An image
+counts as unchanged when it is the same upstream output (ComfyUI passes an
+unchanged output as the same tensor), not by its frames: a new output with
+the same frames runs both again. Like ComfyUI's own output cache, the reuse
+relies on no node writing into a tensor it was given. Only the last of each
+is kept, held in RAM until the next run of its step replaces it: the encode
+is the clip's encoded latent (in bf16, about 0.6 MB per latent frame of a
+2.25x 720p clip: 53 MB for 361 frames), the denoised latents are every
+tile's, in float32 (64 channels per latent pixel of the tile's base
+resolution: for 361 frames of 720p about 0.6 GB at 2x, 0.7 GB at 2.25x and
+2.6 GB at 4x, 72 tiles).
