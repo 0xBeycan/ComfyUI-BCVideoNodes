@@ -129,6 +129,31 @@ blurs it (a Gaussian of `mouth_blur_sigma` pixels). A soft mask blends. The
 clip itself is not changed. This is the test arm against the speech; the pod
 test decides whether it is needed.
 
+### Reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps its
+last text encode (CLAP on the two prompts) and its last visual features
+(SigLIP2 and Synchformer on every window's frames) and reuses each while the
+inputs that decide it are unchanged, with a log line
+(`HunyuanVideo-Foley: visual features reused (inputs unchanged)`, and
+`... text encode reused ...`). The sampling and the decode run on every run.
+The output is a fresh run's.
+
+| Step | Run again when one of these changes |
+|---|---|
+| text encode | `hunyuan_foley`, `prompt`, `negative_prompt` |
+| visual features | `hunyuan_foley`, `images`, the frame rate (`fps` or the clock's `out_fps`), the windows (`window_seconds`, `crossfade_seconds`: only when they change the windows), `mouth_mask`; with a mask connected also `mouth_mask_mode`, and in `blur` mode `mouth_blur_sigma` |
+
+`seed`, `steps` and `cfg` reuse both. An image, a mask or the loaded models
+count as unchanged when they are the same upstream output (ComfyUI passes an
+unchanged output as the same object), not by their content; like ComfyUI's
+own output cache, the reuse relies on no node writing into a tensor it was
+given. Only the last of each is kept, in RAM until the next run of its step
+replaces it: the features are float32 on the CPU, about 0.4 MB of SigLIP2 and
+1.1 MB of Synchformer features per 15 s window (768 values per SigLIP2 frame at
+8 fps, and 8 per 16-frame Synchformer segment every 8 frames at 25 fps), the
+text encode under 0.5 MB.
+
 ## `BCVLTXFoley` — LTX Foley
 
 `BCVLTXFoley`, category `BCVideoNodes/Audio`.
@@ -176,6 +201,30 @@ default 25 fps.
 
 The LoRA is seed-sensitive (the card: if a result is silent or wrong, try 2-3
 seeds); guidance around 4 often collapses to near silence.
+
+### Reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps its
+last text encode (the prompt and the negative prompt through `clip`, with the
+frame rate) and its last conditioning frames' encode (every window's frames
+through the video VAE) and reuses each while the inputs that decide it are
+unchanged, with a log line
+(`LTX Foley: conditioning frames' encode reused (inputs unchanged)`, and
+`... text encode reused ...`). The sampling and the audio decode run on every
+run. The output is a fresh run's.
+
+| Step | Run again when one of these changes |
+|---|---|
+| text encode | `clip`, `prompt`, `prompt_suffix`, `negative_prompt`, `model_fps` |
+| conditioning frames' encode | `vae`, `audio_vae` (it decides how many frames a window reads), `images`, the frame rate (`fps` or the clock's `out_fps`), `model_fps`, `long_side`, the windows (`window_seconds`, `crossfade_seconds`: only when they change the windows) |
+
+`model`, `seed`, `steps`, `audio_cfg`, `stg_scale`, `stg_blocks` and
+`modality_scale` reuse both. Inputs count as unchanged when they are the same
+upstream output, as for HunyuanVideo-Foley (above). Only the last of each is
+kept, until the next run of its step replaces it: the video latents (on the
+VAE's output device, the CPU unless ComfyUI runs with `--gpu-only`) are 128
+channels at 1/32 of the frames' size and 1/8 of their count, about 6 MB per
+7 s window at 960 x 544; the text encode is the conditioning `clip` gives.
 
 ## Licences
 

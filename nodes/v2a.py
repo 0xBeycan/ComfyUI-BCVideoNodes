@@ -4,7 +4,7 @@ long as the clip (pipelines/v2a.py)."""
 
 from ..libs.av_types import CLOCK_TYPE
 from ..libs.config_widgets import config_inputs
-from .common import AUDIO, _config
+from .common import AUDIO, KeptSteps, _config
 
 # the loaded HunyuanVideo-Foley models (models/hunyuan_foley/wrapper.HunyuanFoley)
 HUNYUAN_FOLEY_TYPE = "BCV_HUNYUAN_FOLEY"
@@ -89,7 +89,8 @@ class BCVHunyuanFoley:
         from ..pipelines import v2a
 
         config = _config(v2a.HunyuanFoleyConfig, widgets)
-        return (v2a.hunyuan_foley(hunyuan_foley, images, _fps(fps, clock), prompt, config, seed, mouth_mask),)
+        return (v2a.hunyuan_foley(hunyuan_foley, images, _fps(fps, clock), prompt, config, seed, mouth_mask,
+                                  reuse=_HUNYUAN_STEPS),)
 
 
 class BCVLTXFoley:
@@ -122,4 +123,11 @@ class BCVLTXFoley:
         from ..pipelines import v2a
 
         config = _config(v2a.LTXFoleyConfig, widgets)
-        return (v2a.ltx_foley(model, clip, vae, audio_vae, images, _fps(fps, clock), prompt, config, seed),)
+        return (v2a.ltx_foley(model, clip, vae, audio_vae, images, _fps(fps, clock), prompt, config, seed,
+                              reuse=_LTX_STEPS),)
+
+
+# Each Foley node's text encode and visual encode, kept on the inputs that decide them (pipelines/v2a.py names them):
+# steps, cfg, seed, the guidance and the sampling model re-run the node and reuse both.
+_HUNYUAN_STEPS = KeptSteps("HunyuanVideo-Foley")
+_LTX_STEPS = KeptSteps("LTX Foley")

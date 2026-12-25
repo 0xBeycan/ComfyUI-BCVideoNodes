@@ -232,24 +232,25 @@ def _joined(pieces, plan, total, channels):
 
 # --- HunyuanVideo-Foley ----------------------------------------------------------------------------------
 
-def hunyuan_foley(model, images, fps, prompt, config, seed, mouth_mask=None):
-    """The AUDIO (48 kHz mono, exactly frames / fps long) HunyuanVideo-Foley generates for `images` at `fps`.
-    `model` is models/hunyuan_foley/wrapper.HunyuanFoley (or a fake with its methods), `config` a
-    HunyuanFoleyConfig."""
+def fresh(step, compute, image=None, key=(), same=()):
+    """The `reuse` of a pipeline run outside a compact node: every step computed. A node passes its
+    nodes/common.KeptSteps, which keeps each step's result on the inputs that decide it: `image` (by
+    identity), `same` (models and optional tensors, by identity) and `key` (compared with ==)."""
+    return compute()
+
+
+def _windows_label(plan):
+    return f"{len(plan)} window{'s' if len(plan) > 1 else ''}"
+
+
+def hunyuan_features(model, images, fps, plan, masking):
+    """[(SigLIP2 features, Synchformer features, latent length)] of each window of `plan`: the frames read
+    by timestamp at 8 and 25 fps, mouth-masked by `masking` (model_frames' mask, mode and sigma)."""
     import torch
 
-    from ..libs.audio import audio_dict
-    from ..models.hunyuan_foley.net import LATENT_CHANNELS
-
-    mouth_mask = checked_mouth_mask(mouth_mask, images)
-    frames = images.shape[0]
-    rate = model.sample_rate
-    total, plan = window_plan(frames, fps, rate, config.window_seconds, config.crossfade_seconds)
-    masking = {"mouth_mask": mouth_mask, "mode": config.mouth_mask_mode, "sigma": config.mouth_blur_sigma}
-    cond, uncond = model.encode_text(prompt, config.negative_prompt)
-
+    frames, rate = images.shape[0], model.sample_rate
     inputs = []
-    with log.step(f"HunyuanVideo-Foley features of {len(plan)} window{'s' if len(plan) > 1 else ''}"):
+    with log.step(f"HunyuanVideo-Foley features of {_windows_label(plan)}"):
         for start, length in plan:
             siglip, sync = ([frame_at(t, fps, frames, shown=False)
                              for t in read_times(start, rate, rate_out, read_count(length, rate, rate_out))]
@@ -260,6 +261,32 @@ def hunyuan_foley(model, images, fps, prompt, config, seed, mouth_mask=None):
                                        hvf.sync_input, **masking)
             inputs.append((model.encode_siglip(siglip_frames), model.encode_sync(sync_frames),
                            hvf.latent_length(len(sync))))
+    return inputs
+
+
+def hunyuan_foley(model, images, fps, prompt, config, seed, mouth_mask=None, reuse=fresh):
+    """The AUDIO (48 kHz mono, exactly frames / fps long) HunyuanVideo-Foley generates for `images` at `fps`.
+    `model` is models/hunyuan_foley/wrapper.HunyuanFoley (or a fake with its methods), `config` a
+    HunyuanFoleyConfig. Through `reuse` (fresh), the text encode is kept on the model and the two prompts,
+    the visual features on the model, the frames, fps, the window plan and the mouth mask (with its mode
+    and, in blur mode, its sigma while one is connected); steps, cfg and seed decide only the sampling."""
+    import torch
+
+    from ..libs.audio import audio_dict
+    from ..models.hunyuan_foley.net import LATENT_CHANNELS
+
+    checked = checked_mouth_mask(mouth_mask, images)
+    frames = images.shape[0]
+    rate = model.sample_rate
+    total, plan = window_plan(frames, fps, rate, config.window_seconds, config.crossfade_seconds)
+    masking = {"mouth_mask": checked, "mode": config.mouth_mask_mode, "sigma": config.mouth_blur_sigma}
+    cond, uncond = reuse("text encode", lambda: model.encode_text(prompt, config.negative_prompt),
+                         key=(prompt, config.negative_prompt), same=(model,))
+    # the mask as connected (checked_mouth_mask views a 2-D mask anew on every run); the sigma blurs only
+    mask_key = () if mouth_mask is None else (
+        config.mouth_mask_mode, config.mouth_blur_sigma if config.mouth_mask_mode == BLUR else None)
+    inputs = reuse("visual features", lambda: hunyuan_features(model, images, fps, plan, masking), image=images,
+                   key=(fps, tuple(plan), *mask_key), same=(model, mouth_mask))
 
     generator = torch.Generator().manual_seed(seed)
     latents = []
@@ -303,11 +330,31 @@ def conditioning_frames(images, indices, width, height):
     return model_frames(images, indices, out, lambda frame, target: resize.fit(frame, target, how))
 
 
-def ltx_foley(model, clip, vae, audio_vae, images, fps, prompt, config, seed):
+def ltx_videos(vae, audio_vae, images, fps, plan, model_fps, width, height):
+    """[(frame count, the video latent)] of each window of `plan`: the frames shown at `model_fps`, padded to
+    1 + 8k (8 more while the audio VAE would decode less than the window), at width x height, encoded by
+    `vae`."""
+    frames, rate = images.shape[0], ltx.audio_rate(audio_vae)
+    videos = []
+    with log.step(f"LTX Foley conditioning frames of {_windows_label(plan)} ({width}x{height})"):
+        for start, length in plan:
+            count = ltx_padded_frames(read_count(length, rate, model_fps))
+            # the audio VAE decodes up to 45 ms less than the frames last: 8 frames more until it covers the window
+            while ltx.decoded_seconds(audio_vae, count, model_fps) < Fraction(length, rate):
+                count += 8
+            indices = [frame_at(t, fps, frames, shown=True) for t in read_times(start, rate, model_fps, count)]
+            videos.append((count, ltx.encode_video(vae, conditioning_frames(images, indices, width, height))))
+    return videos
+
+
+def ltx_foley(model, clip, vae, audio_vae, images, fps, prompt, config, seed, reuse=fresh):
     """The AUDIO (the audio VAE's rate, exactly frames / fps long) LTX-2.x AV generates for `images` at
     `fps`: per window the video frozen, the audio denoised (models/ltx_foley/adapter.py). `model` is the
     LTX AV model with the Foley LoRA applied, `clip` its text encoder, `vae` the video VAE, `audio_vae`
-    the audio VAE; `config` an LTXFoleyConfig. Window i is sampled with seed + i."""
+    the audio VAE; `config` an LTXFoleyConfig. Window i is sampled with seed + i. Through `reuse` (fresh),
+    the text encode is kept on `clip`, the prompt with its suffix, the negative prompt and model_fps; the
+    conditioning frames' encode on `vae`, `audio_vae`, the frames, fps, the window plan, model_fps and the
+    conditioning size; the model, the guidance, steps and seed decide only the sampling."""
     from ..libs.audio import audio_dict
     from .sampling import _StepLogger
 
@@ -315,24 +362,23 @@ def ltx_foley(model, clip, vae, audio_vae, images, fps, prompt, config, seed):
     rate = ltx.audio_rate(audio_vae)
     total, plan = window_plan(frames, fps, rate, config.window_seconds, config.crossfade_seconds)
     text = " ".join(part for part in (prompt.strip(), config.prompt_suffix.strip()) if part)
-    positive, negative = ltx.conditioning(clip, text, config.negative_prompt, config.model_fps)
+    positive, negative = reuse("text encode",
+                               lambda: ltx.conditioning(clip, text, config.negative_prompt, config.model_fps),
+                               key=(text, config.negative_prompt, config.model_fps), same=(clip,))
     guided = ltx.guided_model(model, config.stg_scale, config.stg_blocks, config.modality_scale)
     guider = ltx.guider(guided, positive, negative, config.audio_cfg)
     sampler = _StepLogger(ltx.sampler(), "[BCVideoNodes] LTX Foley")
     width, height = conditioning_size(images.shape[2], images.shape[1], config.long_side)
+    videos = reuse("conditioning frames' encode",
+                   lambda: ltx_videos(vae, audio_vae, images, fps, plan, config.model_fps, width, height),
+                   image=images, key=(fps, tuple(plan), config.model_fps, width, height), same=(vae, audio_vae))
 
     pieces = []
-    for index, (start, length) in enumerate(plan):
-        count = ltx_padded_frames(read_count(length, rate, config.model_fps))
-        # the audio VAE decodes up to 45 ms less than the frames last: 8 frames more until it covers the window
-        while ltx.decoded_seconds(audio_vae, count, config.model_fps) < Fraction(length, rate):
-            count += 8
-        indices = [frame_at(t, fps, frames, shown=True) for t in read_times(start, rate, config.model_fps, count)]
+    for index, ((_, length), (count, video)) in enumerate(zip(plan, videos)):
         sampler.label = f"window {index + 1}/{len(plan)}"
-        with log.step(f"LTX Foley window {index + 1}/{len(plan)}: {len(indices)} frames ({width}x{height}) at "
+        with log.step(f"LTX Foley window {index + 1}/{len(plan)}: {count} frames ({width}x{height}) at "
                       f"{config.model_fps:g} fps for {length / rate:.3f} s"):
-            audio = ltx.generate(guider, sampler, vae, audio_vae, conditioning_frames(images, indices, width, height),
-                                     config.model_fps, config.steps, seed + index)
+            audio = ltx.generate(guider, sampler, video, audio_vae, count, config.model_fps, config.steps, seed + index)
         if audio["sample_rate"] != rate:
             raise RuntimeError(f"the audio VAE decoded at {audio['sample_rate']} Hz, not the {rate} Hz it reports.")
         pieces.append(audio["waveform"][:1].cpu())  # on the GPU under --gpu-only; the join is on the CPU

@@ -99,19 +99,24 @@ def frozen_video(video_latent):
     return {**video_latent, "noise_mask": torch.zeros_like(video_latent["samples"])}
 
 
-def av_latent(vae, audio_vae, frames, frame_rate):
-    """The AV latent of `frames` (1 + 8k IMAGE frames at `frame_rate`): the video encoded and frozen, an
-    empty audio latent of the clip's length (LTXVEmptyLatentAudio) to denoise."""
-    video = call_node("VAEEncode", pixels=frames, vae=vae)[0]
-    audio = call_node("LTXVEmptyLatentAudio", frames_number=frames.shape[0], frame_rate=frame_rate, batch_size=1,
+def encode_video(vae, frames):
+    """The video latent of `frames` (1 + 8k IMAGE frames), encoded by the video VAE."""
+    return call_node("VAEEncode", pixels=frames, vae=vae)[0]
+
+
+def av_latent(video, audio_vae, frame_count, frame_rate):
+    """The AV latent of the video latent `video` (encode_video of `frame_count` frames at `frame_rate`):
+    the video frozen, an empty audio latent of the clip's length (LTXVEmptyLatentAudio) to denoise."""
+    audio = call_node("LTXVEmptyLatentAudio", frames_number=frame_count, frame_rate=frame_rate, batch_size=1,
                       audio_vae=audio_vae)[0]
     return call_node("LTXVConcatAVLatent", video_latent=frozen_video(video), audio_latent=audio)[0]
 
 
-def generate(guider, sampler, vae, audio_vae, frames, frame_rate, steps, seed):
-    """The AUDIO LTX generates for `frames`: the AV latent (av_latent) sampled through LTXVScheduler's
-    sigmas for its token count, the audio latent separated and decoded."""
-    latent = av_latent(vae, audio_vae, frames, frame_rate)
+def generate(guider, sampler, video, audio_vae, frame_count, frame_rate, steps, seed):
+    """The AUDIO LTX generates for the video latent `video` (encode_video of `frame_count` frames): the AV
+    latent (av_latent) sampled through LTXVScheduler's sigmas for its token count, the audio latent
+    separated and decoded. `video` is not written into: a kept latent serves the next run."""
+    latent = av_latent(video, audio_vae, frame_count, frame_rate)
     sigmas = call_node("LTXVScheduler", steps=steps, max_shift=MAX_SHIFT, base_shift=BASE_SHIFT, stretch=STRETCH,
                        terminal=TERMINAL, latent=latent)[0]
     noise = call_node("RandomNoise", noise_seed=seed)[0]

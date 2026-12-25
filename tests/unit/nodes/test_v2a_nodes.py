@@ -68,7 +68,7 @@ def widget_values(node_id, **changes):
 
 def test_hunyuan_foley_hands_the_pipeline_its_config(monkeypatch):
     calls = []
-    monkeypatch.setattr(v2a, "hunyuan_foley", lambda *args: calls.append(args) or "audio")
+    monkeypatch.setattr(v2a, "hunyuan_foley", lambda *args, reuse: calls.append(args) or "audio")
     values = widget_values("BCVHunyuanFoley", prompt="steps on gravel", steps=20, mouth_mask_mode="blur")
     images, mask = torch.zeros(3, 4, 4, 3), torch.zeros(4, 4)
     out = v2a.BCVHunyuanFoley().generate(hunyuan_foley="model", images=images, mouth_mask=mask, **values)
@@ -80,7 +80,7 @@ def test_hunyuan_foley_hands_the_pipeline_its_config(monkeypatch):
 
 def test_the_clock_sets_the_frame_rate(monkeypatch):
     calls = []
-    monkeypatch.setattr(v2a, "ltx_foley", lambda *args: calls.append(args) or "audio")
+    monkeypatch.setattr(v2a, "ltx_foley", lambda *args, reuse: calls.append(args) or "audio")
     clock = v2a.make_clock(16.0, 2, 30.0)
     values = widget_values("BCVLTXFoley", fps=24.0, prompt="rain")
     v2a.BCVLTXFoley().generate(model="m", clip="c", vae="v", audio_vae="a", images="i", clock=clock, **values)

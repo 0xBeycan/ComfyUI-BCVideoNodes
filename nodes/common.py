@@ -129,31 +129,70 @@ def tensor_key(tensor):
     return id(tensor), tensor.data_ptr(), tuple(tensor.shape), tensor.dtype, tensor.device
 
 
+_ABSENT = object()  # a `same` input that was None (an unconnected optional input)
+
+
+def _held(value):
+    """`value` held weakly (None as _ABSENT), so a kept result never keeps an input alive."""
+    import weakref
+
+    return _ABSENT if value is None else weakref.ref(value)
+
+
+def _is_held(held, value):
+    """Whether `value` is the object `held` holds (None: whether it held None); a dropped object is no input."""
+    return value is None if held is _ABSENT else value is not None and held() is value
+
+
 class LastResult:
     """The last result of one expensive step of a compact node (several steps in one node) and what
     decided it: the image tensor (held weakly, so a dropped input is never kept alive and its id never
-    matches a new tensor; its identity, tensor_key) and the scalar inputs (`key`, compared with ==).
-    ComfyUI re-runs the whole node when any widget changes; a widget of a later step then reuses this
-    step's result. One entry: the next result replaces it, and it stays in RAM until then. Held at
-    module level, so the node's next run finds it."""
+    matches a new tensor; its identity, tensor_key; None for a step that reads no image), the inputs
+    compared by identity (`same`: models, an optional tensor or None; held weakly too) and the scalar
+    inputs (`key`, compared with ==). ComfyUI re-runs the whole node when any widget changes; a widget
+    of a later step then reuses this step's result. One entry: the next result replaces it, and it
+    stays in RAM until then. Held at module level, so the node's next run finds it."""
 
     def __init__(self):
-        self._image = None
+        self._held = ()
         self._key = None
         self._result = None
 
-    def reused(self, image, key):
-        """The kept result when `image` and `key` decided it; else None."""
-        if self._result is None or self._image is None or self._image() is not image:
+    def reused(self, image, key, same=()):
+        """The kept result when `image`, `same` and `key` decided it; else None."""
+        given = (image, *same)
+        if self._result is None or len(given) != len(self._held):
             return None
-        return self._result if self._key == (tensor_key(image), key) else None
+        if not all(_is_held(held, value) for held, value in zip(self._held, given)):
+            return None
+        return self._result if self._key == (None if image is None else tensor_key(image), key) else None
 
-    def keep(self, image, key, result):
-        import weakref
-
-        self._image = weakref.ref(image)
-        self._key = (tensor_key(image), key)
+    def keep(self, image, key, result, same=()):
+        self._held = tuple(_held(value) for value in (image, *same))
+        self._key = (None if image is None else tensor_key(image), key)
         self._result = result
+
+
+class KeptSteps:
+    """A compact node's expensive steps, each its LastResult, for a pipeline that names its steps:
+    called as reuse(step, compute, image, key, same), it returns the step's kept result when its inputs
+    decided it (and logs `<node>: <step> reused (inputs unchanged)`), else compute() kept for the next run."""
+
+    def __init__(self, node):
+        self._node = node
+        self._last = {}
+
+    def __call__(self, step, compute, image=None, key=(), same=()):
+        last = self._last.setdefault(step, LastResult())
+        result = last.reused(image, key, same)
+        if result is None:
+            result = compute()
+            last.keep(image, key, result, same)
+        else:
+            from ..libs import log
+
+            log.info(f"{self._node}: {step} reused (inputs unchanged)")
+        return result
 
 
 class _ConfigNode:

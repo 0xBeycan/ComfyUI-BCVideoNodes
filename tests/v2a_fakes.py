@@ -36,7 +36,7 @@ v2a = Names("v2a", {
     "ltx_call_node": Ref("models.ltx_foley.adapter", "call_node"),
     **seams("models.ltx_foley.adapter", "call_node"),
     **refs("nodes.v2a", "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley", "HUNYUAN_FOLEY_TYPE", "_fps"),
-    **refs("nodes.common", "AUDIO"),
+    **refs("nodes.common", "AUDIO", "KeptSteps"),
     **refs("libs.av_timing", "make_clock", "ltx_padded_frames", "resampled_length"),
     **refs("libs.av_types", "CLOCK_TYPE"),
 })
