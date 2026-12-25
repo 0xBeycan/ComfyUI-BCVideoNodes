@@ -1,6 +1,7 @@
-"""Kandinsky Video Upscale."""
+"""Kandinsky Video Upscale. It keeps its last KVAE encode and its last denoised latents (the pipeline's
+`kept`), so a decode setting, or a widget that changes no input of the encode, does not redo them."""
 
-from .common import VIDEO
+from .common import VIDEO, LastResult
 
 # chunk_frames' default and maximum: the official per-pass budget (361 frames, 15 s at 24 fps)
 CHUNK_FRAMES = 361
@@ -45,4 +46,9 @@ class BCVKandinskyVideoUpscale:
         from ..pipelines import kandinsky_vsr as vsr
 
         return (vsr.upscale(images, model, vae, scale, seed, tiles_batch_size, overlap, target_resolution, use_nabla,
-                            chunk_frames, chunk_overlap, decode_segment, attention),)
+                            chunk_frames, chunk_overlap, decode_segment, attention, kept=_KEPT),)
+
+
+# The last KVAE encode and the last denoised latents: decode_segment and target_resolution re-run the node and reuse
+# both; the DiT's widgets (seed, model, tiles_batch_size, overlap, use_nabla, attention, the windows) reuse the encode.
+_KEPT = (LastResult(), LastResult())

@@ -420,19 +420,17 @@ def _load_decode(kvae, decode_segment, tile_pixels, logged):
     return per_segment
 
 
-def run_pass(images, models, sizes, settings, output, progress):
-    """A clip of at most chunk_frames frames, the official flow: tiles batched tiles_batch_size at a
-    time through the latent upscaler, the degraded start and the DiT, each tile then decoded."""
+def run_pass(tiles, models, sizes, settings, progress):
+    """A clip of at most chunk_frames frames, the official flow: the raw latent `tiles` batched
+    tiles_batch_size at a time through the latent upscaler, the degraded start and the DiT. Yields
+    (the batch's first tile index, its tiles' denoised latents (T', H, W, C) on the DiT's device), each
+    batch decoded by the caller before the next runs."""
     import comfy.model_management as mm
 
     dit, kvae, upscaler = models
-    frames = images.shape[0]
-    length = geometry.latent_frames(geometry.aligned_frames(frames))
+    length = settings["length"]
     memory = stage_bytes(sizes, length, length, settings["tiles_batch_size"])
-    with log.step(f"encoding {geometry.aligned_frames(frames)} frames of {sizes.padded[1]}x{sizes.padded[0]}"):
-        tiles = latent_tiles(encode(kvae, images, sizes, memory["encode"]), sizes)
-    stitcher, finish = _stitcher(sizes, frames, output)
-    tile_pixels, batch_size, sampling, logged = sizes.base[0] * sizes.base[1], settings["tiles_batch_size"], dit.sampling, [None]
+    batch_size, sampling = settings["tiles_batch_size"], dit.sampling
     for first in range(0, len(tiles), batch_size):
         mm.throw_exception_if_processing_interrupted()
         batch = tiles[first:first + batch_size]
@@ -444,12 +442,9 @@ def run_pass(images, models, sizes, settings, output, progress):
         latent = piflow.sample(dit.module, initial, len(batch), sampling, dit.compute_dtype, settings["transformer_options"],
                                before_step=mm.throw_exception_if_processing_interrupted, after_step=progress)
         del initial
-        per_segment = _load_decode(kvae, settings["decode_segment"], tile_pixels, logged)
         latent = latent.reshape(len(batch), -1, *latent.shape[1:])
-        for offset in range(len(batch)):
-            stitcher.add(first + offset, decode_tile(kvae, latent[offset], per_segment, frames))
+        yield first, list(latent)
         del latent
-    finish()
 
 
 def sample_windows(dit, start, windows, batch_size, settings, before_step=None, after_step=None):
@@ -477,18 +472,18 @@ def sample_windows(dit, start, windows, batch_size, settings, before_step=None, 
     return joined
 
 
-def run_windowed(images, models, sizes, settings, output, progress):
-    """A clip longer than chunk_frames, tile by tile over its whole length: one encode of the clip; per
-    tile the latent upscaler over its whole latent sequence (in pieces with temporal context), one
-    degraded start drawn for the whole sequence with seed + the tile index, the DiT in latent windows
-    joined in latent space (sample_windows), one decode of the joined latent."""
+def run_windowed(tiles, models, sizes, settings, progress):
+    """A clip longer than chunk_frames, tile by tile over its whole length: per raw latent tile of `tiles`
+    the latent upscaler over its whole latent sequence (in pieces with temporal context), one degraded start
+    drawn for the whole sequence with seed + the tile index, the DiT in latent windows joined in latent
+    space (sample_windows). Yields (the tile index, [its denoised latent (T', H, W, C) on the DiT's
+    device]), each decoded by the caller before the next tile runs."""
     import comfy.model_management as mm
 
     from ..models.kandinsky6_vsr.latent_upscaler.model import temporal_radius
 
     dit, kvae, upscaler = models
-    frames = images.shape[0]
-    length = geometry.latent_frames(geometry.aligned_frames(frames))
+    length = settings["length"]
     window, windows = settings["window"], settings["windows"]
     radius = temporal_radius(upscaler.module)
     piece = upscaler_piece(window, radius)
@@ -496,11 +491,7 @@ def run_windowed(images, models, sizes, settings, output, progress):
     memory = stage_bytes(sizes, min(length, piece + 2 * radius), max(b - a for a, b in windows), batch_size)
     log.info(f"long clip: {length} latent frames per tile, DiT windows {', '.join(f'{a}-{b}' for a, b in windows)}; "
              f"the latent upscaler in pieces of {piece} latent frames with {radius} of context on either side")
-    with log.step(f"encoding {geometry.aligned_frames(frames)} frames of {sizes.padded[1]}x{sizes.padded[0]}"):
-        tiles = latent_tiles(encode(kvae, images, sizes, memory["encode"]), sizes)
-    stitcher, finish = _stitcher(sizes, frames, output)
-    tile_pixels, sampling, logged = sizes.base[0] * sizes.base[1], dit.sampling, [None]
-    device = dit.patcher.load_device
+    sampling, device = dit.sampling, dit.patcher.load_device
     for index, tile in enumerate(tiles):
         mm.throw_exception_if_processing_interrupted()
         mm.load_models_gpu([upscaler.patcher], memory_required=memory["latent_upscaler"], force_full_load=True)
@@ -514,44 +505,36 @@ def run_windowed(images, models, sizes, settings, output, progress):
         latent = sample_windows(dit, start, windows, batch_size, settings,
                                 before_step=mm.throw_exception_if_processing_interrupted, after_step=progress)
         del start
-        per_segment = _load_decode(kvae, settings["decode_segment"], tile_pixels, logged)
-        stitcher.add(index, decode_tile(kvae, latent, per_segment, frames))
+        yield index, [latent]
         del latent
-    finish()
 
 
-def upscale(images, model, vae, scale, seed, tiles_batch_size, overlap, target_resolution, use_nabla, chunk_frames,
-            chunk_overlap, decode_segment, attention):
-    """`images` [T, H, W, C] upscaled by Kandinsky 6.0 VSR 2.0: [T, H', W', 3] of the input's dtype when it
-    is half precision, else float32. `model` and `vae` name the diffusion_models and vae files; the
-    latent upscaler is the scale's (loader.LATENT_UPSCALERS)."""
-    import comfy.model_management as mm
+def _encoded_tiles(images, kvae, vae, sizes, last_encode):
+    """The raw latent tiles of the clip: the KVAE encode (kept in `last_encode` on the frames, the vae file and
+    the sizes it encodes at, which scale decides, and reused while they are unchanged), cut into the grid."""
+    frames = geometry.aligned_frames(images.shape[0])
+    key = (vae, sizes.pre, sizes.padded)
+    lr_latent = None if last_encode is None else last_encode.reused(images, key)
+    if lr_latent is not None:
+        log.info(f"Kandinsky Video Upscale: encode reused ({images.shape[0]} frames, inputs unchanged)")
+    else:
+        memory = stage_bytes(sizes, 0, 0, 0)["encode"]
+        with log.step(f"encoding {frames} frames of {sizes.padded[1]}x{sizes.padded[0]}"):
+            lr_latent = encode(kvae, images, sizes, memory)
+        if last_encode is not None:
+            last_encode.keep(images, key, lr_latent)
+    return latent_tiles(lr_latent, sizes)
+
+
+def _denoised(images, model, vae, size, kvae, settings, use_nabla, attention, last_encode):
+    """The DiT and the latent upscaler loaded and checked, then what yields (first tile index, the tiles'
+    denoised latents) of the clip as run_pass or run_windowed give them, from the encode's tiles
+    (_encoded_tiles, encoded on the first step), with the progress bar of the DiT calls."""
     import comfy.utils
 
-    from ..models.kandinsky6_vsr import dit as dit_module
     from ..models.kandinsky6_vsr import nabla
 
-    if decode_segment not in DECODE_SEGMENTS:
-        raise ValueError(f"decode_segment must be one of {', '.join(DECODE_SEGMENTS)}; got {decode_segment!r}.")
-    frames, height, width = images.shape[:3]
-    if frames < 1:
-        raise ValueError("images has no frames.")
-    size = sizes(height, width, scale, overlap, target_resolution)
-    windowed = frames > chunk_frames
-    window = geometry.latent_frames(chunk_frames)
-    windows = (plan_windows(geometry.latent_frames(geometry.aligned_frames(frames)), window, window_overlap(chunk_overlap))
-               if windowed else [])
-    transformer_options = {**attention_options(attention), dit_module.NABLA: bool(use_nabla)}
-    tiles = len(size.grid.tops) * len(size.grid.lefts)
-    log.info(f"Kandinsky VSR {scale}: {frames} frames of {width}x{height} -> {size.out[1]}x{size.out[0]}"
-             f"{f' (SR {size.sr[1]}x{size.sr[0]}, resized to {target_resolution})' if size.out != size.sr else ''}; "
-             f"{tiles} tiles of {size.base[1]}x{size.base[0]}"
-             f"{f'; {len(windows)} DiT windows per tile' if windowed else ''}")
-    if size.out == size.sr and target_resolution != geometry.NO_TARGET:
-        log.info(f"target_resolution {target_resolution}: the result already fits inside it, kept at {size.sr[1]}x{size.sr[0]}")
-
     dit = loader.load_dit(model)
-    kvae = loader.load_kvae(vae)
     upscaler = loader.load_latent_upscaler(size.tiling_scale)
     if abs(upscaler.scaling_factor - kvae.scaling_factor) > 1e-6:
         raise ValueError(f"the {size.tiling_scale}x latent upscaler was trained on a KVAE with scaling factor "
@@ -564,14 +547,80 @@ def upscale(images, model, vae, scale, seed, tiles_batch_size, overlap, target_r
             nabla.warmup(device, dit.module.attention_config, heads=dit.module.num_heads, head_dim=dit.module.head_dim)
         else:
             log.info(f"use_nabla: NABLA runs on CUDA only; the model runs on {device}, so core's attention runs")
-
-    calls = tiles * len(window_batches(windows, tiles_batch_size)) if windowed else -(-tiles // tiles_batch_size)
+    windows, batch_size = settings["windows"], settings["tiles_batch_size"]
+    tiles = len(size.grid.tops) * len(size.grid.lefts)
+    calls = tiles * len(window_batches(windows, batch_size)) if windows else -(-tiles // batch_size)
     bar = comfy.utils.ProgressBar(calls * dit.sampling["nfe"])
-    settings = {"seed": seed, "tiles_batch_size": tiles_batch_size, "decode_segment": decode_segment,
-                "transformer_options": transformer_options, "window": window, "windows": windows}
+    run = run_windowed if windows else run_pass
+
+    def batches():
+        yield from run(_encoded_tiles(images, kvae, vae, size, last_encode), (dit, kvae, upscaler), size, settings,
+                       lambda: bar.update(1))
+
+    return batches()
+
+
+def upscale(images, model, vae, scale, seed, tiles_batch_size, overlap, target_resolution, use_nabla, chunk_frames,
+            chunk_overlap, decode_segment, attention, kept=None):
+    """`images` [T, H, W, C] upscaled by Kandinsky 6.0 VSR 2.0: [T, H', W', 3] of the input's dtype when it
+    is half precision, else float32. `model` and `vae` name the diffusion_models and vae files; the
+    latent upscaler is the scale's (loader.LATENT_UPSCALERS).
+
+    `kept`, the node's (last_encode, last_denoised) (nodes/common.LastResult): the KVAE encode, kept on
+    the frames, vae and the sizes it encodes at; the tiles' denoised latents (on the CPU), kept on the
+    frames and every input but decode_segment and target_resolution, which work after them. Each is
+    reused while those are unchanged; the output is a fresh run's. None: nothing kept."""
+    import comfy.model_management as mm
+
+    from ..models.kandinsky6_vsr import dit as dit_module
+
+    if decode_segment not in DECODE_SEGMENTS:
+        raise ValueError(f"decode_segment must be one of {', '.join(DECODE_SEGMENTS)}; got {decode_segment!r}.")
+    frames, height, width = images.shape[:3]
+    if frames < 1:
+        raise ValueError("images has no frames.")
+    size = sizes(height, width, scale, overlap, target_resolution)
+    windowed = frames > chunk_frames
+    window = geometry.latent_frames(chunk_frames)
+    length = geometry.latent_frames(geometry.aligned_frames(frames))
+    windows = plan_windows(length, window, window_overlap(chunk_overlap)) if windowed else []
+    transformer_options = {**attention_options(attention), dit_module.NABLA: bool(use_nabla)}
+    tiles = len(size.grid.tops) * len(size.grid.lefts)
+    log.info(f"Kandinsky VSR {scale}: {frames} frames of {width}x{height} -> {size.out[1]}x{size.out[0]}"
+             f"{f' (SR {size.sr[1]}x{size.sr[0]}, resized to {target_resolution})' if size.out != size.sr else ''}; "
+             f"{tiles} tiles of {size.base[1]}x{size.base[0]}"
+             f"{f'; {len(windows)} DiT windows per tile' if windowed else ''}")
+    if size.out == size.sr and target_resolution != geometry.NO_TARGET:
+        log.info(f"target_resolution {target_resolution}: the result already fits inside it, kept at {size.sr[1]}x{size.sr[0]}")
+
+    last_encode, last_denoised = kept or (None, None)
+    # what decides the denoised latents: the encode's inputs and the DiT's; windows, not chunk_frames and
+    # chunk_overlap, which a clip that fits in one pass does not read
+    denoise_key = (model, vae, scale, overlap, seed, tiles_batch_size, bool(use_nabla), attention, windowed,
+                   tuple(windows))
+    denoised = None if last_denoised is None else last_denoised.reused(images, denoise_key)
+    settings = {"seed": seed, "tiles_batch_size": tiles_batch_size, "transformer_options": transformer_options,
+                "window": window, "windows": windows, "length": length}
+    kvae = loader.load_kvae(vae)
+    if denoised is not None:
+        log.info(f"Kandinsky Video Upscale: upscaled latents reused ({frames} frames, inputs unchanged)")
+        batches = iter(denoised)
+    else:
+        batches = _denoised(images, model, vae, size, kvae, settings, use_nabla, attention, last_encode)
+    keep = [] if denoised is None and last_denoised is not None else None  # the denoised latents, on the CPU
     output = Output(frames, size.out, images.dtype if is_half(images) else torch.float32)
-    run = run_windowed if windowed else run_pass
+    stitcher, finish = _stitcher(size, frames, output)
+    tile_pixels, logged = size.base[0] * size.base[1], [None]
     with log.step(f"{'tile by tile over the whole clip' if windowed else 'one pass'}: frames 1-{frames}"):
-        run(images, (dit, kvae, upscaler), size, settings, output, lambda: bar.update(1))
+        for first, latents in batches:
+            if keep is not None:
+                keep.append((first, [latent.cpu() for latent in latents]))
+            per_segment = _load_decode(kvae, decode_segment, tile_pixels, logged)
+            for offset, latent in enumerate(latents):
+                stitcher.add(first + offset, decode_tile(kvae, latent, per_segment, frames))
+            del latents
+        if keep is not None and last_denoised is not None:
+            last_denoised.keep(images, denoise_key, keep)
+        finish()
     mm.throw_exception_if_processing_interrupted()
     return output.images
