@@ -1,7 +1,9 @@
-"""Pose Guard and Mask Guard."""
+"""Pose Guard and Mask Guard. The Wan Animate guards keep the last reference segmentation (_reference_mask),
+so a threshold widget does not run SAM 3.1 Multiplex on the reference image again."""
 
+from ..libs import log
 from ..libs.config_widgets import config_inputs
-from .common import PREPROCESS, _config
+from .common import PREPROCESS, LastResult, _config
 
 
 def _guard_inputs(config_cls, switch, tooltip):
@@ -50,15 +52,27 @@ def _final_widgets(widgets):
     return asdict(_config(FinalMaskConfig, widgets))
 
 
-def _reference_mask(reference_image):
+# The last reference segmentation of the Wan Animate guards (Mask Guard, WanAnimate Preprocess Guard): decided by the
+# reference image alone (the default prompt and config), so a threshold or the mask re-runs the guard and reuses it.
+_LAST_REFERENCE = LastResult()
+
+
+def _reference_mask(reference_image, node):
     """The character on `reference_image` as SAM 3.1 Multiplex finds it with the default prompt,
-    as SCAIL-2 Preprocess segments its reference; None without a reference image."""
+    as SCAIL-2 Preprocess segments its reference; None without a reference image. Kept, and reused
+    while reference_image is unchanged; `node` names the guard in the reuse line."""
     if reference_image is None:
         return None
+    mask = _LAST_REFERENCE.reused(reference_image, None)
+    if mask is not None:
+        log.info(f"{node}: reference segmentation reused (inputs unchanged)")
+        return mask
     from ..pipelines.sam3_1_multiplex import track as sam3
     from .sam3_1_multiplex import track_reference
 
-    return track_reference(reference_image, sam3.PROMPT)
+    mask = track_reference(reference_image, sam3.PROMPT)
+    _LAST_REFERENCE.keep(reference_image, None, mask)
+    return mask
 
 
 RAW_BLOCK_SIZE_TOOLTIP = (" Mask Guard only: 0 models a final without blocks, the mask grown by grow and read a pixel at a "
@@ -110,5 +124,5 @@ class BCVMaskGuard:
 
         return blocked_on_fail(type(self), lambda: guard.check_mask(
             mask, pose_data, _config(guard.MaskGuardConfig, thresholds), enabled=mask_guard,
-            reference=_reference_mask(reference_image), reference_config=_config(guard.ReferenceGuardConfig, thresholds),
+            reference=_reference_mask(reference_image, "Mask Guard"), reference_config=_config(guard.ReferenceGuardConfig, thresholds),
             **_final_widgets(thresholds)))

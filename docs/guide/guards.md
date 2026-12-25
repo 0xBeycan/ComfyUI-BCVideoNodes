@@ -248,3 +248,21 @@ measurements, and the metrics a `"reference"` record, before `"frames"`:
 the crop cuts off), `iou_first_frame`, `scale_first_frame` (the placed
 character's height over the person's on mask frame 0) and `flags`;
 `min_reference_iou` joins the thresholds.
+
+### Reference reuse
+
+ComfyUI re-runs the whole guard when any widget changes, so the two guards
+keep the last reference segmentation (one entry they share) and reuse it
+while `reference_image` is unchanged, with a log line (`Mask Guard: reference
+segmentation reused (inputs unchanged)`, or `WanAnimate Preprocess Guard:
+...`). The checks run on every run; the outputs are a fresh run's.
+
+| Step | Run again when one of these changes |
+|---|---|
+| reference segmentation | `reference_image` |
+
+Every threshold, `mask_guard`, `grow`, `block_size`, `mask` and `pose_data`
+reuse it. An image counts as unchanged when it is the same upstream output
+(ComfyUI passes an unchanged output as the same tensor), not by its pixels.
+Only the last segmentation is kept, held in RAM until the next one replaces
+it: one float per pixel of the reference image (about 3.6 MB at 704 x 1280).
