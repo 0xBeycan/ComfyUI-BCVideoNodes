@@ -17,7 +17,7 @@ sam3 = Names("sam3", {
            "remember_annexed", "spread_points"),
     **refs("pipelines.sam3_1_multiplex.track",
            "MODES", "MODE_BOX_KEYPOINT", "MODE_PROMPT", "MODE_PROMPT_POSE", "parse_bboxes", "parse_coords", "pose_inputs",
-           "prompt_pose_inputs"),
+           "prompt_pose_inputs", "object_mask"),
     **refs("pipelines.sam3_1_multiplex.prompt_pose", "HANDS", "KEYPOINT_COUNT", "LIMBS", "drawn_keypoints",
            "dropped_regions"),
     **refs("pipelines.sam3_1_multiplex.refine", "DEMOTION_WINDOW", "closest_conditioning", "demote", "first_influenced",

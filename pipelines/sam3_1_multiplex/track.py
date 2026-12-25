@@ -1,6 +1,6 @@
 """Person segmentation with SAM 3.1: one entry point, `track`, and three prompting modes."""
 import json
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import numpy as np
 import torch
@@ -180,6 +180,40 @@ def add_to_holder(labels, held, part):
         log.warning(f"'{part}' touches none of the {count} objects on any frame, so it belongs to none; left out")
 
 
+# --- the tracked objects, any object_index picked from them ----------------------------------------
+
+class TrackedObjects(NamedTuple):
+    """What prompt mode with max_objects above 1 tracked, before object_index picks from it: every object of
+    the run, so another object_index needs no track."""
+    labels: torch.Tensor            # [N, H, W] uint8, k + 1 on object k (birth order), 0 where there is none
+    count: int                      # the objects tracked, some perhaps on no pixel
+    prompt: str                     # the prompt's first part, the one the objects are of
+    parts: Optional[torch.Tensor]   # the union of the prompt's further parts' masks, None without a comma
+
+
+def check_object_index(object_index, mode, max_objects):
+    """Raises on an object_index (not None) that is no object number, or above what prompt mode's max_objects
+    can track; before any track."""
+    if not isinstance(object_index, int) or object_index < -1:
+        raise ValueError(f"object_index must be -1 (every object) or an object number, found {object_index!r}")
+    if mode == MODE_PROMPT and object_index >= max_objects:
+        raise ValueError(f"object_index {object_index}: at most {max_objects} object(s) are tracked "
+                         f"(max_objects), numbered from 0")
+
+
+def object_mask(objects: TrackedObjects, object_index, dtype):
+    """[N, H, W] mask of `dtype` of object `object_index` of `objects` (-1 the union of every object), with
+    the prompt's further parts added: segment_by_prompt_multi's mask of that index, whose objects are
+    disjoint, so label k + 1 is object k exactly. Raises when fewer objects were tracked."""
+    if object_index >= objects.count:
+        raise ValueError(f"object_index {object_index}: {objects.count} object(s) were tracked "
+                         f"for '{objects.prompt}' (numbered from 0)")
+    mask = (objects.labels > 0 if object_index < 0 else objects.labels == object_index + 1).to(dtype)
+    if objects.parts is not None:
+        torch.maximum(mask, objects.parts, out=mask)
+    return mask
+
+
 # --- entry point ---------------------------------------------------------------------------
 
 # Set to a callable to receive every run's low-res logits (see `track`); the test dump sets it,
@@ -189,7 +223,7 @@ LOGITS_SINK = None
 
 def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None, positive_coords=None,
           negative_coords=None, mode=MODE_PROMPT, prompt=PROMPT, max_objects=1, object_index=-1, config=None,
-          logits_sink=None):
+          logits_sink=None, objects_sink=None):
     """[N, H, W] float mask, of the images' dtype, of the person (or people) in `images` [N, H, W, 3], the one function
     the SAM3 node calls. `sam3_model` is the (model, clip) pair from `load_sam3_1_multiplex`.
 
@@ -265,7 +299,11 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
     track's, with every frame the mode refined or shows from its second pass replaced: a "prompt"
     frame whose logits are the ones before the cleaning ("raw" true), its "mask_index" the second
     pass's (None on a refined frame); "anchors" are the first pass's slots. With commas in the prompt the
-    record is the first part's alone, while the mask is every part's."""
+    record is the first part's alone, while the mask is every part's.
+
+    `objects_sink`, in prompt mode with max_objects above 1 and an object_index (not None), is called with
+    the TrackedObjects of the run before object_index picks from them (object_mask, the same mask), so a
+    caller can keep them and pick another index without a track; elsewhere it is not called."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, found {mode!r}")
     if not isinstance(max_objects, int) or max_objects < 1:
@@ -274,11 +312,9 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
     if apart and (mode != MODE_PROMPT or max_objects == 1):
         raise ValueError("object_index None (every object apart) needs prompt mode with max_objects above 1, found "
                          f"{mode} mode with max_objects {max_objects}")
-    if not apart and (not isinstance(object_index, int) or object_index < -1):
-        raise ValueError(f"object_index must be -1 (every object) or an object number, found {object_index!r}")
-    if mode == MODE_PROMPT and not apart and object_index >= max_objects:
-        raise ValueError(f"object_index {object_index}: at most {max_objects} object(s) are tracked "
-                         f"(max_objects), numbered from 0")
+    if not apart:
+        check_object_index(object_index, mode, max_objects)
+    keep_objects = objects_sink is not None and mode == MODE_PROMPT and max_objects > 1 and not apart
     if config is None:
         config = SAM3_1MultiplexConfig()
     if not isinstance(config, SAM3_1MultiplexConfig):
@@ -312,6 +348,9 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
                 log.info(f"prompt mode segments from the text alone; {', '.join(unused)} not used")
             if max_objects == 1:
                 mask = segment_by_prompt_repaired(model, clip, images, prompt, config, result=result, **dump)
+            elif keep_objects:
+                # every object apart, in birth order; object_index picks from them at the end
+                mask = segment_by_prompt_multi(model, clip, images, prompt, config, max_objects, None, result=result)
             else:
                 mask = segment_by_prompt_multi(model, clip, images, prompt, config, max_objects,
                                                object_index, result=result)
@@ -358,12 +397,20 @@ def track(sam3_model, images, pose_data: Optional[PoseData] = None, bboxes=None,
             raise ValueError("object_index 0: 0 objects were tracked (numbered from 0)")
         if apart:
             mask = left_to_right(mask)
+        parts = None
         for part in others:
             held = segment_by_prompt_repaired(model, clip, images, part, config)
             if apart:
                 add_to_holder(mask, held, part)
+            elif keep_objects:
+                parts = held if parts is None else torch.maximum(parts, held, out=parts)
             else:
                 torch.maximum(mask, held, out=mask)
+        if keep_objects:
+            # segment_by_prompt_multi reports its count (MultiCounts), absent when it is 0
+            objects = TrackedObjects(mask, int(result.get("objects tracked", 0)), prompt, parts)
+            objects_sink(objects)
+            mask = object_mask(objects, object_index, images.dtype)
         # in float32, a few frames at a time: a float16 mask's whole-clip mean would run in float16
         coverage = torch.cat([(mask[s:s + 16] > 0).float().mean(dim=(1, 2)) for s in range(0, len(mask), 16)])
         result["frames without a mask"] = int((coverage == 0).sum())
