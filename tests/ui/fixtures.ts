@@ -419,6 +419,17 @@ export class Comfy {
 		await this.settle();
 	}
 
+	// The node definitions fetched again, as the R key (Refresh Node Definitions) and a model download do: the frontend
+	// sets every combo's values back to its definition's list, then calls the extensions' refreshComboInNodes.
+	async refreshNodeDefinitions() {
+		await this.page.evaluate(async () => {
+			const { app } = window;
+			if (!app) throw new Error("the frontend is not loaded");
+			await app.refreshComboInNodes();
+		});
+		await this.settle();
+	}
+
 	// The prompt the frontend queues: the API graph by node id.
 	apiPrompt(): Promise<Record<string, PromptNode>> {
 		return this.page.evaluate(async () => {

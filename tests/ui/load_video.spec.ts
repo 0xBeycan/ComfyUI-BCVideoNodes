@@ -84,6 +84,12 @@ test("resolution offers the chosen model's labels and keeps its place on a model
 			await waitForDrawn(comfy, label, since);
 		});
 	}
+
+	await test.step("refreshed node definitions keep the model's labels and the chosen one", async () => {
+		await comfy.refreshNodeDefinitions();
+		expect(await widgetValue(comfy, id, "resolution")).toBe("512p");
+		expect(await comboValues(comfy, id, "resolution")).toEqual(["512p", "704p", "source"]);
+	});
 });
 
 test("the upload button uploads a video into the input folder and selects it", async ({ comfy, renderer }) => {
