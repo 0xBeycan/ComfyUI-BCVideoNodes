@@ -23,9 +23,6 @@ models are not downloaded: you load them with core's loader nodes ([Models you l
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | bf16 | Apache-2.0 (Wan-AI) |
 | Qwen3-TTS | the model, its tokenizer and `speech_tokenizer/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` (`Qwen/Qwen3-TTS-12Hz-<model>`) | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | as released | Apache-2.0 |
 | VoxCPM2 | `model.safetensors`, `audiovae.pth`, config and tokenizer | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/voxcpm2/openbmb--VoxCPM2/` (`openbmb/VoxCPM2`) | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | as released | Apache-2.0 |
-| BreezyVoice | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` (`MediaTek-Research/BreezyVoice`, under its earlier name) | `ComfyUI/models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` (a folder an earlier version of the pack downloaded, `MediaTek-Research--BreezyVoice/`, is read where it is) | as released | Apache-2.0 |
-| G2PW, BreezyVoice's `bopomofo` rare | `g2pw.onnx` (635 MB), its config and character lists | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/G2PWModel/` (the g2pw package's own download URL is gone) | `ComfyUI/models/tts/breezyvoice/G2PWModel/` | as released | Apache-2.0 (the g2pw package) |
-| G2PW's BERT tokenizer (`bert-base-chinese`) | its tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/bert-base-chinese/` | `ComfyUI/models/tts/breezyvoice/bert-base-chinese/` | as released | Apache-2.0 |
 | Step-Audio-EditX | the model, its tokenizer and `CosyVoice-300M-25Hz/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` (`stepfun-ai/Step-Audio-EditX`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | as released | none stated for the weights |
 | Step-Audio-Tokenizer | `linguistic_tokenizer.npy`, `speech_tokenizer_v1.onnx` and its Paraformer ASR model | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` (`stepfun-ai/Step-Audio-Tokenizer`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | as released | Apache-2.0 (model card) |
 | Qwen3-ASR-1.7B | safetensors, transformers' native Qwen3-ASR | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ASR-1.7B-hf/` (`Qwen/Qwen3-ASR-1.7B-hf`) | `ComfyUI/models/asr/Qwen3-ASR-1.7B-hf/` | as released | Apache-2.0 |
@@ -59,8 +56,7 @@ Which node fetches which:
   for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
 - The TTS engines' weights: the voice nodes of that engine, the first time one needs them (the
   files of the chosen model only, and only those not there yet); the repositories and files are
-  in [Speech nodes](speech-nodes.md#models). G2PW and its BERT tokenizer: BreezyVoice's `bopomofo`
-  rare.
+  in [Speech nodes](speech-nodes.md#models).
 - Step-Audio-EditX and its tokenizer: Step-Audio-EditX Edit with `model_dir` or `tokenizer_dir`
   empty, once its checkout and venv are found (the checkout and the venv are set up by hand:
   [Speech nodes](speech-nodes.md#the-worker)); a folder typed there is used as it is.

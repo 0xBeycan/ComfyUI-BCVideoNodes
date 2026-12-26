@@ -14,7 +14,6 @@ from dataclasses import dataclass
 
 from ..libs.config_widgets import choice, number, widget
 from ..libs.script import language_labels
-from ..models.breezyvoice.engine import BOPOMOFO, LANGUAGES as BREEZYVOICE_LANGUAGES, RARE
 from ..models.qwen3_tts.engine import (AUTO as QWEN3_AUTO, CODES as QWEN3_CODES, CUDA_GRAPHS,
                                        LANGUAGE_LABELS as QWEN3_LANGUAGES, MODELS as QWEN3_MODELS,
                                        PER_LINE as QWEN3_PER_LINE, RUNTIMES, SPEAKER_LABELS)
@@ -23,9 +22,8 @@ from ..models.voxcpm2.engine import (CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROL
 
 SEED_MAX = 0xFFFFFFFF
 # Script Parse's default_lang choices -> the code: every language a TTS engine of the pack speaks, and the region
-# codes the pack routes on (zh-TW: BreezyVoice and Breeze-ASR-25; pt-BR), by code
-SCRIPT_LANGUAGES = language_labels(sorted({*QWEN3_CODES, *VOXCPM2_LANGUAGES, *BREEZYVOICE_LANGUAGES, "zh-TW",
-                                           "pt-BR"}))
+# codes the pack routes on (zh-TW: Breeze-ASR-25; pt-BR), by code
+SCRIPT_LANGUAGES = language_labels(sorted({*QWEN3_CODES, *VOXCPM2_LANGUAGES, "zh-TW", "pt-BR"}))
 SCRIPT_DEFAULT_LANGUAGE = "en — English"
 # the Qwen3-TTS model of the design node
 QWEN3_DESIGN_MODEL = "1.7B-VoiceDesign"
@@ -144,24 +142,11 @@ class VoxCPM2CloneConfig:
                                             "the official README advises for better similarity.")
 
 
-@dataclass
-class BreezyVoiceVoiceConfig:
-    """BreezyVoice (models/breezyvoice/engine.py): Taiwanese Mandarin."""
-    reference_text: str = widget("", "The reference's exact words (BreezyVoice clones from the reference and its "
-                                     "transcript).")
-    bopomofo: str = choice(RARE, BOPOMOFO, "rare: rare characters and uncommon readings of polyphones get their "
-                                           "bopomofo (G2PW) appended, as BreezyVoice's own script does. off: the "
-                                           "text as written; a reading you write after a character (好[:ㄏㄠ3]) is "
-                                           "kept either way.")
-    seed: int = _seed()
-
-
 # each voice node, by its kind: its engine (tts_engine registry name) and its configs, in widget order
 VOICES = {
     "qwen3_tts_clone": ("qwen3_tts", (Qwen3CloneConfig, Qwen3Settings)),
     "qwen3_tts_custom_voice": ("qwen3_tts", (Qwen3CustomVoiceConfig, Qwen3Settings)),
     "voxcpm2_clone": ("voxcpm2", (VoxCPM2CloneConfig, VoxCPM2Settings)),
-    "breezyvoice": ("breezyvoice", (BreezyVoiceVoiceConfig,)),
 }
 # each design node, by its kind: its engine, its configs, and the settings that pick the engine's design mode
 DESIGNS = {

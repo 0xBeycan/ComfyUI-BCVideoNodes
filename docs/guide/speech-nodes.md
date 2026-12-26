@@ -19,8 +19,7 @@ Load Audio ─ audio ─ reference_audio of Qwen3-TTS Clone or VoxCPM2 Clone
 Script Parse ─ script ────────────┐
 Qwen3-TTS Clone ─ voice ──────────┤
 Qwen3-TTS Custom Voice ─ voice ───┼─ Speech Router ─ speech (BCV_SPEECH), audio (AUDIO)
-VoxCPM2 Clone ─ voice ────────────┤
-BreezyVoice Voice ─ voice ────────┘
+VoxCPM2 Clone ─ voice ────────────┘
 
 Speech Router ─ speech ─ Step-Audio-EditX Edit (optional) ─ speech, audio
 
@@ -38,7 +37,7 @@ the speech stem is locked (below).
 - widgets: `text` (multiline), `default_speaker` `A`, `default_lang`
   `en — English`, `default_style` (empty), `pause_s` 0.4
 - `default_lang` is a select: every language a TTS engine of the pack speaks
-  (Qwen3-TTS's 10, VoxCPM2's 30, BreezyVoice's zh and en) and the region codes
+  (Qwen3-TTS's 10, VoxCPM2's 30) and the region codes
   the pack routes on, `zh-TW` and `pt-BR`, as `code — Name` by code; the line
   gets the code. A tag inside the script takes any code.
 - out: `script` (BCV_SCRIPT)
@@ -60,7 +59,7 @@ the silence after the line before it (several add up); without one, `pause_s`
 separates two lines and nothing follows the last. A pause inside a line, at
 the start of a spoken line, or before the first line, raises: a line is spoken
 whole. Brackets inside the
-text are text (BreezyVoice's readings, `好[:ㄏㄠ3]`).
+text are text.
 
 ## Design once, clone always
 
@@ -79,8 +78,8 @@ model is loaded when the node runs, and a reference is turned into the
 engine's speaker prompt there, once (Qwen3-TTS's voice clone prompt, VoxCPM2's
 prompt cache), so every line reuses it.
 
-- in: `reference_audio` (AUDIO; required and first on the clone nodes,
-  optional on BreezyVoice Voice): one clip of the speaker, alone.
+- in: `reference_audio` (AUDIO; required and first on the clone nodes): one
+  clip of the speaker, alone.
 - `reference_text` (an optional widget on the clone nodes): the reference's
   exact words.
 - `seed`: line k of the script is generated with `seed + k`, so a line comes
@@ -96,8 +95,7 @@ The models go through ComfyUI's model management: loading Wan evicts them
 like any other model, and they come back on their next line. What an engine
 keeps on the GPU besides its weights leaves with them: VoxCPM2's KV caches are
 freed and allocated again, Qwen3-TTS's `cuda_graphs` runtime is dropped (with
-its graphs and static cache) and built again, and BreezyVoice's speech
-tokenizer runs on the CPU (once per voice). They stay
+its graphs and static cache) and built again. They stay
 loaded between runs, one slot per model and load setting, so a graph with
 two engines never reloads either; ComfyUI-BCNodes' full clear drops them.
 Their weights are downloaded on first use from the engines' copies in
@@ -198,19 +196,6 @@ and its exact words in `reference_text`, which it then needs;
 `ultimate_reference` also passes the clip as the voice reference, as the
 README advises).
 
-### `BCVBreezyVoiceVoice` — BreezyVoice Voice
-
-BreezyVoice (MediaTek Research): Taiwanese Mandarin with English, a CosyVoice
-1 adaptation, 22.05 kHz. It clones `reference_audio` (16 kHz or more) from its
-exact words in `reference_text`.
-
-- `bopomofo` `rare`: rare characters and polyphones read other than their
-  most common way get their bopomofo (G2PW) appended, as BreezyVoice's script
-  does; `off` speaks the text as written. A reading written after a character
-  (`好[:ㄏㄠ3]`) is kept either way.
-- BreezyVoice's script splits a text at sentence ends and speaks each piece
-  apart; here a line is one call.
-
 ## `BCVSpeechRouter` — Speech Router
 
 - in: `script` (BCV_SCRIPT), `voice_1` (BCV_TTS_VOICE), optional `voice_2` to
@@ -233,7 +218,7 @@ B|* = 3
 The most specific rule wins: speaker and language, then speaker, then
 language, then `*|*`. A line no rule matches, a rule naming a voice input with
 nothing connected, or a line its voice cannot speak (a Turkish line for
-Qwen3-TTS, a Portuguese one for BreezyVoice) raises before anything is spoken. Every line is
+Qwen3-TTS) raises before anything is spoken. Every line is
 spoken once, resampled to `sample_rate` (core's resampler) and laid end to end
 with the script's pauses; `start_s` and `end_s` are sample-exact at
 `sample_rate`. The speech's `lang` is the language the line was spoken in (the
@@ -400,8 +385,7 @@ run Speech Segments".
 The engines are optional: the pack imports none of them until a voice or
 design node runs, and a missing one raises with its install command. Install them into
 ComfyUI's Python with `--no-deps`: their pins would replace ComfyUI's torch
-(BreezyVoice pins torch 2.3.1; an RTX 50 needs torch 2.7 or
-later) and its transformers and numpy. The commands below were run in the pods'
+and its transformers and numpy. The commands below were run in the pods'
 image (`pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime`: torch 2.8.0+cu128,
 transformers 5.18, numpy 2.3.2): every engine and transformers' audio classes
 import, and a fresh setup ends without an error. First the line every engine
@@ -412,7 +396,6 @@ needs, then the engine's own.
 | Every engine, first | `pip install --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader==0.6 numba==0.68.0 llvmlite==0.50.0 audioread==3.1.0 pooch==1.9.0 platformdirs msgpack decorator scikit-learn==1.9.1 threadpoolctl==3.7.0 narwhals==2.26.0 joblib==1.6.0 cloudpickle==3.1.2 soundfile==0.14.0 cffi pycparser` |
 | Qwen3-TTS | `pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0`; the default `cuda_graphs` runtime also `pip install --no-deps faster-qwen3-tts==0.5.3` (without it the nodes fall back to `transformers`). qwen-tts-hf is the Transformers-5 build of qwen-tts 0.1.1 (same `qwen_tts` package; qwen-tts itself pins transformers 4.57.3). |
 | VoxCPM2 | `pip install --no-deps voxcpm==2.0.3 einops inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0 addict==2.4.0 wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1 simplejson==4.2.0 sortedcontainers==2.4.0 pydantic argbind==0.3.9 docstring-parser==0.18.0 safetensors` |
-| BreezyVoice | no pip package: `git clone https://github.com/mtkresearch/BreezyVoice`, check out `d592c9d`, write a `breezyvoice.pth` file into ComfyUI's site-packages with two lines, the checkout's folder and its `third_party/Matcha-TTS` folder; then `pip install --no-deps hyperpyyaml==1.2.3 onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 openai-whisper==20250625 tiktoken==0.14.0 more-itertools==11.1.0 inflect==7.5.0 typeguard==4.6.0 WeTextProcessing==1.2.0 pynini==2.1.7 importlib-resources==7.1.0 g2pw==0.1.1 opencc-python-reimplemented==0.1.7 conformer==0.3.2 lightning==2.6.6 lightning-utilities==0.15.3 torchmetrics==1.9.0 hydra-core==1.3.7 rich omegaconf==2.3.1 antlr4-python3-runtime==4.9.3 diffusers==0.29.0 importlib_metadata==9.0.1 zipp==4.1.1 pyarrow==25.0.1 matplotlib==3.11.2 contourpy==1.3.3 cycler==0.12.1 fonttools==4.66.1 kiwisolver==1.5.1 pyparsing==3.3.3 python-dateutil==2.9.0.post0 six gdown==6.4.1 wget==3.2` |
 
 What fails without the packages the engines' own metadata leaves out:
 
@@ -422,25 +405,16 @@ What fails without the packages the engines' own metadata leaves out:
 - joblib 1.6 imports `cloudpickle`; with scikit-learn there, transformers'
   generation code imports sklearn and so joblib, and without cloudpickle
   HubertModel (RVC's ContentVec) and CLIPTextModel fail.
-- BreezyVoice's Matcha imports `diffusers`, which is not in ComfyUI's
-  environment: 0.29.0.
 
 `onnxruntime` and `onnxruntime-gpu` install the same `onnxruntime` module, and
 the one installed last replaces the other's files. Qwen3-TTS only imports it
-(for its 25 Hz tokenizer, which the 12 Hz models do not use) and BreezyVoice
-runs it on the CPU (its speech tokenizer, CAM++ and G2PW), so either package
-serves them. If `onnxruntime-gpu` is already in ComfyUI's environment (other
+(for its 25 Hz tokenizer, which the 12 Hz models do not use), so either package
+serves it. If `onnxruntime-gpu` is already in ComfyUI's environment (other
 packs use it), leave `onnxruntime` out of the commands above: installed over
 it, the CPU package takes the GPU build's place. A `pip install qwen-tts` (or
 `qwen-tts-hf`) without `--no-deps` pulls `onnxruntime` in the same way; to
 repair it, `pip uninstall -y onnxruntime onnxruntime-gpu`, then
 `pip install --no-deps onnxruntime-gpu`.
-
-BreezyVoice runs its checkout's `cosyvoice` package (the model repository's
-`cosyvoice.yaml` builds its modules by their `cosyvoice.*` and `matcha.*`
-import paths); the pack ports the ~70 lines of its `single_inference.py` that
-prepare the text, and reads the bopomofo tables of its `utils/word_utils.py`
-as data (its top-level `utils` name is ComfyUI's own package's).
 
 ## Models
 
@@ -453,14 +427,5 @@ used as it is.
 |--------|--------|-------|--------|---------|
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-<model>` | the model, its tokenizer and `speech_tokenizer/` | `models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | `model.safetensors`, `audiovae.pth`, config and tokenizer | `models/tts/voxcpm2/openbmb--VoxCPM2/` | Apache-2.0 |
-| BreezyVoice | `MediaTek-Research/BreezyVoice` | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | `models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` (the repository's earlier name; a folder an earlier version of the pack downloaded, `MediaTek-Research--BreezyVoice/`, is read where it is) | Apache-2.0 |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | the model, its tokenizer and `CosyVoice-300M-25Hz/` (with `model_dir` empty) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | none stated for the weights |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | `linguistic_tokenizer.npy`, `speech_tokenizer_v1.onnx` and its Paraformer ASR model (with `tokenizer_dir` empty) | `models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | Apache-2.0 |
-
-G2PW (BreezyVoice's `bopomofo` rare; the g2pw
-package is Apache-2.0) takes its model and its BERT tokenizer (`bert-base-chinese`)
-from `models/tts/breezyvoice/G2PWModel/` and `models/tts/breezyvoice/bert-base-chinese/`
-(or those folders of any `tts` extra model path that holds them), downloaded on
-first use from the copies in `beycanai/tts-models` (`tts/breezyvoice/`): the
-package's own download URL is gone, and its defaults are a folder in ComfyUI's
-working directory and the Hugging Face cache.

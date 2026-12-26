@@ -13,8 +13,8 @@ from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
-from .nodes.tts import (BCVBreezyVoiceVoice, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign,
-                        BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign)
+from .nodes.tts import (BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign, BCVScriptParse,
+                        BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign)
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateAudio)
 from .nodes.speech_edit import BCVStepAudioEdit
@@ -60,7 +60,6 @@ NODE_CLASS_MAPPINGS = {
     "BCVQwen3TTSCustomVoice": BCVQwen3TTSCustomVoice,
     "BCVVoxCPM2VoiceDesign": BCVVoxCPM2VoiceDesign,
     "BCVVoxCPM2Clone": BCVVoxCPM2Clone,
-    "BCVBreezyVoiceVoice": BCVBreezyVoiceVoice,
     "BCVSpeechRouter": BCVSpeechRouter,
     "BCVRVCLoader": BCVRVCLoader,
     "BCVRVCConvert": BCVRVCConvert,
@@ -114,7 +113,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVQwen3TTSCustomVoice": "Qwen3-TTS Custom Voice",
     "BCVVoxCPM2VoiceDesign": "VoxCPM2 Voice Design",
     "BCVVoxCPM2Clone": "VoxCPM2 Clone",
-    "BCVBreezyVoiceVoice": "BreezyVoice Voice",
     "BCVSpeechRouter": "Speech Router",
     "BCVRVCLoader": "RVC Loader",
     "BCVRVCConvert": "RVC Convert",

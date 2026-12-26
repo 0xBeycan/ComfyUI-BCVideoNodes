@@ -1,5 +1,5 @@
 """The speech nodes: Script Parse (text -> BCV_SCRIPT), the voice nodes (-> BCV_TTS_VOICE: Qwen3-TTS Clone
-and Custom Voice, VoxCPM2 Clone, BreezyVoice Voice), the design nodes (a voice described in words -> one
+and Custom Voice, VoxCPM2 Clone), the design nodes (a voice described in words -> one
 sample AUDIO, the reference a clone node takes: Qwen3-TTS and VoxCPM2 Voice Design), and the Speech Router
 (script + voices -> BCV_SPEECH and its AUDIO). The engines are optional libraries, imported only when a
 voice or design node runs (models/<engine>/engine.py)."""
@@ -74,7 +74,7 @@ class _SpeechNode:
 
 class _VoiceNode(_SpeechNode):
     """A voice node: its widgets and its reference_audio, as REFERENCE says: "required" (a clone node: the
-    first input, and its reference_text an optional widget), "optional", or None (no reference)."""
+    first input, and its reference_text an optional widget) or None (no reference)."""
 
     REFERENCE = "required"
     RETURN_TYPES = (VOICE_TYPE,)
@@ -87,8 +87,6 @@ class _VoiceNode(_SpeechNode):
         if cls.REFERENCE == "required":
             optional = {"reference_text": widgets.pop("reference_text")}
             return {"required": {"reference_audio": _REFERENCE, **widgets}, "optional": optional}
-        if cls.REFERENCE == "optional":
-            return {"required": widgets, "optional": {"reference_audio": _REFERENCE}}
         return {"required": widgets}
 
     def voice(self, reference_audio=None, **values):
@@ -152,12 +150,6 @@ class BCVVoxCPM2Clone(_VoiceNode):
                    "timbre, steered by control, or an ultimate clone continuing from it and its exact words "
                    "(reference_text). It reads each line's language from its text (no language setting). The reference "
                    "is encoded once here. Feed it to the Speech Router.")
-
-
-class BCVBreezyVoiceVoice(_VoiceNode):
-    KIND = "breezyvoice"
-    REFERENCE = "optional"
-    DESCRIPTION = "A BreezyVoice voice (Taiwanese Mandarin, with English): cloned from reference_audio and its transcript, with bopomofo for rare characters and polyphones. Feed it to the Speech Router."
 
 
 class BCVSpeechRouter:

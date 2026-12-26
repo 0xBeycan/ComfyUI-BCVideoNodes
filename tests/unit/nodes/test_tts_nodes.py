@@ -11,12 +11,11 @@ import tts_fakes
 from names import spec
 from tts_fakes import tts
 
-# node -> (kind, where its reference_audio is: "required", "optional" or None)
+# node -> (kind, where its reference_audio is: "required" or None)
 VOICE_NODES = {
     "BCVQwen3TTSClone": ("qwen3_tts_clone", "required"),
     "BCVQwen3TTSCustomVoice": ("qwen3_tts_custom_voice", None),
     "BCVVoxCPM2Clone": ("voxcpm2_clone", "required"),
-    "BCVBreezyVoiceVoice": ("breezyvoice", "optional"),
 }
 DESIGN_NODES = {"BCVQwen3TTSVoiceDesign": "qwen3_tts_design", "BCVVoxCPM2VoiceDesign": "voxcpm2_design"}
 MULTILINE = ("reference_text", "instruct", "control", "sample_text")
@@ -45,12 +44,12 @@ def check_widgets(inputs):
 
 
 def test_the_script_default_lang_select():
-    # every language a pack TTS engine speaks (Qwen3-TTS 10, VoxCPM2 30, BreezyVoice zh / en), and zh-TW and pt-BR
+    # every language a pack TTS engine speaks (Qwen3-TTS 10, VoxCPM2 30), and zh-TW and pt-BR
     choices = spec("BCVScriptParse")["required"]["default_lang"][0]
     assert choices == list(tts.SCRIPT_LANGUAGES)
     codes = list(tts.SCRIPT_LANGUAGES.values())
     assert codes == sorted(codes) and len(codes) == 32
-    assert set(codes) == {*tts.qwen3.CODES, *tts.voxcpm2.LANGUAGES, "zh", "en", "zh-TW", "pt-BR"}
+    assert set(codes) == {*tts.qwen3.CODES, *tts.voxcpm2.LANGUAGES, "zh-TW", "pt-BR"}
     assert len(tts.voxcpm2.LANGUAGES) == 30
     assert {"zh-TW — Chinese (Taiwan)", "pt-BR — Portuguese (Brazil)", "en — English", "my — Burmese"} <= set(choices)
     # a tag inside the script still takes any code
@@ -90,8 +89,6 @@ def test_a_voice_nodes_widgets_are_its_configs(node_id):
         assert list(inputs["required"])[0] == "reference_audio" and inputs["required"]["reference_audio"][0] == "AUDIO"
         assert list(inputs["optional"]) == ["reference_text"] and inputs["optional"]["reference_text"][0] == "STRING"
         assert list(inputs["required"])[1:] == [f for f in config_fields(kind) if f != "reference_text"]
-    elif reference == "optional":
-        assert list(inputs["optional"]) == ["reference_audio"] and list(inputs["required"]) == config_fields(kind)
     else:
         assert "optional" not in inputs and list(inputs["required"]) == config_fields(kind)
     check_widgets(inputs)
@@ -164,7 +161,6 @@ def test_the_official_defaults():
         vox = defaults(node_id)
         assert (vox["cfg_value"], vox["inference_timesteps"], vox["max_len"]) == (2.0, 10, 4096)
     assert defaults("BCVVoxCPM2Clone")["mode"] == "controlled_clone"
-    assert defaults("BCVBreezyVoiceVoice") == {"reference_text": "", "bopomofo": "rare", "seed": 0}
 
 
 def test_the_clone_nodes_make_their_voices(monkeypatch, tmp_path):

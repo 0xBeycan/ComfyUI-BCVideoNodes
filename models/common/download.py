@@ -290,22 +290,20 @@ def model_file(folder, name, repo):
     return model_path(folder, name, f"{repo_url(repo)}{folder}/{name}")
 
 
-def model_dir(folder, path, files, repo, old_paths=()):
+def model_dir(folder, path, files, repo):
     """The folder `path` (a "/" path) of the model folder `folder` holding every file of `files` (paths inside
-    it): the first of ComfyUI's `folder` folders (models/<folder> and the extra model paths) where it does,
-    else the first of `old_paths` (where an earlier layout put it: read where it is, never downloaded into)
-    that does; otherwise `path` in the first of those folders, its missing files downloaded from
-    `<folder>/<path>/` of the Hugging Face repository `repo` (a beycanai repository holds its files in
-    ComfyUI's models/ layout), in their order."""
+    it): the first of ComfyUI's `folder` folders (models/<folder> and the extra model paths) where it does;
+    otherwise `path` in the first of those folders, its missing files downloaded from `<folder>/<path>/` of
+    the Hugging Face repository `repo` (a beycanai repository holds its files in ComfyUI's models/ layout), in
+    their order."""
     from .folders import model_folder
 
     model_folder(folder)
     roots = folder_paths.get_folder_paths(folder)
-    for candidate in (path, *old_paths):
-        for root in roots:
-            local = os.path.join(root, candidate)
-            if all(os.path.isfile(os.path.join(local, name)) for name in files):
-                return local
+    for root in roots:
+        local = os.path.join(root, path)
+        if all(os.path.isfile(os.path.join(local, name)) for name in files):
+            return local
     local = os.path.join(roots[0], path)
     for name in files:
         target = os.path.join(local, name)

@@ -66,7 +66,6 @@ AV = {
     "BCVQwen3TTSCustomVoice": ("Qwen3-TTS Custom Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVVoxCPM2VoiceDesign": ("VoxCPM2 Voice Design", "BCVideoNodes/Audio", ("reference_audio",)),
     "BCVVoxCPM2Clone": ("VoxCPM2 Clone", "BCVideoNodes/Audio", ("voice",)),
-    "BCVBreezyVoiceVoice": ("BreezyVoice Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
