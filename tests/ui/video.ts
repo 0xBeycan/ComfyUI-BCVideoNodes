@@ -301,6 +301,15 @@ export async function pick(comfy: Comfy, id: NodeId, name: string, value: string
 	await expect.poll(() => widgetValue(comfy, id, name), { message: `${name} picked` }).toBe(value);
 }
 
+// A new Load Video set to model Wan, resolution 720p: the 1280x720 labels and the 4n+1 frame rule the tests read. A
+// new node is model None, resolution source.
+export async function addWanLoadVideo(comfy: Comfy, pos: [number, number] = [300, 100]): Promise<NodeId> {
+	const id = await comfy.addNode("BCVLoadVideo", pos);
+	await pick(comfy, id, "model", "Wan");
+	await pick(comfy, id, "resolution", "720p");
+	return id;
+}
+
 // The values a combo offers, read from its open list (litegraph's menu, or the Vue dropdown), which is then closed.
 export async function comboValues(comfy: Comfy, id: NodeId, name: string): Promise<string[]> {
 	const rect = await comfy.widgetRect(id, name);

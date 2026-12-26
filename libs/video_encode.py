@@ -60,7 +60,7 @@ CODECS: dict[str, CodecSpec] = {
     "h264-mp4": {
         "encoder": "libx264", "extension": "mp4", "audio": "aac",
         "crf": {"default": 19, "min": 0, "max": 51},
-        "preset": {"option": "preset", "values": X264_PRESETS, "default": "medium"},
+        "preset": {"option": "preset", "values": X264_PRESETS, "default": "slow"},
         "pix_fmt": {"values": ["yuv420p", "yuv420p10le", "yuv444p"], "default": "yuv420p"},
         "options": {},
     },

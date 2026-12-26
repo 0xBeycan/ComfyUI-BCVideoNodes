@@ -42,9 +42,9 @@ def test_load_video_widgets(comfy_folders):
     assert list(required) == ["video", "model", "resolution", "orientation", "force_fps", "start_frame", "frame_count"]
     files, options = required["video"]
     assert files == ["clip.mkv"] and "video_upload" not in options
-    assert required["model"][0] == ["Wan", "SCAIL", "None"] and required["model"][1]["default"] == "Wan"
+    assert required["model"][0] == ["Wan", "SCAIL", "None"] and required["model"][1]["default"] == "None"
     labels, options = required["resolution"]
-    assert labels == ["480p", "720p", "512p", "704p", "1080p", "source"] and options["default"] == "720p"
+    assert labels == ["480p", "720p", "512p", "704p", "1080p", "source"] and options["default"] == "source"
     assert options["bcv_sizes"] == {
         "Wan": {"480p": [480, 832], "720p": [720, 1280], "source": None},
         "SCAIL": {"512p": [512, 896], "704p": [704, 1280], "source": None},

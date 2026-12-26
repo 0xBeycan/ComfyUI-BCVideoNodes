@@ -170,7 +170,7 @@ class BCVVideoComparer:
                 "video_a": ("IMAGE", {"display_name": "video_b", "tooltip": "Fills the node."}),
                 "video_b": ("IMAGE", {"display_name": "video_a", "tooltip": "Drawn over B from the left edge up to the pointer."}),
                 "audio": ("AUDIO", {"tooltip": "Played with the clips, cut to their length. Take it from Get Video Info's audio output, not Load Video's: a link to Load Video keeps its whole decoded clip in memory until this node has run, at the end of the run."}),
-                "save_config": (SAVE_CONFIG, {"tooltip": "From Save Video: the clips are written with its codec, crf, preset and pix_fmt, so they look as its file does (a codec the browser cannot play does not play here either). Not linked: Save Video's defaults, h264-mp4 at crf 19, preset medium, yuv420p."}),
+                "save_config": (SAVE_CONFIG, {"tooltip": "From Save Video: the clips are written with its codec, crf, preset and pix_fmt, so they look as its file does (a codec the browser cannot play does not play here either). Not linked: Save Video's defaults, h264-mp4 at crf 19, preset slow, yuv420p."}),
             },
         }
 

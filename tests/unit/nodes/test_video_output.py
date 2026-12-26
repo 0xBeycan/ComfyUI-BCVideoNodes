@@ -39,7 +39,7 @@ def test_save_video_inputs():
     assert options["bcv_codecs"] == {name: video.widget_values(name) for name in video.CODECS}
     crf = types["required"]["crf"][1]
     assert (crf["default"], crf["min"], crf["max"]) == (19, 0, 63)
-    assert types["required"]["preset"][0] == video.union("preset") and types["required"]["preset"][1]["default"] == "medium"
+    assert types["required"]["preset"][0] == video.union("preset") and types["required"]["preset"][1]["default"] == "slow"
     assert types["required"]["pix_fmt"][0] == video.union("pix_fmt") and types["required"]["pix_fmt"][1]["default"] == "yuv420p"
     cls = video.BCVSaveVideo
     assert cls.RETURN_TYPES == (video.SAVE_CONFIG,) and cls.RETURN_NAMES == ("save_config",) and cls.OUTPUT_TOOLTIPS[0]
@@ -53,7 +53,7 @@ def test_save_gives_its_settings(folders):
     assert result == ({"codec": "vp9-webm", "crf": 30, "preset": "2", "pix_fmt": "yuv420p"},)
     defaults = {name: options[1]["default"] for name, options in spec("BCVSaveVideo")["required"].items()
                 if name in ("codec", "crf", "preset", "pix_fmt")}
-    assert video.DEFAULT_CONFIG == defaults == {"codec": "h264-mp4", "crf": 19, "preset": "medium", "pix_fmt": "yuv420p"}
+    assert video.DEFAULT_CONFIG == defaults == {"codec": "h264-mp4", "crf": 19, "preset": "slow", "pix_fmt": "yuv420p"}
 
 
 def test_names_counter_and_folders(folders):
@@ -208,7 +208,7 @@ def test_comparer_without_save_config_writes_save_videos_defaults(folders):
     assert got["codec"] == "h264" and got["pix_fmt"] == "yuv420p"
     assert (got["colorspace"], got["primaries"], got["trc"], got["color_range"]) == (1, 1, 1, 1)  # Save Video's h264
     settings = (temp / info["filename"]).read_bytes()  # x264's settings SEI
-    assert b" crf=19.0 " in settings and b" subme=7 " in settings  # crf 19, preset medium
+    assert b" crf=19.0 " in settings and b" subme=8 " in settings  # crf 19, preset slow
     assert got["frames"][:, :, :60].max() < 0.02 and got["frames"][:, :, 68:].min() > 0.98
 
     assert compare(video_a=white)[0]["sides"] == ["B"]

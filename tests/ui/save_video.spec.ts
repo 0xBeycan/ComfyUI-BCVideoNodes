@@ -43,7 +43,7 @@ test("the codec narrows crf, preset and pix_fmt to its values and resets them to
 		preset: await widgetValue(comfy, id, "preset"),
 		pix_fmt: await widgetValue(comfy, id, "pix_fmt"),
 	});
-	expect(await values()).toEqual({ crf: 19, preset: "medium", pix_fmt: "yuv420p" });
+	expect(await values()).toEqual({ crf: 19, preset: "slow", pix_fmt: "yuv420p" });
 	expect(await comboValues(comfy, id, "preset")).toEqual(X264_PRESETS);
 	expect(await comboValues(comfy, id, "pix_fmt")).toEqual(["yuv420p", "yuv420p10le", "yuv444p"]);
 
@@ -53,7 +53,7 @@ test("the codec narrows crf, preset and pix_fmt to its values and resets them to
 		["h265-mp4", 22, { min: 0, max: 51 }, "medium", X264_PRESETS, ["yuv420p10le", "yuv420p"]],
 		["av1-webm", 23, { min: 1, max: 63 }, "8", numbers(14), ["yuv420p10le", "yuv420p"]],
 		["vp9-webm", 20, { min: 0, max: 63 }, "1", numbers(6), ["yuv420p"]],
-		["h264-mp4", 19, { min: 0, max: 51 }, "medium", X264_PRESETS, ["yuv420p", "yuv420p10le", "yuv444p"]],
+		["h264-mp4", 19, { min: 0, max: 51 }, "slow", X264_PRESETS, ["yuv420p", "yuv420p10le", "yuv444p"]],
 	];
 	for (const [codec, crf, crfRange, preset, presets, pixFmts] of codecs) {
 		await test.step(`${codec}: crf ${crf} of ${crfRange.min}-${crfRange.max}, preset ${preset}, pix_fmt ${pixFmts[0]}`, async () => {

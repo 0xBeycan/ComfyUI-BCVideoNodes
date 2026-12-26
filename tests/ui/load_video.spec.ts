@@ -1,6 +1,7 @@
 // Load Video (web/js/load_video.js), as a user drives it: a file picked in the video list or uploaded with the node's
 // button plays in the preview, labelled with what the loader will load; an upload the server refuses shows an error
-// naming the file; resolution offers the chosen model's labels;
+// naming the file; a new node loads the file as it is (model None, resolution source); resolution offers the chosen
+// model's labels;
 // an empty force_fps or frame_count shows what it stands for; fps_mode max keeps a video slower than force_fps at its
 // own rate, exact repeats frames, and a workflow saved before fps_mode keeps its widget values; frame_count and the
 // seconds slider follow each other;
@@ -8,6 +9,7 @@
 import { expect, test } from "./fixtures.ts";
 import { CLIP_COLORS, CLIPS } from "./pack.ts";
 import {
+	addWanLoadVideo,
 	centre,
 	comboValues,
 	drawnSince,
@@ -27,7 +29,7 @@ import {
 } from "./video.ts";
 
 const ERROR_COLOR = "#e0b060";
-// the labels of the 25-frame clips and of CLIPS.h264Short, as Wan 720p loads them
+// the labels of the 25-frame clips and of CLIPS.h264Short, as Wan 720p (addWanLoadVideo) loads them
 const LABEL = /^1280x720 · 25 frames @ 25 fps$/;
 const SHORT_LABEL = /^1280x720 · 13 frames @ 25 fps$/;
 const CANNOT_PLAY = /^the browser cannot play this file$/;
@@ -37,7 +39,7 @@ const SECONDS_DEFAULT = 86400;
 test("a file picked in the list plays in the preview, labelled with what the loader loads", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	// a new node takes the first file of the input folder
 	expect(await widgetValue(comfy, id, "video")).toBe(CLIPS.h264);
 	await waitForDrawn(comfy, /^1280x720 · 25 frames @ 25 fps$/, since);
@@ -59,9 +61,19 @@ test("a file picked in the list plays in the preview, labelled with what the loa
 	});
 });
 
+test("a new Load Video loads the file as it is: model None, resolution source, None's labels", async ({ comfy }) => {
+	await recordText(comfy);
+	const since = await pageTime(comfy);
+	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	expect(await widgetValue(comfy, id, "model")).toBe("None");
+	expect(await widgetValue(comfy, id, "resolution")).toBe("source");
+	expect(await comboValues(comfy, id, "resolution")).toEqual(["480p", "720p", "1080p", "source"]);
+	await waitForDrawn(comfy, /^320x180 · 25 frames @ 25 fps$/, since);
+});
+
 test("resolution offers the chosen model's labels and keeps its place on a model change", async ({ comfy }) => {
 	await recordText(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await pick(comfy, id, "video", CLIPS.h264);
 	expect(await comboValues(comfy, id, "resolution")).toEqual(["480p", "720p", "source"]);
 
@@ -94,7 +106,7 @@ test("resolution offers the chosen model's labels and keeps its place on a model
 
 test("the upload button uploads a video into the input folder and selects it", async ({ comfy, renderer }) => {
 	await recordText(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	const response = await comfy.page.request.get(`/api/view?filename=${CLIPS.h264}&type=input&subfolder=`);
 	expect(response.ok()).toBe(true);
 	const name = `upload_${renderer}.mp4`;
@@ -126,7 +138,7 @@ test("an upload the server refuses shows an error naming the file and keeps the 
 test("frame_count and the seconds slider follow each other", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, /^1280x720 · 25 frames @ 25 fps$/, since);
 	const frames = () => widgetValue(comfy, id, "frame_count");
 	const seconds = async () => Number(await widgetValue(comfy, id, "seconds"));
@@ -217,7 +229,7 @@ test("frame_count and the seconds slider follow each other", async ({ comfy }) =
 test("a start_frame past the clip shows the loader's error over the picture", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, /^1280x720 · 25 frames @ 25 fps$/, since);
 	since = await pageTime(comfy);
 	await typeValue(comfy, id, "start_frame", "30");
@@ -227,7 +239,7 @@ test("a start_frame past the clip shows the loader's error over the picture", as
 test("a file the browser cannot play says so", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, /^1280x720 · 25 frames @ 25 fps$/, since);
 	since = await pageTime(comfy);
 	await pick(comfy, id, "video", CLIPS.hevc);
@@ -237,7 +249,7 @@ test("a file the browser cannot play says so", async ({ comfy }) => {
 test("after another file is picked, an empty force_fps and frame_count show what they stand for", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, LABEL, since);
 	for (const [file, label, frames] of [
 		[CLIPS.h264Audio, LABEL, "25"],
@@ -256,7 +268,7 @@ test("after another file is picked, an empty force_fps and frame_count show what
 test("a workflow opened is not modified by the plan answer, which sets the slider", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, LABEL, since);
 	// saved before the plan answer arrived: the slider at its default
 	await setWidget(comfy, id, "seconds", SECONDS_DEFAULT);
@@ -271,7 +283,7 @@ test("a workflow opened is not modified by the plan answer, which sets the slide
 test("a file picked and undone: the plan answer adds no step and keeps the redo history", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, LABEL, since);
 	since = await pageTime(comfy);
 	await pick(comfy, id, "video", CLIPS.h264Short);
@@ -296,7 +308,7 @@ test("a file picked and undone: the plan answer adds no step and keeps the redo 
 test("a file with sound whose picture the browser cannot play says so", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, LABEL, since);
 	since = await pageTime(comfy);
 	await pick(comfy, id, "video", CLIPS.hevcAudio);
@@ -307,7 +319,7 @@ test("a file with sound whose picture the browser cannot play says so", async ({
 test("a file the browser cannot play keeps its label beside the message", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, LABEL, since);
 	since = await pageTime(comfy);
 	await pick(comfy, id, "video", CLIPS.hevc);
@@ -321,7 +333,7 @@ test("a file the browser cannot play keeps its label beside the message", async 
 test("fps_mode max loads a video slower than force_fps at its own rate, exact repeats frames", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, LABEL, since);
 	expect(await widgetValue(comfy, id, "fps_mode"), "the default").toBe("max");
 
@@ -343,7 +355,7 @@ test("fps_mode max loads a video slower than force_fps at its own rate, exact re
 test("a workflow saved before fps_mode keeps its precision and seconds and gets fps_mode max", async ({ comfy }) => {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, LABEL, since);
 	since = await pageTime(comfy);
 	await typeValue(comfy, id, "frame_count", "13");

@@ -30,9 +30,9 @@ class BCVLoadVideo:
         return {
             "required": {
                 "video": (_input_files("video"), {"tooltip": "The video file, from ComfyUI's input folder; a video dropped from the queue or the media assets panel is loaded from the output or temp folder it is in."}),
-                "model": (list(sizes.MODELS), {"default": "Wan", "tooltip": "The model the video is loaded for: its generation sizes and its frame rule. Wan and SCAIL: 4n+1 frames. None: no frame rule (every frame of the range), Conform Video's sizes."}),
+                "model": (list(sizes.MODELS), {"default": sizes.NO_MODEL, "tooltip": "The model the video is loaded for: its generation sizes and its frame rule. Wan and SCAIL: 4n+1 frames. None: no frame rule (every frame of the range), Conform Video's sizes."}),
                 "resolution": (sizes.RESOLUTIONS, {
-                    "default": "720p",
+                    "default": sizes.SOURCE,
                     "bcv_sizes": {name: model["sizes"] for name, model in sizes.MODELS.items()},
                     "tooltip": "The generation size by its short edge; the labels follow model. Wan: 480p (480x832), 720p (720x1280). SCAIL: 512p (512x896), 704p (704x1280). None: 480p (480x854), 720p (720x1280), 1080p (1080x1920). Portrait sizes; landscape swaps them. The video is centre-cropped to that aspect and resized with lanczos. source (every model): the video's own pixels, no resize; the other orientation is a centre crop that keeps the short side (1920x1080 as portrait: 608x1080); Wan and SCAIL then cut each side centred down to their grid (Wan 16, SCAIL 32: 1920x1080 is 1920x1072 for Wan, 1920x1056 for SCAIL)."}),
                 "orientation": (sizes.ORIENTATIONS, {"default": sizes.AUTO, "tooltip": "auto: portrait when the video is taller than wide, otherwise landscape (a square video is landscape). landscape / portrait: that orientation, reached by a centre crop, never by a rotation."}),
