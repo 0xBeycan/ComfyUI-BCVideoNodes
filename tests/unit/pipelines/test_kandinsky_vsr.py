@@ -376,7 +376,7 @@ def test_a_long_clip_runs_tile_by_tile_with_one_noise_draw_per_tile(tiny, monkey
 @pytest.mark.parametrize("chunk_frames", [361, 9])
 def test_every_stage_makes_the_room_it_loads_its_model_with(tiny, monkeypatch, chunk_frames, decode_segment):
     """The encode, the latent upscaler, the DiT and the decode of one pass and of a long clip each make the room
-    they ask core for (models/common/memory.py): under dynamic VRAM memory_required alone frees nothing."""
+    they ask core for (models/shared/memory.py): under dynamic VRAM memory_required alone frees nothing."""
     from memory_fakes import record_rooms
 
     loads, rooms = record_rooms(monkeypatch)

@@ -8,10 +8,10 @@ SeedVR2 Output calls it; wavelet, adain and flashvsr_wavelet work per frame on a
 """
 
 import torch
-import torch.nn.functional as F
 
 from ..libs import log
 from ..libs.video import is_half, requantized
+from . import flashvsr_plus
 
 FLASHVSR = "flashvsr_wavelet"
 METHODS = ("lab", "wavelet", "adain", FLASHVSR)
@@ -24,23 +24,6 @@ OWN_COPIES = 4
 FLASHVSR_COPIES = 3
 
 
-# A copy of pipelines/flashvsr_plus.py's wavelet_low and color_correct, which live on another branch:
-# once both branches are in main, one calls the other.
-def wavelet_low(value, levels):
-    """The low frequencies of [N, 3, H, W]: `levels` dilated 3x3 gaussian blurs (dilation 2^level, replicate padding)."""
-    kernel = value.new_tensor(((0.0625, 0.125, 0.0625), (0.125, 0.25, 0.125), (0.0625, 0.125, 0.0625)))
-    weight = kernel.view(1, 1, 3, 3).expand(value.shape[1], 1, 3, 3)
-    for level in range(levels):
-        radius = 2 ** level
-        value = F.conv2d(F.pad(value, (radius,) * 4, mode="replicate"), weight, dilation=radius, groups=value.shape[1])
-    return value
-
-
-def flashvsr_color_correct(frames, reference, levels):
-    """FlashVSR+'s official wavelet colour correction of [N, 3, H, W] frames against their reference, both float32 in
-    0..1: the frames' detail over the reference's low frequencies, clamped (the official runs in -1..1; the map is
-    affine, so the same)."""
-    return (frames - wavelet_low(frames, levels) + wavelet_low(reference, levels)).clamp_(0.0, 1.0)
 
 
 def _transfer(method):
@@ -131,7 +114,7 @@ def color_match(images, reference, method, strength, levels):
         frame = _unit(images[start:stop], device)
         style = still.expand(stop - start, -1, -1, -1) if still is not None else _raw(reference[start:stop], height, width, device, method)
         if method == FLASHVSR:
-            matched = flashvsr_color_correct(frame.permute(0, 3, 1, 2).contiguous(), style, levels)
+            matched = flashvsr_plus.color_correct(frame.permute(0, 3, 1, 2).contiguous(), style, levels)
         else:
             matched = _core_match(method, transfer, frame, style)
         matched = matched.permute(0, 2, 3, 1)

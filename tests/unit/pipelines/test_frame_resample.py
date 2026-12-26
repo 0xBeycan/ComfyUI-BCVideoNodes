@@ -118,7 +118,7 @@ def test_resample_copies_whole_positions_and_interpolates_at_the_fraction(name, 
 
 @pytest.mark.parametrize("name, fps_in", [("rife", 25.0), ("film", 15.0)])
 def test_resample_makes_the_room_it_loads_the_model_with(name, fps_in, monkeypatch):
-    """The interpolation model's forward room asked of core is made (models/common/memory.py): under dynamic VRAM
+    """The interpolation model's forward room asked of core is made (models/shared/memory.py): under dynamic VRAM
     memory_required alone frees nothing."""
     from memory_fakes import record_rooms
 

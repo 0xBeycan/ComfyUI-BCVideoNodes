@@ -1,13 +1,13 @@
 """The `memory` Names the GPU room tests read pack names through (tests/names.py): the room a stage's activations
-get beside its weights, ComfyUI's other models freed for it (models/common/memory.py).
+get beside its weights, ComfyUI's other models freed for it (models/shared/memory.py).
 
 Standard library only at module level.
 """
 from names import Names, refs, seams
 
 memory = Names("memory", {
-    **refs("models.common.memory", "free_others", "load_with_room"),
-    **seams("models.common.memory", "make_room"),
+    **refs("models.shared.memory", "free_others", "load_with_room"),
+    **seams("models.shared.memory", "make_room"),
 })
 
 
