@@ -132,7 +132,8 @@ Which frames are loaded:
 - `start_frame` (counted from 1) and `frame_count` (empty: every frame from
   `start_frame` on) count the frames `force_fps` kept. A `start_frame` past
   the last frame, or a `frame_count` that runs past it, is an error that says
-  how many frames there are and what to set.
+  how many frames there are, on which grid (`force_fps`, or a variable-rate
+  video's average rate), and what to set.
 - The count is then cut down to the model's 4n+1 (a 100-frame range loads 97;
   with `None`, 100): the range's last frames are dropped, the audio ends with
   the loaded frames, and the console names the cut ("100 frames -> 97 for
