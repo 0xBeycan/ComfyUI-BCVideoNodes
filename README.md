@@ -130,11 +130,8 @@ Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
 - `models/yolo/wrapper.py`
 - `models/vitpose/decode.py`
 
-`models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's
-`single_inference.py`, Apache-2.0, with its header and `models/breezyvoice/LICENSE`.
 The TTS engines are not shipped: each is installed separately under its own
-licence (qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT, BreezyVoice
-Apache-2.0). Neither is
+licence (qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT). Neither is
 Step-Audio-EditX: the user clones its code (Apache-2.0), which runs in its own
 venv; `models/step_audio_editx/worker.py` is this package's own code.
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
@@ -168,7 +165,6 @@ The model weights keep their own licences:
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
-| BreezyVoice | `MediaTek-Research/BreezyVoice` | Apache-2.0 |
 | Stand-In (Wan 2.2 T2V A14B) | `BowenXue/Stand-In` `Stand-In_wan2.2_T2V_A14B_{high,low}.ckpt` | Apache-2.0 (model card) |
 | RVC pretrained_v2 (RVC Train) | `f0G*.pth`, `f0D*.pth` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
 | ContentVec (RVC's hubert_base) | `hubert_base/pytorch_model.bin` | MIT card (lj1995)*; ContentVec MIT |

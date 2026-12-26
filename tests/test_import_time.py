@@ -53,9 +53,8 @@ HEAVY = [
     "comfy", "comfy_extras", "tqdm", "onnx", "nodes",
     # the optional audio engines: VAD, loudness (imported inside the functions that run them)
     "silero_vad", "pyloudnorm",
-    # the optional TTS engines (models/{qwen3_tts,voxcpm2,breezyvoice}) and their libraries
-    "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm",
-    "cosyvoice", "matcha", "hyperpyyaml", "g2pw", "whisper", "onnxruntime",
+    # the optional TTS engines (models/{qwen3_tts,voxcpm2}) and their libraries
+    "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm", "onnxruntime",
     # the voice nodes' optional engines (RVC retrieval, pitch, separation, index clustering)
     "faiss", "pyworld", "parselmouth", "demucs", "sklearn",
     # Step-Audio-EditX's, never imported in ComfyUI's process: it runs in a worker of its own venv
@@ -72,7 +71,7 @@ NODE_KEYS = [
     "BCVWanT2VSampler", "BCVWanI2VLongVideoSampler", "BCVFrameInterpolate", "BCVFrameResample",
     "BCVSegmentColorMatch",
     "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
-    "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVBreezyVoiceVoice", "BCVSpeechRouter",
+    "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVSpeechRouter",
     "BCVWanS2VModelLoader", "BCVWanS2VLongVideoSampler", "BCVBerniniConfig",
     "BCVStandInPreprocess", "BCVPromptTimeline",
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateAudio",
@@ -216,9 +215,6 @@ CHECK3_MODULES = [
     "models.qwen3_tts.engine",
     "models.voxcpm2",
     "models.voxcpm2.engine",
-    "models.breezyvoice",
-    "models.breezyvoice.engine",
-    "models.breezyvoice.frontend",
     "pipelines.tts",
     "pipelines.speech_router",
     "models.wan_s2v",

@@ -15,8 +15,8 @@ from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.wan import BCVWanI2VLongVideoSampler, BCVWanT2VSampler
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.color import BCVSegmentColorMatch
-from .nodes.tts import (BCVBreezyVoiceVoice, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign,
-                        BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign)
+from .nodes.tts import (BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign, BCVScriptParse,
+                        BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign)
 from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader
 from .nodes.stand_in import BCVStandInPreprocess
 from .nodes.prompt_timeline import BCVPromptTimeline, register_timeline_routes
@@ -70,7 +70,6 @@ NODE_CLASS_MAPPINGS = {
     "BCVQwen3TTSCustomVoice": BCVQwen3TTSCustomVoice,
     "BCVVoxCPM2VoiceDesign": BCVVoxCPM2VoiceDesign,
     "BCVVoxCPM2Clone": BCVVoxCPM2Clone,
-    "BCVBreezyVoiceVoice": BCVBreezyVoiceVoice,
     "BCVSpeechRouter": BCVSpeechRouter,
     "BCVWanS2VModelLoader": BCVWanS2VModelLoader,
     "BCVWanS2VLongVideoSampler": BCVWanS2VLongVideoSampler,
@@ -137,7 +136,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVQwen3TTSCustomVoice": "Qwen3-TTS Custom Voice",
     "BCVVoxCPM2VoiceDesign": "VoxCPM2 Voice Design",
     "BCVVoxCPM2Clone": "VoxCPM2 Clone",
-    "BCVBreezyVoiceVoice": "BreezyVoice Voice",
     "BCVSpeechRouter": "Speech Router",
     "BCVWanS2VModelLoader": "Wan S2V Model Loader",
     "BCVWanS2VLongVideoSampler": "Wan S2V Long Video Sampler",

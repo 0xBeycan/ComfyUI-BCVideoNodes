@@ -123,10 +123,7 @@ def test_two_real_engines_through_their_libraries(monkeypatch, tmp_path):
 def test_a_real_engine_refuses_a_language_before_anything_is_spoken(monkeypatch, tmp_path):
     fake = tts_fakes.install(monkeypatch, tmp_path)
     qwen = tts_fakes.voice("qwen3_tts_custom_voice", speaker=tts_fakes.speaker("Serena"))
-    breezy = tts_fakes.voice("breezyvoice", tts_fakes.reference(), reference_text="好", bopomofo="off")
     script = tts.parse_script("[A|zh-TW] 你好。\n[B|tr] Merhaba.")
     with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_1: Qwen3-TTS does not speak 'tr'"):
         tts.speak(script, {1: qwen}, "*|* = 1", 48000)
-    with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_2: BreezyVoice speaks Taiwanese Mandarin"):
-        tts.speak(script, {1: qwen, 2: breezy}, "A|* = 1\nB|* = 2", 48000)
-    assert not fake.named("generate_custom_voice") and not fake.named("CosyVoiceModel.inference")
+    assert not fake.named("generate_custom_voice")

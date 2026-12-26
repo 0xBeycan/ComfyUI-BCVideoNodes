@@ -1,5 +1,5 @@
 """The optional engines: speech libraries the pack drives but does not ship (the TTS engines of
-models/{qwen3_tts,voxcpm2,breezyvoice}/, the ASR engines of models/asr/, Silero VAD in
+models/{qwen3_tts,voxcpm2}/, the ASR engines of models/asr/, Silero VAD in
 vad.py).
 
 - An engine library is imported inside the function that uses it, never at module level, so a
@@ -55,15 +55,13 @@ def _tts_path(engine, repo):
     return f"{engine}/{repo.replace('/', '--')}"
 
 
-def fetch(engine, repo, files, old_repos=()):
+def fetch(engine, repo, files):
     """The folder holding `files` of the Hugging Face repository `repo` for the TTS engine `engine`:
     <owner>--<name> in its models/tts/<engine>/, its missing files downloaded from beycanai/tts-models' copy
-    (download.model_dir), or the folder of one of `old_repos`, other names of the repository, that holds
-    them already."""
+    (download.model_dir)."""
     from .download import TTS_MODELS, model_dir
 
-    return model_dir(TTS_FOLDER, _tts_path(engine, repo), files, TTS_MODELS,
-                     old_paths=[_tts_path(engine, old) for old in old_repos])
+    return model_dir(TTS_FOLDER, _tts_path(engine, repo), files, TTS_MODELS)
 
 
 def files_bytes(folder, files):
