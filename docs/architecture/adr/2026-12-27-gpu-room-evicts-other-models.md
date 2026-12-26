@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -14,7 +14,8 @@ Frame Resample's model load and FlashVSR+ Upscale's plan relied on that room.
 
 ## Decision
 
-`models/common/memory.py` is the one place that makes it: `load_with_room` loads as core does with the same
+`models/shared/memory.py` is the one place that makes it, the same byte for byte in ComfyUI-BCNodes (its Wan latent
+upscaler, SesquiLSR and SeedVR2 VAE loads use it), so a change reaches both packs at once: `load_with_room` loads as core does with the same
 `memory_required`, then `make_room` frees the other models with core's `free_memory` as it runs for non-dynamic
 models (`for_dynamic` False), the stage's own models kept, when model management's free figure is below core's own
 target for X plus the stage's weights not on the device yet; off CUDA it does nothing. FlashVSR+ keeps its own

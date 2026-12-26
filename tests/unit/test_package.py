@@ -48,6 +48,8 @@ PREPROCESS = {
     "BCVLoadReferenceImage": ("Load Reference Image", "BCVideoNodes/Video", ("resized_image", "resized_mask", "source_image",
                                                                              "source_mask")),
     "BCVConformVideo": ("Conform Video", "BCVideoNodes/Video", ("images",)),
+    # the video colour node
+    "BCVColorMatch": ("Color Match", "BCVideoNodes/Video", ("images",)),
 }
 
 # id -> (display name, category, output names): the audio-video nodes

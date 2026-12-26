@@ -21,7 +21,7 @@ from fractions import Fraction
 
 from ..libs.av_timing import INTERPOLATE, RESAMPLE, interpolated_count, resample_count, resample_source
 from ..libs.video import requantized
-from ..models.common import memory
+from ..models.shared import memory
 from ..models.common.core_nodes import call_node
 
 FILM_ALIGN = 64  # the official FILM inference's --align (eval/interpolator_cli.py)

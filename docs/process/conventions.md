@@ -44,6 +44,8 @@ loaders) and a file read for one run (a LoRA, metadata): `tests/unit/test_model_
 on any other module that loads a model file. `models/shared/` is the same byte for byte in both packs
 and imports neither: a change to it goes into both in the same job, and `center.VERSION` moves with a
 change to what an entry holds or how it is built.
+`models/shared/memory.py` is there too: the VRAM room both packs' loads make (ADR
+2026-12-27-gpu-room-evicts-other-models), kept the same in both the same way.
 `tools/check_shared_models.py` ([Commands](commands.md)) fails when the two folders differ or a file
 both packs name is defined outside it.
 

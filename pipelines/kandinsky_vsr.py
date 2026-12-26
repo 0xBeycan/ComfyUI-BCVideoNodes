@@ -35,7 +35,7 @@ holds every decoded tile as float32. A half-precision input (Load Video's fp16) 
 
 Each model is loaded by core's model management before its stage, with the VRAM the stage needs
 (the official _memory_required estimates; the decode's from the measurements in DECODE_BYTES), ComfyUI's
-other models freed for it under dynamic VRAM too (models/common/memory.load_with_room)."""
+other models freed for it under dynamic VRAM too (models/shared/memory.load_with_room)."""
 import contextlib
 from typing import NamedTuple
 
@@ -43,7 +43,7 @@ import torch
 
 from ..libs import log
 from ..libs.video import hold_last, is_half, requantized
-from ..models.common import memory
+from ..models.shared import memory
 from ..models.kandinsky6_vsr import geometry, loader, piflow
 
 # frames converted, resized or blended at a time (the official RESIZE_FRAME_CHUNK)

@@ -1,4 +1,4 @@
-"""The room a stage's activations get on the GPU beside its weights (models/common/memory.py): core's
+"""The room a stage's activations get on the GPU beside its weights (models/shared/memory.py): core's
 load_models_gpu(memory_required) under dynamic VRAM never unloads another idle dynamic model, so the room is made
 again with core's free_memory as it runs for non-dynamic models, the stage's own models kept. The GPU is a
 condition set by replacing model management's get_free_memory and free_memory (the free_memory calls recorded):

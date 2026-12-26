@@ -60,6 +60,7 @@ NODE_KEYS = [
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
     "BCVSaveVideo", "BCVVideoComparer", "BCVPreviewVideo", "BCVKandinskyVideoUpscale", "BCVAVClock",
     "BCVFrameInterpolate", "BCVFrameResample", "BCVDynamicSigmas", "BCVFlashVSRPlusUpscale", "BCVFlashVSRPlusOptions",
+    "BCVColorMatch",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -102,6 +103,7 @@ CHECK3_MODULES = [
     "pipelines.sam3_1_multiplex.pose",
     "pipelines.sam3_1_multiplex.track",
     "pipelines.scail2",
+    "pipelines.color_match",
     "models",
     "models.common",
     "models.common.registry",
@@ -109,7 +111,7 @@ CHECK3_MODULES = [
     "models.common.download",
     "models.common.loader",
     "models.common.wrapper",
-    "models.common.memory",
+    "models.shared.memory",
     "models.shared",
     "models.shared.center",
     "models.shared.sam3",
