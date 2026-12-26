@@ -93,6 +93,12 @@ export function widget(node: LGraphNode, name: string): Widget | undefined {
 	return node.widgets?.find((w) => w.name === name);
 }
 
+// The nodes of `type` in the open workflow: the root graph's and every subgraph's.
+export function graphNodes(type: string): LGraphNode[] {
+	const graph = app.rootGraph;
+	return [graph, ...graph.subgraphs.values()].flatMap((g) => g.nodes.filter((node) => node.type === type));
+}
+
 // A number as text: at most 3 decimals, no trailing zeros (2.5, 0.267, 15).
 export function shortNumber(x: number) {
 	return String(+x.toFixed(3));

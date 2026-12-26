@@ -1,7 +1,7 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { fileUrl, installFileInput } from "./file_input.js";
-import { PlayerWidget, changeTracker, drawError, drawMessage, drawTag, guard, installPlayer, isRecord, shortNumber, widget, } from "./player.js";
+import { PlayerWidget, changeTracker, drawError, drawMessage, drawTag, graphNodes, guard, installPlayer, isRecord, shortNumber, widget, } from "./player.js";
 // Load Video: the resolution labels of the chosen model, the upload of a video into input/ and a
 // video dragged from the queue or the media assets panel (file_input.ts: the loader, its
 // validation and PLAN_ROUTE resolve an annotated value inside that folder only), the preview of
@@ -88,6 +88,13 @@ function valueText(value) {
     return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : "";
 }
 // ---- resolution by model -------------------------------------------------------------------
+// The model sizes that come with the node definition (resolution's bcv_sizes), so their shape is checked.
+function modelSizes(nodeData) {
+    const sizes = nodeData?.input?.required?.resolution?.[1]?.bcv_sizes;
+    if (!isSizes(sizes))
+        throw new Error("Load Video: resolution's bcv_sizes is not { model: { label: [width, height] | null } }");
+    return sizes;
+}
 // The labels of `model` that have a size (source has none).
 function sized(sizes, model) {
     return Object.entries(sizes[valueText(model)] ?? {})
@@ -521,10 +528,7 @@ app.registerExtension({
     beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== NODE)
             return;
-        const bcvSizes = nodeData.input?.required?.resolution?.[1]?.bcv_sizes;
-        if (!isSizes(bcvSizes))
-            throw new Error("Load Video: resolution's bcv_sizes is not { model: { label: [width, height] | null } }");
-        const sizes = bcvSizes;
+        const sizes = modelSizes(nodeData);
         const onNodeCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function (...args) {
             const r = onNodeCreated?.apply(this, args);
@@ -563,5 +567,15 @@ app.registerExtension({
             this.bcvFrames?.reset();
             return r;
         };
+    },
+    // The node definitions fetched again (the R key, a model download): the frontend has set every combo's values
+    // back to its definition's list, all models' labels for resolution (frontend 1.61.13 src/scripts/app.ts,
+    // reloadNodeDefs), and calls this after; resolution keeps its value.
+    refreshComboInNodes(defs) {
+        guard(() => {
+            const sizes = modelSizes(defs[NODE]);
+            for (const node of graphNodes(NODE))
+                applyModel(node, sizes);
+        });
     },
 });

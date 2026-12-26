@@ -1,4 +1,4 @@
-import type { LGraphNode, TWidgetValue } from "@comfyorg/comfyui-frontend-types";
+import type { ComfyNodeDef, LGraphNode, TWidgetValue } from "@comfyorg/comfyui-frontend-types";
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { fileUrl, installFileInput } from "./file_input.js";
@@ -8,6 +8,7 @@ import {
 	drawError,
 	drawMessage,
 	drawTag,
+	graphNodes,
 	guard,
 	installPlayer,
 	isRecord,
@@ -152,6 +153,14 @@ function valueText(value: unknown) {
 }
 
 // ---- resolution by model -------------------------------------------------------------------
+
+// The model sizes that come with the node definition (resolution's bcv_sizes), so their shape is checked.
+function modelSizes(nodeData: ComfyNodeDef | undefined): Sizes {
+	const sizes = nodeData?.input?.required?.resolution?.[1]?.bcv_sizes;
+	if (!isSizes(sizes))
+		throw new Error("Load Video: resolution's bcv_sizes is not { model: { label: [width, height] | null } }");
+	return sizes;
+}
 
 // The labels of `model` that have a size (source has none).
 function sized(sizes: Sizes, model: TWidgetValue): TWidgetValue[] {
@@ -614,10 +623,7 @@ app.registerExtension({
 	name: "BCVideoNodes.LoadVideo",
 	beforeRegisterNodeDef(nodeType: { prototype: Hooks }, nodeData) {
 		if (nodeData.name !== NODE) return;
-		const bcvSizes = nodeData.input?.required?.resolution?.[1]?.bcv_sizes;
-		if (!isSizes(bcvSizes))
-			throw new Error("Load Video: resolution's bcv_sizes is not { model: { label: [width, height] | null } }");
-		const sizes = bcvSizes;
+		const sizes = modelSizes(nodeData);
 
 		const onNodeCreated = nodeType.prototype.onNodeCreated;
 		nodeType.prototype.onNodeCreated = function (...args) {
@@ -659,5 +665,14 @@ app.registerExtension({
 			this.bcvFrames?.reset();
 			return r;
 		};
+	},
+	// The node definitions fetched again (the R key, a model download): the frontend has set every combo's values
+	// back to its definition's list, all models' labels for resolution (frontend 1.61.13 src/scripts/app.ts,
+	// reloadNodeDefs), and calls this after; resolution keeps its value.
+	refreshComboInNodes(defs: Record<string, ComfyNodeDef>) {
+		guard(() => {
+			const sizes = modelSizes(defs[NODE]);
+			for (const node of graphNodes(NODE)) applyModel(node, sizes);
+		});
 	},
 });

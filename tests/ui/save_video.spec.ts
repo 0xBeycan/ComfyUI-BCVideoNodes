@@ -44,6 +44,7 @@ test("the codec narrows crf, preset and pix_fmt to its values and resets them to
 		pix_fmt: await widgetValue(comfy, id, "pix_fmt"),
 	});
 	expect(await values()).toEqual({ crf: 19, preset: "medium", pix_fmt: "yuv420p" });
+	expect(await comboValues(comfy, id, "preset")).toEqual(X264_PRESETS);
 	expect(await comboValues(comfy, id, "pix_fmt")).toEqual(["yuv420p", "yuv420p10le", "yuv444p"]);
 
 	const crfSpan = () => span(comfy, id, "crf");
@@ -79,8 +80,29 @@ test("the codec narrows crf, preset and pix_fmt to its values and resets them to
 		expect(await values()).toEqual({ crf: 30, preset: "slow", pix_fmt: "yuv420p" });
 		await comfy.saveAndLoad();
 		expect(await values()).toEqual({ crf: 30, preset: "slow", pix_fmt: "yuv420p" });
+		expect(await comboValues(comfy, id, "preset")).toEqual(X264_PRESETS);
 		expect(await comboValues(comfy, id, "pix_fmt")).toEqual(["yuv420p10le", "yuv420p"]);
 	});
+});
+
+test("a workflow saved with h264-mp4 loads with its codec's values only", async ({ comfy }) => {
+	const id = await comfy.addNode("BCVSaveVideo", [300, 100]);
+	await comfy.saveAndLoad();
+	expect(await widgetValue(comfy, id, "codec")).toBe("h264-mp4");
+	await expect.poll(() => span(comfy, id, "crf")).toEqual({ min: 0, max: 51 });
+	expect(await comboValues(comfy, id, "preset")).toEqual(X264_PRESETS);
+	expect(await comboValues(comfy, id, "pix_fmt")).toEqual(["yuv420p", "yuv420p10le", "yuv444p"]);
+});
+
+test("refreshed node definitions keep the codec's values and the widgets' own", async ({ comfy }) => {
+	const id = await comfy.addNode("BCVSaveVideo", [300, 100]);
+	await pick(comfy, id, "codec", "vp9-webm");
+	await pick(comfy, id, "preset", "3");
+	await comfy.refreshNodeDefinitions();
+	expect(await widgetValue(comfy, id, "preset")).toBe("3");
+	await expect.poll(() => span(comfy, id, "crf")).toEqual({ min: 0, max: 63 });
+	expect(await comboValues(comfy, id, "preset")).toEqual(numbers(6));
+	expect(await comboValues(comfy, id, "pix_fmt")).toEqual(["yuv420p"]);
 });
 
 test("after a run the node plays the file it saved", async ({ comfy }) => {

@@ -1,8 +1,9 @@
-import type { LGraphNode } from "@comfyorg/comfyui-frontend-types";
+import type { ComfyNodeDef, LGraphNode } from "@comfyorg/comfyui-frontend-types";
 import { app } from "../../../scripts/app.js";
 import {
 	PlayerWidget,
 	drawMessage,
+	graphNodes,
 	guard,
 	installPlayer,
 	isRecord,
@@ -19,7 +20,8 @@ import {
 // The values crf, preset and pix_fmt offer depend on the codec. The table lives in Python and
 // comes with the node definition (the codec input's "bcv_codecs"); changing the codec narrows the
 // three widgets to that codec's values and resets them to its defaults. A loaded workflow keeps
-// its saved values.
+// its saved values. Refreshed node definitions (the R key, a model download) set every combo back to the
+// definition's list, the union of all codecs' values, so the three are narrowed again after them.
 //
 // The preview plays the file the last run saved (the node's "bcv_video" output). Preview Video plays its temporary
 // file with the same player; it has no codec widgets.
@@ -66,6 +68,11 @@ function codecSpec(table: unknown, codec: unknown): CodecSpec | null {
 	)
 		throw new Error(`bcv_codecs: the ${String(codec)} row is not { crf: { min, max, default }, preset, pix_fmt }`);
 	return { crf: { min: crf.min, max: crf.max, default: crf.default }, preset: spec.preset, pix_fmt: spec.pix_fmt };
+}
+
+// The table that comes with the node definition.
+function codecTable(nodeData: ComfyNodeDef | undefined): unknown {
+	return nodeData?.input?.required?.codec?.[1]?.bcv_codecs;
 }
 
 // The output's saved file, which comes from the server, so its shape is checked.
@@ -151,7 +158,7 @@ app.registerExtension({
 	beforeRegisterNodeDef(nodeType: { prototype: Hooks }, nodeData) {
 		if (nodeData.name === PREVIEW) installPlayer(nodeType, (node) => new SavedVideoWidget(node, false), [320, 320]);
 		if (nodeData.name !== NODE) return;
-		const table = nodeData.input?.required?.codec?.[1]?.bcv_codecs;
+		const table = codecTable(nodeData);
 
 		installPlayer(nodeType, (node) => new SavedVideoWidget(node), [320, 480]);
 
@@ -178,5 +185,11 @@ app.registerExtension({
 			guard(() => applyCodec(this, table, false));
 			return r;
 		};
+	},
+	// The node definitions fetched again: the frontend has set every combo's values back to its definition's list
+	// (frontend 1.61.13 src/scripts/app.ts, reloadNodeDefs) and calls this after; a widget keeps its value.
+	refreshComboInNodes(defs: Record<string, ComfyNodeDef>) {
+		const table = codecTable(defs[NODE]);
+		for (const node of graphNodes(NODE)) guard(() => applyCodec(node, table, false));
 	},
 });
