@@ -109,6 +109,7 @@ CHECK3_MODULES = [
     "models.common.download",
     "models.common.loader",
     "models.common.wrapper",
+    "models.common.memory",
     "models.shared",
     "models.shared.center",
     "models.shared.sam3",

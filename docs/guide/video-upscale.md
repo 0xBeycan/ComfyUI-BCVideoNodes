@@ -99,7 +99,9 @@ NABLA takes the attention and `attention` is not used.
 
 Models: the SR DiT, the KVAE and the latent upscaler of the scale (x2 for 2x and 2.25x, x4 for 4x),
 each loaded once and kept between runs (ComfyUI-BCNodes' full clear drops them), each under core's
-model management, which loads it before its stage with the VRAM the stage needs. The default files
+model management, which loads it before its stage with the VRAM the stage needs, freeing what
+ComfyUI's other models still hold when that VRAM is short (also under dynamic VRAM, where core's own
+load would leave an idle model resident). The default files
 are downloaded on first use ([Models](models.md)). The SR DiT is built from core's Kandinsky 5
 layers on ComfyUI's operations, so the int8 ConvRot file runs on core's int8 kernels; the KVAE and
 the latent upscalers are the official modules, in bf16 where the GPU supports it.

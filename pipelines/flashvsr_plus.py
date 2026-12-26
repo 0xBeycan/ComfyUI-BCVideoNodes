@@ -32,6 +32,7 @@ import torch.nn.functional as F
 
 from ..libs import log
 from ..libs.video import is_half, requantized
+from ..models.common import memory
 from ..models.flashvsr_plus import config
 
 TARGETS = {"720p (HD)": 720, "1080p (Full HD)": 1080, "1440p (QHD)": 1440, "2160p (4K UHD)": 2160}
@@ -303,18 +304,13 @@ def _free_bytes(device, patchers):
 
 def _room(device, patchers, need):
     """_free_bytes for the run, read once ComfyUI has freed what its other models hold when `need` (run_bytes) does
-    not fit: load_models_gpu frees only for the weights, and under dynamic VRAM never unloads an idle dynamic model
-    (comfy.model_management.free_memory, for_dynamic), whose resident weights the free figure counts as used.
-    free_memory frees until its figure (CUDA's free plus torch's unused, as _free_bytes reads) reaches its target,
-    `patchers` kept."""
-    import comfy.model_management as mm
-
+    not fit (models/common/memory.free_others: load_models_gpu frees only for the weights, and under dynamic VRAM
+    never unloads an idle dynamic model). free_memory frees until its figure (CUDA's free plus torch's unused, as
+    _free_bytes reads) reaches its target, `patchers` kept."""
     free = _free_bytes(device, patchers)
     if free is None or free * HEADROOM >= need:
         return free
-    keep = [loaded for loaded in mm.current_loaded_models if loaded.model in patchers]
-    mm.free_memory(need / HEADROOM + DYNAMIC_VRAM_RESERVE + sum(p.model_size() for p in patchers), device,
-                   keep_loaded=keep)
+    memory.free_others(device, patchers, need / HEADROOM + DYNAMIC_VRAM_RESERVE + sum(p.model_size() for p in patchers))
     return _free_bytes(device, patchers)
 
 
