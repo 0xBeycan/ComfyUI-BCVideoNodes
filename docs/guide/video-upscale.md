@@ -220,6 +220,11 @@ host memory on a 32 GB card (keeping the local layers' on the GPU ran out of VRA
 2160p slower than its size alone would. The VRAM of a step does not grow with the clip; the RAM
 does, with the output above.
 
+A whole 30 s clip (897 frames, the same conditions, 1440p, turbo then base in one ComfyUI): turbo
+222 s, peak RAM (ComfyUI's process) 33 GiB, the caches on the GPU; base 391 s, peak RAM 94 GiB, the
+plan keeping every layer's cache in host memory (its estimate, 25.0 GiB, above the 23.9 GiB free once
+the turbo DiT was freed). A whole clip at 2160p was not measured.
+
 ### Latent reuse
 
 ComfyUI re-runs the whole node when any widget changes, so the node keeps the last denoised latents
