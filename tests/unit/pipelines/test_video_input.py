@@ -429,6 +429,21 @@ def test_a_variable_rate_audio_starts_at_the_first_frames_own_time(tmp_path):
     assert np.array_equal(audio["waveform"][0].numpy(), (samples[:, 9600:9600 + 8000] / 32768).astype(np.float32))
 
 
+def test_a_variable_rate_range_error_names_the_average_rate_grid(tmp_path):
+    # empty force_fps: the 13 frames are counted on the 24 fps average grid, and the error says so
+    path = vfr_clip(tmp_path / "vfr.mkv")
+    with pytest.raises(ValueError) as error:
+        load(path, model="None", resolution="source", start_frame=14)
+    assert str(error.value) == ("start_frame 14 is past the end of the video: it has 13 frames at its average frame "
+                                "rate 24 (the video's frame rate varies). Set start_frame to 13 or less.")
+    with pytest.raises(ValueError) as error:
+        load(path, model="None", resolution="source", start_frame=10, frame_count="5")
+    assert "past the video's 13 frames at its average frame rate 24 (the video's frame rate varies)." in str(error.value)
+    with pytest.raises(ValueError) as error:  # a typed force_fps names itself, as on a constant rate
+        load(path, model="None", resolution="source", force_fps="25", start_frame=14)
+    assert "it has 13 frames at force_fps 25." in str(error.value)
+
+
 def test_the_preview_of_a_variable_rate_counts_what_loads(tmp_path):
     answer = video.preview(vfr_clip(tmp_path / "vfr.mkv"), "None", "source", "auto", "", 2, "", "fp32", "exact")
     assert answer["error"] is None and answer["available"] == 12 and answer["info"]["loaded_frame_count"] == 12

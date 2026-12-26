@@ -53,11 +53,21 @@ def parse_frame_count(value):
     return count
 
 
-def loaded_frames(kept, start_frame, frame_count, step, force_fps=None):
+def grid_note(rate, source):
+    """The grid `kept` frames are counted on, for an error: force_fps when one applies, the average
+    rate of a variable-rate video (its `times`), else none (the video's own frames)."""
+    if rate is not None:
+        return f" at force_fps {rate:g}"
+    if source["times"] is not None:
+        return f" at its average frame rate {round(source['fps'], 3):g} (the video's frame rate varies)"
+    return ""
+
+
+def loaded_frames(kept, start_frame, frame_count, step, at=""):
     """The source indices Load Video loads: `kept` (the frames after force_fps) from the 1-based
     `start_frame`, `frame_count` of them (None: all the rest), cut to the model's step * n + 1
-    frames. Raises ValueError, saying what to change, for a range past the frames."""
-    at = f" at force_fps {force_fps:g}" if force_fps is not None else ""
+    frames. Raises ValueError, saying what to change, for a range past the frames; `at` names the
+    grid the frames are counted on (grid_note)."""
     if start_frame < 1:
         raise ValueError(f"start_frame must be 1 or more (the first frame is 1); got {start_frame}.")
     if start_frame > len(kept):
@@ -118,7 +128,7 @@ def frame_indices(source, rate, start_frame, count, model):
     loaded_frames, which raises for a range past the frames). The cut drops the range's last
     frames."""
     kept = video_decode.select_frames(source["fps"], source["frames"], rate, source["times"])
-    indices = loaded_frames(kept, start_frame, count, sizes.MODELS[model]["frames"], rate)
+    indices = loaded_frames(kept, start_frame, count, sizes.MODELS[model]["frames"], grid_note(rate, source))
     return indices, len(kept) - start_frame + 1 if count is None else count
 
 
