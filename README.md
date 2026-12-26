@@ -40,7 +40,7 @@ download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). Th
 ## Documentation
 
 - [Video nodes](docs/guide/video-nodes.md): loading a video at the model's size, the video info, the
-  reference image, conforming, saving and comparing, and the player in the node.
+  reference image, conforming, colour matching, saving and comparing, and the player in the node.
 - [Video upscale](docs/guide/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
   2x, 2.25x or 4x, and FlashVSR+ streaming a video of any length to 720p-2160p; their settings, passes and memory.
 - [Pose and Face Crop](docs/guide/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,

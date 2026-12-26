@@ -13,6 +13,7 @@ from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.sigmas import BCVDynamicSigmas
+from .nodes.color_match import BCVColorMatch
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -46,6 +47,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVDynamicSigmas": BCVDynamicSigmas,
     "BCVFlashVSRPlusUpscale": BCVFlashVSRPlusUpscale,
     "BCVFlashVSRPlusOptions": BCVFlashVSRPlusOptions,
+    "BCVColorMatch": BCVColorMatch,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -78,6 +80,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVDynamicSigmas": "Dynamic Sigmas",
     "BCVFlashVSRPlusUpscale": "FlashVSR+ Upscale",
     "BCVFlashVSRPlusOptions": "FlashVSR+ Options",
+    "BCVColorMatch": "Color Match",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt
