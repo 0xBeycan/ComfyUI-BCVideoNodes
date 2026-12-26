@@ -34,7 +34,8 @@ holds every decoded tile as float32. A half-precision input (Load Video's fp16) 
 (libs/video.requantized) a few frames at a time and gives an output of its dtype.
 
 Each model is loaded by core's model management before its stage, with the VRAM the stage needs
-(the official _memory_required estimates; the decode's from the measurements in DECODE_BYTES)."""
+(the official _memory_required estimates; the decode's from the measurements in DECODE_BYTES), ComfyUI's
+other models freed for it under dynamic VRAM too (models/shared/memory.load_with_room)."""
 import contextlib
 from typing import NamedTuple
 
@@ -42,6 +43,7 @@ import torch
 
 from ..libs import log
 from ..libs.video import hold_last, is_half, requantized
+from ..models.shared import memory
 from ..models.kandinsky6_vsr import geometry, loader, piflow
 
 # frames converted, resized or blended at a time (the official RESIZE_FRAME_CHUNK)
@@ -220,13 +222,11 @@ def source_frames(images, sizes, start, stop):
     return video
 
 
-def encode(kvae, images, sizes, memory):
+def encode(kvae, images, sizes, need):
     """The raw latent [T', C, h, w] of the clip `images` padded to 1 + 8k frames, in the KVAE's dtype on
     the CPU (official encode_video, whose float32 copy of it is exact): each encode segment's frames
     made (source_frames), moved to the device and normalized on their own."""
-    import comfy.model_management as mm
-
-    mm.load_models_gpu([kvae.patcher], memory_required=memory, force_full_load=True)
+    memory.load_with_room([kvae.patcher], need, force_full_load=True)
     module, device = kvae.module, kvae.patcher.load_device
     dtype = next(module.parameters()).dtype
 
@@ -264,12 +264,10 @@ def upscale_tile(upscaler, tile, scaling_factor, out, piece=None, radius=0):
     return out
 
 
-def upscale_tiles(upscaler, tiles, scaling_factor, memory):
+def upscale_tiles(upscaler, tiles, scaling_factor, need):
     """The raw latent tiles [T', C, h, w] upscaled and scaled: (N, H, W, C) float32, N = tiles *
     latent frames (official upscale_tiles)."""
-    import comfy.model_management as mm
-
-    mm.load_models_gpu([upscaler.patcher], memory_required=memory, force_full_load=True)
+    memory.load_with_room([upscaler.patcher], need, force_full_load=True)
     grid = upscaler.module.scale
     length, height, width = tiles[0].shape[0], tiles[0].shape[2] * grid, tiles[0].shape[3] * grid
     out = torch.empty((len(tiles) * length, height, width, tiles[0].shape[1]), dtype=torch.float32,
@@ -399,15 +397,16 @@ def _stitcher(sizes, frames, output):
 
 def _load_decode(kvae, decode_segment, tile_pixels, logged):
     """Loads the KVAE for a decode and returns its latent frames per segment: decode_segment's, or for
-    auto the most that fit the VRAM free once the KVAE is loaded (auto_decode_segment; 1 on the CPU),
+    auto the most that fit the VRAM free once the KVAE is loaded with the room of a 1-frame segment
+    (auto_decode_segment; 1 on the CPU),
     logged when it changes (`logged`: a one-item list holding the last choice)."""
     import comfy.model_management as mm
 
     if decode_segment != AUTO:
         per_segment = int(decode_segment)
-        mm.load_models_gpu([kvae.patcher], memory_required=decode_bytes(per_segment, tile_pixels), force_full_load=True)
+        memory.load_with_room([kvae.patcher], decode_bytes(per_segment, tile_pixels), force_full_load=True)
         return per_segment
-    mm.load_models_gpu([kvae.patcher], memory_required=decode_bytes(1, tile_pixels), force_full_load=True)
+    memory.load_with_room([kvae.patcher], decode_bytes(1, tile_pixels), force_full_load=True)
     device = kvae.patcher.load_device
     if torch.device(device).type == "cpu":
         return 1
@@ -429,16 +428,16 @@ def run_pass(tiles, models, sizes, settings, progress):
 
     dit, kvae, upscaler = models
     length = settings["length"]
-    memory = stage_bytes(sizes, length, length, settings["tiles_batch_size"])
+    need = stage_bytes(sizes, length, length, settings["tiles_batch_size"])
     batch_size, sampling = settings["tiles_batch_size"], dit.sampling
     for first in range(0, len(tiles), batch_size):
         mm.throw_exception_if_processing_interrupted()
         batch = tiles[first:first + batch_size]
-        lq = upscale_tiles(upscaler, batch, kvae.scaling_factor, memory["latent_upscaler"])
+        lq = upscale_tiles(upscaler, batch, kvae.scaling_factor, need["latent_upscaler"])
         lq = lq.to(device=dit.patcher.load_device, dtype=dit.compute_dtype)
         initial = piflow.degraded_start(lq, settings["seed"] + first, sampling["lq_noise_scale"], sampling["lq_noise_type"])
         del lq
-        mm.load_models_gpu([dit.patcher], memory_required=memory["dit"])
+        memory.load_with_room([dit.patcher], need["dit"])
         latent = piflow.sample(dit.module, initial, len(batch), sampling, dit.compute_dtype, settings["transformer_options"],
                                before_step=mm.throw_exception_if_processing_interrupted, after_step=progress)
         del initial
@@ -488,20 +487,20 @@ def run_windowed(tiles, models, sizes, settings, progress):
     radius = temporal_radius(upscaler.module)
     piece = upscaler_piece(window, radius)
     batch_size = settings["tiles_batch_size"]
-    memory = stage_bytes(sizes, min(length, piece + 2 * radius), max(b - a for a, b in windows), batch_size)
+    need = stage_bytes(sizes, min(length, piece + 2 * radius), max(b - a for a, b in windows), batch_size)
     log.info(f"long clip: {length} latent frames per tile, DiT windows {', '.join(f'{a}-{b}' for a, b in windows)}; "
              f"the latent upscaler in pieces of {piece} latent frames with {radius} of context on either side")
     sampling, device = dit.sampling, dit.patcher.load_device
     for index, tile in enumerate(tiles):
         mm.throw_exception_if_processing_interrupted()
-        mm.load_models_gpu([upscaler.patcher], memory_required=memory["latent_upscaler"], force_full_load=True)
+        memory.load_with_room([upscaler.patcher], need["latent_upscaler"], force_full_load=True)
         scale = upscaler.module.scale
         lq = torch.empty((length, tile.shape[2] * scale, tile.shape[3] * scale, tile.shape[1]), dtype=dit.compute_dtype,
                          device=device)
         upscale_tile(upscaler, tile, kvae.scaling_factor, lq, piece, radius)
         start = piflow.degraded_start(lq, settings["seed"] + index, sampling["lq_noise_scale"], sampling["lq_noise_type"])
         del lq
-        mm.load_models_gpu([dit.patcher], memory_required=memory["dit"])
+        memory.load_with_room([dit.patcher], need["dit"])
         latent = sample_windows(dit, start, windows, batch_size, settings,
                                 before_step=mm.throw_exception_if_processing_interrupted, after_step=progress)
         del start
@@ -518,9 +517,9 @@ def _encoded_tiles(images, kvae, vae, sizes, last_encode):
     if lr_latent is not None:
         log.info(f"Kandinsky Video Upscale: encode reused ({images.shape[0]} frames, inputs unchanged)")
     else:
-        memory = stage_bytes(sizes, 0, 0, 0)["encode"]
+        need = stage_bytes(sizes, 0, 0, 0)["encode"]
         with log.step(f"encoding {frames} frames of {sizes.padded[1]}x{sizes.padded[0]}"):
-            lr_latent = encode(kvae, images, sizes, memory)
+            lr_latent = encode(kvae, images, sizes, need)
         if last_encode is not None:
             last_encode.keep(images, key, lr_latent)
     return latent_tiles(lr_latent, sizes)

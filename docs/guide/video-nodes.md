@@ -3,8 +3,8 @@
 Load a video at the generation size of the model it is for, fit the reference
 image to it, save the result, compare two videos, set the timing of an
 audio-video generation (AV Clock), retime the generated frames on it (Frame
-Interpolate, Frame Resample) and match their colours chunk by chunk (Segment
-Color Match). Decoding and encoding use
+Interpolate, Frame Resample), match their colours chunk by chunk (Segment
+Color Match) and match a video's colour to a reference (Color Match). Decoding and encoding use
 PyAV, which comes with ComfyUI. Load Video, Save Video, the Video Comparer and
 Preview Video play in the node: the pack's player, drawn on the node, with a
 play button, a seek bar and, when the clip has sound, a mute button. Nothing plays until
@@ -472,6 +472,54 @@ memory reserved, each frame's features computed once, the frames of a pair batch
 official recursive midpoints, as in Frame Interpolate, so it reaches only the fractions k / 2^n
 (15 -> 30, 15 -> 60); 25 -> 30 is refused, naming RIFE. A clock with `retime` `interpolate` is
 refused (Frame Interpolate retimes it).
+
+## `BCVColorMatch` — Color Match
+
+Matches the colour of a video to a reference with the SeedVR2 colour-correction methods (ComfyUI
+core's, `comfy/ldm/seedvr/color_fix.py`) or FlashVSR+'s wavelet colour correction (the
+FlashVSR+ node's), on the GPU: an upscaler's or a video model's output brought back
+to the colours of its source.
+
+- in: `images` (the video), `reference`: one frame per video frame (frame i is matched to
+  reference frame i), or a single image (every frame is matched to it). Any other frame count
+  stops with an error. A reference of another size is resized to the video's (bicubic,
+  antialiased, on the GPU, as core's Post-Process SeedVR2 Output resizes it).
+- widgets:
+  - `method` `lab` (default), `wavelet`, `adain` or `flashvsr_wavelet`:
+    - `lab`: the reference's low frequencies under the frame's detail (as `wavelet`), then the
+      frame's colour (CIELAB a and b) histogram-matched to the reference's, and its lightness
+      80% its own, 20% matched; the most faithful.
+    - `wavelet`: the frame's high frequencies (its detail) over the reference's low frequencies
+      (a blurred copy of it).
+    - `adain`: each RGB channel's mean and standard deviation set to the reference's; a global
+      tint and contrast, the fastest.
+    - `flashvsr_wavelet`: FlashVSR+'s colour correction: the frame minus its low frequencies plus
+      the reference's, clamped to 0..1, the low frequencies `flashvsr_levels` 3x3 gaussian blurs
+      (dilated 2^level, edges replicated) in float32. Bit-identical to the FlashVSR+ node's colour
+      correction on the same frames and reference.
+  - `strength` 1.0 (0 to 1): how much of the match is applied, frame + strength x (matched -
+    frame); 1 is the method's result as it is, 0 the frame unchanged.
+  - `flashvsr_levels` 5 (1 to 8): used only by `flashvsr_wavelet`, its wavelet levels, as the
+    FlashVSR+ node's `color_correction_levels`: what is larger than about 2^levels pixels counts as
+    colour and comes from the reference.
+- out: `images`, the frame count and size of `images`; float16 for a float16 input (Load Video's
+  `fp16`; bfloat16 for bfloat16), otherwise float32. An alpha channel of `images` passes through
+  unchanged.
+
+`lab`, `wavelet` and `flashvsr_wavelet` copy the reference's low frequencies into the frame, so they need a reference
+that shows the same picture in the same place: the source of an upscale, frame for frame, or a
+still shot. Against a reference whose content moves or differs (a single image under a moving
+video, a video model's output against its input image), they leave a blurred ghost of the
+reference. `adain` does not ghost, but a channel's mean and spread follow the content as much as
+the grade, so against such a reference it shifts the whole video's colour wrongly (seen on a
+video model's output against its input image). Every method is for a reference of the same
+picture: an upscale's source frame for frame, or an image of the same composition.
+
+Each frame is matched on its own, so the result of a frame never depends on the others. The
+frames go to the GPU in chunks sized from its free memory (core's per-method estimate; for
+`flashvsr_wavelet` its own float32 copies and its largest padded level), the
+colour maths in float32; a float16 clip is read a chunk at a time, each value rounded to its
+8-bit level, never widened whole. The output is allocated once.
 
 ## `BCVSegmentColorMatch` — Segment Color Match
 

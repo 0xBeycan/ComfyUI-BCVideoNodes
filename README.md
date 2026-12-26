@@ -24,7 +24,7 @@ The samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILT
 SAM nodes core's SAM 3.1 Multiplex tracker.
 
 Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
-repositories (each a copy of its source): the preprocess, Kandinsky Video Upscale, speech, ASR, voice
+repositories (each a copy of its source): the preprocess, Kandinsky Video Upscale, FlashVSR+ Upscale, speech, ASR, voice
 conversion, separation, Stand-In, S2V module, CoInteract and HunyuanVideo-Foley models. The
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
 LoRAs) you load yourself with core's loader nodes (the Wan S2V and CoInteract samplers' model with
@@ -49,10 +49,10 @@ nodes' engines are optional too, each imported only by the node that needs it (`
 ## Documentation
 
 - [Video nodes](docs/guide/video-nodes.md): loading a video at the model's size, the video info, the
-  reference image, conforming, saving and comparing, and the player in the node; the AV clock,
+  reference image, conforming, colour matching, saving and comparing, and the player in the node; the AV clock,
   retiming the generated frames on it, and the segment colour match.
 - [Video upscale](docs/guide/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
-  2x, 2.25x or 4x, its settings, its passes and its memory.
+  2x, 2.25x or 4x, and FlashVSR+ streaming a video of any length to 720p-2160p; their settings, passes and memory.
 - [Pose and Face Crop](docs/guide/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
   and the face crops.
 - [SAM 3.1 Multiplex](docs/guide/sam3-1-multiplex.md): the person mask on every frame, its modes and
@@ -88,7 +88,7 @@ nodes' engines are optional too, each imported only by the node that needs it (`
   and the models you load yourself.
 - [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is
   connected to them.
-- [Roadmap](docs/product/roadmap.md): what comes next, multi-person among it.
+- [Roadmap](docs/product/roadmap.md): what comes next.
 
 ## Contributing
 
@@ -114,6 +114,11 @@ Code ported from that repo's ComfyUI node is Apache-2.0
 (`models/kandinsky6_vsr/LICENSE-APACHE`), marked by a header comment in each
 file that holds it: `models/kandinsky6_vsr/dit.py`, `keys.py`, `loader.py`,
 `piflow.py`, `nabla.py`, `geometry.py` and `pipelines/kandinsky_vsr.py`.
+Code ported from OpenImagingLab's FlashVSR_Plus (commit b515ffc) is Apache-2.0
+(`models/flashvsr_plus/LICENSE-APACHE`), marked by a header comment in each file
+that holds it: `models/flashvsr_plus/config.py`, `attention.py`,
+`triton_attention.py` (vendored), `dit.py`, `tiny_decoder.py` and
+`pipelines/flashvsr_plus.py`.
 The files vendored from the Alibaba Wan team's WanAnimate preprocess are
 Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
 
@@ -182,6 +187,8 @@ The model weights keep their own licences:
 
 The optional audio engines are the user's installs, not part of this package:
 silero-vad and pyloudnorm are MIT.
+| FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |
+| Wan 2.1 VAE | `wan_2.1_vae.safetensors` | Apache-2.0 (Wan-AI) |
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted

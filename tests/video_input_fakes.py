@@ -23,7 +23,8 @@ video = Names("video", {
     # read from libs/video.py; patched on every module that reads a half clip through it
     "requantized": Seam(*(Ref(module, "requantized") for module in (
         "libs.video", "libs.video_compare", "pipelines.video_input", "pipelines.sam3_1_multiplex.pose",
-        "pipelines.guard.scail2", "models.sam3_1_multiplex.adapter", "models.scail2.adapter"))),
+        "pipelines.guard.scail2", "pipelines.color_match", "models.sam3_1_multiplex.adapter",
+        "models.scail2.adapter"))),
 })
 
 # a grey clip's frame i has luma 16 + LUMA_STEP * i: distinct after the RGB conversion

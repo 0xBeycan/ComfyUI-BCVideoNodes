@@ -44,6 +44,8 @@ loaders) and a file read for one run (a LoRA, metadata): `tests/unit/test_model_
 on any other module that loads a model file. `models/shared/` is the same byte for byte in both packs
 and imports neither: a change to it goes into both in the same job, and `center.VERSION` moves with a
 change to what an entry holds or how it is built.
+`models/shared/memory.py` is there too: the VRAM room both packs' loads make (ADR
+2026-12-27-gpu-room-evicts-other-models), kept the same in both the same way.
 `tools/check_shared_models.py` ([Commands](commands.md)) fails when the two folders differ or a file
 both packs name is defined outside it.
 
@@ -55,11 +57,7 @@ both packs name is defined outside it.
    the model center under the package's kind, one file at a time (`center.load(..., single=True)`; a
    loader that must free ComfyUI's cache or unload through core once the held file is dropped drops it
    itself, in its build, which the center runs only for a file it does not hold), and an `unload()`
-   that drops the kind with `center.drop` and that the full-clear hook calls (`nodes/full_clear.py`). **New code** (a model loader, a `ModelPatcher` of the pack's own, a node that
-   picks and loads a model): the model is held in core's `ModelPatcher` with an `ON_DETACH` callback (`comfy/patcher_extension.py` `CallbacksMP.ON_DETACH`, run
-   by `ModelPatcher.detach` when ComfyUI unloads the model) that drops the pack's own reference, so ComfyUI's
-   RAM / VRAM management and `/free` unload it like a core model, never in the
-   full-clear hook; the existing loaders move later ([roadmap](../product/roadmap.md), Later).
+   that drops the kind with `center.drop` and that the full-clear hook calls (`nodes/full_clear.py`).
 3. Its file. A model only the pack's nodes load (their own loader, no core loader node in
    between) downloads itself on first use into its ComfyUI model folder
    (`models/common/download.py`), from a beycanai Hugging Face repository, never from upstream: a

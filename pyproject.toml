@@ -51,7 +51,7 @@ root = [".."]
 # package's submodules.
 [tool.ty.analysis]
 allowed-unresolved-imports = [
-    "sageattention",
+    "sageattention", "triton",
     # the speech nodes' engines (docs/guide/speech-nodes.md, Installing the engines; docs/guide/audio-mix-and-qa.md)
     "cosyvoice.**", "onnxruntime", "hyperpyyaml", "g2pw", "qwen_tts.**", "faster_qwen3_tts", "voxcpm.**", "soundfile",
     "silero_vad", "pyloudnorm",

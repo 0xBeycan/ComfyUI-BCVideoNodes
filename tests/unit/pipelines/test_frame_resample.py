@@ -116,6 +116,20 @@ def test_resample_copies_whole_positions_and_interpolates_at_the_fraction(name, 
         assert torch.allclose(out[index], expected, atol=1e-5), (index, source, t)
 
 
+@pytest.mark.parametrize("name, fps_in", [("rife", 25.0), ("film", 15.0)])
+def test_resample_makes_the_room_it_loads_the_model_with(name, fps_in, monkeypatch):
+    """The interpolation model's forward room asked of core is made (models/shared/memory.py): under dynamic VRAM
+    memory_required alone frees nothing."""
+    from memory_fakes import record_rooms
+
+    loads, rooms = record_rooms(monkeypatch)
+    model = MODELS[name]()
+    with torch.inference_mode():
+        wan.resample(model, clip(5), wan.make_clock(fps_in, 1, 30.0, "resample"))
+    assert [models for models, _ in loads] == [[model]]
+    assert rooms == loads
+
+
 @pytest.mark.parametrize("name", sorted(MODELS))
 def test_resample_writes_a_model_on_the_gpu_into_the_cpu_output(name):
     """The model on the GPU, the output on the intermediate device (the CPU, ComfyUI's default): every

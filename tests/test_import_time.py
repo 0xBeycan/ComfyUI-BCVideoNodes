@@ -81,6 +81,7 @@ NODE_KEYS = [
     "BCVCoInteractLongVideoSampler", "BCVCoInteractConfig",
     "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech",
     "BCVDynamicSigmas",
+    "BCVFlashVSRPlusUpscale", "BCVFlashVSRPlusOptions", "BCVColorMatch",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -124,6 +125,7 @@ CHECK3_MODULES = [
     "pipelines.sam3_1_multiplex.pose",
     "pipelines.sam3_1_multiplex.track",
     "pipelines.scail2",
+    "pipelines.color_match",
     "models",
     "models.common",
     "models.common.registry",
@@ -131,6 +133,7 @@ CHECK3_MODULES = [
     "models.common.download",
     "models.common.loader",
     "models.common.wrapper",
+    "models.shared.memory",
     "models.shared",
     "models.shared.center",
     "models.shared.sam3",
@@ -282,6 +285,16 @@ CHECK3_MODULES = [
     "models.cointeract.patch",
     "pipelines.cointeract",
     "pipelines.speech_io",
+    "models.common.operations",
+    "pipelines.flashvsr_plus",
+    "models.flashvsr_plus",
+    "models.flashvsr_plus.config",
+    "models.flashvsr_plus.attention",
+    "models.flashvsr_plus.triton_attention",
+    "models.flashvsr_plus.dit",
+    "models.flashvsr_plus.tiny_decoder",
+    "models.flashvsr_plus.wan_vae",
+    "models.flashvsr_plus.loader",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).

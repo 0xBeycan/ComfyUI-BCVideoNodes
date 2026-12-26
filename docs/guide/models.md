@@ -2,7 +2,7 @@
 
 Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
 repositories (each a copy of its source, named in the table): the preprocess models, Kandinsky Video
-Upscale's, the speech, ASR, voice-conversion and separation models, Stand-In, the S2V module,
+Upscale's, FlashVSR+ Upscale's, the speech, ASR, voice-conversion and separation models, Stand-In, the S2V module,
 CoInteract's checkpoints and audio encoder, and HunyuanVideo-Foley's. The samplers' models are not
 downloaded: you load them with core's loader nodes ([Models you load yourself](#models-you-load-yourself)).
 
@@ -180,3 +180,8 @@ pack's Wan S2V Model Loader loads with the S2V module:
   core's Load Frame Interpolation Model.
 - LTX Foley: the LTX-2.x model (with the Foley LoRA applied by a LoRA loader), the text encoder, the
   video VAE and the audio VAE ([Video to audio](v2a.md#bcvltxfoley--ltx-foley)).
+| FlashVSR+ DiT (turbo, base) | `flashvsr_plus_turbo_dit_int8_convrot.safetensors`, `flashvsr_plus_base_dit_int8_convrot.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/flashvsr_plus/` | `ComfyUI/models/diffusion_models/` | int8 ConvRot block linears computing in bf16, the rest fp32 / bf16 | Apache-2.0 (OpenImagingLab) |
+| FlashVSR+ LQ projection (turbo, base) | `flashvsr_plus_turbo_lq_proj_in_bf16.safetensors`, `flashvsr_plus_base_lq_proj_in_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/flashvsr_plus/` | `ComfyUI/models/diffusion_models/` | bf16 | Apache-2.0 (OpenImagingLab) |
+| FlashVSR+ prompt embedding | `flashvsr_plus_prompt_context_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/flashvsr_plus/` | `ComfyUI/models/diffusion_models/` | bf16 | Apache-2.0 (OpenImagingLab) |
+| FlashVSR+ TCDecoder | `flashvsr_plus_tcdecoder.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | fp32 (runs in bf16) | Apache-2.0 (OpenImagingLab) |
+| Wan 2.1 VAE | `wan_2.1_vae.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | bf16 | Apache-2.0 (Wan-AI) |

@@ -8,6 +8,7 @@ from .nodes.preprocess import BCVWanAnimatePreprocess, BCVWanAnimatePreprocessGu
 from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2PreprocessGuard
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
 from .nodes.video_output import BCVPreviewVideo, BCVSaveVideo, BCVVideoComparer
+from .nodes.flashvsr_plus import BCVFlashVSRPlusOptions, BCVFlashVSRPlusUpscale
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
@@ -26,6 +27,7 @@ from .nodes.speech_edit import BCVStepAudioEdit
 from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
 from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
 from .nodes.sigmas import BCVDynamicSigmas
+from .nodes.color_match import BCVColorMatch
 from .nodes.unused_outputs import register_link_stamp
 from .nodes.full_clear import register_full_clear_hook
 
@@ -91,6 +93,9 @@ NODE_CLASS_MAPPINGS = {
     "BCVSaveSpeech": BCVSaveSpeech,
     "BCVLoadSpeech": BCVLoadSpeech,
     "BCVDynamicSigmas": BCVDynamicSigmas,
+    "BCVFlashVSRPlusUpscale": BCVFlashVSRPlusUpscale,
+    "BCVFlashVSRPlusOptions": BCVFlashVSRPlusOptions,
+    "BCVColorMatch": BCVColorMatch,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -155,6 +160,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVSaveSpeech": "Save Speech",
     "BCVLoadSpeech": "Load Speech",
     "BCVDynamicSigmas": "Dynamic Sigmas",
+    "BCVFlashVSRPlusUpscale": "FlashVSR+ Upscale",
+    "BCVFlashVSRPlusOptions": "FlashVSR+ Options",
+    "BCVColorMatch": "Color Match",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt
