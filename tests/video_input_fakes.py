@@ -6,7 +6,7 @@ from fractions import Fraction
 from names import Names, Ref, Seam, refs
 
 video = Names("video", {
-    **refs("libs.video_decode", "select_frames", "grid_rate", "kept_frames", "read_audio", "rgb", "FrameCountChanged"),
+    **refs("libs.video_decode", "select_frames", "frame_times", "grid_rate", "kept_frames", "read_audio", "rgb", "FrameCountChanged"),
     "probe": Seam(Ref("libs.video_decode", "probe")),
     **refs("libs.resize", "fit", "fit_each", "WORKERS", "crop_box", "contain_box", "CROP", "PAD", "CUT", "STRETCH", "FITS",
            "LANCZOS", "METHODS", "resized", "center_crop", "KERNELS", "BILINEAR_AA", "BICUBIC_AA", "BICUBIC", "CORE_BILINEAR"),
@@ -26,6 +26,10 @@ video = Names("video", {
         "pipelines.guard.scail2", "pipelines.color_match", "models.sam3_1_multiplex.adapter",
         "models.scail2.adapter"))),
 })
+
+# a variable-frame-rate clip's frame times in milliseconds (written at rate 1000): 13 frames in 0.5 s,
+# from 10 to 100 ms apart
+VFR_PTS = [0, 40, 80, 100, 120, 200, 260, 280, 300, 400, 410, 420, 500]
 
 # a grey clip's frame i has luma 16 + LUMA_STEP * i: distinct after the RGB conversion
 LUMA_STEP = 2
@@ -48,11 +52,12 @@ def yuv_frame(y, u, v):
     return frame
 
 
-def write_clip(path, frames, rate=30, *, colorspace=None, color_range=None, rotation=None, audio=None):
-    """Writes `frames` (yuv420p av.VideoFrames, frame i at time i / rate) as an FFV1 Matroska clip,
-    tagged with `colorspace` / `color_range` (FFmpeg's numbers) when given and turned by the display
-    rotation `rotation` (degrees counter-clockwise). `audio`: (int16 [channels, samples], sample
-    rate), written as PCM from time 0."""
+def write_clip(path, frames, rate=30, *, colorspace=None, color_range=None, rotation=None, audio=None, pts=None):
+    """Writes `frames` (yuv420p av.VideoFrames, frame i at time i / rate, or at pts[i] / rate when
+    `pts` is given: a variable-frame-rate clip) as an FFV1 Matroska clip, tagged with `colorspace` /
+    `color_range` (FFmpeg's numbers) when given and turned by the display rotation `rotation`
+    (degrees counter-clockwise). `audio`: (int16 [channels, samples], sample rate), written as PCM
+    from time 0."""
     import av
 
     rate = Fraction(rate)
@@ -75,7 +80,7 @@ def write_clip(path, frames, rate=30, *, colorspace=None, color_range=None, rota
                 frame.colorspace = colorspace
             if color_range is not None:
                 frame.color_range = color_range
-            frame.pts, frame.time_base = index, 1 / rate
+            frame.pts, frame.time_base = index if pts is None else pts[index], 1 / rate
             container.mux(stream.encode(frame))
         container.mux(stream.encode())
         if sound is not None:

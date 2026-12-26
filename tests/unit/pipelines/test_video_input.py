@@ -1,13 +1,14 @@
 """pipelines/video_input.py: Load Video end to end on small lossless clips (the frames it keeps,
 4n+1 and model None's every frame, the orientation and size, resolution source, the audio range,
-video_info, every error, precision fp16: the float32 frames kept exactly), the load again when
+video_info, every error, precision fp16: the float32 frames kept exactly, a variable frame rate:
+its frames, audio and preview), the load again when
 the decoder disagrees with the container's count, Load Reference Image and Conform Video (a
 float16 clip resized from its float32 levels, a frame at a time)."""
 import numpy as np
 import pytest
 import torch
 
-from video_input_fakes import (grey_clip, grey_index, levels, ramp_audio, record_reads, video, write_clip,
+from video_input_fakes import (VFR_PTS, grey_clip, grey_index, levels, ramp_audio, record_reads, video, write_clip,
                                yuv_frame)
 
 
@@ -394,6 +395,45 @@ def test_video_info_keys_order_and_values(tmp_path):
                     "source_width": 64, "source_height": 32,
                     "loaded_fps": 30.0, "loaded_frame_count": 29, "loaded_duration": pytest.approx(29 / 30),
                     "loaded_width": 1280, "loaded_height": 720, "audio": None}
+
+
+# --- a variable frame rate -----------------------------------------------------------------------
+# VFR_PTS: 13 frames in 0.5 s, an average of 24 fps; libs/test_video_decode.py derives the grids.
+
+def vfr_clip(path, audio=None):
+    return grey_clip(path, len(VFR_PTS), 1000, pts=VFR_PTS, audio=audio)
+
+
+def test_a_variable_rate_loads_at_its_average_rate_on_the_frames_own_times(tmp_path):
+    images, _, info = load(vfr_clip(tmp_path / "vfr.mkv"), model="None", resolution="source")
+    assert frame_indices(images) == [0, 2, 3, 5, 5, 6, 6, 8, 9, 9, 11, 12, 12]
+    assert (info["source_fps"], info["source_frame_count"], info["loaded_fps"], info["loaded_frame_count"]) == (
+        24.0, 13, 24.0, 13)
+    assert info["source_duration"] == pytest.approx(0.5 + 1 / 24)  # the last frame's time and one average frame
+    assert info["loaded_duration"] == pytest.approx(13 / 24)
+
+
+def test_a_variable_rate_with_force_fps_and_the_4n_plus_1_cut(tmp_path):
+    images, _, info = load(vfr_clip(tmp_path / "vfr.mkv"), force_fps="25", frame_count="12")
+    assert frame_indices(images) == [0, 1, 2, 4, 5, 5, 6, 7, 9]  # 12 of the 25 fps grid, cut to 9
+    assert info["loaded_fps"] == 25.0
+
+
+def test_a_variable_rate_audio_starts_at_the_first_frames_own_time(tmp_path):
+    # from frame 4 on the 24 fps grid: frames 5, 5, 6, 6; frame 5 is at 0.2 s (sample 9600), four
+    # frames at 24 fps last 1 / 6 s (8000 samples)
+    samples, rate = ramp_audio(1.0)
+    _, audio, info = load(vfr_clip(tmp_path / "vfr.mkv", audio=(samples, rate)), model="None",
+                          resolution="source", start_frame=4, frame_count="4")
+    assert info["loaded_duration"] == pytest.approx(4 / 24)
+    assert np.array_equal(audio["waveform"][0].numpy(), (samples[:, 9600:9600 + 8000] / 32768).astype(np.float32))
+
+
+def test_the_preview_of_a_variable_rate_counts_what_loads(tmp_path):
+    answer = video.preview(vfr_clip(tmp_path / "vfr.mkv"), "None", "source", "auto", "", 2, "", "fp32", "exact")
+    assert answer["error"] is None and answer["available"] == 12 and answer["info"]["loaded_frame_count"] == 12
+    assert answer["frame_range"] == {"fps": 24.0, "step": 1, "maximum": 12}
+    assert "times" not in answer["source"]  # the frame times stay on the server
 
 
 # --- the decoder's count wins ---------------------------------------------------------------------

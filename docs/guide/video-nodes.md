@@ -118,6 +118,17 @@ Which frames are loaded:
   the video's own rate. A workflow saved before `fps_mode` existed gets
   `max`: a `force_fps` above its video's rate now loads the video's own rate;
   pick `exact` for the repeated frames it loaded before.
+- A video with a variable frame rate (frames not evenly spaced in time, as
+  from a phone or a screen recorder) is loaded by its frames' own times:
+  output frame m is the first frame whose timestamp is at or after m / the
+  loaded rate seconds, so motion keeps its speed in the constant-rate output.
+  Its own rate, what an empty `force_fps` loads and `fps_mode` `max` compares
+  with, is its average: its frame intervals over the time from its first frame
+  to its last (`source_fps`; `source_duration` is that time and one average
+  frame). Its audio starts at the first loaded frame's own time and lasts as
+  long as the loaded frames. Intervals within one tick of the container's
+  clock count as a constant rate (30 fps in Matroska's milliseconds is 33, 33
+  and 34 ms apart), which loads as above.
 - `start_frame` (counted from 1) and `frame_count` (empty: every frame from
   `start_frame` on) count the frames `force_fps` kept. A `start_frame` past
   the last frame, or a `frame_count` that runs past it, is an error that says

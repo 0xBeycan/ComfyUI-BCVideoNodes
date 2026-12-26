@@ -1,5 +1,6 @@
 """Video files read with PyAV, one frame at a time: the frame rate and the frame count, the frames
-kept on a force_fps time grid, each kept frame as RGB pixels, and the audio of a time range.
+kept on a force_fps time grid (by the frames' own times at a variable frame rate), each kept frame
+as RGB pixels, and the audio of a time range.
 
 Frames are counted and indexed as the decoder outputs them (0-based), which is how the loader's
 frame selection and its errors count them. Colour: YUV -> RGB with the stream's own matrix and
@@ -29,17 +30,16 @@ def _video_stream(container, path):
 
 
 def probe(path):
-    """{fps, frames, width, height, start, audio} of the video: the frame rate (the stream's
-    average, else its base rate), the frame count (the packets that carry a frame: a demux, no
-    decode), the size as displayed (turned by the display matrix; the first frame is decoded for
-    it), the first frame's time in seconds and whether the file has an audio stream."""
+    """{fps, frames, width, height, start, audio, times} of the video: the frame count (the packets
+    that carry a frame: a demux, no decode), the size as displayed (turned by the display matrix;
+    the first frame is decoded for it), the first frame's time in seconds, whether the file has an
+    audio stream, and the frames' times (variable_times: None at a constant rate). The frame rate
+    is the stream's average (else its base rate) at a constant rate; at a variable one the average
+    of the frames' own times, as a container's header can name its time base there (Matroska)."""
     import av
 
     with av.open(path) as container:
         stream = _video_stream(container, path)
-        rate = stream.average_rate or stream.base_rate
-        if not rate:
-            raise ValueError(f"{path} gives no frame rate; re-encode it with a constant frame rate.")
         audio = bool(container.streams.audio)
         first = next(container.decode(stream), None)
         if first is None:
@@ -48,8 +48,33 @@ def probe(path):
         start = first.time or 0.0
     with av.open(path) as container:
         stream = _video_stream(container, path)
-        frames = sum(1 for packet in container.demux(stream) if packet.size and not packet.is_discard)
-    return {"fps": float(rate), "frames": frames, "width": width, "height": height, "start": start, "audio": audio}
+        ticks = [packet.pts for packet in container.demux(stream) if packet.size and not packet.is_discard]
+        times = variable_times(ticks, stream.time_base)
+        rate = (len(ticks) - 1) / times[-1] if times else stream.average_rate or stream.base_rate
+    if not rate:
+        raise ValueError(f"{path} gives no frame rate; re-encode it with a constant frame rate.")
+    return {"fps": float(rate), "frames": len(ticks), "width": width, "height": height, "start": start,
+            "audio": audio, "times": times}
+
+
+def variable_times(ticks, time_base):
+    """The frames' times in seconds from the first, in presentation order, of a video whose frame
+    timestamps `ticks` (in `time_base`, decode order) are not evenly spaced; None at a constant
+    rate: every interval within one tick of the others (a container's rounding: 30 fps in
+    Matroska's milliseconds is 33, 33, 34), or a timestamp missing, or fewer than three frames."""
+    if len(ticks) < 3 or time_base is None or None in ticks:
+        return None
+    ticks = sorted(ticks)
+    intervals = [later - earlier for earlier, later in zip(ticks, ticks[1:])]
+    if max(intervals) - min(intervals) <= 1:
+        return None
+    return tuple(float((tick - ticks[0]) * time_base) for tick in ticks)
+
+
+def frame_times(times, frames, fps):
+    """`times` (probe's) for `frames` frames, the decoder's count when it disagrees with the
+    packets': the first ones, or more at the average rate `fps` after the last."""
+    return tuple(times[:frames]) + tuple(times[-1] + step / fps for step in range(1, frames - len(times) + 1))
 
 
 def grid_rate(fps, force_fps, mode):
@@ -61,13 +86,16 @@ def grid_rate(fps, force_fps, mode):
     return force_fps
 
 
-def select_frames(fps, frames, force_fps=None):
+def select_frames(fps, frames, force_fps=None, times=None):
     """The source frame indices of `force_fps`'s time grid (None: every frame), of `frames` frames
-    at `fps`: real frames, never blended. Output frame m is the first source frame at or after
-    m / force_fps, so below `fps` frames are dropped and above it frames repeat (16 -> 32 keeps
+    at `fps`, or at `times` (probe's, at a variable rate: _select_by_time, an empty force_fps the
+    grid of the average rate `fps`): real frames, never blended. Output frame m is the first source
+    frame at or after m / force_fps, so below `fps` frames are dropped and above it frames repeat (16 -> 32 keeps
     0, 1, 1, 2, 2, ...); the grid ends after the last source frame. The time is accumulated in
     floats in this order on purpose, so the indices are the ones the established loaders keep,
     float boundaries included (30 -> 24 keeps 0, 2, 3, 4, 5, 7)."""
+    if times is not None:
+        return _select_by_time(frame_times(times, frames, fps), force_fps or fps)
     base = 1 / fps
     target = base if force_fps is None else 1 / force_fps
     offset, index, kept = target, 0, []
@@ -81,6 +109,21 @@ def select_frames(fps, frames, force_fps=None):
             continue
         offset -= target
         kept.append(index)
+
+
+def _select_by_time(times, rate):
+    """select_frames' rule on the frames' own `times`: output frame m is the first frame at or
+    after m / `rate` seconds (a grid point a float rounding before a frame's time takes that frame),
+    until the grid passes the last frame."""
+    kept, index, output = [], 0, 0
+    while True:
+        due = output / rate - 1e-9
+        while index < len(times) and times[index] < due:
+            index += 1
+        if index == len(times):
+            return kept
+        kept.append(index)
+        output += 1
 
 
 def _turns(frame):

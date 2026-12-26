@@ -1,5 +1,5 @@
-"""libs/video_decode.py: the frame selection on the force_fps time grid (hand-derived indices), the
-probe and the one-frame-at-a-time decode, the colour conversion against the BT.709 / BT.601
+"""libs/video_decode.py: the frame selection on the force_fps time grid (hand-derived indices), by
+the frames' own times at a variable frame rate, the probe (a variable rate found) and the one-frame-at-a-time decode, the colour conversion against the BT.709 / BT.601
 formulas written out here, the display rotation, and the audio of a time range. The clips are
 lossless FFV1 files written by tests/video_input_fakes.py."""
 from fractions import Fraction
@@ -8,7 +8,7 @@ import av
 import numpy as np
 import pytest
 
-from video_input_fakes import grey_clip, grey_index, ramp_audio, video, write_clip, yuv_frame
+from video_input_fakes import VFR_PTS, grey_clip, grey_index, ramp_audio, video, write_clip, yuv_frame
 
 # --- frame selection ----------------------------------------------------------------------------
 # Output frame m is the first source frame at or after m / force_fps.
@@ -99,13 +99,46 @@ def test_a_one_frame_video():
     assert video.select_frames(30, 1, 24) == [0]
 
 
+# --- a variable frame rate ------------------------------------------------------------------------
+# The frames' own times (VFR_PTS, in milliseconds): output frame m is the first frame at or after
+# m / rate seconds, on force_fps's grid or, empty, on the video's average rate.
+VFR_TIMES = tuple(tick / 1000 for tick in VFR_PTS)
+
+
+def test_a_variable_rate_is_kept_on_the_frames_own_times():
+    # at 25 fps the grid is 0, .04, .08, .12, .16, ...: .16 takes the frame at .20, which .20 takes
+    # again; .32 and .36 take .40; the grid ends after the last frame (.50 at .44 and .48)
+    assert video.select_frames(24, 13, 25, VFR_TIMES) == [0, 1, 2, 4, 5, 5, 6, 7, 9, 9, 9, 12, 12]
+
+
+def test_a_variable_rate_without_force_fps_is_kept_on_its_average_rate():
+    # 24 fps: 1 / 24 s is past .04, so frame 2 (.08); 10 / 24 s takes .42; .5 is frame 12's time exactly
+    assert video.select_frames(24, 13, None, VFR_TIMES) == [0, 2, 3, 5, 5, 6, 6, 8, 9, 9, 11, 12, 12]
+
+
+def test_frame_times_follow_the_decoders_count():
+    assert video.frame_times(VFR_TIMES, 13, 24) == VFR_TIMES
+    assert video.frame_times(VFR_TIMES, 4, 24) == VFR_TIMES[:4]  # fewer frames: the first ones
+    assert video.frame_times(VFR_TIMES, 15, 25) == pytest.approx((*VFR_TIMES, 0.54, 0.58))  # more: at the average rate
+
+
 # --- probe and decode -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("rate", [30, Fraction(30000, 1001), 60])
 def test_probe_reads_the_rate_the_count_and_the_size(tmp_path, rate):
     path = grey_clip(tmp_path / "clip.mkv", 12, rate, width=64, height=32)
     source = video.probe(path)
-    assert source == {"fps": float(rate), "frames": 12, "width": 64, "height": 32, "start": 0.0, "audio": False}
+    # Matroska keeps milliseconds: 30 fps is 33, 33, 34 ms apart, a constant rate to the tick
+    assert source == {"fps": float(rate), "frames": 12, "width": 64, "height": 32, "start": 0.0, "audio": False,
+                      "times": None}
+
+
+def test_probe_reads_a_variable_rate_from_the_frames_own_times(tmp_path):
+    # the frames' times from the first, in presentation order; the rate is their average: 12 intervals
+    # in 0.5 s (Matroska's header says 1000 fps here, the codec's time base)
+    path = grey_clip(tmp_path / "vfr.mkv", len(VFR_PTS), 1000, pts=VFR_PTS)
+    source = video.probe(path)
+    assert source["times"] == VFR_TIMES and source["fps"] == 24.0 and source["frames"] == 13
 
 
 def test_probe_says_whether_the_file_has_sound(tmp_path):
