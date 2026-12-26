@@ -372,6 +372,20 @@ def test_a_long_clip_runs_tile_by_tile_with_one_noise_draw_per_tile(tiny, monkey
     assert half.dtype == torch.float16 and torch.equal((half.float() * 255).round(), (out * 255).round())
 
 
+@pytest.mark.parametrize("decode_segment", ["auto", "2"])
+@pytest.mark.parametrize("chunk_frames", [361, 9])
+def test_every_stage_makes_the_room_it_loads_its_model_with(tiny, monkeypatch, chunk_frames, decode_segment):
+    """The encode, the latent upscaler, the DiT and the decode of one pass and of a long clip each make the room
+    they ask core for (models/common/memory.py): under dynamic VRAM memory_required alone frees nothing."""
+    from memory_fakes import record_rooms
+
+    loads, rooms = record_rooms(monkeypatch)
+    run(levels(20, 70, 120), chunk_frames=chunk_frames, chunk_overlap=4, decode_segment=decode_segment)
+    dit, kvae, upscalers = tiny
+    assert {id(models[0]) for models, _ in loads} == {id(dit.patcher), id(kvae.patcher), id(upscalers[2].patcher)}
+    assert rooms == loads
+
+
 def test_a_long_clip_of_a_frame_wise_dit_equals_one_pass(tiny, monkeypatch):
     """With a DiT that treats every latent frame alike, the windows see the same inputs and noise as one
     pass, the latent upscaler's pieces give its whole-sequence result, and the join of equal windows is
