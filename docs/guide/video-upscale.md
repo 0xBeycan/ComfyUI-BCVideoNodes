@@ -1,8 +1,10 @@
 # Video upscale
 
-Upscale a video with a diffusion model, every frame kept at its frame rate. The model is
+Upscale a video with a diffusion model, every frame kept at its frame rate. Two models:
 Kandinsky 6.0 VSR 2.0 by kandinskylab, the 2-step distilled one: a video super-resolution DiT
-that denoises in two steps from an upscaled latent, its KVAE and its latent upscalers.
+that denoises in two steps from an upscaled latent, its KVAE and its latent upscalers; and
+FlashVSR+ by OpenImagingLab, a one-step streaming video super-resolution DiT
+([FlashVSR+ Upscale](#bcvflashvsrplusupscale--flashvsr-upscale)).
 
 ## `BCVKandinskyVideoUpscale` — Kandinsky Video Upscale
 
@@ -142,3 +144,98 @@ is the clip's encoded latent (in bf16, about 0.6 MB per latent frame of a
 tile's, in float32 (64 channels per latent pixel of the tile's base
 resolution: for 361 frames of 720p about 0.6 GB at 2x, 0.7 GB at 2.25x and
 2.6 GB at 4x, 72 tiles).
+
+## `BCVFlashVSRPlusUpscale` — FlashVSR+ Upscale
+
+Upscales a clip to a delivery size with FlashVSR+ (OpenImagingLab), a one-step video
+super-resolution DiT that runs the clip as a stream: four latent frames (16 frames) at a time, each
+step seeing the frames before it through a bounded cache, so the time and the VRAM of a step do
+not grow with the clip. The frames are upscaled to the output size (bilinear), the DiT denoises one
+step from noise guided by them, and a small decoder that also reads the upscaled frames (or the
+Wan 2.1 VAE) turns the latents into pixels. The frame count and the frame rate never change.
+
+- in: `images`; optional `options` (FLASHVSR_PLUS_OPTIONS, from [FlashVSR+
+  Options](#bcvflashvsrplusoptions--flashvsr-options))
+- widgets:
+  - `mode` `turbo` (or `base`): the model. turbo replaces most attention layers with local ones
+    (the official hybrid schedule): faster and lighter. base keeps full sparse attention in every
+    layer: slightly more detail, about 1.4x the time at 1440p and 2.1x at 2160p (measured, below) and a
+    larger cache.
+  - `target_resolution` `1080p (Full HD)` (or `720p (HD)`, `1440p (QHD)`, `2160p (4K UHD)`): the
+    output's short side (720, 1080, 1440, 2160); the long side follows the clip's aspect ratio,
+    rounded to an even number. The model renders this size directly; nothing is resized afterwards.
+    A target not above the clip's short side stops with an error.
+  - `temporal_compression` `4: standard` (or `2: large motion (~2x time)`, `1: very large motion
+    (~4x time)`): how many input frames make one latent frame. 4 is the model's own; 2 and 1
+    repeat every frame 2 or 4 times before the model (better detail in large motion, at 2x or 4x
+    the work) and merge the repeats back afterwards (`temporal_merge`).
+  - `decoder` `tiny` (or `vae`): tiny is FlashVSR+'s own decoder (TCDecoder), which also reads
+    the upscaled frames: fast and light. vae is the Wan 2.1 VAE, decoded one latent frame at a time
+    with its causal cache, as the official stream decode (the same result as one whole-clip
+    decode). It decodes whole frames (no tiles), so its VRAM grows with the frame: about 15 GiB at
+    1080p beside the model, up to 1080p on a 32 GB card; at a size it does not fit the node stops
+    before the run, naming the VRAM it needs.
+  - `color_correction` on: matches the result's low frequencies (colour and brightness) to the
+    upscaled input's with a wavelet split, keeping the model's detail. Off, the result keeps the
+    model's own colour. Measured on one clip (8-bit levels, mean over the frames): on, brightness,
+    blacks, whites and saturation within 0.1 of the source's; off, blacks lifted by 2.2, brightness
+    up 0.7, saturation up 4% and a slight colour shift.
+  - `color_correction_levels` 5 (1 to 8): the wavelet levels; what is larger than about 2^levels
+    pixels counts as colour and comes from the input.
+  - `seed` 1: the noise the one step starts from.
+- out: `images` (IMAGE)
+
+Everything that only decides speed and memory is chosen by the node from the GPU's free memory
+(when the run would not fit, read once ComfyUI has freed what its other models still hold, such as
+the other mode's DiT from an earlier run) and logged in one line: the attention kernel (FlashVSR+'s Triton block-sparse kernel on CUDA,
+PyTorch SDPA with the same block mask elsewhere: the same result), whether the attention cache
+of some layers is kept in host memory between steps (only when it does not fit the GPU; fixed
+pinned buffers, allocated once), and whether the TCDecoder runs a chunk's frames all at once or one
+frame at a time (one at a time at 1440p and above, or when all at once runs out of VRAM: the same
+result).
+
+Models (downloaded on first use, [Models](models.md)): the DiT of the mode (int8 ConvRot block
+linears on core's int8 kernels, computing in bf16), its LQ projection (bf16), the fixed prompt
+embedding the model was trained with, and the decoder (TCDecoder, or the Wan 2.1 VAE). Each is
+loaded once and kept between runs (ComfyUI-BCNodes' full clear drops them), each under core's model
+management, which moves it between devices.
+
+Memory: the output is allocated once, as float16 for a float16 input (Load Video's `fp16`), else
+float32; at 2160p it is large (30 s at 30 fps, 900 frames of 2160 x 3840: about 45 GB in float16).
+Besides it the run holds the latents of the clip (bf16, about 4 MB per latent frame at 2160p, kept
+for reuse) and a few frames at a time; the input is read a step at a time, never upscaled whole.
+
+Measured, the node alone (RTX 5090 32 GB, ComfyUI 0.48.2, int8, a 720 x 1280 clip, 150 frames,
+colour correction on, tiny decoder):
+
+| mode | 1080p | 1440p | 2160p |
+| --- | --- | --- | --- |
+| turbo | 25 s | 38 s | 105 s |
+| base | - | 54 s | 230 s |
+
+At 1080p and 1440p the attention caches stay on the GPU; at 2160p the plan keeps every layer's in
+host memory on a 32 GB card (keeping the local layers' on the GPU ran out of VRAM), which makes
+2160p slower than its size alone would. The VRAM of a step does not grow with the clip; the RAM
+does, with the output above.
+
+### Latent reuse
+
+ComfyUI re-runs the whole node when any widget changes, so the node keeps the last denoised latents
+and reuses them while the inputs that decide them are unchanged (`FlashVSR+ Upscale: latents reused
+(150 frames, inputs unchanged)`); only the decode and what follows it run again.
+
+| Step | Run again when one of these changes |
+|---|---|
+| DiT (the denoised latents) | `images`, `mode`, `target_resolution`, `temporal_compression`, `seed` |
+| decode, colour correction, temporal merge | the DiT's inputs, `decoder`, `color_correction`, `color_correction_levels`, `temporal_merge`, `temporal_gaussian_sigma` |
+
+## `BCVFlashVSRPlusOptions` — FlashVSR+ Options
+
+The settings of FlashVSR+ Upscale that rarely change, at the official defaults. Without it the
+node uses these defaults.
+
+- widgets:
+  - `temporal_merge` `gaussian` (or `first`): how the repeats of a frame are merged back with
+    `temporal_compression` 2 or 1: gaussian takes their weighted mean, first keeps the first.
+  - `temporal_gaussian_sigma` 1.0: the width of the gaussian weights over the repeats.
+- out: `options` (FLASHVSR_PLUS_OPTIONS)
