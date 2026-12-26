@@ -21,6 +21,7 @@ from fractions import Fraction
 
 from ..libs.av_timing import INTERPOLATE, RESAMPLE, interpolated_count, resample_count, resample_source
 from ..libs.video import requantized
+from ..models.common import memory
 from ..models.common.core_nodes import call_node
 
 FILM_ALIGN = 64  # the official FILM inference's --align (eval/interpolator_cli.py)
@@ -187,7 +188,7 @@ def _interpolate_pairs(interp_model, images, pairs, result, recursive=False):
     device = interp_model.load_device
     dtype = interp_model.model_dtype()
     model = interp_model.model
-    model_management.load_models_gpu([interp_model], memory_required=model.memory_used_forward(images.shape, dtype))
+    memory.load_with_room([interp_model], model.memory_used_forward(images.shape, dtype))
     align = getattr(model, "pad_align", 1)
     height, width = int(images.shape[1]), int(images.shape[2])
     (top, bottom), (left, right) = ((_centred(height, FILM_ALIGN), _centred(width, FILM_ALIGN)) if recursive

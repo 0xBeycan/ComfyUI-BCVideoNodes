@@ -167,8 +167,10 @@ def test_the_ffn_in_slabs_gives_the_same_result():
     module = tiny_dit("turbo")
     whole = run_chunks(module, fvsr.KVStore(3, (), torch.device("cpu")), chunks=2)
     slabs = run_chunks(module, fvsr.KVStore(3, (), torch.device("cpu")), chunks=2, ffn_tokens=100)
+    # each token's FFN is the same maths in a slab; a slab's fewer rows can make the BLAS pick another GEMM kernel,
+    # which sums in another order: float32's last bits (seen: 1.2e-6 on a value of 2), so a relative tolerance
     for a, b in zip(whole, slabs):
-        torch.testing.assert_close(a, b, rtol=0, atol=1e-6)
+        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-6)
 
 
 # --- the decoders ----------------------------------------------------------------------------------
