@@ -59,7 +59,7 @@ NODE_KEYS = [
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
     "BCVSaveVideo", "BCVVideoComparer", "BCVPreviewVideo", "BCVKandinskyVideoUpscale", "BCVAVClock",
-    "BCVFrameInterpolate", "BCVFrameResample", "BCVDynamicSigmas",
+    "BCVFrameInterpolate", "BCVFrameResample", "BCVDynamicSigmas", "BCVFlashVSRPlusUpscale", "BCVFlashVSRPlusOptions",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -171,6 +171,16 @@ CHECK3_MODULES = [
     "libs.av_types",
     "libs.av_timing",
     "pipelines.frame_resample",
+    "models.common.operations",
+    "pipelines.flashvsr_plus",
+    "models.flashvsr_plus",
+    "models.flashvsr_plus.config",
+    "models.flashvsr_plus.attention",
+    "models.flashvsr_plus.triton_attention",
+    "models.flashvsr_plus.dit",
+    "models.flashvsr_plus.tiny_decoder",
+    "models.flashvsr_plus.wan_vae",
+    "models.flashvsr_plus.loader",
 ]
 # check 3: the heavy modules a checked module may pull in; every other module may pull in none.
 # "cv2" is the vendored pose_utils' cv2 and its submodules (E2).

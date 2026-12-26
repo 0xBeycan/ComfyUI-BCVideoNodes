@@ -8,6 +8,7 @@ from .nodes.preprocess import BCVWanAnimatePreprocess, BCVWanAnimatePreprocessGu
 from .nodes.scail2 import BCVSCAIL2ColoredMask, BCVSCAIL2Preprocess, BCVSCAIL2PreprocessGuard
 from .nodes.video_input import BCVConformVideo, BCVGetVideoInfo, BCVLoadReferenceImage, BCVLoadVideo, register_plan_route
 from .nodes.video_output import BCVPreviewVideo, BCVSaveVideo, BCVVideoComparer
+from .nodes.flashvsr_plus import BCVFlashVSRPlusOptions, BCVFlashVSRPlusUpscale
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
@@ -43,6 +44,8 @@ NODE_CLASS_MAPPINGS = {
     "BCVFrameInterpolate": BCVFrameInterpolate,
     "BCVFrameResample": BCVFrameResample,
     "BCVDynamicSigmas": BCVDynamicSigmas,
+    "BCVFlashVSRPlusUpscale": BCVFlashVSRPlusUpscale,
+    "BCVFlashVSRPlusOptions": BCVFlashVSRPlusOptions,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -73,6 +76,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVFrameInterpolate": "Frame Interpolate",
     "BCVFrameResample": "Frame Resample",
     "BCVDynamicSigmas": "Dynamic Sigmas",
+    "BCVFlashVSRPlusUpscale": "FlashVSR+ Upscale",
+    "BCVFlashVSRPlusOptions": "FlashVSR+ Options",
 }
 
 # writes the link state of the heavy outputs into each prompt, after the other packs' on_prompt

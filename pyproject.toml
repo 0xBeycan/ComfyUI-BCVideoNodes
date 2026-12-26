@@ -47,7 +47,7 @@ root = [".."]
 
 # Optional packages, imported inside the function that uses them (README.md, Install).
 [tool.ty.analysis]
-allowed-unresolved-imports = ["sageattention"]
+allowed-unresolved-imports = ["sageattention", "triton"]
 
 # A `ty: ignore` that suppresses nothing fails the gate.
 [tool.ty.rules]
