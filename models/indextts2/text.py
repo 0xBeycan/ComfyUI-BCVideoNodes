@@ -13,9 +13,10 @@ case for es; pronunciation annotations `<word|PRON>` into the special tokens the
 segmentation (fugashi with unidic-lite) with spaces between the words. Upstream runs the zh/en grammars with
 WeTextProcessing on Linux and wetext elsewhere; here wetext runs everywhere. Each normaliser is an optional library,
 imported when a line needs it; a missing one raises with its install command, but NeMo: without it Spanish text
-passes through unnormalised, logged once, as upstream's default install (which has no NeMo) runs. Upstream's
-optional glossary (glossary.yaml beside the model, not released) is left out, and so is its line splitting (a line
-is one segment).
+passes through unnormalised, logged once, as upstream's default install (which has no NeMo) runs. The zh / en
+normaliser applies upstream's glossary (its webui edits glossary.yaml; here the voice's YAML text) before its
+grammar; text_normalization off skips the normaliser, glossary included. Upstream's line splitting is left out (a
+line is one segment).
 
 `encoding` is the BPE vocabulary (multilingual_zh_ja_yue_char_del.tiktoken) with upstream's special tokens, through
 tiktoken; `tokens` encodes `<|lang|> text` with every special token allowed, as upstream does."""
@@ -181,8 +182,39 @@ def _alpha(n):
             return s
 
 
-def _zh_en(text):
-    """front.py's TextNormalizer.normalize: annotations, technical terms, pinyin and names held out of the grammar."""
+def glossary(source):
+    """The glossary `source` (YAML, as upstream's glossary.yaml: `term: reading` or `term: {zh: reading, en:
+    reading}`) as {term: reading or {language: reading}}; {} for an empty one."""
+    import yaml
+
+    try:
+        terms = yaml.safe_load(source) if source.strip() else {}
+    except yaml.YAMLError as error:
+        raise ValueError(f"IndexTTS-2.5's glossary is not valid YAML ({error}); write one term a line, "
+                         "`term: reading` or `term: {zh: reading, en: reading}`.") from error
+    if not isinstance(terms, dict) or not all(
+            isinstance(reading, str) or (isinstance(reading, dict) and all(isinstance(v, str) for v in reading.values()))
+            for reading in terms.values()):
+        raise ValueError("IndexTTS-2.5's glossary maps each term to its reading: `term: reading` or "
+                         "`term: {zh: reading, en: reading}`, one term a line.")
+    return {str(term): reading for term, reading in terms.items()}
+
+
+def _apply_glossary(text, readings: dict[str, str | dict[str, str]], lang):
+    """front.py's apply_glossary_terms: each term of `readings` (glossary()), longest first, replaced
+    case-insensitively by its `lang` reading (a plain reading for both languages; a missing language: the term
+    itself). The reading is put in as written, where upstream reads it as a regex replacement (a backslash in it
+    would raise or be taken)."""
+    for term in sorted(readings, key=len, reverse=True):
+        reading = readings[term]
+        reading = reading.get(lang, term) if isinstance(reading, dict) else reading
+        text = re.sub(re.escape(term), lambda _, reading=reading: reading, text, flags=re.IGNORECASE)
+    return text
+
+
+def _zh_en(text, readings):
+    """front.py's TextNormalizer.normalize: annotations, technical terms, pinyin and names held out of the grammar;
+    the glossary `readings` applied first."""
     zh, en = _wetext()
     held = {}
 
@@ -194,6 +226,8 @@ def _zh_en(text):
     text = ANNOTATION.sub(hold, text)
     chinese = _use_chinese(text)
     text = re.sub(CONTRACTION, r"\1 is", text, flags=re.IGNORECASE)
+    if readings:
+        text = _apply_glossary(text, readings, "zh" if chinese else "en")
     if chinese:
         text = text.rstrip()
     terms = _found(TECH_TERM, text)
@@ -237,12 +271,13 @@ def _segment_ja(text):
                    for part in re.split(r"( +)", text))
 
 
-def normalize(text, lang):
-    """`text` in `lang` (one of LANGUAGES) as upstream hands it to the tokenizer."""
+def normalize(text, lang, normalization=True, readings=None):
+    """`text` in `lang` (one of LANGUAGES) as upstream hands it to the tokenizer; `normalization` False skips the
+    language's normaliser (infer_v2_5.py's text_normalization), which applies the glossary `readings` (glossary())."""
     text = _CLEAN.sub(lambda m: CHAR_MAP[m.group()], text)
-    if lang in ("zh", "en"):
-        text = _zh_en(text)
-    elif lang == "es" and (nemo := _nemo_es()) is not None:
+    if normalization and lang in ("zh", "en"):
+        text = _zh_en(text, readings)
+    elif normalization and lang == "es" and (nemo := _nemo_es()) is not None:
         text = nemo.normalize(text, verbose=False)
     if lang in ("zh", "en", "ja"):
         text = text.lower()
