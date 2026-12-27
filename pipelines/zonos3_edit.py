@@ -13,8 +13,10 @@ What to edit comes from the speech view (the node's hidden `edits` widget: {"ver
 or from target_text's rows, `line_id: new text`, whose regions a word diff of the line's words finds. At most
 EDIT_MARKERS regions a line.
 
-The words are Speech QA's metrics (`words`, word_timestamps on) or else, once per speech, the pack's ASR engines'
-word times (pipelines/speech_qa.line_words): the view shows them as chips to pick. A line is edited as one clip (its
+The words are Speech QA's metrics (`words`, word_timestamps on) or else, once per speech: the words of each line's own
+text timed by FuseAlign (pipelines/fusealign.text_words, as Zyphra's runtime times them) when the line has a text and
+its edit language (the voice's, else its own) is one ZONOS3-Mini speaks, the words the pack's ASR engines hear in the
+other lines (pipelines/speech_qa.line_words). The view shows them as chips to pick. A line is edited as one clip (its
 span, channels averaged), in the voice's language or else its own, with the voice's sampling and steering (no voice:
 Zyphra's defaults), in `takes` takes with seeds seed + line_id, + 1, ...; take k of the speech holds every edited line
 at its take k, the output each line at its chosen take. An edited line carries its new text. It is decoded whole from
@@ -35,6 +37,7 @@ from ..libs import log
 from ..libs.audio import audio_dict, check_clip, resample_samples
 from ..libs.av_timing import line_spans
 from ..libs.config_widgets import number, widget
+from ..libs.script import primary_language
 from .speech_edit import rebuild, target_rows
 from .tts import SEED_MAX, Zonos3Options, tts_engine, zonos3_settings
 
@@ -45,7 +48,7 @@ ENGINE = "zonos3"
 MAX_REGIONS = 3  # models/zonos3/text.EDIT_MARKERS: the edit model's marker rows
 FAR_RATIO = 1.5  # a fill this many times longer or shorter than expected is `off`
 FAR_SECONDS = 0.2  # ... once it is this far from it (a short or deleted word's few frames are not)
-WORD_GAP = 0.001  # s: the length a zero-length ASR word gets
+WORD_GAP = 0.001  # s: the length a zero-length word gets
 
 
 @dataclass
@@ -143,8 +146,9 @@ def text_requests(text, lines):
 
 def clip_words(words, start_s, duration):
     """`words` ([{word, start_s, end_s}] in the speech's seconds) as the edit reads them: [{word, start, end}] in
-    seconds from the line's start `start_s`, inside its `duration`; an ASR's word that overlaps the one before starts
-    at its end, and a zero-length one lasts WORD_GAP (the edit takes ascending words that start before they end)."""
+    seconds from the line's start `start_s`, inside its `duration`; a word that overlaps the one before (an ASR's)
+    starts at its end, and a zero-length one lasts WORD_GAP (the edit takes ascending words that start before they
+    end)."""
     out, previous = [], 0.0
     for w in words:
         start = min(max(w["start_s"] - start_s, previous), duration)
@@ -162,17 +166,23 @@ def _flags(result):
     return capped, off
 
 
-def _words(speech, words, kept):
-    """{line_id: words} of the speech: Speech QA's metrics when connected, else the ASR's, kept for the speech."""
-    from . import speech_qa
+def _words(speech, words, langs, kept):
+    """{line_id: words} of the speech: Speech QA's metrics when connected; else, kept for the speech, FuseAlign's of each
+    line with a text in a language ZONOS3-Mini speaks (its edit language `langs[position]`), the ASR's of the others."""
+    from ..models.zonos3.text import GRAMMARS
+    from . import fusealign, speech_qa
 
     if words is not None:
         return speech_qa.metrics_words(words)
-    if kept["asr"] is None:
-        positions = [p for p, line in enumerate(speech["lines"]) if line["end_s"] > line["start_s"]]
-        with log.step(f"ZONOS3-Mini Speech Edit: the words of {len(positions)} line(s)"):
-            kept["asr"] = speech_qa.line_words(speech, positions)
-    return kept["asr"]
+    if kept["words"] is None:
+        lines = speech["lines"]
+        timed = [p for p, line in enumerate(lines) if line["end_s"] > line["start_s"]]
+        known = [p for p in timed if lines[p]["text"].strip() and primary_language(langs[p]) in GRAMMARS]
+        heard = [p for p in timed if p not in known]
+        with log.step(f"ZONOS3-Mini Speech Edit: the words of {len(timed)} line(s)"):
+            kept["words"] = {**(speech_qa.line_words(speech, heard) if heard else {}),
+                             **(fusealign.text_words(speech, known, [langs[p] for p in known]) if known else {})}
+    return kept["words"]
 
 
 def _target(request, line, words):
@@ -266,12 +276,14 @@ def edit(speech, config, voice=None, words=None, kept=None):
     if voice is not None and voice.get("engine") != ENGINE:
         _fail(f"voice must be a ZONOS3-Mini voice (Clone or Voice), not a {voice.get('engine')} voice.")
     waveform = speech["audio"]["waveform"]
-    store: dict[str, Any] | None = None if kept is None else kept.reused(waveform, None)
+    langs = [(voice or {}).get("lang") or line["lang"] for line in lines]  # each line's edit language
+    decides = (tuple(langs), tuple(line["text"] for line in lines))  # the words, besides the waveform
+    store: dict[str, Any] | None = None if kept is None else kept.reused(waveform, decides)
     if store is None:
-        store = {"asr": None, "takes": {}}
+        store = {"words": None, "takes": {}}
         if kept is not None:
-            kept.keep(waveform, None, store)
-    heard = _words(speech, words, store)
+            kept.keep(waveform, decides, store)
+    heard = _words(speech, words, langs, store)
     original = speech_view_payload(speech, PREVIEW_PREFIX)
     payload: dict[str, Any] = {"original": original, "output": original, "takes": [], "lines": [],
                                "words": {str(line_id): w for line_id, w in heard.items()}}

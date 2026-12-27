@@ -1,7 +1,8 @@
 """pipelines/zonos3_edit.py: ZONOS3-Mini Speech Edit around its engine (a scripted stand-in, tests/zonos3_edit_fakes.py):
-the view's edits and target_text's rows read and checked; the words from Speech QA's metrics or the ASR (once per
-speech); what the engine is asked for each line (its clip, words from the line's start, target text, language, seed,
-Zyphra's settings); the takes kept, so another take or another line runs the engine only for what changed; the
+the view's edits and target_text's rows read and checked; the words from Speech QA's metrics, FuseAlign (a line's text
+in a language ZONOS3-Mini speaks, in its edit language) or the ASR (the other lines), once per speech; what the engine
+is asked for each line (its clip, words from the line's start, target text, language, seed, Zyphra's settings); the
+takes kept, so another take or another line runs the engine only for what changed; the
 timeline rebuilt with each line at its chosen take and its new text; the view's payload."""
 import json
 
@@ -78,20 +79,42 @@ def test_without_edits_the_speech_passes_with_its_words(calls):
     speech = fakes.speech()
     kept = edit.LastResult()
     out, payload = edit.edit(speech, fakes.config(), kept=kept)
-    assert out is speech and calls.edits == [] and calls.asr == [[0, 1, 2]]
+    # every line has a text in a language ZONOS3-Mini speaks: FuseAlign times them, each in its own language
+    assert out is speech and calls.edits == [] and calls.aligned == [([0, 1, 2], ["en", "en", "tr"])]
+    assert calls.asr == []
     assert payload["output"] is payload["original"] and payload["takes"] == [] and payload["lines"] == []
     assert payload["original"]["lines"] == speech["lines"] and payload["original"]["sample_rate"] == fakes.RATE
     assert payload["words"] == {str(i): w for i, w in fakes.heard().items()}
-    # the words are heard once per speech
+    # the words are timed once per speech
     edit.edit(speech, fakes.config(), kept=kept)
-    assert calls.asr == [[0, 1, 2]]
+    assert len(calls.aligned) == 1
     edit.edit(fakes.speech(), fakes.config(), kept=kept)
-    assert calls.asr == [[0, 1, 2], [0, 1, 2]]
+    assert len(calls.aligned) == 2
+
+
+def test_lines_without_a_text_or_outside_zonos3s_languages_are_heard_by_the_asr(calls):
+    speech = fakes.speech()
+    speech["lines"][1] = {**speech["lines"][1], "text": " "}  # Speech Segments' lines carry no text
+    speech["lines"][2] = {**speech["lines"][2], "lang": "fa"}  # Persian: ZONOS3-Mini does not speak it
+    _, payload = edit.edit(speech, fakes.config())
+    assert calls.aligned == [([0], ["en"])] and calls.asr == [[1, 2]]
+    assert payload["words"] == {str(i): w for i, w in fakes.heard().items()}
+
+
+def test_the_voices_language_decides_and_its_change_times_the_words_again(calls):
+    voice = edit.registry.get("tts_engine", "zonos3").implementation().edit_voice({
+        "temperature": 0.5, "top_k": 10, "top_p": 0.9, "repetition_penalty": 1.5})
+    speech, kept = fakes.speech(), edit.LastResult()
+    voice["lang"] = "de"
+    edit.edit(speech, fakes.config(), voice=voice, kept=kept)
+    voice = {**voice, "lang": "fa"}  # no line in a language ZONOS3-Mini speaks: all heard
+    edit.edit(speech, fakes.config(), voice=voice, kept=kept)
+    assert calls.aligned == [([0, 1, 2], ["de", "de", "de"])] and calls.asr == [[0, 1, 2]]
 
 
 def test_speech_qas_metrics_are_the_words(calls):
     _, payload = edit.edit(fakes.speech(), fakes.config(), words=fakes.metrics((1,)))
-    assert calls.asr == [] and payload["words"] == {"1": fakes.heard((1,))[1]}
+    assert calls.asr == [] and calls.aligned == [] and payload["words"] == {"1": fakes.heard((1,))[1]}
     with pytest.raises(ValueError, match="run Speech QA with word_timestamps on"):
         edit.metrics_words(json.dumps({"lines": [{"line_id": 0, "word_times": None}]}))
     with pytest.raises(ValueError, match="words takes Speech QA's metrics output"):
