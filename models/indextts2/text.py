@@ -12,8 +12,10 @@ en: wetext, the zh or en grammar by upstream's rule; es: NeMo; ja and ar: none);
 case for es; pronunciation annotations `<word|PRON>` into the special tokens the model knows; for ja, MeCab word
 segmentation (fugashi with unidic-lite) with spaces between the words. Upstream runs the zh/en grammars with
 WeTextProcessing on Linux and wetext elsewhere; here wetext runs everywhere. Each normaliser is an optional library,
-imported when a line needs it; a missing one raises with its install command. Upstream's optional glossary
-(glossary.yaml beside the model, not released) is left out, and so is its line splitting (a line is one segment).
+imported when a line needs it; a missing one raises with its install command, but NeMo: without it Spanish text
+passes through unnormalised, logged once, as upstream's default install (which has no NeMo) runs. Upstream's
+optional glossary (glossary.yaml beside the model, not released) is left out, and so is its line splitting (a line
+is one segment).
 
 `encoding` is the BPE vocabulary (multilingual_zh_ja_yue_char_del.tiktoken) with upstream's special tokens, through
 tiktoken; `tokens` encodes `<|lang|> text` with every special token allowed, as upstream does."""
@@ -22,6 +24,7 @@ from functools import cache
 import os
 import re
 
+from ...libs import log
 from ...libs.optional import missing_package
 
 # the five languages IndexTTS-2.5 speaks
@@ -113,11 +116,14 @@ def _wetext():
 
 @cache
 def _nemo_es():
+    """NeMo's Spanish normaliser; None, logged once, when nemo_text_processing is not installed (upstream's default
+    install has none and passes Spanish text through as written)."""
     try:
         from nemo_text_processing.text_normalization.normalize import Normalizer
-    except ImportError as error:
-        raise missing_package("nemo_text_processing (IndexTTS-2.5's Spanish text normalisation)", NEMO_INSTALL,
-                              error) from error
+    except ImportError:
+        log.info(f"IndexTTS-2.5: nemo_text_processing is not installed, so Spanish text is not normalised (numbers "
+                 f"and symbols are read as written); for it: {NEMO_INSTALL}")
+        return None
     return Normalizer(input_case="cased", lang="es")
 
 
@@ -236,8 +242,8 @@ def normalize(text, lang):
     text = _CLEAN.sub(lambda m: CHAR_MAP[m.group()], text)
     if lang in ("zh", "en"):
         text = _zh_en(text)
-    elif lang == "es":
-        text = _nemo_es().normalize(text, verbose=False)
+    elif lang == "es" and (nemo := _nemo_es()) is not None:
+        text = nemo.normalize(text, verbose=False)
     if lang in ("zh", "en", "ja"):
         text = text.lower()
     elif lang == "es":

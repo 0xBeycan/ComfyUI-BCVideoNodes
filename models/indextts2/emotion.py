@@ -269,11 +269,12 @@ class EmotionEncoder(torch.nn.Module):
 PREFIXES = ("emo_conditioning_encoder.", "emo_perceiver_encoder.", "emovec_layer.", "emo_layer.")
 
 
-def build_encoder(state, config, operations):
-    """EmotionEncoder holding the emotion tensors of the GPT state dict `state` (the rest is ignored), in eval mode."""
+def build_encoder(state, config, operations, semantic=1024):
+    """EmotionEncoder holding the emotion tensors of the GPT state dict `state` (the rest is ignored), in eval mode;
+    `semantic`: the semantic features' channels (w2v-BERT's hidden_size)."""
     from ..common.tts import weights
 
-    return weights.build(lambda: EmotionEncoder(config, operations),
+    return weights.build(lambda: EmotionEncoder(config, operations, semantic),
                          {key: tensor for key, tensor in state.items() if key.startswith(PREFIXES)}).eval()
 
 

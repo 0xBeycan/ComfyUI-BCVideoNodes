@@ -14,7 +14,8 @@ module's own state dict, so the released parameter names load too:
   emotion-vector mix of infer_v2_5.py;
 - text.py: the special tokens and language ids against the released files' sizes, TextNormalizer.normalize
   (indextts/utils/front.py) and the text steps of infer_v2_5.py on stand-in grammars, the Japanese segmentation of
-  JapaneseG2PProcessor (g2p_ratio 0), each missing normaliser's install command.
+  JapaneseG2PProcessor (g2p_ratio 0), each missing normaliser's install command (Spanish passes through without
+  NeMo, as upstream's nemo_tn does).
 
 Each module built with ComfyUI's layer operations from its released config on the meta device has the released
 file's tensor count and size (from the files' headers, after the loaders' drops and folds).
@@ -34,6 +35,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import weight_norm
 
+import tts_fakes
 from names import Names, Ref
 
 ix = Names("indextts2", {name: Ref(f"models.indextts2.{name}") for name in
@@ -998,12 +1000,24 @@ def test_text_is_infer_v2_5s_text_steps(grammars, lang, line):
     assert ix.text.normalize(line, lang) == ref_text(line, lang)
 
 
+def test_spanish_passes_through_unnormalised_without_nemo_said_once(monkeypatch, caplog):
+    """nemo_tn.normalize_text returns the text as it is when NeMo is missing (upstream's default install): the rest of
+    the steps still run, and the log says it once."""
+    monkeypatch.setitem(sys.modules, "nemo_text_processing", None)
+    ix.text._nemo_es.cache_clear()
+    with caplog.at_level("INFO", logger="BCVideoNodes"):
+        assert ix.text.normalize("Tengo 25 años; ¿y tú?", "es") == "TENGO 25 AÑOS, ¿Y TÚ?"
+        assert ix.text.normalize("Hola", "es") == "HOLA"
+    said = [r.getMessage() for r in caplog.records if "not normalised" in r.getMessage()]
+    assert len(said) == 1 and ix.text.NEMO_INSTALL in said[0]
+    ix.text._nemo_es.cache_clear()
+
+
 @pytest.mark.parametrize("loader, package, install", [("_wetext", "wetext", "WETEXT_INSTALL"),
-                                                      ("_nemo_es", "nemo_text_processing", "NEMO_INSTALL"),
                                                       ("_tagger", "fugashi", "FUGASHI_INSTALL"),
                                                       ("encoding", "tiktoken", "TIKTOKEN_INSTALL")])
 def test_a_missing_normaliser_names_its_install_command(monkeypatch, tmp_path, loader, package, install):
-    monkeypatch.setitem(sys.modules, package, None)
+    tts_fakes.remove(monkeypatch, package)
     load = getattr(ix.text, loader)
     if hasattr(load, "cache_clear"):
         load.cache_clear()
