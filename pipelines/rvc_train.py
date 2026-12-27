@@ -333,11 +333,13 @@ def prepare_dataset(name, config, folder="", speech=None):
 
 def build_index(dataset):
     """train_index: an IVF Flat faiss index (nprobe 1) over every feature row of the dataset, the rows
-    clustered to 10000 centres first above 200000 (sklearn's MiniBatchKMeans); written to the
+    clustered to 10000 centres first above 200000 (its MiniBatchKMeans: models/rvc/training.kmeans, on the
+    compute device, batches of upstream's 256 rows per CPU core, seeded by the config's seed); written to the
     experiment folder as added_IVF<n>_Flat_nprobe_1_<name>_v2.index. Returns its path."""
-    from ..models.common.engine import SHARED_INSTALL
+    from comfy import model_management as mm
+
     from ..models.rvc.loader import FAISS_INSTALL
-    from ..models.rvc.training import KMEANS_ABOVE, KMEANS_CENTERS, ivf_lists, shuffled_features
+    from ..models.rvc.training import KMEANS_ABOVE, KMEANS_CENTERS, ivf_lists, kmeans, shuffled_features
 
     try:
         import faiss
@@ -345,16 +347,12 @@ def build_index(dataset):
         raise missing_package("faiss-cpu (the RVC index)", FAISS_INSTALL, error) from error
     folder = os.path.join(dataset["folder"], DIRS[4])
     arrays = [np.load(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.endswith(".npy")]
-    big = shuffled_features(arrays, CONFIGS[RATE_TAGS[dataset["sample_rate"]]]["train"]["seed"])
+    seed = CONFIGS[RATE_TAGS[dataset["sample_rate"]]]["train"]["seed"]
+    big = shuffled_features(arrays, seed)
     if big.shape[0] > KMEANS_ABOVE:
-        try:
-            from sklearn.cluster import MiniBatchKMeans
-        except ImportError as error:
-            raise missing_package(f"scikit-learn (an RVC index over more than {KMEANS_ABOVE} feature rows)",
-                                  f"{SHARED_INSTALL} (the speech engines' shared line: scikit-learn with its joblib "
-                                  f"and cloudpickle)", error) from error
-        big = MiniBatchKMeans(n_clusters=KMEANS_CENTERS, verbose=False, batch_size=256 * (os.cpu_count() or 1),
-                              compute_labels=False, init="random").fit(big).cluster_centers_
+        with log.step(f"RVC index: clustering {big.shape[0]} rows to {KMEANS_CENTERS}"):
+            big = kmeans(torch.from_numpy(big), KMEANS_CENTERS, 256 * (os.cpu_count() or 1),
+                         torch.Generator().manual_seed(seed), mm.get_torch_device()).numpy()
     big = np.ascontiguousarray(big, dtype=np.float32)
     lists = ivf_lists(big.shape[0])
     with log.step(f"RVC index: {big.shape[0]} rows, IVF{lists}"):

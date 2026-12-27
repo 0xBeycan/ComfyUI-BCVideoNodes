@@ -293,9 +293,83 @@ def ivf_lists(vectors):
     return max(1, min(int(16 * math.sqrt(vectors)), vectors // 39))
 
 
-# train_index clusters more rows than this to KMEANS_CENTERS centres first
+# train_index clusters more rows than this to KMEANS_CENTERS centres first, with sklearn's MiniBatchKMeans (init
+# "random", its other settings at their defaults, below)
 KMEANS_ABOVE = 200000
 KMEANS_CENTERS = 10000
+KMEANS_INITS = 3  # n_init "auto" with init "random"
+KMEANS_MAX_ITER = 100  # passes over the rows, at most
+KMEANS_PATIENCE = 10  # max_no_improvement: steps without a lower smoothed inertia before it stops
+KMEANS_REASSIGN = 0.01  # reassignment_ratio: a centre under this share of the largest count is moved
+
+
+def nearest(rows, centers, chunk=8192):
+    """(index, squared L2 distance) of the nearest of `centers` to each of `rows`, `chunk` rows at a time."""
+    labels = torch.empty(rows.shape[0], dtype=torch.long, device=rows.device)
+    distances = torch.empty(rows.shape[0], dtype=rows.dtype, device=rows.device)
+    norms = centers.pow(2).sum(1)
+    for start in range(0, rows.shape[0], chunk):
+        part = rows[start:start + chunk]
+        squared = torch.addmm(norms, part, centers.T, alpha=-2).add_(part.pow(2).sum(1, keepdim=True))
+        distances[start:start + chunk], labels[start:start + chunk] = squared.min(1)
+    return labels, distances.clamp_(min=0)
+
+
+def kmeans(rows, clusters, batch_size, generator, device):
+    """`clusters` centres [clusters, dim] (float32, on the CPU) of `rows` [n, dim] (float32, on the CPU; n > clusters)
+    as train_index's MiniBatchKMeans fits them: the best of KMEANS_INITS draws of `clusters` rows out of a sample (3
+    batches, at least 3 x clusters rows), by their inertia on another sample; then steps of `batch_size` rows drawn
+    with replacement, each centre moved to the running mean of every row ever assigned to it, and, when a centre is
+    empty or every 10 x clusters rows, the centres under KMEANS_REASSIGN of the largest count (at most half a batch)
+    moved onto rows of the batch; until the batch inertia's moving average has not dropped for KMEANS_PATIENCE steps,
+    or after KMEANS_MAX_ITER passes. The draws come from `generator` (a CPU torch.Generator); the steps run on
+    `device`."""
+    n = rows.shape[0]
+    batch_size = min(batch_size, n)
+    init_size = min(3 * batch_size if 3 * batch_size >= clusters else 3 * clusters, n)
+
+    def draw(count):
+        return rows[torch.randint(n, (count,), generator=generator)].to(device)
+
+    valid = draw(init_size)
+    inits = [draw(init_size)[torch.randperm(init_size, generator=generator)[:clusters].to(device)]
+             for _ in range(KMEANS_INITS)]
+    centers = min(inits, key=lambda init: float(nearest(valid, init)[1].sum()))
+    counts = torch.zeros(clusters, dtype=rows.dtype, device=device)
+    alpha = min(1.0, 2.0 * batch_size / (n + 1))
+    seen, smoothed, lowest, stale = 0, 0.0, None, 0
+    for step in range(KMEANS_MAX_ITER * n // batch_size):
+        batch = draw(batch_size)
+        seen += batch_size
+        reassign = bool((counts == 0).any()) or seen >= 10 * clusters
+        if reassign:
+            seen = 0
+        labels, distances = nearest(batch, centers)
+        got = torch.zeros_like(counts).index_add_(0, labels, torch.ones_like(distances))
+        total = counts + got
+        sums = torch.zeros_like(centers).index_add_(0, labels, batch)
+        centers = torch.where((got > 0)[:, None], (centers * counts[:, None] + sums) / total.clamp(min=1)[:, None],
+                              centers)
+        counts = total
+        if reassign:
+            low = counts < KMEANS_REASSIGN * counts.max()
+            if low.sum() > batch_size // 2:
+                low[torch.argsort(counts)[batch_size // 2:]] = False
+            moved = int(low.sum())
+            if moved:
+                centers[low] = batch[torch.randperm(batch_size, generator=generator)[:moved].to(device)]
+                counts[low] = counts[~low].min()
+        if step == 0:
+            continue  # its inertia is the init's
+        inertia = float(distances.sum()) / batch_size
+        smoothed = inertia if lowest is None else smoothed * (1 - alpha) + inertia * alpha
+        if lowest is None or smoothed < lowest:
+            lowest, stale = smoothed, 0
+        else:
+            stale += 1
+            if stale >= KMEANS_PATIENCE:
+                break
+    return centers.cpu()
 
 
 def shuffled_features(arrays, seed):

@@ -7,9 +7,13 @@ import os
 import numpy as np
 import pytest
 
+from names import Names, refs
 from voice_fakes import tiny_config, voice
 
 torch = pytest.importorskip("torch")
+
+# the index's own names (the integration moves these rows into voice_fakes' `voice` table)
+index = Names("rvc_index", {**refs("models.rvc.training", "kmeans", "nearest"), **refs("models.rvc.convert", "retrieve")})
 
 RATE = 40000
 
@@ -107,6 +111,73 @@ def test_bucket_length_is_upstreams_file_size_rule(tmp_path, seconds, length, bu
 def test_ivf_lists():
     # train_index: n_ivf = min(int(16 * sqrt(n)), n // 39), at least 1
     assert [voice.ivf_lists(n) for n in (10, 100, 1000, 120000)] == [1, 2, 25, 3076]
+
+
+def blobs(count, per, dim, seed):
+    """`count` unit-variance Gaussian blobs of `per` rows in `dim` dimensions, their means 10 apart on average,
+    shuffled: (rows, the mean of each row's blob)."""
+    generator = torch.Generator().manual_seed(seed)
+    means = 10 * torch.randn(count, dim, generator=generator)
+    order = torch.randperm(count * per, generator=generator)
+    own = means.repeat_interleave(per, 0)[order]
+    return own + torch.randn(count * per, dim, generator=generator), own
+
+
+def brute_search(vectors):
+    """faiss' Index.search over `vectors` [n, dim] by brute force: (squared L2 distances, ids) of the k nearest."""
+    def search(queries, k):
+        distances = torch.cdist(torch.from_numpy(queries), vectors).pow(2)
+        scores, ids = distances.topk(k, dim=1, largest=False)
+        return scores.numpy(), ids.numpy()
+    return search
+
+
+def lloyd(rows, clusters, seed, steps=100):
+    """Full-batch k-means (Lloyd's algorithm) from `clusters` random rows: the clustering the mini-batch one
+    approximates."""
+    centers = rows[torch.randperm(rows.shape[0], generator=torch.Generator().manual_seed(seed))[:clusters]]
+    for _ in range(steps):
+        labels = torch.cdist(rows, centers).argmin(1)
+        sums = torch.zeros_like(centers).index_add_(0, labels, rows)
+        counts = torch.bincount(labels, minlength=clusters)[:, None]
+        centers = torch.where(counts > 0, sums / counts.clamp(min=1), centers)
+    return centers
+
+
+def clustered(seed=0):
+    """64 centres of 16 blobs of 250 rows in 8 dimensions by kmeans (train_index's MiniBatchKMeans in torch) and by
+    Lloyd's algorithm, with the rows and each row's blob mean."""
+    rows, own = blobs(16, 250, 8, seed=0)
+    return index.kmeans(rows, 64, 256, torch.Generator().manual_seed(seed), torch.device("cpu")), lloyd(rows, 64, seed), \
+        rows, own
+
+
+def test_kmeans_is_seeded_and_fits_as_full_kmeans_does():
+    # every row ends about as near its centre as full k-means puts it (within 6%: 3% on this case, 2-3% over seeds),
+    # and nearer than its blob's mean (8 on average in 8 dimensions): no blob is left without centres, whose rows
+    # would sit ~1600 away
+    centers, reference, rows, own = clustered()
+    assert centers.shape == (64, 8) and centers.dtype == torch.float32
+    assert torch.equal(centers, clustered()[0]) and not torch.equal(centers, clustered(seed=1)[0])
+    to_centers, to_reference = index.nearest(rows, centers)[1], index.nearest(rows, reference)[1]
+    assert float(to_centers.mean()) < 1.06 * float(to_reference.mean())
+    assert float(to_centers.mean()) < float((rows - own).pow(2).sum(1).mean()) and float(to_centers.max()) < 60
+
+
+def test_retrieval_through_the_clustered_index_is_full_kmeans_one():
+    # RVC Convert swaps each frame's features for its 8 nearest index vectors (retrieve); over 200000 rows the index
+    # holds the k-means centres instead of the rows. Retrieval through them lands where retrieval through full
+    # k-means' centres does, as far from retrieval through every row (within 5%: 2% on this case), and inside the
+    # query's own blob (its radius sqrt(8))
+    centers, reference, rows, _ = clustered()
+    queries, own = blobs(16, 10, 8, seed=0)  # the same means, fresh rows
+    features = queries.numpy()
+    every = index.retrieve(features, brute_search(rows), rows.numpy())
+    ours = index.retrieve(features, brute_search(centers), centers.numpy())
+    full = index.retrieve(features, brute_search(reference), reference.numpy())
+    gap, full_gap = np.linalg.norm(ours - every, axis=1).mean(), np.linalg.norm(full - every, axis=1).mean()
+    assert gap < 1.05 * full_gap
+    assert np.linalg.norm(ours - own.numpy(), axis=1).max() < 8 ** 0.5
 
 
 def test_configs_are_upstreams():
