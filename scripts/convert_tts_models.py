@@ -1,32 +1,40 @@
 """Make the files of beycanai/tts-models that the speech nodes load: every pickle converted to safetensors (its tensors
 unchanged, or transposed and cast where its recipe says), files copied byte for byte from their official repositories,
-a sharded checkpoint joined into one file, and int8 ConvRot files of the TTS language models (ComfyUI core's format,
-made with convert_to_quant beside the bf16 originals, which stay). Each file is proven before it is kept and recorded
-in a manifest (sha256, size, its checks) that scripts/upload_tts_models.py uploads from.
+a sharded checkpoint joined into one file, ZONOS3-Mini's runtime exports written as safetensors by the pack's own
+readers' writers, and int8 ConvRot files of the TTS language models (ComfyUI core's format, made with convert_to_quant
+beside the bf16 originals, which stay). Each file is proven before it is kept and recorded in a manifest (sha256, size,
+its checks) that scripts/upload_tts_models.py uploads from.
 
-Offline and CPU only. Needs torch, safetensors, huggingface_hub, PyYAML, convert_to_quant 1.3.4 (with
+Offline and CPU only. Needs torch, numpy, safetensors, huggingface_hub, PyYAML, convert_to_quant 1.3.4 (with
 prodigy-plus-schedule-free, which it imports) and, for the int8 files' load check, a ComfyUI checkout on PYTHONPATH;
 scripts/tts_models_job.sh installs them in a venv (PyYAML with ComfyUI's requirements) and runs this script and the
 upload.
 
     PYTHONPATH=/path/to/ComfyUI python scripts/convert_tts_models.py --work /path/to/work [--only TARGET ...]
 
-<work>/src/<owner>--<name>/ holds the downloads, each checked against the hash the Hub lists for it (an LFS file's
-sha256, another file's git blob id; a file already there is not downloaded again); <work>/out/ the files made, in the
-repository's layout; <work>/manifest.json their record. A file is written as <target>.part and renamed only once its
-checks pass; a failed check stops the run and leaves the .part file for a look. A target made before by the same
-recipe from the same sources (its source and, for some recipes, the files beside it: a config, the shards), its file
-unchanged, is kept as it is.
+<work>/src/<owner>--<name>/ holds the downloads of a Hugging Face repository, each checked against the hash the Hub
+lists for it (an LFS file's sha256, another file's git blob id); <work>/src/github--<owner>--<name>--<commit>/ those of
+a GitHub repository at a pinned commit, each checked against its git blob id in that commit's tree (a file already
+there is not downloaded again); <work>/out/ the files made, in the repository's layout; <work>/manifest.json their
+record. With --offline nothing is downloaded: every source must already be in <work>/src/ and its id is its own sha256
+(the pod run's local trial, on tiny files in the real layout). A file is written as <target>.part and renamed only once
+its checks pass; a failed check stops the run and leaves the .part file for a look. A target made before by the same
+recipe from the same sources (its source and, for some recipes, the files beside it: a config, the shards, a set's
+vectors), its file unchanged, is kept as it is.
 
 The checks:
 - a converted pickle: the source read again (torch.load, weights_only=True), transformed as its recipe says (tensors
-  transposed, cast with torch's Tensor.to: round to nearest even), and the written file hold the same tensor names,
-  each with the same dtype, shape and bytes (ai-gauge's bit_identical criterion; with no transform, the source's own);
-  the file's metadata is the recipe's; a known tensor count is met.
-- a copy: the file's hash is the one the Hub lists for its source.
+  left out, transposed, cast with torch's Tensor.to: round to nearest even, a bare tensor named), and the written file
+  hold the same tensor names, each with the same dtype, shape and bytes (ai-gauge's bit_identical criterion; with no
+  transform, the source's own); the file's metadata is the recipe's (a sidecar JSON must agree with every entry the
+  pickle holds beside its tensors); a known tensor count is met.
+- a copy: the file's hash is the one its source lists.
 - a joined checkpoint: its index maps every tensor to the shard that holds it, no tensor is in two shards and the
   shards' metadata agree; the written file holds every shard tensor, each bit-identical to its source cast to the
   recipe's dtype with torch's Tensor.to (round to nearest even), and the shards' metadata.
+- a ZONOS3-Mini adapter export or steering bundle: the file holds exactly what the pack's writer (models/zonos3/
+  adapter.export_tensors, steering.export_bundle) gives for the source, read again; an adapter's tensors are every
+  tensor of the export, bit-identical; a bundle's are each direction's .npy vector as float32.
 - an int8 ConvRot file (ai-gauge's references/quantization.md): its source is the official release (the same sha256
   as the upstream repository's file), or a file this job converted and checked first; its keys are the source's
   plus `.comfy_quant` and `.weight_scale` for each quantized layer; the quantized layers are exactly the recipe's
@@ -37,6 +45,7 @@ The checks:
   on a random input stays within MAX_ERROR of the source layer's.
 """
 import argparse
+import collections
 import dataclasses
 import hashlib
 import importlib.util
@@ -46,10 +55,16 @@ import re
 import shutil
 import subprocess
 import sys
+import types
+import urllib.request
 
 import torch
 
 REPO = "beycanai/tts-models"
+# the pack's root: the ZONOS3-Mini writers are read from its models/zonos3/
+PACK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# a GitHub repository at a pinned commit: "github:<owner>/<name>@<40-hex commit>"
+GITHUB = "github:"
 # the ConvRot group of every quantized Linear: each in_features of the files below is a multiple of it
 GROUP = 256
 # the largest relative error of a quantized layer's output against its source layer's on a random input
@@ -64,37 +79,176 @@ class Failed(Exception):
         self.target, self.problems = target, problems
 
 
+def _github(repo):
+    """(owner/name, commit) of a "github:<owner>/<name>@<commit>" repository."""
+    name, _, commit = repo.removeprefix(GITHUB).partition("@")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise SystemExit(f"{repo}: a GitHub source is pinned at a full 40-character commit")
+    return name, commit
+
+
+def _write_json(path, data):
+    with open(path + ".part", "w") as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+    os.replace(path + ".part", path)
+
+
+class Sources:
+    """Where the job's source files come from, each with the hash its source lists for it: a Hugging Face repository's
+    main branch, a GitHub repository at a pinned commit, or (offline) the files already in <work>/src/. `api` stands in
+    for huggingface_hub's HfApi in the tests."""
+
+    def __init__(self, work, offline=False, api=None):
+        self.work, self.offline, self._api, self._trees = work, offline, api, {}
+
+    def folder(self, repo):
+        if repo.startswith(GITHUB):
+            name, commit = _github(repo)
+            return os.path.join(self.work, "src", f"github--{name.replace('/', '--')}--{commit}")
+        return os.path.join(self.work, "src", repo.replace("/", "--"))
+
+    def api(self):
+        if self._api is None:
+            from huggingface_hub import HfApi
+
+            self._api = HfApi()
+        return self._api
+
+    def tree(self, repo):
+        """{path: git blob id} of a GitHub repository's commit, from its tree (read once, kept beside its files)."""
+        if repo not in self._trees:
+            cached = os.path.join(self.folder(repo), ".tree.json")
+            if not os.path.isfile(cached):
+                name, commit = _github(repo)
+                request = urllib.request.Request(f"https://api.github.com/repos/{name}/git/trees/{commit}?recursive=1",
+                                                 headers={"Accept": "application/vnd.github+json"})
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    listing = json.load(response)
+                if listing.get("truncated"):
+                    raise SystemExit(f"{repo}: GitHub returned a truncated tree")
+                os.makedirs(self.folder(repo), exist_ok=True)
+                _write_json(cached, {item["path"]: item["sha"] for item in listing["tree"] if item["type"] == "blob"})
+            with open(cached) as f:
+                self._trees[repo] = json.load(f)
+        return self._trees[repo]
+
+    def listing(self, repo):
+        """Every file path of `repo`."""
+        if self.offline:
+            top = self.folder(repo)
+            return sorted(os.path.relpath(os.path.join(folder, name), top).replace(os.sep, "/")
+                          for folder, _, names in os.walk(top) for name in names if not name.startswith("."))
+        if repo.startswith(GITHUB):
+            return sorted(self.tree(repo))
+        return sorted(self.api().list_repo_files(repo))
+
+    def expand(self, repo, paths):
+        """`paths` with each folder (a path ending in /) replaced by every file below it."""
+        out = []
+        for path in paths:
+            if not path.endswith("/"):
+                out.append(path)
+                continue
+            found = [name for name in self.listing(repo) if name.startswith(path)]
+            if not found:
+                raise SystemExit(f"{repo}: no file below {path}")
+            out.extend(found)
+        return tuple(dict.fromkeys(out))
+
+    def id(self, repo, path):
+        """The hash `repo` lists for `path`, as local_id gives it: an LFS file's "sha256:<hex>", another file's
+        "git:<blob id>"; offline, the local file's sha256."""
+        if self.offline:
+            local = os.path.join(self.folder(repo), path)
+            if not os.path.isfile(local):
+                raise SystemExit(f"{repo}/{path}: not in {self.folder(repo)} (--offline downloads nothing)")
+            return "sha256:" + sha256(local)
+        if repo.startswith(GITHUB):
+            tree = self.tree(repo)
+            if path not in tree:
+                raise SystemExit(f"{repo}/{path}: no such file at that commit")
+            return "git:" + tree[path]
+        found = self.api().get_paths_info(repo, [path])
+        if not found or not hasattr(found[0], "blob_id"):
+            raise SystemExit(f"{repo}/{path}: no such file on the Hub")
+        lfs = getattr(found[0], "lfs", None)
+        return f"sha256:{lfs.sha256}" if lfs is not None else f"git:{found[0].blob_id}"
+
+    def fetch(self, repo, path):
+        """(local path, hash) of `path` in `repo`, downloaded into its folder (kept when already there and whole) and
+        checked against the hash its source lists."""
+        want = self.id(repo, path)
+        local = os.path.join(self.folder(repo), path)
+        if self.offline:
+            return local, want
+        if repo.startswith(GITHUB):
+            if not (os.path.isfile(local) and local_id(local, want) == want):
+                name, commit = _github(repo)
+                os.makedirs(os.path.dirname(local), exist_ok=True)
+                urllib.request.urlretrieve(f"https://raw.githubusercontent.com/{name}/{commit}/{path}", local + ".part")
+                os.replace(local + ".part", local)
+        else:
+            from huggingface_hub import hf_hub_download
+
+            local = hf_hub_download(repo, path, local_dir=self.folder(repo))
+        got = local_id(local, want)
+        if got != want:
+            raise SystemExit(f"{repo}/{path}: the download's hash {got} is not the source's {want}")
+        return local, want
+
+
+def _subset(part, whole):
+    """Whether `part` (plain data from a pickle) is in `whole` (parsed JSON): equal, or for a dict every key equal."""
+    if isinstance(part, dict):
+        return isinstance(whole, dict) and all(key in whole and _subset(value, whole[key]) for key, value in part.items())
+    if isinstance(part, (list, tuple)):
+        return isinstance(whole, list) and len(part) == len(whole) and all(map(_subset, part, whole))
+    return part == whole
+
+
 @dataclasses.dataclass(frozen=True)
 class Convert:
     """A pickled state dict (`source` in `repo`) written as the safetensors file `target`: its tensors unchanged, but
-    for the `transpose` and `dtype` the recipe gives."""
+    for the `drop`, `transpose` and `dtype` the recipe gives."""
     target: str
     source: str
     pick: tuple[str, ...] = ()  # the keys from the loaded object down to the state dict: ("model",) is ckpt["model"]
     unwrap: bool = False  # take the state dict's "state_dict" entry when it has one
     # the parts of a state dict of state dicts written, each key as "<part>.<key>"; its other parts are left out
     flatten: tuple[str, ...] = ()
+    wrap: str | None = None  # the source is one bare tensor, written under this name
+    drop: str | None = None  # regex over the keys: tensors left out (a head the runtime never reads)
     transpose: str | None = None  # regex over the keys: the 2-D tensors written transposed
     dtype: str | None = None  # every floating tensor cast to it (torch's Tensor.to: round to nearest even)
     # the file's metadata; entries of the state dict that are not tensors are added as JSON under "config"
     metadata: dict[str, str] | None = None
-    # (a YAML file beside the source in `repo`, one of its sections): that section added as JSON under "config"
-    config: tuple[str, str] | None = None
-    count: int | None = None  # the tensor count of the state dict the recipe reads
+    # (a YAML file beside the source in `repo`, a section): added as JSON under "config"; the section is a key (its
+    # value) or a tuple of top-level keys ({key: value} of each)
+    config: tuple[str, str | tuple[str, ...]] | None = None
+    # (a JSON file beside the source in `repo`, a metadata key): the file's text under that key, as released; every
+    # entry the pickle holds beside its tensors must be in it, and is not written again
+    sidecar: tuple[str, str] | None = None
+    count: int | None = None  # the tensor count of the state dict the recipe reads (before `drop`)
     repo: str = REPO
 
     def paths(self):
-        """The files of `repo` the target is made from: the source, and the config file beside it."""
-        if self.config is None:
-            return (self.source,)
-        return (self.source, os.path.join(os.path.dirname(self.source), self.config[0]))
+        """The files of `repo` the target is made from: the source, and the config or sidecar file beside it."""
+        folder = os.path.dirname(self.source)
+        return (self.source, *(os.path.join(folder, beside[0]) for beside in (self.config, self.sidecar) if beside))
+
+    def kept(self, tensors):
+        """({name: tensor} without the `drop` tensors, their names)."""
+        if not self.drop:
+            return tensors, []
+        left_out = sorted(key for key in tensors if re.search(self.drop, key))
+        return {key: tensor for key, tensor in tensors.items() if key not in left_out}, left_out
 
     def transform(self, tensors):
-        """{name: tensor} as the file holds them: the `transpose` tensors transposed, then cast to `dtype`. Failed when
-        `transpose` names a tensor that is not 2-D."""
+        """{name: tensor} as the file holds them: the `drop` tensors left out, the `transpose` tensors transposed, then
+        cast to `dtype`. Failed when `transpose` names a tensor that is not 2-D."""
         dtype = getattr(torch, self.dtype) if self.dtype else None
         out = {}
-        for key, tensor in tensors.items():
+        for key, tensor in self.kept(tensors)[0].items():
             if self.transpose and re.search(self.transpose, key):
                 if tensor.ndim != 2:
                     raise Failed(self.target, [f"{key} is {tensor.ndim}-D: only a 2-D tensor is transposed"])
@@ -114,15 +268,17 @@ class Convert:
         if dropped:
             print(f"  not carried (beside the state dict): {dropped}", flush=True)
         checks = {"tensors": len(tensors), "dropped": dropped}
+        if self.drop:
+            checks["left_out"] = self.kept(tensors)[1]
         if self.transpose:
-            checks["transposed"] = sum(bool(re.search(self.transpose, key)) for key in tensors)
+            checks["transposed"] = sum(bool(re.search(self.transpose, key)) for key in self.kept(tensors)[0])
         if self.dtype:
             checks["cast"] = sorted({f"{_dtype_name(t.dtype)} -> {self.dtype}" for t in tensors.values()
                                      if t.is_floating_point()})
         return checks
 
     def read_config(self, src):
-        """The recipe's config section, from its YAML file beside the source `src` (None when the recipe has none)."""
+        """The recipe's config, from its YAML file beside the source `src` (None when the recipe has none)."""
         if self.config is None:
             return None
         import yaml
@@ -130,13 +286,24 @@ class Convert:
         name, section = self.config
         with open(os.path.join(os.path.dirname(src), name), encoding="utf-8") as f:
             data = yaml.safe_load(f)
-        if not isinstance(data, dict) or section not in data:
-            raise Failed(self.target, [f"{name} has no section {section!r}"])
-        return data[section]
+        keys = section if isinstance(section, tuple) else (section,)
+        missing = [key for key in keys if not isinstance(data, dict) or key not in data]
+        if missing:
+            raise Failed(self.target, [f"{name} has no section {missing[0]!r}"])
+        return {key: data[key] for key in keys} if isinstance(section, tuple) else data[section]
 
     def file_metadata(self, others, src):
-        """The recipe's metadata, plus as JSON under "config" the state dict's other entries or the config section."""
+        """The recipe's metadata, plus the sidecar's text, or as JSON under "config" the state dict's other entries or
+        the config section."""
         metadata = dict(self.metadata or {})
+        if self.sidecar is not None:
+            name, key = self.sidecar
+            with open(os.path.join(os.path.dirname(src), name), encoding="utf-8") as f:
+                text = f.read()
+            disagree = sorted(k for k, value in others.items() if not _subset(value, json.loads(text).get(k)))
+            if disagree:
+                raise Failed(self.target, [f"{name} disagrees with the pickle's {disagree}"])
+            metadata[key], others = text, {}
         configs = [config for config in (others, self.read_config(src)) if config]
         if len(configs) + ("config" in metadata) > 1:
             raise Failed(self.target, ["two configs for one file (from the recipe's metadata, the state dict's other "
@@ -178,7 +345,7 @@ class Copy:
 
     def verify(self, src, out, src_id):
         if local_id(out, src_id) != src_id:
-            raise Failed(self.target, [f"its hash is not the Hub's {src_id} for {self.repo}/{self.source}"])
+            raise Failed(self.target, [f"its hash is not the source's {src_id} for {self.repo}/{self.source}"])
         return {"same_as_source": src_id}
 
 
@@ -251,6 +418,148 @@ class Join:
         return {"identical_to_the_cast": len(written), "lossless": lossless}
 
 
+def _zonos3():
+    """(models/zonos3/adapter.py, steering.py): the writers of ZONOS3-Mini's files, which import torch, numpy and the
+    standard library alone. The pack is bound as the package `bcvideonodes`, its root, models/ and models/zonos3/
+    __init__ not run (they import the nodes and every engine), unless a process (the tests) bound it already."""
+    for name, folder in (("bcvideonodes", PACK), ("bcvideonodes.models", "models"),
+                         ("bcvideonodes.models.zonos3", "models/zonos3")):
+        if name not in sys.modules:
+            package = types.ModuleType(name)
+            package.__path__ = [os.path.join(PACK, folder)]
+            sys.modules[name] = package
+    from bcvideonodes.models.zonos3 import adapter, steering
+
+    return adapter, steering
+
+
+def _saved(target, out, tensors, metadata):
+    from safetensors.torch import save_file
+
+    try:
+        save_file(tensors, out, metadata=metadata)
+    except RuntimeError as error:  # tensors that share memory: a look, not a silent copy
+        raise Failed(target, [str(error)]) from None
+
+
+def _written(out):
+    from safetensors import safe_open
+
+    with safe_open(out, framework="pt") as f:
+        return {key: f.get_tensor(key) for key in f.keys()}, f.metadata() or {}
+
+
+def _tensors_in(value):
+    """Every tensor inside the plain data `value` (dicts, lists, tuples), in order."""
+    if isinstance(value, torch.Tensor):
+        return [value]
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, (list, tuple)) else ()
+    return [tensor for item in items for tensor in _tensors_in(item)]
+
+
+def _fingerprint(tensor):
+    return (_dtype_name(tensor.dtype), tuple(tensor.shape), hashlib.sha256(_bytes(tensor).numpy().tobytes()).hexdigest())
+
+
+@dataclasses.dataclass(frozen=True)
+class Adapter:
+    """A ZONOS3-Mini adapter export (`source` in `repo`, a pickle of factors, shifts and grown rows) written as the
+    safetensors file `target` by the pack's models/zonos3/adapter.export_tensors, the file its loader reads."""
+    target: str
+    source: str
+    repo: str
+
+    def paths(self):
+        return (self.source,)
+
+    def exported(self, src):
+        export = torch.load(src, map_location="cpu", weights_only=True)
+        return export, *_zonos3()[0].export_tensors(export)
+
+    def make(self, src, out):
+        export, tensors, metadata = self.exported(src)
+        _saved(self.target, out, tensors, metadata)
+        return {"tensors": len(tensors), "format": metadata["format"]}
+
+    def verify(self, src, out, src_id):
+        export, tensors, metadata = self.exported(src)
+        written, written_metadata = _written(out)
+        problems = compare(tensors, written)
+        if written_metadata != metadata:
+            problems.append(f"metadata {written_metadata} differs from the writer's {metadata}")
+        # every tensor of the export is in the file once, bit-identical (none changed, lost or added)
+        if collections.Counter(map(_fingerprint, _tensors_in(export))) != collections.Counter(
+                map(_fingerprint, written.values())):
+            problems.append("the file's tensors are not the export's tensors")
+        if problems:
+            raise Failed(self.target, problems)
+        return {"identical": len(written)}
+
+
+@dataclasses.dataclass(frozen=True)
+class Steering:
+    """Zyphra's studio steering bundle (`source`, its JSON in `repo`, naming its direction sets' folders beside it) and
+    the `extra` sets ((set name, folder)) as one safetensors file `target`, written by the pack's
+    models/zonos3/steering.export_bundle (each set's manifest.json, its .npy vectors read with allow_pickle=False, its
+    calibration.json when it has one), the file its loader reads."""
+    target: str
+    source: str
+    repo: str
+    extra: tuple[tuple[str, str], ...] = ()
+
+    def paths(self):
+        """The bundle and every file of its folder (the sets' folders are below it)."""
+        return (self.source, os.path.dirname(self.source) + "/")
+
+    def read(self, src):
+        """(the bundle's JSON, {set name: (manifest, {direction: vector}, calibration or None)})."""
+        import numpy as np
+
+        with open(src, encoding="utf-8") as f:
+            spec = json.load(f)
+        clash = sorted(set(spec["sets"]) & {name for name, _ in self.extra})
+        if clash:
+            raise Failed(self.target, [f"extra sets named as the bundle's: {clash}"])
+        sets = {}
+        for name, folder in (*spec["sets"].items(), *self.extra):
+            root = os.path.join(os.path.dirname(src), folder)
+            with open(os.path.join(root, "manifest.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+            vectors = {direction: np.load(os.path.join(root, item["file"]), allow_pickle=False)
+                       for direction, item in manifest.get("directions", {}).items()}
+            calibration = None
+            if os.path.isfile(os.path.join(root, "calibration.json")):
+                with open(os.path.join(root, "calibration.json"), encoding="utf-8") as f:
+                    calibration = json.load(f)
+            sets[name] = (manifest, vectors, calibration)
+        return spec, sets
+
+    def make(self, src, out):
+        spec, sets = self.read(src)
+        tensors, metadata = _zonos3()[1].export_bundle(spec, sets)
+        _saved(self.target, out, tensors, metadata)
+        dtypes = {str(vector.dtype) for _, vectors, _ in sets.values() for vector in vectors.values()}
+        return {"sets": len(sets), "directions": len(tensors), "vector_dtypes": sorted(dtypes)}
+
+    def verify(self, src, out, src_id):
+        import numpy as np
+
+        spec, sets = self.read(src)
+        tensors, metadata = _zonos3()[1].export_bundle(spec, sets)
+        written, written_metadata = _written(out)
+        problems = compare(tensors, written)
+        if written_metadata != metadata:
+            problems.append("the bundle metadata differs from the writer's")
+        for name, (_, vectors, _) in sets.items():  # each direction its vector as float32, nothing else
+            for direction, vector in vectors.items():
+                want = torch.from_numpy(np.ascontiguousarray(np.asarray(vector, np.float32).reshape(-1)))
+                if f"{name}.{direction}" not in written or not same(want, written[f"{name}.{direction}"]):
+                    problems.append(f"{name}.{direction} is not its .npy vector as float32")
+        if problems:
+            raise Failed(self.target, problems)
+        return {"identical": len(written)}
+
+
 @dataclasses.dataclass(frozen=True)
 class Int8:
     """The int8 ConvRot file `target` of the bf16 file `source` (ai-gauge's references/quantization.md): the Linear
@@ -305,6 +614,22 @@ VOXCPM2 = "tts/voxcpm2/openbmb--VoxCPM2/"
 ZONOS3_VOICES = ("Ananya", "Arjun", "Chaitanya", "Cillian", "Gaspard", "Ginevra", "Haoran", "Imogen", "Jett", "Leonor",
                  "Liesel", "Lorenzo", "Meilin", "Minjun", "Morgana", "Rodrigo", "Rupert", "Sakura", "Savannah",
                  "Seoyeon", "Sravya", "Thaddeus", "Thiago", "Willow", "Wolfgang", "Wyatt", "Ximena")
+# ZONOS3-Mini's runtime files beside the model (models/zonos3/engine.py reads them from Zyphra/ZONOS3-Mini's folder):
+# the Hugging Face release's text rows and speech-edit adapter as safetensors, and from the GitHub repository (MIT) at
+# the commit the pack's port follows: the steering bundle, the LACI alignment heads of each language (English's file is
+# the default one) and the short-text registry
+ZONOS3_MAIN = "tts/zonos3/Zyphra--ZONOS3-Mini/"
+ZONOS3_GITHUB = "github:Zyphra/ZONOS3-Mini@9d9dfaae33f8b8303f22966e7b047fb976f261b2"
+LACI_LANGUAGES = ("ar", "bg", "bn", "cs", "da", "de", "el", "es", "fi", "fr", "gu", "he", "hi", "hu", "id", "it", "ja",
+                  "ka", "kn", "ko", "ml", "mr", "ms", "nl", "no", "or", "pa", "pl", "pt", "ro", "ru", "sk", "sv", "ta",
+                  "te", "th", "tl", "tr", "uk", "ur", "vi", "zh")
+LACI_HEADS = ("assets/laci_heads/zonos3_mini_heads.json",
+              *(f"assets/laci_heads/zonos3_mini_heads_{code}.json" for code in LACI_LANGUAGES))
+# the steering direction sets outside the studio bundle, under the names the Voice Design reads (models/zonos3/
+# steering.py): every speaker-embedding axis with its persona presets, the speaker-embedding and hidden-space emotions,
+# the hidden Hindi accent
+STEERING_EXTRA = (("speaker_traits", "speaker_traits_mect60k"), ("speaker_emotions", "speaker_emotions_mect60k"),
+                  ("ears_emotions", "ears_emotions_mect60k"), ("accent_directions", "accent_directions_mect60k"))
 
 
 # 28 talker blocks + 5 code predictor blocks, 7 Linears each, in both sizes
@@ -336,9 +661,13 @@ BIGVGAN_REPO = "nvidia/bigvgan_v2_22khz_80band_256x"
 BIGVGAN = "tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/"
 # the transformers Conv1D weights of its GPT's 24 GPT-2 blocks ([in, out] in gpt.pth, plain Linear weights [out, in]
 # in the files): the layers its int8 ConvRot quantizes. Not quantized: the text, code, language and position tables,
-# the code head, the speaker projection, the emotion encoder (Conformer, Perceiver, its projections), the LayerNorms
-# and the text head (training only).
+# the code head, the speaker projection, the emotion encoder (Conformer, Perceiver, its projections) and the LayerNorms.
 INDEXTTS2_CONV1D = r"^gpt\.h\.\d+\.(attn\.c_attn|attn\.c_proj|mlp\.c_fc|mlp\.c_proj)\.weight$"
+# the GPT's text head: trained with it, never read to speak (the runtime reads only the code head), left out
+INDEXTTS2_TEXT_HEAD = r"^text_head\."
+# QwenEmotion, the text emotion's classifier, as released: the files models/indextts2/qwen_emotion.py reads
+INDEXTTS2_QWEN_EMOTION = ("qwen0.6bemo4-merge/model.safetensors", "qwen0.6bemo4-merge/config.json",
+                          "qwen0.6bemo4-merge/tokenizer.json")
 
 
 def qwen3(model):
@@ -369,13 +698,30 @@ ENTRIES = [
     Convert(VOXCPM2 + "audiovae.safetensors", VOXCPM2 + "audiovae.pth", unwrap=True, count=312),
     # ZONOS3-Mini, bf16 as released (no int8: most of its weights are 3-D MoE expert tensors, which core's int8 ConvRot
     # does not read): the transformers bundle (LM, MECT speaker encoder, keep2_plain decoder), the full_mr decoder,
-    # the SuperBPE tokenizer, the release voices, and the bundle's NOTICE (Apache-2.0 section 4(d))
+    # the ZAC-1 encoder (raw-clip cloning; its `teacher.*` are facebook/w2v-bert-2.0's), the SuperBPE tokenizer, the
+    # release voices, and the bundle's NOTICE (Apache-2.0 section 4(d))
     copied("zonos3", "Zyphra/ZONOS3-Mini-hf", "model.safetensors"),
     copied("zonos3", "Zyphra/ZAC-1", "zac-1-decoder-full_mr.safetensors"),
+    copied("zonos3", "Zyphra/ZAC-1", "zac-1-encoder.safetensors"),
     copied("zonos3", "Zyphra/ZONOS3-Mini", "lm/zonos3_mini/tokenizer/superbpe8192.json"),
     *(copied("zonos3", "Zyphra/ZONOS3-Mini", f"voices/{name}.safetensors") for name in ZONOS3_VOICES),
     copied("zonos3", "Zyphra/ZONOS3-Mini", "voices/voices.json"),
     Copy("licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt", "NOTICE", "Zyphra/ZONOS3-Mini-hf"),
+    # the release's text rows (phoneme, start and pause rows: `rows` [143, 1024]) with their sidecar JSON as the
+    # `text_extra` metadata, and the speech-edit adapter (its LoRA factors, shifts and grown rows)
+    Convert(ZONOS3_MAIN + "lm/zonos3_mini/text_rows/pause_tokens_s5000.safetensors",
+            "lm/zonos3_mini/text_rows/pause_tokens_s5000.pt", sidecar=("pause_tokens_s5000.json", "text_extra"),
+            count=1, repo="Zyphra/ZONOS3-Mini"),
+    Adapter(ZONOS3_MAIN + "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.safetensors",
+            "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.pt", "Zyphra/ZONOS3-Mini"),
+    # from the GitHub repository (MIT): the steering bundle with every set, the LACI heads, the short-text registry,
+    # and its licence
+    Steering(ZONOS3_MAIN + "assets/steering/studio_bundle_mect60k_x10.safetensors",
+             "assets/steering/studio_bundle_mect60k_x10.json", ZONOS3_GITHUB, STEERING_EXTRA),
+    *(Copy(ZONOS3_MAIN + path, path, ZONOS3_GITHUB) for path in LACI_HEADS),
+    Copy(ZONOS3_MAIN + "model/src/zonos3/registries/short_text.json", "model/src/zonos3/registries/short_text.json",
+         ZONOS3_GITHUB),
+    Copy("licenses/Zyphra_ZONOS3-Mini_LICENSE.txt", "LICENSE", ZONOS3_GITHUB),
     # Qwen3-TTS 0.6B Turkish: the float32 shards joined into one model.safetensors in bfloat16 (the dtype the engine
     # computes in and Qwen's releases hold; the card says the speaker encoder was kept frozen from 0.6B-Base, whose
     # tensors are bf16: the manifest's `lossless` count shows which tensors the cast leaves exact), the other files as
@@ -387,19 +733,24 @@ ENTRIES = [
     *(Copy(QWEN3_LORA + name, "adapter/" + name, QWEN3_LORA_REPO) for name in QWEN3_LORA_FILES),
     # IndexTTS-2.5: its pickles as safetensors with config.yaml's section of each model as JSON in its metadata (the
     # engine's configs; yaml reads config.yaml as the official OmegaConf.load does: it has no interpolation, and its
-    # floats are written with a point). The GPT (456 float32 tensors) with its block Conv1D weights transposed (96)
-    # and every tensor in bfloat16, as the official runtime casts the whole model (gpt.bfloat16()) to compute it on
-    # CUDA; the semantic codec's "model" weights (243; its optimizer state and training counters left out); the S2M's
-    # "cfm" and "length_regulator" weights (278; its "gpt_layer", which IndexTTS-2.5 does not run, left out); the
-    # w2v-BERT statistics; the tokenizer as released
-    Convert(INDEXTTS2 + "gpt.safetensors", "gpt.pth", transpose=INDEXTTS2_CONV1D, dtype="bfloat16",
-            config=("config.yaml", "gpt"), count=456, repo=INDEXTTS2_REPO),
+    # floats are written with a point). The GPT (456 float32 tensors) without its text head, its block Conv1D weights
+    # transposed (96) and every tensor in bfloat16, as the official runtime casts the whole model (gpt.bfloat16()) to
+    # compute it on CUDA; the semantic codec's "model" weights (243; its optimizer state and training counters left
+    # out); the S2M's "cfm" and "length_regulator" weights (278; its "gpt_layer", which IndexTTS-2.5 does not run, left
+    # out); the w2v-BERT statistics; the speaker and emotion matrices (bare tensors, named as the engine reads them,
+    # the emotion one with config.yaml's emo_num); the tokenizer and the QwenEmotion classifier as released
+    Convert(INDEXTTS2 + "gpt.safetensors", "gpt.pth", drop=INDEXTTS2_TEXT_HEAD, transpose=INDEXTTS2_CONV1D,
+            dtype="bfloat16", config=("config.yaml", "gpt"), count=456, repo=INDEXTTS2_REPO),
     Convert(INDEXTTS2 + "codec.safetensors", "codec.pth", pick=("model",), config=("config.yaml", "semantic_codec"),
             count=243, repo=INDEXTTS2_REPO),
     Convert(INDEXTTS2 + "s2mel.safetensors", "s2mel.pth", pick=("net",), flatten=("cfm", "length_regulator"),
             config=("config.yaml", "s2mel"), count=278, repo=INDEXTTS2_REPO),
     Convert(INDEXTTS2 + "wav2vec2bert_stats.safetensors", "wav2vec2bert_stats.pt", count=2, repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "feat1.safetensors", "feat1.pt", wrap="spk_matrix", repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "feat2.safetensors", "feat2.pt", wrap="emo_matrix", config=("config.yaml", ("emo_num",)),
+            repo=INDEXTTS2_REPO),
     copied("indextts2", INDEXTTS2_REPO, "multilingual_zh_ja_yue_char_del.tiktoken"),
+    *(copied("indextts2", INDEXTTS2_REPO, path) for path in INDEXTTS2_QWEN_EMOTION),
     # w2v-BERT 2.0 as released; CAMPPlus' state dict (937 tensors); BigVGAN v2's generator (783: the weight-norm pairs
     # as released, the engine folds them) and its config
     *(copied("indextts2", W2V_REPO, path) for path in ("model.safetensors", "config.json", "preprocessor_config.json")),
@@ -440,34 +791,13 @@ def local_id(path, like):
     return "git:" + hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def hub_id(api, repo, path):
-    """The hash the Hub lists for `path` of `repo` (its main branch), as local_id gives it."""
-    found = api.get_paths_info(repo, [path])
-    if not found or not hasattr(found[0], "blob_id"):
-        raise SystemExit(f"{repo}/{path}: no such file on the Hub")
-    lfs = getattr(found[0], "lfs", None)
-    return f"sha256:{lfs.sha256}" if lfs is not None else f"git:{found[0].blob_id}"
-
-
-def source_id(api, work, entry):
-    """The hash of `entry`'s source as it is now: the Hub's (of an entry made from several files, such as a joined
-    checkpoint's index and shards: theirs, joined by "+"), or for a file this job makes, its sha256 in <work>/out/."""
+def source_id(sources, work, entry):
+    """The hash of `entry`'s source as it is now: the one its source lists (of an entry made from several files, such
+    as a joined checkpoint's index and shards: theirs, joined by "+"), or for a file this job makes, its sha256 in
+    <work>/out/."""
     if isinstance(entry, Int8) and entry.upstream is None:
         return "sha256:" + sha256(os.path.join(work, "out", entry.source))
-    return "+".join(hub_id(api, entry.repo, path) for path in entry.paths())
-
-
-def fetch(api, repo, path, folder):
-    """(local path, hash) of `path` in `repo`, downloaded into `folder` (kept when already there) and checked against
-    the hash the Hub lists for it."""
-    from huggingface_hub import hf_hub_download
-
-    want = hub_id(api, repo, path)
-    local = hf_hub_download(repo, path, local_dir=folder)
-    got = local_id(local, want)
-    if got != want:
-        raise SystemExit(f"{repo}/{path}: the download's hash {got} is not the Hub's {want}")
-    return local, want
+    return "+".join(sources.id(entry.repo, path) for path in sources.expand(entry.repo, entry.paths()))
 
 
 def _describe(value):
@@ -500,6 +830,11 @@ def read_pickle(entry, path):
             raise Failed(entry.target, [f"{path}: {'/'.join(keys) or 'the file'} has no state dict {missing}"])
         dropped |= {k: _describe(v) for k, v in parts.items() if k not in entry.flatten}
         obj = {f"{part}.{key}": value for part in entry.flatten for key, value in parts[part].items()}
+    if entry.wrap:
+        if not isinstance(obj, torch.Tensor):
+            raise Failed(entry.target, [f"{path}: {'/'.join(keys) or 'the file'} is a {type(obj).__name__}, "
+                                        "not one tensor"])
+        obj = {entry.wrap: obj}
     if not isinstance(obj, dict):
         raise Failed(entry.target, [f"{path}: {'/'.join(keys) or 'the file'} is a {type(obj).__name__}, "
                                     "not a state dict"])
@@ -650,21 +985,12 @@ def comfy_load(src, out, layers):
     return loaded, worst
 
 
-def _write_json(path, data):
-    with open(path + ".part", "w") as f:
-        json.dump(data, f, indent=1, sort_keys=True)
-    os.replace(path + ".part", path)
-
-
-def run(work, entries):
+def run(work, entries, sources):
     if any(isinstance(entry, Int8) for entry in entries):
         if importlib.util.find_spec("comfy") is None:
             raise SystemExit("the int8 files' load check needs ComfyUI: put its folder on PYTHONPATH")
         if not (shutil.which("ctq", path=os.path.dirname(sys.executable)) or shutil.which("ctq")):
             raise SystemExit("convert_to_quant (ctq) 1.3.4 is not installed in this Python's environment")
-    from huggingface_hub import HfApi
-
-    api = HfApi()
     manifest_path = os.path.join(work, "manifest.json")
     files: dict[str, dict] = {}
     if os.path.isfile(manifest_path):
@@ -674,20 +1000,19 @@ def run(work, entries):
         out = os.path.join(work, "out", entry.target)
         record = files.get(entry.target)
         if (record and record["recipe"] == repr(entry) and os.path.isfile(out)
-                and record["source"]["id"] == source_id(api, work, entry)
+                and record["source"]["id"] == source_id(sources, work, entry)
                 and os.path.getsize(out) == record["size"] and sha256(out) == record["sha256"]):
             print(f"{entry.target}: made and checked before from the same source, kept", flush=True)
             continue
         print(f"{entry.target}: from {entry.repo}/{entry.source}", flush=True)
         if isinstance(entry, Int8) and entry.upstream is None:
             src = os.path.join(work, "out", entry.source)
-            src_id = source_id(api, work, entry)
-        else:  # its files (a joined checkpoint's index and shards, a pickle and its config), each checked; the first
-            # is the source
-            folder = os.path.join(work, "src", entry.repo.replace("/", "--"))
-            fetched = [fetch(api, entry.repo, path, folder) for path in entry.paths()]
+            src_id = source_id(sources, work, entry)
+        else:  # its files (a joined checkpoint's index and shards, a pickle and its config, a bundle and its sets),
+            # each checked; the first is the source
+            fetched = [sources.fetch(entry.repo, path) for path in sources.expand(entry.repo, entry.paths())]
             src, src_id = fetched[0][0], "+".join(hash_ for _, hash_ in fetched)
-            if isinstance(entry, Int8) and entry.upstream is not None and hub_id(api, *entry.upstream) != src_id:
+            if isinstance(entry, Int8) and entry.upstream is not None and sources.id(*entry.upstream) != src_id:
                 raise Failed(entry.target, [f"the source is not {'/'.join(entry.upstream)} as released (another hash)"])
         os.makedirs(os.path.dirname(out), exist_ok=True)
         part = out + ".part"
@@ -709,9 +1034,12 @@ def main(argv=None):
     parser.add_argument("--work", required=True, help="folder for the downloads, the files made and the manifest")
     parser.add_argument("--only", nargs="+", choices=[entry.target for entry in ENTRIES], metavar="TARGET",
                         help="make only these targets (paths in the repository)")
+    parser.add_argument("--offline", action="store_true",
+                        help="download nothing: every source is already in <work>/src/ (the local trial's tiny files)")
     args = parser.parse_args(argv)
     try:
-        run(args.work, [entry for entry in ENTRIES if not args.only or entry.target in args.only])
+        run(args.work, [entry for entry in ENTRIES if not args.only or entry.target in args.only],
+            Sources(args.work, offline=args.offline))
     except Failed as failure:
         print(f"FAILED {failure.target}:", *failure.problems, sep="\n  ", file=sys.stderr)
         raise SystemExit(1) from None

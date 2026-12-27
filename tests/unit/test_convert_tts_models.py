@@ -1,11 +1,14 @@
 """scripts/convert_tts_models.py and scripts/upload_tts_models.py, the pod job behind beycanai/tts-models' speech files,
 on tiny made-up files: each old pickle layout converted and proven bit-identical, a changed tensor caught, a copy
 checked by its hash, float32 shards joined in bfloat16 (and the shards that do not agree refused), IndexTTS-2.5's
-pickles converted by their recipes (the GPT's Conv1D weights transposed and every tensor cast to bfloat16, the S2M's
-parts flattened, the codec's model weights alone, config.yaml's sections in the metadata) and a wrong transpose or
-cast caught, an int8 ConvRot file checked through ComfyUI core (and each way of breaking it caught), the recipes'
-layer regexes on the released key names, the Turkish Qwen3-TTS and IndexTTS-2.5 files where their engines read them,
-the release check, the README edits, the manifest and the token. No network.
+pickles converted by their recipes (the GPT's text head left out, its Conv1D weights transposed and every tensor cast
+to bfloat16, the S2M's parts flattened, the codec's model weights alone, config.yaml's sections in the metadata, the
+emotion matrices named) and a wrong transpose or cast caught, ZONOS3-Mini's text rows with their sidecar, its adapter
+export and steering bundle written by the pack's own writers (and a file that is not theirs caught), the sources
+(GitHub trees, folders, offline), an int8 ConvRot file checked through ComfyUI core (and each way of breaking it
+caught), the recipes' layer regexes on the released key names, the Turkish Qwen3-TTS, ZONOS3-Mini and IndexTTS-2.5
+files where their engines read them, the release check, the README edits of the adding and the deleting commit, the
+manifest and the token. No network.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/test_convert_tts_models.py
 """
@@ -30,7 +33,11 @@ from bcvideonodes.scripts import upload_tts_models as upload
 from names import Names, Ref
 from qwen3_tts_fakes import qwen3
 
-indextts2 = Names("indextts2_files", {"engine": Ref("models.indextts2.engine")})
+indextts2 = Names("indextts2_files", {"engine": Ref("models.indextts2.engine"),
+                                      "qwen_emotion": Ref("models.indextts2.qwen_emotion")})
+zonos3 = Names("zonos3_files", {"engine": Ref("models.zonos3.engine"), "laci": Ref("models.zonos3.laci"),
+                                "short_text": Ref("models.zonos3.short_text"), "adapter": Ref("models.zonos3.adapter"),
+                                "steering": Ref("models.zonos3.steering")})
 
 
 def tiny_state():
@@ -148,7 +155,7 @@ def test_a_copy_is_checked_against_the_hash_the_hub_lists(tmp_path):
     assert entry.verify(str(src), out, git_id) == {"same_as_source": git_id}
     sha_id = convert.local_id(str(src), "sha256:")
     assert entry.verify(str(src), out, sha_id) == {"same_as_source": sha_id}
-    with pytest.raises(convert.Failed, match="is not the Hub's"):
+    with pytest.raises(convert.Failed, match="is not the source's"):
         entry.verify(str(src), out, "sha256:" + "0" * 64)
 
 
@@ -218,9 +225,11 @@ def write_pickle(tmp_path, name, obj, config=CONFIG_YAML):
 
 def test_the_gpt_is_written_in_bfloat16_with_its_conv1d_weights_as_linear_weights(tmp_path):
     state = gpt_state()
-    src, out = write_pickle(tmp_path, "gpt.pth", state), str(tmp_path / "gpt.safetensors")
-    entry = indextts2_recipe("gpt.safetensors", 9)
-    assert entry.make(src, out) == {"tensors": 9, "dropped": {}, "transposed": 4, "cast": ["float32 -> bfloat16"]}
+    head = {"text_head.weight": torch.ones(5, 8), "text_head.bias": torch.ones(5)}  # training only: left out
+    src, out = write_pickle(tmp_path, "gpt.pth", state | head), str(tmp_path / "gpt.safetensors")
+    entry = indextts2_recipe("gpt.safetensors", 11)
+    assert entry.make(src, out) == {"tensors": 11, "dropped": {}, "left_out": ["text_head.bias", "text_head.weight"],
+                                    "transposed": 4, "cast": ["float32 -> bfloat16"]}
     assert entry.verify(src, out, None) == {"identical": 9}
     written, metadata = read(out)
     assert metadata == {"config": SECTIONS["gpt"]} and set(written) == set(state)
@@ -577,7 +586,44 @@ def test_an_entrys_source_is_every_file_of_the_hub_it_is_made_from(entry, want):
                 else None
             return [types.SimpleNamespace(blob_id=f"{repo}:{paths[0]}", lfs=lfs)]
 
-    assert convert.source_id(Hub(), None, entry) == want
+    assert convert.source_id(convert.Sources(None, api=Hub()), None, entry) == want
+
+
+GITHUB = "github:o/t@" + "a" * 40
+
+
+def github_tree(tmp_path, tree):
+    """`tree` ({path: blob id}) as the GitHub source's cached tree of the commit, so nothing is fetched."""
+    sources = convert.Sources(str(tmp_path))
+    folder = pathlib.Path(sources.folder(GITHUB))
+    folder.mkdir(parents=True)
+    (folder / ".tree.json").write_text(json.dumps(tree))
+    return sources
+
+
+def test_a_github_source_is_its_commits_tree_and_a_folder_every_file_below_it(tmp_path):
+    sources = github_tree(tmp_path, {"assets/s/b.json": "11", "assets/s/set/v.npy": "22", "assets/other.json": "33"})
+    assert sources.folder(GITHUB).endswith(f"src/github--o--t--{'a' * 40}")
+    entry = convert.Steering("t/b.safetensors", "assets/s/b.json", GITHUB)
+    assert sources.expand(GITHUB, entry.paths()) == ("assets/s/b.json", "assets/s/set/v.npy")
+    assert convert.source_id(sources, None, entry) == "git:11+git:22"
+    with pytest.raises(SystemExit, match="no such file at that commit"):
+        sources.id(GITHUB, "assets/gone.json")
+    with pytest.raises(SystemExit, match="no file below"):
+        sources.expand(GITHUB, ("assets/none/",))
+    with pytest.raises(SystemExit, match="full 40-character commit"):
+        sources.folder("github:o/t@abc1234")
+
+
+def test_offline_sources_are_the_files_already_there(tmp_path):
+    sources = convert.Sources(str(tmp_path), offline=True)
+    local = pathlib.Path(sources.folder("o/t")) / "sub" / "a.json"
+    local.parent.mkdir(parents=True)
+    local.write_text("{}")
+    assert sources.fetch("o/t", "sub/a.json") == (str(local), "sha256:" + convert.sha256(str(local)))
+    assert sources.listing("o/t") == ["sub/a.json"]
+    with pytest.raises(SystemExit, match="--offline downloads nothing"):
+        sources.id("o/t", "sub/b.json")
 
 
 def test_the_turkish_qwen3_files_are_where_the_engine_reads_them():
@@ -614,11 +660,138 @@ def test_each_lora_fine_tunes_files_are_where_its_engine_downloads_them():
 
 def test_the_indextts2_files_are_the_ones_its_engine_reads_where_it_reads_them():
     engine = indextts2.engine
-    fetched = [(engine.REPO, name) for name in (*engine.GPT_FILES.values(), *engine.FILES)]
+    fetched = [(engine.REPO, name) for name in (*engine.GPT_FILES.values(), *engine.FILES, *engine.MATRIX_FILES,
+                                                *indextts2.qwen_emotion.FILES)]
     fetched += [(engine.W2V_REPO, name) for name in engine.W2V_FILES] + [(engine.CAMPPLUS_REPO, engine.CAMPPLUS_FILE)]
     fetched += [(engine.BIGVGAN_REPO, name) for name in engine.BIGVGAN_FILES]
     made = {entry.target for entry in convert.ENTRIES if entry.target.startswith(f"tts/{engine.ENGINE}/")}
     assert made == {f"tts/{engine.ENGINE}/{repo.replace('/', '--')}/{name}" for repo, name in fetched}
+
+
+def test_the_zonos3_runtime_files_are_where_its_engine_reads_them():
+    engine, laci = zonos3.engine, zonos3.laci
+    main = f"tts/{engine.ENGINE}/{engine.MAIN_REPO.replace('/', '--')}/"
+    read = {engine.TEXT_ROWS, engine.EDIT_LORA, engine.STEERING, zonos3.short_text.REGISTRY,
+            *(laci.heads_file(code) for code in engine.LANGUAGES)}
+    made = {entry.target for entry in convert.ENTRIES}
+    assert {main + name for name in read} <= made and len(convert.LACI_HEADS) == len(engine.LANGUAGES) == 43
+    encoder = f"tts/{engine.ENGINE}/{engine.ZAC_REPO.replace('/', '--')}/{engine.ENCODER}"
+    assert encoder in made
+    # the GitHub files come from the commit the pack's port follows, the extra steering sets under the names it reads
+    github = {entry.repo for entry in convert.ENTRIES if entry.repo.startswith(convert.GITHUB)}
+    assert github == {convert.ZONOS3_GITHUB} and convert.ZONOS3_GITHUB.endswith("@9d9dfaae33f8b8303f22966e7b047fb976f261b2")
+    steering = zonos3.steering
+    assert {name for name, _ in convert.STEERING_EXTRA} == {steering.PERSONA_SET, *steering.EMOTION_SETS.values(),
+                                                            "accent_directions"}
+
+
+def test_the_emotion_matrices_are_written_named_with_emo_num_beside(tmp_path):
+    g = torch.Generator().manual_seed(5)
+    speakers, emotions = torch.randn(4, 3, generator=g), torch.randn(4, 6, generator=g)
+    config = CONFIG_YAML + "emo_num: [1, 3]\n"
+    for name, tensor, key, metadata in (("feat1", speakers, "spk_matrix", {}),
+                                        ("feat2", emotions, "emo_matrix", {"config": '{"emo_num": [1, 3]}'})):
+        src, out = write_pickle(tmp_path, f"{name}.pt", tensor, config), str(tmp_path / f"{name}.safetensors")
+        entry = indextts2_recipe(f"{name}.safetensors", None)
+        assert entry.make(src, out) == {"tensors": 1, "dropped": {}}
+        assert entry.verify(src, out, None) == {"identical": 1}
+        written, written_metadata = read(out)
+        assert list(written) == [key] and convert.same(written[key], tensor) and written_metadata == metadata
+    with pytest.raises(convert.Failed, match="is a dict, not one tensor"):
+        indextts2_recipe("feat1.safetensors", None).make(write_pickle(tmp_path, "x.pt", {"a": speakers}),
+                                                          str(tmp_path / "x.safetensors"))
+
+
+def text_rows(tmp_path, sidecar_change=None):
+    """Zyphra's text rows export (a .pt of the rows and their fields) and its sidecar JSON beside it."""
+    fields = {"format": "zonos-text-extra/1", "text_vocab": 8, "pauses": {"ids": [9], "seconds": [0.25]}}
+    torch.save({**fields, "rows": torch.randn(1, 4, generator=torch.Generator().manual_seed(6))}, tmp_path / "r.pt")
+    sidecar = {**fields, "run": "/somewhere", "pauses": {**fields["pauses"], "edges_seconds": [0.1, 0.4]}}
+    (tmp_path / "r.json").write_text(json.dumps(sidecar | (sidecar_change or {}), indent=1))
+    return str(tmp_path / "r.pt"), (tmp_path / "r.json").read_text()
+
+
+def test_the_text_rows_carry_their_sidecar_as_text_extra(tmp_path):
+    src, sidecar = text_rows(tmp_path)
+    entry = convert.Convert("t/r.safetensors", "lm/r.pt", sidecar=("r.json", "text_extra"), count=1, repo="o/t")
+    assert entry.paths() == ("lm/r.pt", "lm/r.json")
+    out = str(tmp_path / "r.safetensors")
+    entry.make(src, out)
+    assert entry.verify(src, out, None) == {"identical": 1}
+    written, metadata = read(out)
+    assert list(written) == ["rows"] and metadata == {"text_extra": sidecar}  # the sidecar's text, as released
+    src, _ = text_rows(tmp_path, {"text_vocab": 9})
+    with pytest.raises(convert.Failed, match=re.escape("r.json disagrees with the pickle's ['text_vocab']")):
+        entry.make(src, out)
+
+
+def adapter_export():
+    """A tiny `zonos-accent-lora/3` export: a linear factor pair, an expert pair, a router shift and grown rows."""
+    g = torch.Generator().manual_seed(7)
+    return {"format": "zonos-accent-lora/3",
+            "factors": {"layers.0.attention.wq.weight": {"down": torch.randn(2, 4, generator=g),
+                                                         "up": torch.randn(6, 2, generator=g), "shape": [6, 4]},
+                        "layers.1.feed_forward.experts.w2": {"down": torch.randn(3, 2, 5, generator=g),
+                                                             "up": torch.randn(3, 4, 2, generator=g),
+                                                             "shape": [3, 4, 5], "experts": 3}},
+            "exact": {"layers.1.feed_forward.router.balancing_biases": torch.randn(3, generator=g)},
+            "grown": {"span_end_id": 4097, "text_extra_tokens": 2,
+                      "rows": {"text_embedder": torch.randn(2, 4, generator=g)}}}
+
+
+def test_an_adapter_export_is_written_by_the_packs_writer_and_checked(tmp_path):
+    export = adapter_export()
+    torch.save(export, tmp_path / "edit.pt")
+    src, out = str(tmp_path / "edit.pt"), str(tmp_path / "edit.safetensors")
+    entry = next(e for e in convert.ENTRIES if isinstance(e, convert.Adapter))
+    assert entry.make(src, out) == {"tensors": 6, "format": "zonos-accent-lora/3"}
+    assert entry.verify(src, out, None) == {"identical": 6}
+    written, metadata = read(out)
+    loaded = zonos3.adapter.parse("edit", written, metadata)  # the file the engine's reader takes
+    assert loaded.grown is not None and loaded.grown.span_end_id == 4097
+    _rewrite(out, lambda t: {**t, "exact/layers.1.feed_forward.router.balancing_biases": torch.zeros(3)})
+    with pytest.raises(convert.Failed, match="the file's tensors are not the export's tensors"):
+        entry.verify(src, out, None)
+
+
+def steering_files(root, dtype="float32"):
+    """A studio bundle JSON naming one set, its folder (manifest, vectors, calibration) and an extra set's folder."""
+    import numpy as np
+
+    rng = np.random.default_rng(8)
+    (root / "studio.json").write_text(json.dumps({"name": "studio", "sets": {"mood": "mood_set"},
+                                                  "steer_release": {"onset_seconds": 4, "ramp_seconds": 1,
+                                                                    "hold": 0.35},
+                                                  "ui": {"controls": []}}))
+    for folder, space, names in (("mood_set", "attnres_source", ("happy", "valence")), ("hindi_set", "attnres_source",
+                                                                                          ("hin",))):
+        (root / folder).mkdir()
+        manifest = {"dim": 4, "space": space, "source_index": 7,
+                    "directions": {name: {"file": f"{name}.npy"} for name in names}}
+        (root / folder / "manifest.json").write_text(json.dumps(manifest))
+        for name in names:
+            np.save(root / folder / f"{name}.npy", rng.standard_normal(4).astype(dtype))
+    (root / "mood_set" / "calibration.json").write_text('{"happy": {"default": 2.0}}')
+    return str(root / "studio.json")
+
+
+def test_the_steering_bundle_holds_every_set_and_the_extra_ones_as_its_writer_gives_them(tmp_path):
+    src = steering_files(tmp_path, dtype="float64")
+    entry = convert.Steering("t/studio.safetensors", "assets/steering/studio.json", GITHUB, (("accent", "hindi_set"),))
+    out = str(tmp_path / "studio.safetensors")
+    assert entry.make(src, out) == {"sets": 2, "directions": 3, "vector_dtypes": ["float64"]}
+    assert entry.verify(src, out, None) == {"identical": 3}
+    written, metadata = read(out)
+    assert set(written) == {"mood.happy", "mood.valence", "accent.hin"} and all(
+        t.dtype == torch.float32 for t in written.values())
+    bundle = zonos3.steering.bundle(written, metadata)  # the file the engine's reader takes
+    assert bundle is not None
+    _rewrite(out, lambda t: {**t, "accent.hin": t["accent.hin"] * 2})
+    with pytest.raises(convert.Failed, match="accent.hin"):
+        entry.verify(src, out, None)
+    clash = convert.Steering("t/s.safetensors", "assets/steering/studio.json", GITHUB, (("mood", "hindi_set"),))
+    with pytest.raises(convert.Failed, match="extra sets named as the bundle's"):
+        clash.make(src, out)
 
 
 def _git(repo, *args):
@@ -746,14 +919,22 @@ Every file is copied unchanged from its source and keeps its source's licence, u
 """
 
 
-def test_the_readme_edits_change_only_their_rows():
-    new = upload.edit_readme(README, upload.README_EDITS)
-    diff = [line for line in difflib.ndiff(README.split("\n"), new.split("\n")) if line[:2] in ("- ", "+ ")]
-    old_lines = {line for old, _ in upload.README_EDITS for line in old.split("\n")}
-    new_lines = {line for _, replacement in upload.README_EDITS for line in replacement.split("\n")}
-    assert {line[2:] for line in diff if line.startswith("- ")} <= old_lines
-    assert {line[2:] for line in diff if line.startswith("+ ")} <= new_lines
-    assert "breezyvoice" not in new.lower() and ".ckpt` |" not in new and "rmvpe.pt` |" not in new
+def _changed_lines(before, after, edits):
+    """(the lines the edits removed, the lines they added), each checked to come from the edits."""
+    diff = [line for line in difflib.ndiff(before.split("\n"), after.split("\n")) if line[:2] in ("- ", "+ ")]
+    removed, added = {line[2:] for line in diff if line.startswith("- ")}, {line[2:] for line in diff if line[0] == "+"}
+    assert removed <= {line for old, _ in edits for line in old.split("\n")}
+    assert added <= {line for _, replacement in edits for line in replacement.split("\n")}
+    return removed, added
+
+
+def test_the_adding_commit_lists_every_new_file_and_keeps_every_old_row():
+    new = upload.edit_readme(README, upload.README_ADDS)
+    removed, _ = _changed_lines(README, new, upload.README_ADDS)
+    # the old files stay until the deleting commit: their rows too (a row whose text grows is replaced, not dropped)
+    assert all(row in new for row in ("rmvpe.pt` |", "MelBandRoformer.ckpt` |", "## BreezyVoice", "the four `.th` files"))
+    assert all(line.startswith(("| Folder |", "| Apache-2.0 |", "| MIT |", "| `rvc_base/pretrained_v2/`"))
+               for line in removed)
     for target in (entry.target for entry in convert.ENTRIES):  # every new file has its row, or a folder's above it
         folders = [target[:i + 1] for i, char in enumerate(target) if char == "/"]
         assert any(f"`{path}`" in new for path in (target, *folders)), target
@@ -770,6 +951,24 @@ def test_the_readme_edits_change_only_their_rows():
     licences = new[new.index("## Licences"):]
     assert "| bilibili Model Use License Agreement | the `tts/indextts2/IndexTeam--IndexTTS-2.5/` files |" in licences
     assert "`licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt`" in licences
+    assert "`licenses/Zyphra_ZONOS3-Mini_LICENSE.txt`" in licences
+    # every licence text the job copies is named in the Licences table
+    texts = {entry.target for entry in convert.ENTRIES if entry.target.startswith("licenses/")}
+    assert all(f"`{text}`" in licences for text in texts)
+
+
+def test_the_deleting_commit_drops_the_rows_of_the_deleted_files_alone():
+    added = upload.edit_readme(README, upload.README_ADDS)
+    final = upload.edit_readme(added, upload.README_DELETES)
+    removed, _ = _changed_lines(added, final, upload.README_DELETES)
+    assert "breezyvoice" not in final.lower() and ".ckpt` |" not in final and "rmvpe.pt` |" not in final
+    assert "the four `.th` files" not in final and "beside each `.pth`" not in final
+    # each deleted file's row goes; the rows of every file the job made stay
+    assert all(any(name in line for path in upload.DELETES for name in upload.needles(path)) or "pretrained_v2" in line
+               or not line.startswith("| `") for line in removed)
+    for target in (entry.target for entry in convert.ENTRIES):
+        folders = [target[:i + 1] for i, char in enumerate(target) if char == "/"]
+        assert any(f"`{path}`" in final for path in (target, *folders)), target
 
 
 def test_one_row_edit_touches_only_that_row():
@@ -781,7 +980,7 @@ def test_one_row_edit_touches_only_that_row():
 
 @pytest.mark.parametrize("old", ["| `rvc_base/gone.pt` | x | y |", "|---|---|---|"])
 def test_a_row_that_is_missing_or_repeated_stops_the_edit(old):
-    with pytest.raises(SystemExit, match="README_EDITS"):
+    with pytest.raises(SystemExit, match="README_ADDS / README_DELETES"):
         upload.edit_readme(README, [(old, "")])
 
 
