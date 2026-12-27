@@ -381,7 +381,8 @@ def pretrained_paths(rate_tag):
 def load_item(line, data):
     """One file list line as (spec, wav, phone, pitch, pitchf, speaker), cut to their common frames
     (the features repeated to 10 ms, at most 900 frames): data_utils' get_audio_text_pair."""
-    from ..models.rvc.training import MAX_FRAMES, spectrogram
+    from ..libs.mel import hifigan_spectrogram
+    from ..models.rvc.training import MAX_FRAMES
 
     wav_path, feature, f0, f0nsf, speaker = line.split("|")[:5]
     wav, rate = _read_wav(wav_path)
@@ -392,7 +393,7 @@ def load_item(line, data):
     n = min(phone.shape[0], MAX_FRAMES)
     phone, pitch, pitchf = torch.FloatTensor(phone[:n]), torch.LongTensor(pitch[:n]), torch.FloatTensor(pitchf[:n])
     wav = torch.from_numpy(wav).unsqueeze(0)
-    spec = spectrogram(wav, data["filter_length"], data["hop_length"], data["win_length"]).squeeze(0)
+    spec = hifigan_spectrogram(wav, data["filter_length"], data["hop_length"], data["win_length"], 2e-7).squeeze(0)
     frames = min(phone.shape[0], spec.shape[-1], pitch.shape[0])
     return (spec[:, :frames], wav[:, :frames * data["hop_length"]], phone[:frames], pitch[:frames], pitchf[:frames],
             int(speaker))
@@ -452,9 +453,9 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
     KL (x c_kl) losses; fp16 autocast with the gradient scaler when `fp16`. Returns the losses."""
     from torch.nn import functional as F
 
+    from ..libs.mel import hifigan_mel, log_mel
     from ..models.rvc import commons
-    from ..models.rvc.training import (discriminator_loss, feature_loss, generator_loss, kl_loss, mel_spectrogram,
-                                       segment_frames, spec_to_mel)
+    from ..models.rvc.training import discriminator_loss, feature_loss, generator_loss, kl_loss, segment_frames
 
     data, train = cfg["data"], cfg["train"]
     segment = segment_frames(cfg)
@@ -463,11 +464,13 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
     with torch.autocast(device.type, dtype=torch.float16, enabled=fp16):
         y_hat, ids_slice, x_mask, z_mask, (z, z_p, m_p, logs_p, m_q, logs_q) = net_g(
             phone, phone_lengths, pitch, pitchf, spec, spec_lengths, sid)
-        mel = spec_to_mel(spec, data["filter_length"], data["n_mel_channels"], data["sampling_rate"],
-                          data["mel_fmin"], data["mel_fmax"])
+        mel = log_mel(spec, data["sampling_rate"], data["filter_length"], data["n_mel_channels"], data["mel_fmin"],
+                      data["mel_fmax"], 2e-6)
         y_mel = commons.slice_segments(mel, ids_slice, segment)
         with torch.autocast(device.type, enabled=False):
-            y_hat_mel = mel_spectrogram(y_hat.float().squeeze(1), data)
+            y_hat_mel = hifigan_mel(y_hat.float().squeeze(1), data["sampling_rate"], data["filter_length"],
+                                    data["hop_length"], data["win_length"], data["n_mel_channels"], data["mel_fmin"],
+                                    data["mel_fmax"], 2e-7, 2e-6)
         if fp16:
             y_hat_mel = y_hat_mel.half()
         wave = commons.slice_segments(wave, ids_slice * data["hop_length"], train["segment_size"])

@@ -5,19 +5,17 @@
 """What RVC's v2 training needs besides the networks, vendored from
 RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8): the configs (configs/v1/40k.json,
 configs/v2/32k.json, 48k.json: upstream trains a v2 40k voice on the v1 40k config), the
-spectrogram and mel loss input (train/mel_processing.py; librosa's mel bank from libs/mel.py), the
 losses (train/losses.py), the length buckets (train/data_utils.py DistributedBucketSampler, one
 process, on _filter's length of an item), the pretrained generator load (train/train.py, the speaker embedding resized), the voice
-file a checkpoint is saved as (train/process_ckpt.py savee), and the index size
-(train/train_index.py)."""
+file a checkpoint is saved as (train/process_ckpt.py savee), and the index's size and clustering
+(train/train_index.py, its MiniBatchKMeans written in torch). The spectrogram and the mel loss input
+(train/mel_processing.py) are libs/mel.py's hifigan_spectrogram, log_mel and hifigan_mel."""
 import math
 import os
 from typing import TypedDict
 
 import numpy as np
 import torch
-
-from ...libs.mel import mel_filters
 
 
 class TrainConfig(TypedDict):     # a config's "train"
@@ -136,37 +134,6 @@ def build_discriminator(config):
     from .synthesizer import MultiPeriodDiscriminatorV2
 
     return MultiPeriodDiscriminatorV2(config["model"]["use_spectral_norm"])
-
-
-def spectrogram(y, n_fft, hop_size, win_size):
-    """[batch, samples] -> [batch, 1 + n_fft // 2, frames] linear magnitude: frames of `win_size` every
-    `hop_size`, the signal reflect-padded by (n_fft - hop) / 2 on each side, not centred."""
-    window = torch.hann_window(win_size, dtype=y.dtype, device=y.device)
-    pad = int((n_fft - hop_size) / 2)
-    y = torch.nn.functional.pad(y.unsqueeze(1), (pad, pad), mode="reflect").squeeze(1)
-    spec = torch.stft(y, n_fft, hop_length=hop_size, win_length=win_size, window=window, center=False,
-                      pad_mode="reflect", normalized=False, onesided=True, return_complex=True)
-    return torch.sqrt(spec.real.pow(2) + spec.imag.pow(2) + 2e-7)
-
-
-# (settings, dtype, device) -> the mel bank, built once (upstream's mel_basis cache)
-_mel_basis = {}
-
-
-def spec_to_mel(spec, n_fft, num_mels, sampling_rate, fmin, fmax):
-    """Linear magnitude -> natural-log mel (Slaney bank, values clamped at 2e-6)."""
-    key = (n_fft, num_mels, sampling_rate, fmin, fmax, spec.dtype, str(spec.device))
-    if key not in _mel_basis:
-        _mel_basis[key] = torch.from_numpy(mel_filters(sampling_rate, n_fft, num_mels, fmin, fmax)).to(
-            dtype=spec.dtype, device=spec.device)
-    return torch.log(torch.clamp(torch.matmul(_mel_basis[key], spec), min=2e-6))
-
-
-def mel_spectrogram(y, data):
-    """The log-mel of waveforms [batch, samples] with the config's `data` settings."""
-    spec = spectrogram(y, data["filter_length"], data["hop_length"], data["win_length"])
-    return spec_to_mel(spec, data["filter_length"], data["n_mel_channels"], data["sampling_rate"], data["mel_fmin"],
-                       data["mel_fmax"])
 
 
 def feature_loss(fmap_r, fmap_g):
