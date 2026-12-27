@@ -269,24 +269,24 @@ def _download(url, path):
 
 
 def model_path(folder, filename, url):
-    """Full path of `filename` in models/<folder> or any other path of the model folder `folder`
-    (extra_model_paths.yaml included); when it is in none, downloaded from `url` into models/<folder>
-    first (the folder created and registered)."""
+    """Full path of `filename` (a file name, or a "/" path inside the folder) in models/<folder> or any other path of
+    the model folder `folder` (extra_model_paths.yaml included); when it is in none, downloaded from `url` into
+    models/<folder> first (the folder registered, the file's own folder created)."""
     from .folders import find_in_folder, model_folder
 
     found = find_in_folder(folder, filename)
     if found:
         return found
-    target = model_folder(folder)
-    os.makedirs(target, exist_ok=True)
-    path = os.path.join(target, filename)
+    path = os.path.normpath(os.path.join(model_folder(folder), filename))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     download(url, path)
     return path
 
 
 def model_file(folder, name, repo):
-    """model_path of the file `name` of the model folder `folder`, downloaded from `<folder>/<name>` of the Hugging
-    Face repository `repo` (a beycanai repository, in ComfyUI's models/ layout) when it is in none of its folders."""
+    """model_path of the file `name` (a "/" path for a file in a subfolder) of the model folder `folder`, downloaded
+    from `<folder>/<name>` of the Hugging Face repository `repo` (a beycanai repository, in ComfyUI's models/ layout)
+    when it is in none of its folders: the same path under models/ as in the repository."""
     return model_path(folder, name, f"{repo_url(repo)}{folder}/{name}")
 
 
