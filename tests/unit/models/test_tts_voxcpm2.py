@@ -1,210 +1,835 @@
-"""models/voxcpm2: what the VoxCPM2 engine calls in voxcpm (a fake of the voxcpm 2.0.3 release's core.py
-and VoxCPM2Model): the files, the load without the denoiser, the three modes as the README writes them
-(the "(...)" control text, the reference cache built once from a file at the clip's own rate), the
-text cleaning of VoxCPM.generate, the generation settings and the seed (the generators seeded before
-the call: 2.0.3's generate takes no seed), 48 kHz out. Nothing runs a model."""
+"""models/voxcpm2's AR loop (lm.py) and engine (engine.py, normalize.py) on a tiny random-weight VoxCPM2 built here, on
+the CPU, with no voxcpm package:
+
+- parity: lm.speak and the engine's decode against voxcpm 2.0.3's VoxCPM2Model._inference and the retry loop and
+  decode of _generate_with_prompt_cache (model/voxcpm2.py), written out below with its MiniCPM4 LMs and static KV
+  cache (modules/minicpm4/model.py, cache.py), on the same weights and noise seed: bit-identical in float32 and
+  bfloat16, in every prompt shape, stopping on its own, at min_len or retried to the last attempt, with the core's
+  attention computed as voxcpm calls SDPA; with the core's own one-query attention (blocks.attend) a few float32 ulps
+  apart. Both sides call the port's local modules and AudioVAE, which tests/unit/models/test_tts_voxcpm2_modules.py
+  holds to voxcpm's.
+- the engine end to end from the files it reads, written in tmp_path (bfloat16 as released, and an int8 ConvRot file
+  of the LM block linears): the files each precision loads, the three modes, the reference resampled as librosa.load
+  resamples it (soxr stands in: it is not in the test environment), the retry path, the cap and min_len, the KV
+  caches' capacity, one generator per line, the caches freed with an eviction and restored, the normaliser.
+
+    PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_voxcpm2.py
+"""
+import json
+import math
+import sys
+import types
+from typing import Any, cast
+
+import comfy.ops
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
+from torch import nn
 
 import tts_fakes
+from names import Names, Ref, refs, seams
 from tts_fakes import tts
+
+vox = Names("voxcpm2", {
+    **refs("models.voxcpm2.engine", "VoxCPM2Engine", "MODEL_FILES", "INT8", "BF16", "PRECISIONS", "RESAMPLE_INSTALL",
+           "resample", "audio"),
+    **seams("models.voxcpm2.engine", "prompt"),
+    **refs("models.voxcpm2.lm", "VoxCPM2", "Speaker", "rename", "RENAMES"),
+    **seams("models.voxcpm2.lm", "speak"),
+    **refs("models.voxcpm2.normalize", "Normalizer", "INSTALL"),
+    "text_prompt": Ref("models.voxcpm2.text", "prompt"),
+    **refs("models.voxcpm2.audiovae", "AudioVAE"),
+    **seams("models.common.engine", "fetch"),
+    **seams("models.common.tts.decode", "generate"),
+    **seams("models.common.tts.blocks", "attend"),
+})
+
+OPS = comfy.ops.disable_weight_init
+LOCAL = {"hidden_dim": 16, "ffn_dim": 32, "num_heads": 4, "num_layers": 2, "kv_channels": 8}
+# a VoxCPM2 config.json at a tiny shape (the release: openbmb/VoxCPM2 config.json); max_position_embeddings past
+# original_max_position_embeddings: longrope's long factors and scale
+CONFIG: dict[str, Any] = {
+    "architecture": "voxcpm2",
+    "lm_config": {"bos_token_id": 1, "eos_token_id": 2, "hidden_size": 32, "intermediate_size": 48,
+                  "max_position_embeddings": 128, "num_attention_heads": 4, "num_hidden_layers": 2,
+                  "num_key_value_heads": 2, "rms_norm_eps": 1e-5, "rope_theta": 10000.0, "kv_channels": 8,
+                  "rope_scaling": {"type": "longrope", "short_factor": [1.0, 1.3, 1.9, 2.6],
+                                   "long_factor": [2.0, 3.0, 4.0, 5.0], "original_max_position_embeddings": 64},
+                  "vocab_size": 300, "use_mup": False, "scale_emb": 12, "dim_model_base": 256, "scale_depth": 1.4},
+    "patch_size": 2, "feat_dim": 6, "scalar_quantization_latent_dim": 10, "scalar_quantization_scale": 9,
+    "residual_lm_num_layers": 1, "residual_lm_no_rope": True, "encoder_config": LOCAL,
+    "dit_config": dict(LOCAL, mean_mode=False),
+    "audio_vae_config": {"encoder_dim": 4, "encoder_rates": [2, 5], "latent_dim": 6, "decoder_dim": 16,
+                         "decoder_rates": [5, 3, 2], "sr_bin_boundaries": [20000, 30000, 40000], "sample_rate": 16000,
+                         "out_sample_rate": 48000},
+    "max_length": 128, "device": "cuda", "dtype": "bfloat16"}
+PATCH, LATENT, HIDDEN = 2, 6, 32
+SAMPLES_PER_PATCH = PATCH * 30  # the tiny AudioVAE's decoder: 5 * 3 * 2 samples a latent
+# the stop heads tiny_model sets: one that fires on every hidden state, one that never does (stop_proj 0 with bias 1,
+# then the head's class 1 or 0), one that reads the hidden state (stops a few patches into a line)
+STOPS = ("always", "never", "hidden")
+
+
+def randomize(module, seed, positive=()):
+    """Random parameters (1-D ones around 1, those whose name holds one of `positive` in [0.5, 1.5))."""
+    generator = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for name, p in module.named_parameters():
+            if any(part in name for part in positive):
+                p.copy_(torch.rand(p.shape, generator=generator) + 0.5)
+            else:
+                p.copy_(torch.randn(p.shape, generator=generator) * 0.1 + (1.0 if p.ndim == 1 else 0.0))
+    return module
+
+
+def tiny_model(stop="hidden", config=CONFIG):
+    """The port's VoxCPM2 at the tiny shape, float32, random weights, the stop head `stop` (one of STOPS)."""
+    model = randomize(vox.VoxCPM2(config, OPS), 3).eval().requires_grad_(False)
+    model.stop_proj.bias.zero_()
+    if stop == "hidden":
+        generator = torch.Generator().manual_seed(103)
+        model.stop_proj.weight.copy_(torch.randn(model.stop_proj.weight.shape, generator=generator) * 3)
+        model.stop_head.weight.copy_(torch.randn(model.stop_head.weight.shape, generator=generator))
+    else:
+        model.stop_proj.weight.zero_()
+        model.stop_proj.bias.fill_(1.0)
+        model.stop_head.weight.zero_()
+        model.stop_head.weight[0 if stop == "never" else 1] = 1.0
+    return model
+
+
+def tiny_vae(seed=1):
+    return randomize(vox.AudioVAE(CONFIG["audio_vae_config"]), seed, positive=("alpha",)).eval().requires_grad_(False)
+
+
+def randn(seed, *shape):
+    return torch.randn(shape, generator=torch.Generator().manual_seed(seed))
+
+
+def char_ids(text):
+    return [200 + ord(c) % 50 for c in text]
+
+
+# --- voxcpm 2.0.3: modules/minicpm4/cache.py and model.py ---------------------------------------------------------
+
+class StaticKVCache:
+    def __init__(self, num_layers, num_kv_heads, dim_kv_head, batch_size, device, dtype, max_length=8192):
+        self.max_length = max_length
+        self.num_layers = num_layers
+        self.kv_cache = torch.zeros(2, num_layers, batch_size, num_kv_heads, max_length, dim_kv_head, device=device,
+                                    dtype=dtype)
+        self.current_length = 0
+
+    def get_layer_cache(self, layer_idx):
+        return self.kv_cache[0, layer_idx], self.kv_cache[1, layer_idx]
+
+    def step(self):
+        if self.current_length >= self.max_length:
+            raise ValueError("KV cache is full")
+        ret = self.current_length
+        self.current_length += 1
+        return ret
+
+    def fill_caches(self, kv_caches):
+        self.current_length = kv_caches[0][0].size(2)
+        self.kv_cache.zero_()
+        for i in range(self.num_layers):
+            self.kv_cache[0, i, :, :, : self.current_length, :] = kv_caches[i][0]
+            self.kv_cache[1, i, :, :, : self.current_length, :] = kv_caches[i][1]
+
+
+def rms_layernorm(hidden, weight, eps):
+    old_dtype = hidden.dtype
+    variance = hidden.to(torch.float32).pow(2).mean(dim=-1, keepdim=True)
+    hidden = (hidden * torch.rsqrt(variance + eps)).to(old_dtype)
+    return hidden * weight
+
+
+class MiniCPMRMSNorm(nn.Module):
+    def __init__(self, hidden_size, eps=1e-6):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(hidden_size))
+        self.variance_epsilon = eps
+
+    def forward(self, hidden_states):
+        return rms_layernorm(hidden_states, self.weight, self.variance_epsilon)
+
+
+def rotate_half(x):
+    x1, x2 = x.chunk(2, dim=-1)
+    return torch.cat((-x2, x1), dim=-1)
+
+
+def apply_rotary_pos_emb(q, k, cos, sin):
+    orig_dtype = q.dtype
+    q = q.to(torch.float32)
+    k = k.to(torch.float32)
+    q_embed = (q * cos) + (rotate_half(q) * sin)
+    k_embed = (k * cos) + (rotate_half(k) * sin)
+    return q_embed.to(orig_dtype), k_embed.to(orig_dtype)
+
+
+class MiniCPMLongRoPE(nn.Module):
+    def __init__(self, c):
+        super().__init__()
+        self.dim = c["kv_channels"] if c["kv_channels"] else c["hidden_size"] // c["num_attention_heads"]
+        self.base = c["rope_theta"]
+        self.max_position_embeddings = c["max_position_embeddings"]
+        self.short_factor = c["rope_scaling"]["short_factor"]
+        self.long_factor = c["rope_scaling"]["long_factor"]
+        self.original_max_position_embeddings = c["rope_scaling"]["original_max_position_embeddings"]
+        scale = self.max_position_embeddings / self.original_max_position_embeddings
+        self.scaling_factor = math.sqrt(1 + math.log(scale) / math.log(self.original_max_position_embeddings))
+        inv_freq = 1.0 / (self.base ** (torch.arange(0, self.dim, 2).float() / self.dim))
+        self.register_buffer("inv_freq", inv_freq, persistent=False)
+        # buffers: VoxCPM2Model.from_local's model.to(dtype) rounds them to the model's dtype
+        self.register_buffer("cos_cached", torch.empty(0), persistent=False)
+        self.register_buffer("sin_cached", torch.empty(0), persistent=False)
+        seq_len, dtype = self.max_position_embeddings, torch.float32
+        t = torch.arange(seq_len, dtype=inv_freq.dtype)
+        if seq_len > self.original_max_position_embeddings:
+            ext_factors = torch.tensor(self.long_factor, dtype=torch.float32)
+        else:
+            ext_factors = torch.tensor(self.short_factor, dtype=torch.float32)
+        freqs = torch.mul(torch.outer(t, 1.0 / ext_factors), inv_freq.to(dtype))
+        emb = torch.cat((freqs, freqs), dim=-1)
+        self.cos_cached = emb.cos().to(dtype) * self.scaling_factor
+        self.sin_cached = emb.sin().to(dtype) * self.scaling_factor
+
+    def forward(self, position_ids):
+        return self.cos_cached[position_ids], self.sin_cached[position_ids]
+
+
+class MiniCPMAttention(nn.Module):
+    def __init__(self, c):
+        super().__init__()
+        self.num_heads = c["num_attention_heads"]
+        self.head_dim = c["hidden_size"] // self.num_heads if c["kv_channels"] is None else c["kv_channels"]
+        self.num_key_value_heads = c["num_key_value_heads"]
+        self.q_proj = nn.Linear(c["hidden_size"], self.num_heads * self.head_dim, bias=False)
+        self.k_proj = nn.Linear(c["hidden_size"], self.num_key_value_heads * self.head_dim, bias=False)
+        self.v_proj = nn.Linear(c["hidden_size"], self.num_key_value_heads * self.head_dim, bias=False)
+        self.o_proj = nn.Linear(self.num_heads * self.head_dim, c["hidden_size"], bias=False)
+
+    def forward(self, hidden_states, position_emb, is_causal):
+        bsz, q_len, _ = hidden_states.size()
+        query_states = self.q_proj(hidden_states).view(bsz, q_len, self.num_heads, self.head_dim).transpose(1, 2)
+        key_states = self.k_proj(hidden_states).view(bsz, q_len, self.num_key_value_heads, self.head_dim).transpose(1, 2)
+        value_states = self.v_proj(hidden_states).view(bsz, q_len, self.num_key_value_heads, self.head_dim)
+        value_states = value_states.transpose(1, 2)
+        if position_emb is not None:
+            cos, sin = position_emb
+            query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
+        query_states, key_states = query_states.contiguous(), key_states.contiguous()
+        value_states = value_states.contiguous()
+        attn_output = F.scaled_dot_product_attention(query_states, key_states, value_states, is_causal=is_causal,
+                                                     enable_gqa=True)
+        attn_output = attn_output.transpose(1, 2).contiguous().reshape(bsz, q_len, self.num_heads * self.head_dim)
+        return self.o_proj(attn_output), (key_states, value_states)
+
+    def forward_step(self, hidden_states, position_emb, position_id, kv_cache):
+        bsz, _ = hidden_states.size()
+        query_states = self.q_proj(hidden_states).view(bsz, 1, self.num_heads, self.head_dim).transpose(1, 2)
+        key_states = self.k_proj(hidden_states).view(bsz, 1, self.num_key_value_heads, self.head_dim).transpose(1, 2)
+        value_states = self.v_proj(hidden_states).view(bsz, 1, self.num_key_value_heads, self.head_dim).transpose(1, 2)
+        if position_emb is not None:
+            cos, sin = position_emb
+            query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
+        key_cache, value_cache = kv_cache
+        key_cache[:, :, position_id, :] = key_states
+        value_cache[:, :, position_id, :] = value_states
+        attn_mask = (torch.arange(key_cache.size(2), device=key_cache.device) <= position_id).view(1, 1, 1, -1)
+        query_states = query_states.contiguous()
+        key_cache, value_cache = key_cache.contiguous(), value_cache.contiguous()
+        attn_output = F.scaled_dot_product_attention(query_states, key_cache, value_cache, attn_mask=attn_mask,
+                                                     enable_gqa=True)
+        attn_output = attn_output.transpose(1, 2).contiguous().reshape(bsz, self.num_heads * self.head_dim)
+        return self.o_proj(attn_output)
+
+
+class MiniCPMMLP(nn.Module):
+    def __init__(self, c):
+        super().__init__()
+        self.gate_proj = nn.Linear(c["hidden_size"], c["intermediate_size"], bias=False)
+        self.up_proj = nn.Linear(c["hidden_size"], c["intermediate_size"], bias=False)
+        self.down_proj = nn.Linear(c["intermediate_size"], c["hidden_size"], bias=False)
+        self.act_fn = nn.SiLU()
+
+    def forward(self, x):
+        return self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))
+
+
+class MiniCPMDecoderLayer(nn.Module):
+    def __init__(self, c):
+        super().__init__()
+        self.self_attn = MiniCPMAttention(c)
+        self.mlp = MiniCPMMLP(c)
+        self.input_layernorm = MiniCPMRMSNorm(c["hidden_size"], eps=c["rms_norm_eps"])
+        self.post_attention_layernorm = MiniCPMRMSNorm(c["hidden_size"], eps=c["rms_norm_eps"])
+        self.scale_depth, self.num_hidden_layers, self.use_mup = c["scale_depth"], c["num_hidden_layers"], c["use_mup"]
+
+    def residual(self, residual, hidden_states):
+        if self.use_mup:
+            return residual + hidden_states * (self.scale_depth / math.sqrt(self.num_hidden_layers))
+        return residual + hidden_states
+
+    def forward(self, hidden_states, position_emb, is_causal):
+        residual = hidden_states
+        hidden_states, present_key_value = self.self_attn(self.input_layernorm(hidden_states), position_emb, is_causal)
+        hidden_states = self.residual(residual, hidden_states)
+        residual = hidden_states
+        hidden_states = self.residual(residual, self.mlp(self.post_attention_layernorm(hidden_states)))
+        return hidden_states, present_key_value
+
+    def forward_step(self, hidden_states, position_emb, position_id, kv_cache):
+        residual = hidden_states
+        hidden_states = self.self_attn.forward_step(self.input_layernorm(hidden_states), position_emb, position_id,
+                                                    kv_cache)
+        hidden_states = self.residual(residual, hidden_states)
+        residual = hidden_states
+        return self.residual(residual, self.mlp(self.post_attention_layernorm(hidden_states)))
+
+
+class MiniCPMModel(nn.Module):
+    rope_emb: MiniCPMLongRoPE | None
+    kv_cache: StaticKVCache  # setup_cache's
+
+    def __init__(self, c):
+        super().__init__()
+        self.config = c
+        self.embed_tokens = nn.Embedding(c["vocab_size"], c["hidden_size"]) if c["vocab_size"] > 0 else nn.Identity()
+        self.layers = nn.ModuleList([MiniCPMDecoderLayer(c) for _ in range(c["num_hidden_layers"])])
+        self.norm = MiniCPMRMSNorm(c["hidden_size"], eps=c["rms_norm_eps"])
+        self.rope_emb = None if c.get("no_rope", False) else MiniCPMLongRoPE(c)
+
+    def forward(self, inputs_embeds, is_causal=True):
+        if self.rope_emb is not None:
+            position_ids = torch.arange(0, inputs_embeds.size(1), dtype=torch.long, device=inputs_embeds.device)
+            position_emb = self.rope_emb(position_ids)
+        else:
+            position_emb = None
+        hidden_states = inputs_embeds
+        next_decoder_cache = []
+        for decoder_layer in self.layers:
+            hidden_states, this_cache = decoder_layer(hidden_states, position_emb, is_causal)
+            next_decoder_cache.append(this_cache)
+        return self.norm(hidden_states), next_decoder_cache
+
+    def forward_step(self, inputs_embeds, position_id):
+        position_emb = self.rope_emb(position_id) if self.rope_emb is not None else None
+        hidden_states = inputs_embeds
+        for i, decoder_layer in enumerate(self.layers):
+            hidden_states = cast(MiniCPMDecoderLayer, decoder_layer).forward_step(
+                hidden_states, position_emb, position_id, self.kv_cache.get_layer_cache(i))
+        return self.norm(hidden_states)
+
+    def setup_cache(self, batch_size, max_length, device, dtype):
+        c = self.config
+        self.kv_cache = StaticKVCache(c["num_hidden_layers"], c["num_key_value_heads"],
+                                      c["hidden_size"] // c["num_attention_heads"] if c["kv_channels"] is None
+                                      else c["kv_channels"], batch_size, device, dtype, max_length)
+
+
+# --- voxcpm 2.0.3: model/voxcpm2.py, _inference and the end of _generate_with_prompt_cache (streaming off) ---------
+
+class UpstreamVoxCPM2:
+    """VoxCPM2Model as _inference, then _generate_with_prompt_cache's retry loop and decode, run it: its LMs written out
+    above, given the port's weights; its local modules and AudioVAE the port's, called as voxcpm calls them."""
+
+    def __init__(self, port, vae, dtype):
+        c = CONFIG
+        self.lm_config = c["lm_config"]
+        self.patch_size = c["patch_size"]
+        # from_local: the model moved to its dtype, then the checkpoint loaded
+        self.base_lm = MiniCPMModel(dict(self.lm_config, no_rope=False)).to(dtype)
+        self.base_lm.load_state_dict({"embed_tokens.weight": port.embed_tokens.weight,
+                                      **port.base_lm.state_dict()})
+        self.residual_lm = MiniCPMModel(dict(self.lm_config, num_hidden_layers=c["residual_lm_num_layers"],
+                                             vocab_size=0, no_rope=c["residual_lm_no_rope"])).to(dtype)
+        self.residual_lm.load_state_dict(port.residual_lm.state_dict())
+        for lm in (self.base_lm, self.residual_lm):
+            lm.setup_cache(1, c["max_length"], "cpu", dtype)
+        self.dtype = dtype
+        self.port = port
+        self.feat_encoder, self.enc_to_lm_proj, self.fsq_layer = port.feat_encoder, port.enc_to_lm_proj, port.fsq_layer
+        self.fusion_concat_proj, self.lm_to_dit_proj = port.fusion_concat_proj, port.lm_to_dit_proj
+        self.res_to_dit_proj, self.stop_proj, self.stop_head = port.res_to_dit_proj, port.stop_proj, port.stop_head
+        self.stop_actn = nn.SiLU()
+        self.audio_vae = vae
+        self._decode_chunk_size = vae.out_hop
+
+    def feat_decoder(self, mu, patch_size, cond, n_timesteps, cfg_value):
+        """UnifiedCFM.forward: the port's solve, its noise drawn from torch's global generator as voxcpm's."""
+        return self.port.diffuse(mu, cond.transpose(1, 2), n_timesteps, cfg_value).transpose(1, 2)
+
+    def _inference(self, text, text_mask, feat, feat_mask, min_len=2, max_len=2000, inference_timesteps=10,
+                   cfg_value=2.0, streaming_prefix_len=4):
+        B, T, P, D = feat.shape
+        feat_embed = self.enc_to_lm_proj(self.feat_encoder(feat))
+        scale_emb = self.lm_config["scale_emb"] if self.lm_config["use_mup"] else 1.0
+        text_embed = self.base_lm.embed_tokens(text) * scale_emb
+        combined_embed = text_mask.unsqueeze(-1) * text_embed + feat_mask.unsqueeze(-1) * feat_embed
+        prefix_feat_cond = feat[:, -1, ...]
+        has_continuation_audio = feat_mask[0, -1].item() == 1
+        context_len = 0
+        if has_continuation_audio:
+            audio_indices = feat_mask.squeeze(0).nonzero(as_tuple=True)[0]
+            context_len = min(streaming_prefix_len - 1, len(audio_indices))
+            last_audio_indices = audio_indices[-context_len:]
+            pred_feat_seq = list(feat[:, last_audio_indices, :, :].split(1, dim=1))
+        else:
+            pred_feat_seq = []
+        enc_outputs, kv_cache_tuple = self.base_lm(inputs_embeds=combined_embed, is_causal=True)
+        self.base_lm.kv_cache.fill_caches(kv_cache_tuple)
+        enc_outputs = self.fsq_layer(enc_outputs) * feat_mask.unsqueeze(-1) + enc_outputs * text_mask.unsqueeze(-1)
+        lm_hidden = enc_outputs[:, -1, :]
+        residual_enc_inputs = self.fusion_concat_proj(
+            torch.cat((enc_outputs, feat_mask.unsqueeze(-1) * feat_embed), dim=-1))
+        residual_enc_outputs, residual_kv_cache_tuple = self.residual_lm(inputs_embeds=residual_enc_inputs,
+                                                                         is_causal=True)
+        self.residual_lm.kv_cache.fill_caches(residual_kv_cache_tuple)
+        residual_hidden = residual_enc_outputs[:, -1, :]
+        for i in range(max_len):
+            dit_hidden = torch.cat((self.lm_to_dit_proj(lm_hidden), self.res_to_dit_proj(residual_hidden)), dim=-1)
+            pred_feat = self.feat_decoder(mu=dit_hidden, patch_size=self.patch_size,
+                                          cond=prefix_feat_cond.transpose(1, 2).contiguous(),
+                                          n_timesteps=inference_timesteps, cfg_value=cfg_value).transpose(1, 2)
+            curr_embed = self.enc_to_lm_proj(self.feat_encoder(pred_feat.unsqueeze(1)))
+            pred_feat_seq.append(pred_feat.unsqueeze(1))
+            prefix_feat_cond = pred_feat
+            stop_flag = self.stop_head(self.stop_actn(self.stop_proj(lm_hidden))).argmax(dim=-1)[0].cpu().item()
+            if i > min_len and stop_flag == 1:
+                break
+            lm_hidden = self.base_lm.forward_step(
+                curr_embed[:, 0, :], torch.tensor([self.base_lm.kv_cache.step()], device=curr_embed.device)).clone()
+            lm_hidden = self.fsq_layer(lm_hidden)
+            curr_residual_input = self.fusion_concat_proj(torch.cat((lm_hidden, curr_embed[:, 0, :]), dim=-1))
+            residual_hidden = self.residual_lm.forward_step(
+                curr_residual_input, torch.tensor([self.residual_lm.kv_cache.step()], device=curr_embed.device)).clone()
+        pred_feat_seq = torch.cat(pred_feat_seq, dim=1)
+        # rearrange(pred_feat_seq, "b t p d -> b d (t p)")
+        feat_pred = pred_feat_seq.permute(0, 3, 1, 2).reshape(B, D, -1)
+        generated_feat = pred_feat_seq[:, context_len:, :, :].squeeze(0).cpu()
+        return feat_pred, generated_feat, context_len
+
+    def generate(self, text_token, text_mask, audio_feat, audio_mask, target_text_length, min_len, max_len,
+                 inference_timesteps, cfg_value, retry_badcase, retry_badcase_max_times, retry_badcase_ratio_threshold):
+        retry_badcase_times = 0
+        while retry_badcase_times < retry_badcase_max_times:
+            latent_pred, pred_audio_feat, context_len = self._inference(
+                text_token, text_mask, audio_feat, audio_mask, min_len=min_len,
+                max_len=min(int(target_text_length * retry_badcase_ratio_threshold + 10), max_len),
+                inference_timesteps=inference_timesteps, cfg_value=cfg_value)
+            if retry_badcase:
+                if pred_audio_feat.shape[0] >= target_text_length * retry_badcase_ratio_threshold:
+                    retry_badcase_times += 1
+                    continue
+                else:
+                    break
+            else:
+                break
+        decode_audio = self.audio_vae.decode(latent_pred.to(torch.float32))
+        decode_patch_len = self.patch_size * self._decode_chunk_size
+        if context_len > 0:
+            decode_audio = decode_audio[..., decode_patch_len * context_len:].squeeze(1).cpu()
+        else:
+            decode_audio = decode_audio.squeeze(1).cpu()
+        return decode_audio, pred_audio_feat
+
+
+PROMPTS = {  # text.prompt's keywords of each mode; few prompt patches: the context takes reference patches too
+    "design": {},
+    "controlled_clone": {"reference": randn(1, 3, PATCH, LATENT)},
+    "ultimate_clone": {"reference": randn(1, 3, PATCH, LATENT), "prompt_text": "said ",
+                       "prompt_audio": randn(2, 5, PATCH, LATENT)},
+    "ultimate_clone_short": {"reference": randn(1, 3, PATCH, LATENT), "prompt_text": "s ",
+                             "prompt_audio": randn(2, 1, PATCH, LATENT)},
+    "continuation_only": {"prompt_text": "said ", "prompt_audio": randn(2, 4, PATCH, LATENT)},
+}
+
+
+def both(mode, stop, retry, dtype):
+    """(lm.speak's patches, the engine's decode of them; voxcpm's) for the line "abcd" in `mode` (PROMPTS), the stop
+    head `stop`, retry_badcase `retry`, the model in `dtype`, the same noise seed."""
+    model, vae = tiny_model(stop).to(dtype), tiny_vae()
+    upstream = UpstreamVoxCPM2(model, vae, dtype)
+    line = vox.text_prompt(char_ids, "abcd", PATCH, LATENT, **PROMPTS[mode])
+    settings = dict(min_len=2, max_len=40, inference_timesteps=4, cfg_value=2.0, retry_badcase=retry,
+                    retry_badcase_max_times=3, retry_badcase_ratio_threshold=2.5)
+    with torch.inference_mode(), torch.random.fork_rng():
+        torch.manual_seed(11)
+        expected_wave, expected_patches = upstream.generate(
+            line.tokens[None], line.text_mask[None], line.feats[None].to(dtype), line.audio_mask[None],
+            line.target_tokens, **settings)
+        speaker = vox.Speaker(model, torch.device("cpu"), dtype)
+        patches = vox.speak(speaker, line, settings["inference_timesteps"], settings["cfg_value"], settings["min_len"],
+                            settings["max_len"], retry, settings["retry_badcase_max_times"],
+                            settings["retry_badcase_ratio_threshold"], torch.Generator().manual_seed(11))
+        wave = vox.audio(vae, line.context, patches)
+    return (patches, wave), (expected_patches, expected_wave[0])
+
+
+@pytest.fixture
+def voxcpm_attention(monkeypatch):
+    """The core's attention as voxcpm calls SDPA: its own GQA (enable_gqa), also for a step's one query."""
+    monkeypatch.setattr(vox, "attend", lambda q, k, v, mask, is_causal: F.scaled_dot_product_attention(
+        q, k, v, attn_mask=mask, is_causal=is_causal, enable_gqa=True))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+@pytest.mark.parametrize("mode", PROMPTS)
+@pytest.mark.parametrize("stop, retry", [("hidden", True), ("never", True), ("never", False), ("always", True)])
+def test_the_loop_and_decode_are_voxcpm2s(voxcpm_attention, mode, stop, retry, dtype):
+    """Bit-identical in float32 and bfloat16, whether the line stops on its own, retries to its last attempt (a head
+    that never stops: every attempt runs to the cap of int(target * ratio + 10) patches) or stops at min_len."""
+    (patches, wave), (expected_patches, expected_wave) = both(mode, stop, retry, dtype)
+    assert patches.dtype == dtype and torch.equal(patches, expected_patches)
+    assert torch.equal(wave, expected_wave)
+    if stop == "never":
+        assert len(patches) == int(4 * 2.5 + 10)
+    if stop == "always":
+        assert len(patches) == 2 + 2  # the first stop taken is at frame min_len + 1, its patch kept
+
+
+def test_the_hidden_stop_head_ends_lines_on_their_own():
+    """The parity's "hidden" head stops lines before their cap (so the stop path is compared, not only the cap)."""
+    (patches, _), _ = both("design", "hidden", False, torch.float32)
+    assert 4 < len(patches) < int(4 * 2.5 + 10)
+
+
+@pytest.mark.parametrize("mode", ["design", "ultimate_clone"])
+def test_the_cores_one_query_attention_rounds_within_float32_ulps_of_voxcpms(mode):
+    """With the core's own attention: a step's one query per key/value head goes into SDPA as a group of queries of
+    that head (blocks.attend, no copy of the cache), voxcpm's through SDPA's GQA, which sums in another order; the
+    same patches to a few float32 ulps, the same audio."""
+    (patches, wave), (expected_patches, expected_wave) = both(mode, "hidden", True, torch.float32)
+    assert patches.shape == expected_patches.shape
+    torch.testing.assert_close(patches, expected_patches, rtol=1e-6, atol=1e-6)
+    torch.testing.assert_close(wave, expected_wave, rtol=1e-6, atol=1e-6)
+
+
+# --- the engine, from its files ----------------------------------------------------------------------------------
+
+def file_state(model):
+    """`model`'s state under model.safetensors' names, bfloat16 as released."""
+    back = {name: key for key, name in vox.RENAMES.items()}
+    return {back.get(name, name): tensor.to(torch.bfloat16).contiguous() for name, tensor in model.state_dict().items()}
+
+
+def int8_convrot(state):
+    """`state` with every LM block linear in int8 ConvRot (row scales, group 16), as convert_to_quant --int8 --convrot
+    --comfy_quant writes it; every other tensor as it is."""
+    from comfy_kitchen.tensor import TensorWiseINT8Layout
+
+    conf = torch.tensor(list(json.dumps({"format": "int8_tensorwise", "orig_dtype": "bfloat16", "convrot": True,
+                                         "convrot_groupsize": 16, "per_row": True}).encode()), dtype=torch.uint8)
+    out = dict(state)
+    for key in state:
+        if key.startswith(("base_lm.layers.", "residual_lm.layers.")) and key.endswith("_proj.weight"):
+            qdata, params = TensorWiseINT8Layout.quantize(state[key].float(), per_channel=True, convrot=True,
+                                                          convrot_groupsize=16)
+            layer = key.removesuffix(".weight")
+            out.update({key: qdata, f"{layer}.weight_scale": params.scale, f"{layer}.comfy_quant": conf.clone()})
+    return out
+
+
+def write_files(folder, stop="hidden", **config):
+    """The files the engine reads, in `folder`: config.json (CONFIG with `config`), tokenizer.json (bytes alone),
+    audiovae.safetensors, model.safetensors and model_int8_convrot.safetensors."""
+    from safetensors.torch import save_file
+    from tokenizers import Tokenizer, models
+
+    folder.mkdir(parents=True)
+    config = {**CONFIG, **config}
+    (folder / "config.json").write_text(json.dumps(config))
+    vocab = {"<unk>": 0, "<s>": 1, "</s>": 2, **{f"<0x{i:02X}>": 3 + i for i in range(256)}, "▁": 259}
+    Tokenizer(models.BPE(vocab=vocab, merges=[], unk_token="<unk>", byte_fallback=True)).save(
+        str(folder / "tokenizer.json"))
+    save_file({k: v.contiguous() for k, v in tiny_vae().state_dict().items()}, str(folder / "audiovae.safetensors"))
+    state = file_state(tiny_model(stop=stop, config=config))
+    save_file(state, str(folder / "model.safetensors"))
+    save_file(int8_convrot(state), str(folder / "model_int8_convrot.safetensors"))
+    return folder
+
+
+def fake_soxr(monkeypatch):
+    """soxr.resample standing in (not in the test environment): its calls, a linear resampling one sample longer than
+    the exact ratio (the engine fixes the length as librosa does)."""
+    calls = []
+
+    def resample(x, in_rate, out_rate, quality="HQ"):
+        calls.append({"samples": len(x), "in_rate": in_rate, "out_rate": out_rate, "quality": quality,
+                      "dtype": x.dtype})
+        n = round(len(x) * out_rate / in_rate) + 1
+        return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(x.dtype)
+
+    monkeypatch.setitem(sys.modules, "soxr", types.SimpleNamespace(resample=resample))
+    return calls
 
 
 @pytest.fixture
 def fake(monkeypatch, tmp_path):
-    return tts_fakes.install(monkeypatch, tmp_path)
+    """The engine's files in tmp_path, fetched from there; ComfyUI's load recorded (tests/tts_fakes.py); no voxcpm."""
+    fake = tts_fakes.install(monkeypatch, tmp_path)
+    tts_fakes.remove(monkeypatch, "voxcpm")
+    fake.fetches = []
+    fake.folders = {None: write_files(tmp_path / "VoxCPM2")}
+    fake.folder = None
+
+    def fetch(engine, repo, files):
+        fake.fetches.append((engine, repo, tuple(files)))
+        return str(fake.folders[fake.folder])
+
+    monkeypatch.setattr(vox, "fetch", fetch)
+    fake.soxr = fake_soxr(monkeypatch)
+    return fake
 
 
-def design(**changes):
-    return tts_fakes.voice("voxcpm2_design", **{"control": "calm", **changes})
+SETTINGS = {"precision": "BF16", "control": "", "reference_text": "", "ultimate_reference": True, "cfg_value": 2.0,
+            "inference_timesteps": 4, "min_len": 2, "max_len": 40, "normalize": False, "retry_badcase": True,
+            "retry_badcase_max_times": 3, "retry_badcase_ratio_threshold": 6.0, "seed": 3}
 
 
-def clone(reference=None, **changes):
-    return tts_fakes.voice("voxcpm2_clone", reference or tts_fakes.reference(), **changes)
+def voice(mode="design", reference=None, **changes):
+    settings = {**SETTINGS, "mode": mode, **({"control": "calm"} if mode == "design" else {}), **changes}
+    return vox.VoxCPM2Engine().make_voice(settings, reference)
 
 
 def speak(voice, text="Hello there.", style="", seed=3):
-    return tts.tts_engine("voxcpm2").speak(voice, text, "en", style, seed)
+    return vox.VoxCPM2Engine().speak(voice, text, "en", style, seed)
 
 
-def test_the_files_and_the_load(fake):
-    voice = design(control="a young woman, gentle voice", optimize=False)
-    url = "https://huggingface.co/beycanai/tts-models/resolve/main/tts/voxcpm2/openbmb--VoxCPM2/"
-    assert sorted(u for u, _ in fake.fetched) == sorted(url + f for f in (
-        "config.json", "model.safetensors", "audiovae.pth", "special_tokens_map.json", "tokenization_voxcpm2.py",
-        "tokenizer.json", "tokenizer_config.json"))
-    assert fake.named("VoxCPM.from_pretrained") == [{"hf_model_id": tts_fakes.weights_dir("voxcpm2", "openbmb/VoxCPM2"),
-                                                     "load_denoiser": False, "optimize": False, "device": "cpu"}]
-    assert list(tts._loaded[("voxcpm2", "VoxCPM2", False)].weights) == ["model"]
-    assert voice["prompt"] is None and voice["lang"] == "" and voice["load"] == {"optimize": False}
+def kept(precision="BF16"):
+    """The EngineModel the engine keeps for `precision`."""
+    return tts._loaded[("voxcpm2", "VoxCPM2", precision)]
 
 
-def test_optimize_gets_the_device_name_it_compiles_on(fake, monkeypatch):
-    # VoxCPM2Model.optimize compiles only when its device is exactly "cuda"; ComfyUI's device is cuda:0
-    import torch
+@pytest.mark.parametrize("precision", ["INT8 ConvRot", "BF16"])
+def test_each_precision_loads_its_file_and_speaks(fake, precision):
+    from comfy.quant_ops import QuantizedTensor
 
-    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: "native")
-    fake.device = torch.device("cuda", 0)
-    design(control="calm")
-    assert fake.named("VoxCPM.from_pretrained")[0]["device"] == "cuda"
-
-
-def test_optimize_under_cuda_malloc_async_compiles_without_cuda_graphs(fake, monkeypatch):
-    # ComfyUI's default allocator cannot replay the "reduce-overhead" CUDA graphs (pod, torch 2.8: cudagraph trees
-    # raise "cudaMallocAsync does not yet support checkPoolLiveAllocations"): voxcpm loads uncompiled, and the four
-    # modules VoxCPM2Model.optimize compiles are compiled without CUDA graphs, then VoxCPM's warm-up line runs
-    import torch
-
-    compiled = []
-
-    class Compiled(torch.nn.Module):  # torch.compile of a module is a module
-        def __init__(self, fn):
-            super().__init__()
-            self.fn = fn
-
-    def compile(fn, **kwargs):
-        compiled.append((fn, kwargs))
-        return Compiled(fn)
-
-    monkeypatch.setattr(torch, "compile", compile)
-    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: "cudaMallocAsync")
-    fake.device = torch.device("cuda", 0)
-    design(control="calm")
-    assert fake.named("VoxCPM.from_pretrained")[0]["optimize"] is False
-    model = tts._loaded[("voxcpm2", "VoxCPM2", True)].runtime.tts_model
-    encoder = model._feat_encoder_raw
-    assert isinstance(encoder, torch.nn.Identity)  # the prefill's encoder, uncompiled, as optimize keeps it
-    assert [kwargs for _, kwargs in compiled] == [{"fullgraph": True, "options": {"triton.cudagraphs": False}}] * 4
-    assert [fn for fn, _ in compiled][2] is encoder
-    assert model.feat_encoder.fn is encoder and isinstance(model.feat_decoder.estimator, Compiled)
-    assert isinstance(model.base_lm.forward_step, Compiled) and isinstance(model.residual_lm.forward_step, Compiled)
-    assert fake.named("VoxCPM2Model.generate") == [{"target_text": "Hello, this is the first test sentence.",
-                                                     "max_len": 10}]
-
-
-@pytest.mark.parametrize("backend, device, optimize", [("native", ("cuda", 0), True),
-                                                       ("cudaMallocAsync", ("cpu",), True),
-                                                       ("cudaMallocAsync", ("cuda", 0), False)])
-def test_otherwise_optimize_is_voxcpms_own(fake, monkeypatch, backend, device, optimize):
-    import torch
-
-    monkeypatch.setattr(torch, "compile", lambda *a, **k: pytest.fail("compiled outside voxcpm"))
-    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: backend)
-    fake.device = torch.device(*device)
-    design(control="calm", optimize=optimize)
-    assert fake.named("VoxCPM.from_pretrained")[0]["optimize"] is optimize
-    assert fake.named("VoxCPM2Model.generate") == []
-
-
-def test_retry_badcase_max_times_counts_attempts_from_one():
-    # voxcpm's loop `while retry_badcase_times < retry_badcase_max_times` is the only place the audio is made: 0
-    # would leave it unset and crash every line
-    from names import spec
-
-    options = spec("BCVVoxCPM2Clone")["required"]["retry_badcase_max_times"][1]
-    assert options["min"] == 1 and options["default"] == 3
-
-
-def test_the_kv_caches_leave_the_device_with_the_weights(fake):
-    # minicpm4's StaticKVCache is a plain tensor: neither ComfyUI nor Module.to moves it, so an evicted model kept
-    # about 300 MB on the GPU that ComfyUI does not count
-    voice = design(control="calm")
-    loaded = tts._loaded[("voxcpm2", "VoxCPM2", True)]
-    model = loaded.runtime.tts_model
-    caches = (model.base_lm.kv_cache, model.residual_lm.kv_cache)
-    shapes = [c.kv_cache.shape for c in caches]
-    loaded.patcher.detach(unpatch_all=True)  # ComfyUI evicts it for another model
-    assert all(c.kv_cache.is_meta for c in caches)
-    speak(voice)  # loaded back: the caches with it, empty (every generate refills them)
-    assert [c.kv_cache.shape for c in caches] == shapes and not any(c.kv_cache.is_meta for c in caches)
-    assert all(c.kv_cache.dtype == torch.bfloat16 and not c.kv_cache.any() for c in caches)
-    loaded.patcher.detach(unpatch_all=False)  # only let go of: the weights stay, so do the caches
-    assert not any(c.kv_cache.is_meta for c in caches)
-
-
-def test_design_writes_the_description_before_each_line(fake):
-    voice = design(control="a young woman, gentle voice")
-    samples, rate = speak(voice, "Hello,\n  welcome   here.", style="cheerful")
-    call = fake.named("generate_with_prompt_cache")[0]
-    assert call["target_text"] == "(a young woman, gentle voice, cheerful)Hello, welcome here."
-    assert call["prompt_cache"] is None and call["seed"] == 3
-    assert {k: call[k] for k in ("min_len", "max_len", "inference_timesteps", "cfg_value", "retry_badcase",
-                                 "retry_badcase_max_times", "retry_badcase_ratio_threshold")} == {
-        "min_len": 2, "max_len": 4096, "inference_timesteps": 10, "cfg_value": 2.0, "retry_badcase": True,
-        "retry_badcase_max_times": 3, "retry_badcase_ratio_threshold": 6.0}
+    v = voice(precision=precision)
+    assert fake.fetches == [("voxcpm2", "openbmb/VoxCPM2", ("config.json", "tokenizer.json", "audiovae.safetensors",
+                                                            vox.MODEL_FILES[precision]))]
+    assert vox.PRECISIONS == ("INT8 ConvRot", "BF16") and vox.MODEL_FILES["BF16"] == "model.safetensors"
+    assert v["load"] == {"precision": precision} and v["lang"] == ""
+    assert v["prompt"] == {"reference": None, "prompt_text": "", "prompt_audio": None}
+    loaded = kept(precision)
+    assert list(loaded.weights) == ["model", "vae"] and fake.loads == [f"VoxCPM2 ({precision})"]
+    model, speaker = loaded.weights["model"], loaded.runtime.speaker
+    linears = [model.base_lm.layers[0].mlp.gate_proj, model.residual_lm.layers[0].self_attn.o_proj]
+    assert all(isinstance(layer.weight, QuantizedTensor) == (precision == "INT8 ConvRot") for layer in linears)
+    plain = (model.stop_proj.weight, model.embed_tokens.weight)  # outside the LM blocks: as released
+    assert not any(isinstance(w, QuantizedTensor) for w in plain) and all(w.dtype == torch.bfloat16 for w in plain)
+    assert all(p.dtype == torch.float32 for p in loaded.weights["vae"].parameters())
+    assert speaker.dtype == torch.bfloat16 and speaker.base.buffer.dtype == torch.bfloat16
+    assert speaker.base.buffer.shape == (2, 2, 1, 2, 128, 8) and speaker.residual.buffer.shape == (2, 1, 1, 2, 128, 8)
+    samples, rate = speak(v)
     assert rate == 48000 and samples.dtype == torch.float32 and samples.dim() == 1
+    assert len(samples) % SAMPLES_PER_PATCH == 0 and torch.isfinite(samples).all()
 
 
-def test_controlled_clone_caches_the_reference_once(fake):
-    reference = tts_fakes.reference(seconds=1.5, rate=44100)
-    voice = clone(reference, control="slightly faster")
-    cache = fake.named("build_prompt_cache")
-    assert len(cache) == 1 and cache[0]["prompt_text"] is None and cache[0]["prompt_wav"] is None
-    wav, rate = cache[0]["reference_wav"]
-    assert rate == 44100  # the clip's own rate: the package resamples it to 16 kHz itself
-    np.testing.assert_allclose(wav, reference["waveform"][0].mean(0).numpy())
-    speak(voice, "One.")
-    speak(voice, "Two.", style="whispering")
-    assert len(fake.named("build_prompt_cache")) == 1
-    calls = fake.named("generate_with_prompt_cache")
-    assert [c["target_text"] for c in calls] == ["(slightly faster)One.", "(slightly faster, whispering)Two."]
-    assert all(c["prompt_cache"] is voice["prompt"] for c in calls)
+def recorded(monkeypatch, seam):
+    """The calls of vox.<seam> (still run): their positional and keyword arguments, and results."""
+    calls = []
+    real = getattr(vox, seam)
+
+    def spy(*args, **kwargs):
+        result = real(*args, **kwargs)
+        calls.append((args, kwargs, result))
+        return result
+
+    monkeypatch.setattr(vox, seam, spy)
+    return calls
 
 
-def test_a_controlled_clone_without_control_has_no_parentheses(fake):
-    voice = clone()
-    speak(voice, "Plain.")
-    assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "Plain."
+def test_design_speaks_the_description_before_each_line_one_generator_per_line(fake, monkeypatch):
+    prompts, spoken = recorded(monkeypatch, "prompt"), recorded(monkeypatch, "speak")
+    v = voice(control="a young woman, gentle voice")
+    rng = torch.random.get_rng_state()
+    first, _ = speak(v, "Hello,\n  welcome   here.", style="cheerful", seed=5)
+    assert torch.equal(torch.random.get_rng_state(), rng)  # nothing drawn from torch's global generator
+    assert prompts[0][0][1] == "(a young woman, gentle voice, cheerful)Hello, welcome here."
+    again, _ = speak(v, "Hello,\n  welcome   here.", style="cheerful", seed=5)
+    speak(v, "Hello,\n  welcome   here.", style="cheerful", seed=6)
+    assert torch.equal(first, again) and torch.equal(spoken[0][2], spoken[1][2])
+    assert spoken[0][2].shape != spoken[2][2].shape or not torch.equal(spoken[0][2], spoken[2][2])
 
 
-def test_ultimate_clone_continues_from_the_reference_and_its_words(fake, caplog):
-    voice = clone(mode="ultimate_clone", reference_text="The reference's words.")
-    cache = fake.named("build_prompt_cache")[0]
-    assert cache["prompt_text"] == "The reference's words." and cache["same_file"]
-    assert cache["prompt_wav"] is not None and cache["reference_wav"] is not None
+def test_controlled_clone_encodes_the_reference_once_resampled_to_16_khz(fake, monkeypatch):
+    prompts = recorded(monkeypatch, "prompt")
+    reference = tts_fakes.reference(seconds=0.05, rate=44100)
+    v = voice("controlled_clone", reference, control="slightly faster")
+    assert fake.soxr == [{"samples": 2205, "in_rate": 44100, "out_rate": 16000, "quality": "HQ", "dtype": np.float32}]
+    samples = math.ceil(2205 * (16000 / 44100))  # librosa's length
+    assert v["prompt"]["reference"].shape == (math.ceil(samples / (PATCH * 10)), PATCH, LATENT)
+    assert v["prompt"]["prompt_audio"] is None and v["prompt"]["prompt_text"] == ""
+    speak(v, "One.")
+    speak(v, "Two.", style="whispering")
+    assert len(fake.soxr) == 1
+    assert [call[0][1] for call in prompts] == ["(slightly faster)One.", "(slightly faster, whispering)Two."]
+    assert all(call[1]["reference"] is v["prompt"]["reference"] for call in prompts)
+
+
+@pytest.mark.parametrize("ultimate_reference", [True, False])
+def test_ultimate_clone_continues_the_reference_and_cuts_its_context(fake, monkeypatch, caplog, ultimate_reference):
+    spoken = recorded(monkeypatch, "speak")
+    reference = tts_fakes.reference(seconds=0.02, rate=16000)
+    v = voice("ultimate_clone", reference, reference_text="The words.", ultimate_reference=ultimate_reference)
+    assert fake.soxr == []  # at 16 kHz the clip is as it is
+    clip = torch.from_numpy(tts.mono_samples(reference)[0])
+    vae = kept().weights["vae"]
+    with torch.inference_mode():
+        assert torch.equal(v["prompt"]["prompt_audio"], vae.patches(clip, PATCH, left=True))
+        if ultimate_reference:
+            assert torch.equal(v["prompt"]["reference"], vae.patches(clip, PATCH))
+        else:
+            assert v["prompt"]["reference"] is None
+    assert v["prompt"]["prompt_text"] == "The words."
     with caplog.at_level("WARNING"):
-        speak(voice, "Next.", style="angry")
-    assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "Next."
+        samples, _ = speak(v, "Next.", style="angry")
     assert "style 'angry' is not used" in caplog.text
-    clone(mode="ultimate_clone", reference_text="x", ultimate_reference=False)
-    assert fake.named("build_prompt_cache")[1]["reference_wav"] is None
+    (args, _, patches), = spoken
+    assert args[1].context.shape[0] == 3  # three prompt patches decoded first, their audio cut
+    assert len(samples) == len(patches) * SAMPLES_PER_PATCH
 
 
-def test_normalize_runs_the_package_normaliser_on_the_whole_text(fake):
-    voice = design(control="calm", normalize=True)
-    speak(voice, "Room 2.")
-    assert fake.named("TextNormalizer.normalize") == [{"text": "(calm)Room 2."}]
-    assert fake.named("generate_with_prompt_cache")[0]["target_text"] == "(CALM)ROOM 2."
+def test_a_line_too_long_for_its_text_is_spoken_again_to_the_last_attempt(fake, monkeypatch, caplog):
+    fake.folders["never"] = write_files(fake.folders[None].parent / "never", stop="never")
+    fake.folder = "never"
+    attempts = recorded(monkeypatch, "generate")
+    v = voice(retry_badcase_ratio_threshold=0.5)
+    with caplog.at_level("WARNING"):
+        speak(v, "ab")  # "(calm)ab": "▁" and 8 bytes, 9 tokens, capped at int(9 * 0.5 + 10) = 14 patches
+    assert [len(result.frames) for _, _, result in attempts] == [14, 14, 14]
+    assert all(args[2].max_frames == 14 and args[2].min_frames == 3 for args, _, _ in attempts)
+    assert caplog.text.count("speaking the line again") == 2 and "keeping the last attempt" in caplog.text
+    attempts.clear()
+    speak(voice(retry_badcase=False, retry_badcase_ratio_threshold=0.5), "ab")
+    assert len(attempts) == 1
+    attempts.clear()
+    speak(voice(max_len=7, retry_badcase_ratio_threshold=0.5), "ab")  # the cap, still past 9 * 0.5 patches
+    assert [len(result.frames) for _, _, result in attempts] == [7, 7, 7]
+    attempts.clear()
+    speak(voice(max_len=4, retry_badcase_ratio_threshold=0.5), "ab")  # the cap, short of 9 * 0.5: kept as it is
+    assert [len(result.frames) for _, _, result in attempts] == [4]
 
 
-@pytest.mark.parametrize("kind, changes, reference, match", [
-    ("voxcpm2_design", {"control": ""}, False, "describe one"),
-    ("voxcpm2_design", {"control": "x"}, True, "takes no reference_audio"),
-    ("voxcpm2_clone", {}, False, "connect reference_audio"),
-    ("voxcpm2_clone", {"mode": "ultimate_clone"}, True, "reference_text"),
-    ("voxcpm2_clone", {"mode": "ultimate_clone", "reference_text": "x", "control": "y"}, True, "takes no control"),
-    ("voxcpm2_clone", {"mode": "clone"}, True, "unknown VoxCPM2 mode"),
+def test_min_len_holds_the_first_stops(fake, monkeypatch):
+    fake.folders["always"] = write_files(fake.folders[None].parent / "always", stop="always")
+    fake.folder = "always"
+    attempts = recorded(monkeypatch, "generate")
+    samples, _ = speak(voice(min_len=5))
+    (_, _, result), = attempts
+    assert len(result.frames) == 7 and not result.capped and len(samples) == 7 * SAMPLES_PER_PATCH
+
+
+def test_a_line_past_the_caches_capacity_raises(fake):
+    fake.folders["short"] = write_files(fake.folders[None].parent / "short", stop="never", max_length=20)
+    fake.folder = "short"
+    v = voice()
+    with pytest.raises(ValueError, match="VoxCPM2 holds 20 positions and this line runs past them"):
+        speak(v, "ab")  # a prompt of 10 positions, then patches until the caches are full
+    with pytest.raises(ValueError, match=r"holds 20 positions .*\(its prompt takes 31\)"):
+        speak(v, "a longer line than fits")
+
+
+def test_the_kv_caches_leave_with_the_weights_and_come_back(fake):
+    v = voice()
+    before, _ = speak(v)
+    loaded = kept()
+    speaker = loaded.runtime.speaker
+    reset = []
+    speaker.graphed.reset = lambda: reset.append(True)
+    loaded.patcher.detach(unpatch_all=True)  # ComfyUI evicts it for another model
+    assert speaker.nbytes() == 0 and reset == [True]
+    after, _ = speak(v)  # loaded back: the caches with it
+    assert speaker.nbytes() == 2 * (2 + 1) * 2 * 128 * 8 * 2 and torch.equal(before, after)
+    loaded.patcher.detach(unpatch_all=False)  # only let go of: the weights stay, so do the caches
+    assert speaker.nbytes() > 0
+
+
+def fake_normaliser_libraries(monkeypatch):
+    """wetext and inflect standing in (not in the test environment): their calls."""
+    calls = []
+
+    class Wetext:
+        def __init__(self, lang, operator, remove_erhua=False):
+            calls.append(("Normalizer", lang, operator, remove_erhua))
+            self.lang = lang
+
+        def normalize(self, text):
+            calls.append((f"normalize {self.lang}", text))
+            return text.upper() if self.lang == "en" else text
+
+    class Engine:
+        def number_to_words(self, number):
+            calls.append(("number_to_words", number))
+            return f"<{number}>"
+
+    monkeypatch.setitem(sys.modules, "wetext", types.SimpleNamespace(Normalizer=Wetext))
+    monkeypatch.setitem(sys.modules, "inflect", types.SimpleNamespace(engine=Engine))
+    return calls
+
+
+def test_normalize_runs_the_normaliser_on_the_whole_line(fake, monkeypatch):
+    calls = fake_normaliser_libraries(monkeypatch)
+    prompts = recorded(monkeypatch, "prompt")
+    v = voice(normalize=True)
+    speak(v, "Room 2.")
+    speak(v, "Room 3.")
+    assert calls[:2] == [("Normalizer", "zh", "tn", True), ("Normalizer", "en", "tn", False)]  # built once
+    assert [c for c in calls if c[0] == "normalize en"] == [("normalize en", "(calm)Room 2."),
+                                                             ("normalize en", "(calm)Room 3.")]
+    assert [call[0][1] for call in prompts] == ["(CALM)ROOM <2>.", "(CALM)ROOM <3>."]
+
+
+def test_the_normalisers_chinese_and_english_paths(monkeypatch):
+    calls = fake_normaliser_libraries(monkeypatch)
+    normaliser = vox.Normalizer()
+    assert normaliser.normalize("**x** `code` [link](u) 2² 😀\nnext") == "**X**  LINK <2²>  NEXT"
+    assert normaliser.normalize("你好 世界 x-2=3（注）√") == "你好世界x - 2等于3 注 根号"
+    assert ("normalize zh", "你好 世界 x - 2等于3（注）√") in calls
+
+
+def test_a_missing_normaliser_names_its_install(fake, monkeypatch):
+    tts_fakes.remove(monkeypatch, "wetext")
+    with pytest.raises(ImportError, match="pip install --no-deps wetext==0.1.8"):
+        speak(voice(normalize=True))
+
+
+def test_the_reference_is_resampled_as_librosa_load_resamples(monkeypatch):
+    calls = fake_soxr(monkeypatch)
+    clip = np.linspace(-0.5, 0.5, 441, dtype=np.float32)
+    assert vox.resample(clip, 16000, 16000) is clip and calls == []
+    out = vox.resample(clip, 44100, 16000)  # soxr gives 161, librosa's fix_length cuts to ceil(441 * 16000 / 44100)
+    assert out.dtype == np.float32 and len(out) == 160 and calls[0]["quality"] == "HQ"
+    monkeypatch.setitem(sys.modules, "soxr", types.SimpleNamespace(resample=lambda x, a, b, quality: x[:100]))
+    padded = vox.resample(clip, 44100, 16000)
+    assert len(padded) == 160 and not padded[100:].any() and np.array_equal(padded[:100], clip[:100])
+    tts_fakes.remove(monkeypatch, "soxr")
+    with pytest.raises(ImportError, match="pip install --no-deps soxr==1.2.0"):
+        vox.resample(clip, 44100, 16000)
+
+
+@pytest.mark.parametrize("mode, changes, reference, match", [
+    ("design", {"control": ""}, False, "describe one"),
+    ("design", {"control": "x"}, True, "takes no reference_audio"),
+    ("controlled_clone", {}, False, "connect reference_audio"),
+    ("ultimate_clone", {}, True, "reference_text"),
+    ("ultimate_clone", {"reference_text": "x", "control": "y"}, True, "takes no control"),
+    ("clone", {}, True, "unknown VoxCPM2 mode"),
 ])
-def test_what_a_voice_refuses(fake, kind, changes, reference, match):
+def test_what_a_voice_refuses(fake, mode, changes, reference, match):
     with pytest.raises(ValueError, match=match):
-        tts_fakes.voice(kind, tts_fakes.reference() if reference else None, **changes)
-    assert not fake.fetched
+        voice(mode, tts_fakes.reference() if reference else None, **changes)
+    assert not fake.fetches
 
 
-def test_a_controlled_clone_does_not_read_the_reference_text(fake):
-    clone(reference_text="words")
-    assert fake.named("build_prompt_cache")[0]["prompt_text"] is None
-
-
-def test_a_missing_voxcpm_names_the_install(fake, monkeypatch):
-    tts_fakes.remove(monkeypatch, "voxcpm")
-    with pytest.raises(ImportError, match="pip install --no-deps voxcpm==2.0.3"):
-        design(control="x")
-
-
-def test_the_text_cleaning_is_voxcpm_generates():
-    import re
-
-    text = " a\nb \t c\n\n"
-    assert tts.voxcpm2.clean_text(text) == re.sub(r"\s+", " ", text.replace("\n", " ")) == " a b c "
+def test_an_empty_line_is_refused_and_the_language_passes_through(fake):
+    v = voice()
+    with pytest.raises(ValueError, match="empty line"):
+        speak(v, "  ")
+    assert vox.VoxCPM2Engine().language(v, "tr") == "tr"
