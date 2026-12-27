@@ -214,10 +214,11 @@ def test_the_pretrained_pair_at_the_rate_is_downloaded_from_the_mirror(monkeypat
 
     monkeypatch.setattr(voice, "download", download)
     folder = tmp_path / "rvc_base" / "pretrained_v2"
-    assert voice.pretrained_paths("40k") == (str(folder / "f0G40k.pth"), str(folder / "f0D40k.pth"))
-    # beycanai/tts-models' rvc_base/ (a copy of lj1995/VoiceConversionWebUI's pretrained_v2)
+    names = ("f0G40k.safetensors", "f0D40k.safetensors")
+    assert voice.pretrained_paths("40k") == tuple(str(folder / name) for name in names)
+    # beycanai/tts-models' rvc_base/ (lj1995/VoiceConversionWebUI's pretrained_v2, as safetensors)
     url = "https://huggingface.co/beycanai/tts-models/resolve/main/rvc_base/pretrained_v2/"
-    assert fetched == [(url + "f0G40k.pth", str(folder / "f0G40k.pth")), (url + "f0D40k.pth", str(folder / "f0D40k.pth"))]
+    assert fetched == [(url + name, str(folder / name)) for name in names]
     assert voice.pretrained_paths("40k") and len(fetched) == 2  # there now: not fetched again
 
 
@@ -231,7 +232,7 @@ def test_a_failed_pretrained_download_stops_training(monkeypatch, tmp_path):
         raise RuntimeError(f"Could not download {os.path.basename(path)}")
 
     monkeypatch.setattr(voice, "download", download)
-    with pytest.raises(RuntimeError, match="f0G40k.pth"):
+    with pytest.raises(RuntimeError, match="f0G40k.safetensors"):
         voice.pretrained_paths("40k")
 
 
@@ -292,6 +293,7 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     # tensors made there are inference tensors, and the first backward fails ("element 0 of tensors does not
     # require grad"). Train Voice on a tiny generator and discriminator, on the CPU, inside inference mode.
     from comfy import model_management as mm
+    from safetensors.torch import load_file, save_file
 
     config = tiny_config()
     data = config["data"]
@@ -303,9 +305,9 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     index = exp / "added.index"
     index.write_bytes(b"index")
     torch.manual_seed(1)
-    base_g, base_d = str(tmp_path / "f0G40k.pth"), str(tmp_path / "f0D40k.pth")
-    torch.save({"model": voice.build_generator(config, RATE).state_dict()}, base_g)
-    torch.save({"model": TinyDiscriminator().state_dict()}, base_d)
+    base_g, base_d = str(tmp_path / "f0G40k.safetensors"), str(tmp_path / "f0D40k.safetensors")
+    save_file(voice.build_generator(config, RATE).state_dict(), base_g)
+    save_file(TinyDiscriminator().state_dict(), base_d)
     monkeypatch.setitem(voice.CONFIGS, "40k", config)
     monkeypatch.setattr(voice, "pretrained_paths", lambda tag: (base_g, base_d))
     monkeypatch.setattr(voice, "build_index", lambda dataset: str(index))
@@ -315,8 +317,12 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     settings = voice.RVCTrainConfig(epochs=1, batch_size=2, save_every=1, cache_in_gpu=True, fp16=True, resume=False)
     with torch.inference_mode():
         result = voice.train_voice({"name": "v", "folder": str(exp), "sample_rate": RATE}, settings)
-    assert result["path"] == str(voices / "v.pth") and os.path.exists(result["path"])
-    trained = torch.load(result["path"], map_location="cpu", weights_only=False)
-    base = torch.load(base_g, map_location="cpu", weights_only=True)["model"]
+    # the voice as safetensors, RVC Convert's reader reads it; the resume checkpoints stay torch.save files
+    assert result["path"] == str(voices / "v.safetensors") and result["name"] == os.path.join("v", "v.safetensors")
+    trained = voice.read_voice(result["path"])
+    base = load_file(base_g)
     assert not torch.equal(trained["weight"]["enc_p.emb_phone.weight"], base["enc_p.emb_phone.weight"].half())
-    assert os.path.exists(exp / "G_latest.pth") and os.path.exists(exp / "D_latest.pth")
+    assert (trained["info"], trained["sr"], trained["f0"], trained["version"]) == ("1epoch", "40k", 1, "v2")
+    assert sorted(os.listdir(voices)) == ["added.index", "v.safetensors", "v_e1_s1.safetensors"]
+    assert set(torch.load(exp / "G_latest.pth", weights_only=True)) == {"model", "iteration", "optimizer", "learning_rate"}
+    assert os.path.exists(exp / "D_latest.pth")

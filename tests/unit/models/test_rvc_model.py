@@ -314,7 +314,7 @@ def test_voice_file_round_trip(tmp_path):
     built = voice.build_synthesizer(checkpoint)  # strict load
     assert not hasattr(built, "enc_q")
     for k, v in built.state_dict().items():
-        assert torch.equal(v, net.state_dict()[k].half().float())
+        assert v.dtype == torch.float16 and torch.equal(v, net.state_dict()[k].half())  # the file's own tensors
 
 
 def test_the_checkpoints_of_a_voice_share_its_index(tmp_path, monkeypatch):
@@ -495,7 +495,7 @@ def test_a_voice_and_an_index_written_again_are_read_again(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("load, first", [
     ("load_hubert", "rvc_base/hubert_base/config.json"),
-    ("load_rmvpe", "rvc_base/rmvpe.pt"),
+    ("load_rmvpe", "rvc_base/rmvpe.safetensors"),
 ])
 def test_a_missing_shared_model_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):
     import folder_paths

@@ -15,10 +15,12 @@ train/train.py, train/train_index.py), in one process and one folder per experim
 3. ContentVec layer 12 features per piece (3_feature768);
 4. the file list (every piece in all four folders, plus two 3 s digital-silence entries, shuffled)
    and config.json;
-5. the index (train_index: IVF Flat over every feature row, nprobe 1), built before training so a
-   missing faiss fails in seconds;
+5. the index (train_index: IVF Flat over every feature row, nprobe 1; more than 200000 rows clustered
+   to 10000 first, models/rvc/training.kmeans), built before training so a missing faiss fails in
+   seconds;
 6. training from pretrained_v2 f0G/f0D at the rate (downloaded when missing; a failed download is an
-   error: no silent training from scratch), checkpoints for resuming, the voice saved every `save_every` epochs and at the end
+   error: no silent training from scratch), checkpoints for resuming (G_latest.pth, D_latest.pth, with
+   the optimizers' state), the voice saved as .safetensors every `save_every` epochs and at the end
    into ComfyUI's models/rvc/<name>/ with the index.
 
 The pure parts (slicing, normalising, the file list, the index size, the buckets, the voice file)
@@ -67,7 +69,7 @@ class RVCDatasetConfig:
 class RVCTrainConfig:
     epochs: int = number(300, 1, 10000, 1, "Training epochs. 200-300 for a clean 30-50 min corpus; pick the checkpoint by listening and speaker similarity, not by loss.")
     batch_size: int = number(8, 1, 64, 1, "Pieces per step.")
-    save_every: int = number(25, 1, 1000, 1, "Every this many epochs the voice is saved as models/rvc/<name>/<name>_e<epoch>_s<step>.pth, and the training checkpoints are written for resume.")
+    save_every: int = number(25, 1, 1000, 1, "Every this many epochs the voice is saved as models/rvc/<name>/<name>_e<epoch>_s<step>.safetensors, and the training checkpoints are written for resume.")
     cache_in_gpu: bool = widget(True, "Keep the whole dataset on the GPU (about 2 GB for 40 min at 40k): no data loading between steps.")
     fp16: bool = widget(True, "Mixed precision (fp16 autocast with a gradient scaler) on CUDA, as upstream on fp16 GPUs. Ignored on other devices.")
     resume: bool = widget(True, "Continue from the experiment's last checkpoint when there is one; off starts again from the pretrained base.")
@@ -373,7 +375,7 @@ def pretrained_paths(rate_tag):
     failed download raises): training never starts from scratch."""
     from ..models.rvc.loader import PRETRAINED_DIR, base_dir
 
-    names = tuple(f"f0{kind}{rate_tag}.pth" for kind in ("G", "D"))
+    names = tuple(f"f0{kind}{rate_tag}.safetensors" for kind in ("G", "D"))
     folder = base_dir(PRETRAINED_DIR, names)
     return tuple(os.path.join(folder, name) for name in names)
 
@@ -441,9 +443,10 @@ def _voice_folder(name):
 
 
 def _save_voice(net, cfg, rate_tag, epoch, path):
+    from ..models.rvc.loader import write_voice
     from ..models.rvc.training import voice_checkpoint
 
-    torch.save(voice_checkpoint(net.state_dict(), cfg, rate_tag, epoch), path)
+    write_voice(voice_checkpoint(net.state_dict(), cfg, rate_tag, epoch), path)
     log.info(f"RVC voice saved: {path}")
 
 
@@ -512,6 +515,7 @@ def train_voice(dataset, config):
     from comfy import model_management as mm
     from comfy.utils import ProgressBar
 
+    from ..models.common.tts import weights
     from ..models.rvc.training import (build_discriminator, build_generator, bucket_batches, bucket_length,
                                        load_generator_weights)
 
@@ -555,8 +559,8 @@ def train_voice(dataset, config):
         first_epoch = state_g["iteration"] + 1
         log.info(f"RVC train {name}: resuming after epoch {state_g['iteration']}")
     else:
-        load_generator_weights(net_g, torch.load(pretrained_g, map_location="cpu", weights_only=True)["model"])
-        net_d.load_state_dict(torch.load(pretrained_d, map_location="cpu", weights_only=True)["model"])
+        load_generator_weights(net_g, weights.read(pretrained_g)[0])
+        net_d.load_state_dict(weights.read(pretrained_d)[0])
         log.info(f"RVC train {name}: from {os.path.basename(pretrained_g)} and {os.path.basename(pretrained_d)}")
     scheduler_g = torch.optim.lr_scheduler.ExponentialLR(optim_g, gamma=train["lr_decay"], last_epoch=first_epoch - 2)
     scheduler_d = torch.optim.lr_scheduler.ExponentialLR(optim_d, gamma=train["lr_decay"], last_epoch=first_epoch - 2)
@@ -584,16 +588,16 @@ def train_voice(dataset, config):
         if epoch % config.save_every == 0 or epoch == config.epochs:
             _save_state(latest_g, net_g, optim_g, train["learning_rate"], epoch)
             _save_state(latest_d, net_d, optim_d, train["learning_rate"], epoch)
-            _save_voice(net_g, cfg, tag, epoch, os.path.join(voice_dir, f"{name}_e{epoch}_s{step}.pth"))
+            _save_voice(net_g, cfg, tag, epoch, os.path.join(voice_dir, f"{name}_e{epoch}_s{step}.safetensors"))
         log.info(f"RVC train {name}: epoch {epoch} of {config.epochs} done")
 
-    final = os.path.join(voice_dir, f"{name}.pth")
+    final = os.path.join(voice_dir, f"{name}.safetensors")
     _save_voice(net_g, cfg, tag, config.epochs, final)
     del net_g, net_d, optim_g, optim_d
     mm.soft_empty_cache()
     from ..models.rvc.loader import VOICE_FOLDER
 
-    relative = os.path.join(name, f"{name}.pth")
+    relative = os.path.join(name, f"{name}.safetensors")
     index_name = os.path.join(name, os.path.basename(index_path))
     log.info(f"RVC train {name}: done; the voice is models/{VOICE_FOLDER}/{relative}")
     return {"name": relative, "path": final, "index": index_name,
