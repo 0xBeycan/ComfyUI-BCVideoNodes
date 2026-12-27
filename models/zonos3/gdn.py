@@ -16,10 +16,13 @@ triangular solve per chunk) and a single position as the plain recurrence, both 
 and updating it in place: a step reads and writes the same memory every time (graph-safe: no host read, no new
 state). Its parameter names are transformers' Zonos3MiniGatedDeltaNet's, the release model.safetensors' below
 `model.layers.{i}.linear_attn.`: every projection its own Linear, so int8 ConvRot can leave the decay and write
-gates (in_proj_a, in_proj_b) unquantised. `from_reference` maps a layer of the ZONOS3-Mini-hf bundle (Zyphra's
+gates (in_proj_a, in_proj_b) unquantised; an attached LoRA adapter (adapter.py) splits its fused in_proj shift the
+same way. `from_reference` maps a layer of the ZONOS3-Mini-hf bundle (Zyphra's
 model.pth names: one fused in_proj) onto them."""
 import torch
 import torch.nn.functional as F
+
+from .adapter import adapted
 
 CHUNK = 64  # positions per chunk of the prefill (transformers' and FLA's)
 NORM_EPS = 1e-5  # FLA's rms_norm_gated has a fixed eps, not the model's norm_eps
@@ -92,19 +95,19 @@ class GatedDeltaNet(torch.nn.Module):
         a GDNCache, zeroed for the first position of a line."""
         batch, tokens, _ = x.shape
         heads, dim = self.heads, self.head_dim
-        sequence = torch.cat((history, self.in_proj_qkv(x).transpose(1, 2)), dim=-1)
+        sequence = torch.cat((history, adapted(self.in_proj_qkv, x).transpose(1, 2)), dim=-1)
         history.copy_(sequence[:, :, tokens:])
         qkv = F.silu(self.conv1d(sequence)).transpose(1, 2).reshape(batch, tokens, 3, heads, dim).float()
         q, k, v = qkv.unbind(2)
         q = q * torch.rsqrt(q.square().sum(-1, keepdim=True) + L2_EPS) * dim ** -0.5
         k = k * torch.rsqrt(k.square().sum(-1, keepdim=True) + L2_EPS)
         g = -self.A_log.to(x.device, torch.float32).exp() * F.softplus(
-            self.in_proj_a(x).float() + self.dt_bias.to(x.device, torch.float32))
-        beta = torch.sigmoid(self.in_proj_b(x).float())
+            adapted(self.in_proj_a, x).float() + self.dt_bias.to(x.device, torch.float32))
+        beta = torch.sigmoid(adapted(self.in_proj_b, x).float())
         read = (recurrent if tokens == 1 else chunked)(q, k, v, g, beta, state)
-        gate = F.silu(self.in_proj_z(x).view(batch, tokens, heads, dim).float())
+        gate = F.silu(adapted(self.in_proj_z, x).view(batch, tokens, heads, dim).float())
         gated = (self.norm(read.to(x.dtype)).float() * gate).to(x.dtype)
-        return self.out_proj(gated.reshape(batch, tokens, heads * dim))
+        return adapted(self.out_proj, gated.reshape(batch, tokens, heads * dim))
 
 
 def recurrent(q, k, v, g, beta, state):
