@@ -122,7 +122,7 @@ def approximate_times(words, asr_words, speech_regions, duration):
     if len(anchors) < minimum or len(anchors) < 0.5 * len(candidates):
         return _speech_fallback(words, speech_regions, duration)
 
-    times = [None] * len(words)
+    times: list = [None] * len(words)  # each set below: by its anchor, else by a spread between anchors
     for index, start, end in anchors:
         times[index] = (start, end)
 

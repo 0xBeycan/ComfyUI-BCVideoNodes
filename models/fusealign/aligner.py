@@ -29,7 +29,7 @@ import torch
 from ..common import engine
 from ..common.tts import weights
 from . import longform
-from .net import Args, DiaConfig, FuseAlign, TextEncoder
+from .net import Args, DiaConfig, FuseAlign, TextEncoder, cast_autocast_weights
 
 SAMPLE_RATE = 16000
 MAX_SECONDS = 30.0
@@ -248,6 +248,8 @@ def _build():
     args, config = Args(**weights.config(metadata, "model_args")), DiaConfig.of(weights.config(metadata,
                                                                                                 "text_encoder_config"))
     net = weights.build(lambda: FuseAlign(args, ops), parts["model."]).eval()
+    if engine.compute_device().type == "cuda":  # it computes under bf16 autocast there
+        cast_autocast_weights(net)
     text_encoder = weights.build(lambda: TextEncoder(config, ops), parts["text_encoder."]).eval()
     return engine.EngineModel(LABEL, (net, text_encoder), {"model": net, "text_encoder": text_encoder})
 

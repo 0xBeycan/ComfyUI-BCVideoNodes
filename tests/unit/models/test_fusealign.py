@@ -13,7 +13,9 @@ on the CPU, with no download:
 - long-form routing: approximate times, chunks, stitching, the unroutable words and the uniform fallback equal to
   Zyphra's on Latin words; the anchors' keys of a non-Latin text (the port's one change);
 - the checkpoint: its two parts built from a fusealign-hub/1 file and aligning as the reference, kept once, dropped by
-  the full clear; a file of another format or with a stray tensor refused; its download path in beycanai/tts-models.
+  the full clear; on CUDA the layers autocast casts stored in bf16 as Zyphra's cast_autocast_weights stores them (the
+  compute device stood in for); a file of another format or with a stray tensor refused; its download path in
+  beycanai/tts-models.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_fusealign.py
 """
@@ -24,6 +26,7 @@ import unicodedata
 from bisect import bisect_left, bisect_right
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
+from typing import Any
 
 import comfy.ops
 import pytest
@@ -43,8 +46,8 @@ fa = Names("fusealign", {
 })
 
 OPS = comfy.ops.disable_weight_init
-TINY = dict(dim=64, n_layers=2, n_heads=4, ffn_dim=128, feat_dim=16, text_dim=32)
-DIA = dict(hidden_size=32, intermediate_size=64, num_attention_heads=4, num_key_value_heads=4, head_dim=16,
+TINY: dict[str, Any] = dict(dim=64, n_layers=2, n_heads=4, ffn_dim=128, feat_dim=16, text_dim=32)
+DIA: dict[str, Any] = dict(hidden_size=32, intermediate_size=64, num_attention_heads=4, num_key_value_heads=4, head_dim=16,
            num_hidden_layers=2, norm_eps=1e-5, rope_theta=10000.0, vocab_size=256, max_position_embeddings=1024,
            hidden_act="silu", rope_scaling=None)
 
@@ -73,7 +76,7 @@ class RotaryEmbedding(nn.Module):
 
     def forward(self, positions: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         with torch.autocast(device_type=positions.device.type, enabled=False):
-            angles = positions.float().unsqueeze(-1) * self.inv_freq.float()
+            angles = positions.float().unsqueeze(-1) * self.inv_freq.float()  # ty: ignore[unsupported-operator]
             angles = torch.cat((angles, angles), dim=-1).unsqueeze(1)
             return angles.cos(), angles.sin()
 
@@ -138,7 +141,7 @@ class RefinementHead(nn.Sequential):
                        nn.Conv1d(feat_dim, feat_dim, kernel_size=1)])
         super().__init__(*layers)
 
-    def forward(self, x, lengths):
+    def forward(self, x, lengths):  # ty: ignore[incompatible-method-override]
         for layer in self:
             x = layer(x)
             if isinstance(layer, nn.ConvTranspose1d):
@@ -169,7 +172,7 @@ class FuseAlign(nn.Module):
         self.start_mlp = _word_mlp(args.dim, args.feat_dim)
         self.end_mlp = _word_mlp(args.dim, args.feat_dim)
         self.presence_mlp = _word_mlp(args.dim, 1)
-        nn.init.constant_(self.presence_mlp[-1].bias, args.presence_bias_init)
+        nn.init.constant_(self.presence_mlp[-1].bias, args.presence_bias_init)  # ty: ignore[invalid-argument-type]
 
     @staticmethod
     def _standardize(wav, lengths):
@@ -390,7 +393,7 @@ def approximate_times(words, asr_words, speech_regions, duration):
     spread(last[0] + 1, len(words), last[2], float(asr[-1]["end"]))
     previous_start = float("-inf")
     result = []
-    for start, end in times:
+    for start, end in times:  # ty: ignore[not-iterable]
         start = max(start, previous_start)
         result.append((start, max(start, end)))
         previous_start = start
@@ -752,9 +755,11 @@ def reference_net(seed=0):
     """Zyphra's FuseAlign at TINY, random; its presence head made to place some words and not others."""
     torch.manual_seed(seed)
     net = FuseAlign(FuseAlignArgs(**TINY)).eval()
+    *_, head = net.presence_mlp
+    assert isinstance(head, nn.Linear)
     with torch.no_grad():
-        net.presence_mlp[2].weight.normal_(0.0, 1.0, generator=generator(seed + 1))
-        net.presence_mlp[2].bias.fill_(-1.5)
+        head.weight.normal_(0.0, 1.0, generator=generator(seed + 1))
+        head.bias.fill_(-1.5)
         net.mod_emb.normal_(0.0, 0.5, generator=generator(seed + 2))
     return net
 
@@ -978,6 +983,27 @@ def test_the_checkpoint_is_built_kept_and_dropped(monkeypatch, asr_folders):
     held = fa.engine.unload()
     assert list(held) == [fa.LABEL] and held[fa.LABEL] > 0
     assert fa.load().net is not aligner.net
+
+
+def cast_autocast_weights(net):
+    """fusealign_hub/model.py cast_autocast_weights."""
+    fp32 = {id(layer) for mlp in (net.start_mlp, net.end_mlp, net.presence_mlp) for layer in mlp}
+    for module in net.modules():
+        if isinstance(module, (nn.Linear, nn.Conv1d, nn.ConvTranspose1d)) and id(module) not in fp32:
+            module.to(torch.bfloat16)
+
+
+def test_on_cuda_the_autocast_layers_are_kept_in_bf16(monkeypatch, asr_folders):
+    net, state = reference_net(), dia_state()
+    write_checkpoint(checkpoint_path(asr_folders), net, state)
+    monkeypatch.setattr(fa.engine, "compute_device", lambda: torch.device("cuda"))
+    built = fa.load().net  # its weights stay on the CPU: only the build reads the compute device
+    cast_autocast_weights(net)
+    want = net.state_dict()
+    got = built.state_dict()
+    assert {k: v.dtype for k, v in got.items()} == {k: v.dtype for k, v in want.items()}
+    assert all(torch.equal(got[k], want[k]) for k in want)
+    assert got["text_proj.weight"].dtype == torch.bfloat16 and got["start_mlp.0.weight"].dtype == torch.float32
 
 
 def test_the_checkpoint_downloads_from_the_mirror(monkeypatch, asr_folders):

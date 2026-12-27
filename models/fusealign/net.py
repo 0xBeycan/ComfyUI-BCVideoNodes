@@ -1,7 +1,8 @@
 # Derived from Zyphra/fusealign-multilingual (3f11097, Apache-2.0): fusealign_hub/model.py (FuseAlign, JointBlock,
-# JointAttention, SwiGLU, RefinementHead, RotaryEmbedding, FuseAlignArgs) and fusealign_hub/text_encoder.py
-# (DiaTextEncoder), and huggingface/transformers (5.27.1, Apache-2.0): src/transformers/models/dia/modeling_dia.py
-# (DiaEncoder, DiaEncoderLayer, DiaSelfAttention, DiaMLP, DiaRotaryEmbedding).
+# JointAttention, SwiGLU, RefinementHead, RotaryEmbedding, FuseAlignArgs, cast_autocast_weights) and
+# fusealign_hub/text_encoder.py (DiaTextEncoder), and huggingface/transformers (5.27.1, Apache-2.0):
+# src/transformers/models/dia/modeling_dia.py (DiaEncoder, DiaEncoderLayer, DiaSelfAttention, DiaMLP,
+# DiaRotaryEmbedding).
 # Modified: ported onto this pack's layers.
 """FuseAlign v2's network and its frozen text encoder (Dia's), on ComfyUI's layer operations.
 
@@ -12,9 +13,9 @@ are encoded by the 12-layer text encoder of nari-labs/Dia-1.6B-0626 (frozen), wh
 speaker id 1 and a space, then the bytes; its first two outputs are dropped.
 
 Precision as Zyphra runs it (fusealign_hub/aligner.py): the network's weights fp32 and the text encoder's bf16; on
-CUDA under bf16 autocast (the waveform's standardisation, the positions and the word heads in fp32), elsewhere in
-fp32 with the text features cast to fp32. A padded batch scores each clip as it would alone: every mask is per sample,
-the refinement heads' convolutions included."""
+CUDA under bf16 autocast (the waveform's standardisation, the positions and the word heads in fp32), the layers
+autocast casts stored in bf16 (cast_autocast_weights), elsewhere in fp32 with the text features cast to fp32. A padded
+batch scores each clip as it would alone: every mask is per sample, the refinement heads' convolutions included."""
 from dataclasses import dataclass
 
 import torch
@@ -83,10 +84,11 @@ class JointBlock(torch.nn.Module):
         return x.masked_fill(padding_mask, 0)
 
 
-class RefinementHead(torch.nn.Sequential):
+class RefinementHead(torch.nn.ModuleList):
     """A 1x1 projection, n_upsample transposed convolutions (x2 each) with GELU, a kernel-5 convolution, GELU, a 1x1
-    one; every sample's frames past its length zeroed after each convolution, so a clip's last frames never read its
-    batch companions' padding (Zyphra's inference deviation from its training code)."""
+    one, run in order (Zyphra's nn.Sequential: the same names); every sample's frames past its length zeroed after each
+    convolution, so a clip's last frames never read its batch companions' padding (Zyphra's inference deviation from
+    its training code)."""
 
     def __init__(self, args: Args, ops, dtype=None, device=None):
         feat = args.feat_dim
@@ -96,7 +98,7 @@ class RefinementHead(torch.nn.Sequential):
                        torch.nn.GELU()]
         layers += [ops.Conv1d(feat, feat, kernel_size=5, padding=2, dtype=dtype, device=device), torch.nn.GELU(),
                    ops.Conv1d(feat, feat, kernel_size=1, dtype=dtype, device=device)]
-        super().__init__(*layers)
+        super().__init__(layers)
 
     def forward(self, x, lengths):
         for layer in self:
@@ -201,6 +203,16 @@ class FuseAlign(torch.nn.Module):
             presence_logits = self.presence_mlp(word_vectors).squeeze(-1)
         return {"start_logits": start_logits, "end_logits": end_logits, "presence_logits": presence_logits,
                 "frame_lengths": audio_lengths * (2 ** self.args.n_upsample)}
+
+
+def cast_autocast_weights(net: FuseAlign):
+    """The weights CUDA's bf16 autocast casts on every forward stored in bf16 (the same values: autocast rounds them
+    alike), half their memory and no cast per forward; the word heads, which run with autocast off, stay fp32, as do the
+    norms and mod_emb."""
+    fp32 = {id(layer) for mlp in (net.start_mlp, net.end_mlp, net.presence_mlp) for layer in mlp}
+    for module in net.modules():
+        if isinstance(module, (torch.nn.Linear, torch.nn.Conv1d, torch.nn.ConvTranspose1d)) and id(module) not in fp32:
+            module.to(torch.bfloat16)
 
 
 @dataclass(frozen=True)
