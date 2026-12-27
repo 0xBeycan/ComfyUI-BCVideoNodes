@@ -16,7 +16,7 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
-from ...libs.mel import mel_filters
+from ...libs.mel import hifigan_mel
 
 # the encoder's keys in the released model.safetensors
 PREFIX = "speaker_encoder."
@@ -40,22 +40,9 @@ def rename(key):
     return key[len(PREFIX):]
 
 
-def _hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor):
-    """[batch, samples] -> [batch, n_mels, frames]. Private copy of libs.mel.hifigan_mel (unit C4, same signature),
-    to be replaced by it at integration: reflect pad (n_fft - hop) // 2, uncentred STFT with a Hann window,
-    sqrt(re^2 + im^2 + eps), Slaney mel bank, log of the bands clamped at `floor`."""
-    bank = torch.from_numpy(mel_filters(rate, n_fft, n_mels, fmin, fmax)).to(wave.device)
-    pad = (n_fft - hop) // 2
-    wave = F.pad(wave.unsqueeze(1), (pad, pad), mode="reflect").squeeze(1)
-    spec = torch.stft(wave, n_fft, hop_length=hop, win_length=win, window=torch.hann_window(win, device=wave.device),
-                      center=False, onesided=True, return_complex=True)
-    magnitude = torch.sqrt(torch.view_as_real(spec).pow(2).sum(-1) + eps)
-    return torch.log(torch.clamp(torch.matmul(bank, magnitude), min=floor))
-
-
 def mel(wave):
     """The encoder's input [batch, frames, 128] of `wave` [batch, samples] float32 at SAMPLE_RATE."""
-    return _hifigan_mel(wave, **MEL).transpose(1, 2)
+    return hifigan_mel(wave, **MEL).transpose(1, 2)
 
 
 class TDNN(torch.nn.Module):

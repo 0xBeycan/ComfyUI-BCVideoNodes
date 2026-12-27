@@ -10,7 +10,8 @@ line decodes in windows: `codec.decode_windowed(decoder.decode, frames, WINDOW, 
 decoder.samples_per_frame)`, as upstream's chunked_decode (300 frames, 25 before each window).
 
 Its tensors are speech_tokenizer/model.safetensors' `decoder.*`, loaded with `drop` and `rename`; its layers come
-from the `operations` passed in (comfy.ops); `config` is that file's config.json `decoder_config`.
+from the `operations` passed in (comfy.ops), its RMSNorm from the core (rounding as upstream's); `config` is that
+file's config.json `decoder_config`.
 
 The encoder (`encoder.*` of the same file: reference audio -> codes, for the in-context clone only) is not here: it
 is transformers' MimiModel built from config.json's `encoder_config`, without its decoder parts (upsample,
@@ -21,7 +22,7 @@ import math
 import torch
 import torch.nn.functional as F
 
-from ..common.tts.blocks import MLP, Attention, LlamaConfig, Rope
+from ..common.tts.blocks import MLP, Attention, LlamaConfig, RMSNorm, Rope
 
 # the decoder's keys in speech_tokenizer/model.safetensors
 PREFIX = "decoder."
@@ -181,8 +182,8 @@ class TransformerLayer(torch.nn.Module):
         super().__init__()
         self.self_attn = Attention(config, operations, dtype=dtype, device=device)
         self.mlp = MLP(config, operations, dtype=dtype, device=device)
-        self.input_layernorm = operations.RMSNorm(config.hidden, eps=config.eps, dtype=dtype, device=device)
-        self.post_attention_layernorm = operations.RMSNorm(config.hidden, eps=config.eps, dtype=dtype, device=device)
+        self.input_layernorm = RMSNorm(config.hidden, config.eps, dtype=dtype, device=device)
+        self.post_attention_layernorm = RMSNorm(config.hidden, config.eps, dtype=dtype, device=device)
         self.self_attn_layer_scale = LayerScale(config.hidden, dtype=dtype, device=device)
         self.mlp_layer_scale = LayerScale(config.hidden, dtype=dtype, device=device)
 
@@ -201,14 +202,12 @@ class Transformer(torch.nn.Module):
         head_dim = config.get("head_dim", hidden // heads)
         self.config = LlamaConfig(hidden, config["num_hidden_layers"], heads, config["num_key_value_heads"], head_dim,
                                   config["intermediate_size"], config["rms_norm_eps"])
-        # computed tables, not weights: on the CPU even when the module is built on the meta device (weights.build)
-        with torch.device("cpu"):
-            self.rope = Rope("default", head_dim, config["rope_theta"], config["max_position_embeddings"])
+        self.rope = Rope("default", head_dim, config["rope_theta"], config["max_position_embeddings"])
         self.window = config["sliding_window"]
         self.input_proj = operations.Linear(config["latent_dim"], hidden, dtype=dtype, device=device)
         self.layers = torch.nn.ModuleList(TransformerLayer(self.config, operations, dtype=dtype, device=device)
                                           for _ in range(self.config.layers))
-        self.norm = operations.RMSNorm(hidden, eps=self.config.eps, dtype=dtype, device=device)
+        self.norm = RMSNorm(hidden, self.config.eps, dtype=dtype, device=device)
         self.output_proj = operations.Linear(hidden, config["latent_dim"], dtype=dtype, device=device)
 
     def forward(self, x):

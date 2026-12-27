@@ -1,37 +1,35 @@
-"""Qwen3-TTS (Alibaba Qwen, Apache-2.0) through its pip package `qwen_tts` (installed from qwen-tts-hf,
-the Transformers-5 build of qwen-tts 0.1.1), imported when a voice is made, or through the
-faster-qwen3-tts runtime (`faster_qwen3_tts`, MIT: the same model with CUDA-graph decoding).
+"""Qwen3-TTS (Alibaba Qwen, Apache-2.0) on the pack's TTS core (models/common/tts/): its talker and code predictor
+(talker.py), speaker encoder (speaker.py), codec decoder (codec.py), tokenizer and prompts (text.py), ported from
+qwen_tts 0.1.1; an in-context clone's reference codes come from transformers' MimiModel, as qwen_tts's speech
+tokenizer encodes them.
 
-- The model picks the mode: Base clones a reference (with its transcript: in-context; or from the
-  speaker embedding alone, x_vector_only, also when no transcript is given), VoiceDesign speaks a
-  voice described in words (`instruct`), CustomVoice one of its built-in speakers (SPEAKERS, with an
-  optional `instruct`). Each mode reads only its own settings.
-- The voice clone prompt (create_voice_clone_prompt: the reference's codes and speaker embedding)
-  is computed once by the voice node and reused for every line.
-- A generate call stops at max_new_tokens, one per 1/12.5 s of speech, with no message; the cap is
-  derived per line from its length at the slowest rate the voice speaks (`chars_per_second`), and a
-  line that reaches it raises instead of coming out cut. The faster runtime also stops, silently,
-  where its static cache ends (its max_seq_len, 2048 tokens with the prompt); a line that reaches
-  that end raises too.
-- The faster runtime is the default. Where it cannot run (a compute device that is not CUDA, or
-  faster_qwen3_tts not installed) the voice falls back to the transformers runtime with a warning.
-- The CUDA graphs of the faster runtime hold the addresses of the weights they were captured on.
-  A model ComfyUI evicts is dropped at once, with its graphs and its static cache, which ComfyUI
-  neither counts nor moves; one ComfyUI evicted in part (some modules, smallest first, moved out
-  and back) is found at its next line by the weights' addresses. Either is built again.
-- qwen_tts registers a "default" RoPE initialiser into transformers' ROPE_INIT_FUNCTIONS when it is
-  imported (Transformers 5 has none: each model computes its own), reading `config.rope_theta`.
-  Transformers 5 configs keep the base only in `config.rope_parameters`, and transformers' weight
-  initialisation takes the registry's "default" over a model's own: the speech tokenizer's Mimi
-  encoder failed the load, and every model loaded after it in the process (Speech QA's Qwen3-ASR)
-  failed too. The registry holds the entry only while a model is built (`_rope_registry`), one
-  that reads the base where the config keeps it.
+- The model picks the mode: Base clones a reference (with its transcript: in context; or from the speaker embedding
+  alone, x_vector_only, also when no transcript is given), VoiceDesign speaks a voice described in words (`instruct`),
+  CustomVoice one of its built-in speakers (SPEAKERS, with an optional `instruct` on 1.7B). Each mode reads only its
+  own settings.
+- `precision` picks the talker's file (PRECISIONS): int8 ConvRot (its block linears on ComfyUI core's int8 kernels)
+  or bfloat16. Everything computes in the file's own precision, bfloat16 (an int8 ConvRot file's orig_dtype), as
+  qwen_tts runs it: the speech tokenizer's float32 file is cast to it.
+- The voice clone prompt (the reference's speaker embedding and, in context, its codes) is computed once by the voice
+  node and reused for every line; the reference is resampled to 24 kHz as qwen_tts resamples it (librosa's soxr_hq:
+  soxr's HQ quality, cut or padded to the length librosa gives).
+- A line stops at its token cap: one codec frame per 1/12.5 s of speech, the line's length at the slowest rate the
+  voice speaks (`chars_per_second`); qwen_tts's generate makes max_new_tokens - 1 frames at most, and a line that makes
+  them raises instead of coming out cut. The talker's cache holds talker.CAPACITY positions, the prompt included, as
+  faster-qwen3-tts's static cache did; a line that would pass its end raises too.
+- One runtime: the talker step and the code predictor run as CUDA graphs on CUDA, eager elsewhere, the same output.
+  The graphs and caches stay on the device outside the weights, which ComfyUI neither counts nor moves: they are
+  freed when ComfyUI evicts the model and made again at the next line; once ComfyUI has moved a weight (a partial
+  eviction), the graph that read it is captured again.
+- Every random number of a line comes from one generator seeded with the line's seed.
 """
-import contextlib
-import itertools
+import json
 import math
+import os
 import types
+from typing import Any, NamedTuple
 
+import numpy as np
 import torch
 
 from ...libs import log
@@ -40,23 +38,25 @@ from ...libs.script import join_style, language_labels, language_names, primary_
 from ..common import engine
 
 ENGINE = "qwen3_tts"
-INSTALL = (f"{engine.SHARED_INSTALL}, then pip install --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops "
-           "onnxruntime==1.30.0 flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0 (the cuda_graphs runtime also: pip "
-           "install --no-deps faster-qwen3-tts==0.5.3)")
+INSTALL = "pip install --no-deps soxr==1.2.0"
 # model -> mode; the repository is Qwen/Qwen3-TTS-12Hz-<model>
 MODELS = {"1.7B-Base": "clone", "1.7B-VoiceDesign": "design", "1.7B-CustomVoice": "custom_voice",
           "0.6B-Base": "clone", "0.6B-CustomVoice": "custom_voice"}
-FILES = ("config.json", "generation_config.json", "merges.txt", "model.safetensors", "preprocessor_config.json",
-         "tokenizer_config.json", "vocab.json", "speech_tokenizer/config.json", "speech_tokenizer/configuration.json",
-         "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json")
-TRANSFORMERS, CUDA_GRAPHS = "transformers", "cuda_graphs"
-RUNTIMES = (TRANSFORMERS, CUDA_GRAPHS)
-# the weights' precision and the attention implementation, fixed: the pack targets bfloat16-capable GPUs
-DTYPE = torch.bfloat16
-ATTENTION = "sdpa"
-# the CustomVoice models' built-in speakers (talker_config.spk_id; the package lists them only once a model is
-# loaded): speaker -> (native language, character), from the official README's table (QwenLM/Qwen3-TTS 022e286).
-# Every speaker speaks every language of LANGUAGES, most naturally its native one.
+# the precision widget's choices -> the talker's file: model.safetensors as released, or its int8 ConvRot copy
+INT8, BF16 = "INT8 ConvRot", "BF16"
+PRECISIONS = {INT8: "model_int8_convrot.safetensors", BF16: "model.safetensors"}
+# the files every model reads besides its talker file
+FILES = ("config.json", "generation_config.json", "merges.txt", "tokenizer_config.json", "vocab.json",
+         "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors")
+# TODO(integration): pipelines/tts.py's Qwen3Settings still imports these for its `runtime` widget, which the
+# approved node surface removes (one runtime); delete them with it
+CUDA_GRAPHS, RUNTIMES = "cuda_graphs", ("transformers", "cuda_graphs")
+# qwen_tts's hard defaults of the code predictor's sampling, under generation_config.json's subtalker_* values
+SUBTALKER: dict[str, Any] = dict(subtalker_dosample=True, subtalker_temperature=0.9, subtalker_top_k=50,
+                                 subtalker_top_p=1.0)
+# the CustomVoice models' built-in speakers (talker_config.spk_id): speaker -> (native language, character), from the
+# official README's table (QwenLM/Qwen3-TTS 022e286). Every speaker speaks every language of LANGUAGES, most naturally
+# its native one.
 SPEAKERS = {
     "Vivian": ("Chinese", "bright, slightly edgy young female"),
     "Serena": ("Chinese", "warm, gentle young female"),
@@ -88,7 +88,8 @@ def language_code(choice):
 # speech_tokenizer config: output_sample_rate 24000 / decode_upsample_rate 1920 = 12.5 codec frames
 # (talker steps, new tokens) per second of speech, 1920 samples each
 SAMPLES_PER_TOKEN = 1920
-TOKEN_RATE = 24000 / SAMPLES_PER_TOKEN
+SAMPLE_RATE = 24000
+TOKEN_RATE = SAMPLE_RATE / SAMPLES_PER_TOKEN
 # the shortest line the cap is derived for, in seconds (a word or two still gets room)
 MIN_LINE_SECONDS = 2.0
 
@@ -120,125 +121,183 @@ def speaker_name(speaker):
     return SPEAKER_LABELS[speaker]
 
 
+def resample(samples, rate):
+    """The float32 `samples` at SAMPLE_RATE as qwen_tts resamples a reference (librosa.resample, res_type soxr_hq):
+    soxr's HQ quality, then cut or zero-padded to ceil(len * SAMPLE_RATE / rate) samples (librosa's fix_length)."""
+    if rate == SAMPLE_RATE:
+        return samples
+    try:
+        import soxr  # ty: ignore[import-not-found]
+    except ImportError as error:
+        raise missing_package("soxr (resampling a Qwen3-TTS reference to 24 kHz)", INSTALL, error) from error
+    out = soxr.resample(samples, rate, SAMPLE_RATE, quality="HQ")
+    size = int(np.ceil(samples.shape[-1] * (float(SAMPLE_RATE) / rate)))
+    return out[:size] if out.shape[-1] >= size else np.pad(out, (0, size - out.shape[-1]))
+
+
+class Qwen3(NamedTuple):
+    """A loaded model: what a line runs through, its weights in the EngineModel's modules."""
+    config: dict  # config.json
+    tokenizer: Any  # text.load_tokenizer's
+    talker: Any  # talker.Talker
+    runner: Any  # talker.Runner
+    codec: Any  # codec.Decoder
+    speaker: Any  # speaker.SpeakerEncoder (Base), else None
+    encoder: Any  # transformers' MimiModel (Base), else None
+    quantizers: int  # the codebooks of the encoder's codes the talker reads
+    dtype: torch.dtype
+    device: torch.device
+
+
 def _key(model, load):
-    return (ENGINE, model, load["runtime"])
+    return (ENGINE, model, load["precision"])
 
 
 def _label(model, load):
-    return f"Qwen3-TTS {model} ({load['runtime']})"
+    return f"Qwen3-TTS {model} ({load['precision']})"
 
 
-def _default_rope(config, device=None, seq_len=None, layer_type=None):
-    """qwen_tts's default RoPE initialiser, given the base where the config keeps it: Qwen3-TTS's own configs as
-    `rope_theta`, a Transformers 5 config (the speech tokenizer's Mimi encoder, from its checkpoint's
-    encoder_config) only in `rope_parameters`."""
-    from qwen_tts._transformers_compat import _default_rope_parameters
-
-    if not hasattr(config, "rope_theta"):
-        rope = config.rope_parameters
-        config = types.SimpleNamespace(
-            rope_theta=rope["rope_theta"], partial_rotary_factor=rope.get("partial_rotary_factor", 1.0),
-            head_dim=getattr(config, "head_dim", None), hidden_size=config.hidden_size,
-            num_attention_heads=config.num_attention_heads)
-    return _default_rope_parameters(config, device, seq_len, layer_type)
+def _json(folder, name):
+    with open(os.path.join(folder, name), encoding="utf-8") as f:
+        return json.load(f)
 
 
-@contextlib.contextmanager
-def _rope_registry():
-    """transformers' ROPE_INIT_FUNCTIONS with the "default" entry qwen_tts's models are built with (`_default_rope`),
-    for the block; after it, without one, as Transformers 5 has it (qwen_tts's import adds its own, which the
-    models loaded later would take), or with the one another library had put there."""
-    try:
-        from qwen_tts import _transformers_compat
-    except ImportError as error:
-        raise missing_package("Qwen3-TTS (qwen_tts)", INSTALL, error) from error
-    from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
+def _operations(state):
+    """(the layer operations, the compute dtype) of the talker file's `state`, as ComfyUI core picks them: its
+    mixed-precision operations for an int8 ConvRot file (.comfy_quant layers), computing in their orig_dtype; the plain
+    ones for a plain file, computing in its weights' dtype."""
+    import comfy.ops
+    import comfy.utils
 
-    before = ROPE_INIT_FUNCTIONS.get("default")
-    ROPE_INIT_FUNCTIONS["default"] = _default_rope
-    try:
-        yield
-    finally:
-        if before is None or before is _transformers_compat._default_rope_parameters:
-            del ROPE_INIT_FUNCTIONS["default"]
-        else:
-            ROPE_INIT_FUNCTIONS["default"] = before
+    quant = comfy.utils.detect_layer_quantization(state, "")
+    if quant is None:
+        dtype = comfy.utils.weight_dtype(state)
+    else:
+        layer = next(key for key in state if key.endswith(".comfy_quant"))
+        name = json.loads(state[layer].numpy().tobytes()).get("orig_dtype", "bfloat16")
+        dtype = getattr(torch, str(name).replace("torch.", ""))
+    operations = comfy.ops.pick_operations(dtype, dtype, load_device=engine.compute_device(), disable_fast_fp8=True,
+                                           model_config=types.SimpleNamespace(quant_config=quant))
+    return operations, dtype
+
+
+def _mimi(config, state):
+    """transformers' MimiModel of the speech tokenizer's encoder_config without a decoder, holding the file's
+    `encoder.*` tensors. qwen_tts's encoder (a MimiModel subclass, the tokenizer's `encoder`) saved them with the
+    names of Transformers 4's MimiModel; Transformers 5's (5.26) keeps the conv stack as encoder.encoder_seanet and the
+    quantizer beside the encoder."""
+    from transformers import MimiConfig, MimiModel
+
+    mimi_config = MimiConfig(**config)
+    mimi_config.decoder_config = None  # no decoder (MimiConfig's documented switch)
+    model = MimiModel(mimi_config)
+    renamed = {}
+    for key, tensor in state.items():
+        if key.startswith("encoder.quantizer."):
+            renamed[key[len("encoder."):]] = tensor
+        elif key.startswith("encoder."):
+            renamed[key.replace("encoder.encoder.layers.", "encoder.encoder_seanet.layers.", 1)] = tensor
+    model.load_state_dict(renamed, assign=True)
+    return model.eval()
 
 
 def _build(model, load):
-    folder = engine.fetch(ENGINE, repo(model), FILES)
-    device = engine.make_room(engine.files_bytes(folder, FILES))
-    if load["runtime"] == CUDA_GRAPHS:
-        try:
-            from faster_qwen3_tts import FasterQwen3TTS
-        except ImportError as error:
-            raise missing_package("faster-qwen3-tts", INSTALL, error) from error
-        with _rope_registry():
-            runtime = FasterQwen3TTS.from_pretrained(folder, device=str(device), dtype=DTYPE,
-                                                     attn_implementation=ATTENTION)
-        qwen = runtime.model
-    else:
-        try:
-            from qwen_tts import Qwen3TTSModel
-        except ImportError as error:
-            raise missing_package("Qwen3-TTS (qwen_tts)", INSTALL, error) from error
-        with _rope_registry():
-            runtime = qwen = Qwen3TTSModel.from_pretrained(folder, device_map=str(device), dtype=DTYPE,
-                                                           attn_implementation=ATTENTION)
-    talker = qwen.model
-    loaded = engine.EngineModel(_label(model, load), runtime,
-                                {"talker": talker, "codec": talker.speech_tokenizer.model}, qwen=qwen)
-    loaded.extras["placed"] = _placed(loaded)
-    if load["runtime"] == CUDA_GRAPHS:
-        engine.drop_when_evicted(_key(model, load), loaded)
+    from ..common.tts import weights
+    from ..common.tts.sampling import Sampling
+    from . import codec, speaker, talker, text
+
+    name = PRECISIONS[load["precision"]]
+    folder = engine.fetch(ENGINE, repo(model), FILES + (name,))
+    config = _json(folder, "config.json")
+    generation = {**SUBTALKER, **_json(folder, "generation_config.json")}
+    subtalker = Sampling(generation["subtalker_temperature"], generation["subtalker_top_k"],
+                         generation["subtalker_top_p"], do_sample=generation["subtalker_dosample"])
+    state, _ = weights.read(os.path.join(folder, name))
+    operations, dtype = _operations(state)
+    tokenizer_config = _json(folder, "speech_tokenizer/config.json")
+    tokenizer_state, _ = weights.read(os.path.join(folder, "speech_tokenizer/model.safetensors"))
+    tokenizer_state = {key: tensor.to(dtype) if tensor.is_floating_point() else tensor
+                       for key, tensor in tokenizer_state.items()}
+    modules = {
+        "talker": weights.build(lambda: talker.Talker(config, operations), state, rename=talker.rename,
+                                drop=talker.drop),
+        "codec": weights.build(lambda: codec.Decoder(tokenizer_config["decoder_config"], operations), tokenizer_state,
+                               rename=codec.rename, drop=codec.drop)}
+    if MODELS[model] == "clone":
+        modules["speaker"] = weights.build(lambda: speaker.SpeakerEncoder(config["speaker_encoder_config"], operations),
+                                           state, rename=speaker.rename, drop=speaker.drop)
+        modules["encoder"] = _mimi(tokenizer_config["encoder_config"], tokenizer_state)
+    loaded = engine.EngineModel(_label(model, load), None, modules)
+    loaded.load()  # the weights on the device before the caches go there
+    lm = modules["talker"]
+    loaded.runtime = Qwen3(config, text.load_tokenizer(folder), lm, talker.Runner(lm, subtalker, loaded.device, dtype),
+                           modules["codec"], modules.get("speaker"), modules.get("encoder"),
+                           tokenizer_config["encoder_valid_num_quantizers"], dtype, loaded.device)
+    loaded.on_evict(loaded.runtime.runner.free)
     return loaded
 
 
-def _placed(loaded):
-    """Where the weights are: the address of every weight and buffer (a partial eviction moves the
-    smallest modules out and back and leaves the first weight where it was)."""
-    weights = loaded.weights
-    return tuple(t.data_ptr() for t in itertools.chain(weights.parameters(), weights.buffers()))
-
-
 def _model(model, load):
-    """(the EngineModel, its runtime on the compute device)."""
-    key, label = _key(model, load), _label(model, load)
-    loaded = engine.loaded(key, label, lambda: _build(model, load))
-    if load["runtime"] == CUDA_GRAPHS and _placed(loaded) != loaded.extras["placed"]:
-        log.info(f"{label}: ComfyUI moved the weights since the CUDA graphs were captured; building it again")
-        engine.drop(key)
-        loaded = engine.loaded(key, label, lambda: _build(model, load))
-    return loaded, loaded.load()
+    """The loaded model, its weights on the compute device."""
+    return engine.loaded(_key(model, load), _label(model, load), lambda: _build(model, load)).load()
 
 
 def _check(settings):
     model = settings["model"]
     if model not in MODELS:
         raise ValueError(f"unknown Qwen3-TTS model {model!r}; expected one of {', '.join(MODELS)}.")
-    runtime = settings["runtime"]
-    if runtime not in RUNTIMES:
-        raise ValueError(f"unknown Qwen3-TTS runtime {runtime!r}; expected one of {', '.join(RUNTIMES)}.")
-    return model, MODELS[model], {"runtime": _runnable(runtime)}
+    precision = settings["precision"]
+    if precision not in PRECISIONS:
+        raise ValueError(f"unknown Qwen3-TTS precision {precision!r}; expected one of {', '.join(PRECISIONS)}.")
+    return model, MODELS[model], {"precision": precision}
 
 
-def _runnable(runtime):
-    """`runtime`, or transformers (with a warning) when it is cuda_graphs and cannot run here: the compute
-    device is not CUDA (macOS, CPU), or faster-qwen3-tts is not installed."""
-    if runtime != CUDA_GRAPHS:
-        return runtime
-    device = engine.compute_device()
-    if device.type != "cuda":
-        log.warning(f"Qwen3-TTS: the cuda_graphs runtime needs a CUDA device and this one is {device.type}; "
-                    f"running on the transformers runtime")
-        return TRANSFORMERS
-    try:
-        import faster_qwen3_tts  # noqa: F401
-    except ImportError as error:
-        log.warning(f"Qwen3-TTS: faster-qwen3-tts is not installed ({error}), so the cuda_graphs runtime falls back "
-                    f"to transformers; for the faster runtime: pip install --no-deps faster-qwen3-tts==0.5.3")
-        return TRANSFORMERS
-    return runtime
+def _clone_prompt(qwen, samples, rate, reference_text):
+    """The voice clone prompt of the reference `samples` (mono float32 at `rate`): its speaker embedding, and with
+    `reference_text` (in context) its codes [frames, quantizers] and that text."""
+    from . import speaker
+
+    wave = torch.from_numpy(np.ascontiguousarray(resample(samples, rate)))[None]
+    embedding = qwen.speaker(speaker.mel(wave).to(qwen.device, qwen.dtype))[0]
+    codes = None
+    if reference_text is not None:
+        frames = math.ceil(wave.shape[-1] / SAMPLES_PER_TOKEN)
+        encoded = qwen.encoder.encode(wave[None].to(qwen.device, qwen.dtype)).audio_codes
+        codes = encoded[0, :qwen.quantizers, :frames].T
+    return {"speaker": embedding, "codes": codes, "text": reference_text}
+
+
+def _sequence_end(text):
+    from .talker import CAPACITY
+
+    return ValueError(f"Qwen3-TTS reached the end of its {CAPACITY}-token sequence (the prompt included) on the line "
+                      f"{text[:40]!r}, so its end may be cut; split the line in the script.")
+
+
+def _speak(qwen, prompt, voice_prompt, text, sampling, cap, seed):
+    """The 24 kHz speech of `text` from its talker prompt (a text.Prompt) and the voice's clone prompt."""
+    from ..common.tts.codec import decode_windowed
+    from . import codec, talker
+
+    reference = None if voice_prompt is None else voice_prompt["codes"]
+    embeds, trailing, pad = qwen.talker.prompt(prompt, qwen.device, None if voice_prompt is None else
+                                               voice_prompt["speaker"], reference)
+    room = talker.CAPACITY - embeds.shape[1]
+    frames = min(cap - 1, room)
+    if frames < 1:
+        raise _sequence_end(text)
+    generated = qwen.runner.run(embeds, trailing, pad, sampling, frames, seed)
+    if generated.capped:
+        if frames < cap - 1:
+            raise _sequence_end(text)
+        raise ValueError(f"Qwen3-TTS reached its {cap}-token cap ({cap / TOKEN_RATE:.1f} s) on the line {text[:40]!r}, "
+                         f"so its end may be cut; lower chars_per_second (the slowest rate the voice speaks) to raise "
+                         f"the cap.")
+    codes = generated.frames if reference is None else torch.cat((reference, generated.frames))
+    wave = decode_windowed(qwen.codec.decode, codes, codec.WINDOW, codec.LEFT_CONTEXT, qwen.codec.samples_per_frame)
+    if reference is not None:  # the reference's share of the wave, as qwen_tts cuts it
+        wave = wave[int(reference.shape[0] / codes.shape[0] * wave.shape[0]):]
+    return engine.output_samples(wave)
 
 
 class Qwen3TTSEngine:
@@ -253,13 +312,13 @@ class Qwen3TTSEngine:
         lang = language_code(settings["language"])
         if mode != "clone" and reference is not None:
             raise ValueError(f"Qwen3-TTS {model} takes no reference_audio (only the Base models clone); disconnect it.")
-        instruct, speaker = "", ""
+        instruct, speaker, reference_text = "", "", None
         if mode == "clone":
             if reference is None:
                 raise ValueError(f"Qwen3-TTS {model} clones a voice: connect reference_audio.")
-            ref_text = settings["reference_text"].strip()
-            x_vector_only = settings["x_vector_only"] or not ref_text
-            if not ref_text and not settings["x_vector_only"]:
+            text = settings["reference_text"].strip()
+            reference_text = None if settings["x_vector_only"] or not text else text
+            if not text and not settings["x_vector_only"]:
                 log.info("Qwen3-TTS: no reference_text, so the voice is cloned from the speaker embedding alone "
                          "(x_vector_only); the reference's exact words clone closer")
         elif mode == "design":
@@ -270,15 +329,13 @@ class Qwen3TTSEngine:
             instruct, speaker = settings["instruct"].strip(), speaker_name(settings["speaker"])
             if instruct and model.startswith("0.6B"):
                 raise ValueError("The 0.6B CustomVoice model takes no instruct; clear it or use 1.7B-CustomVoice.")
-        loaded, _ = _model(model, load)
-        qwen = loaded.extras["qwen"]
+        qwen = _model(model, load)
         prompt = None
         if mode == "clone":
             samples, rate = engine.mono_samples(reference)
-            prompt = qwen.create_voice_clone_prompt(ref_audio=(samples, rate), ref_text=ref_text or None,
-                                                    x_vector_only_mode=x_vector_only)
+            prompt = _clone_prompt(qwen, samples, rate, reference_text)
         elif mode == "custom_voice":
-            speakers = qwen.get_supported_speakers() or []
+            speakers = sorted(qwen.config["talker_config"]["spk_id"])
             if speaker.lower() not in speakers:
                 raise ValueError(f"Qwen3-TTS {model} has no speaker {speaker!r}; its speakers: {', '.join(speakers)}.")
         params = {k: settings[k] for k in ("temperature", "top_k", "top_p", "repetition_penalty", "chars_per_second")}
@@ -292,38 +349,26 @@ class Qwen3TTSEngine:
 
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text` in `lang`, a 1-D float32 tensor; its sample rate)."""
+        from ..common.tts.sampling import Sampling
+        from . import text as prompts
+
         p = voice["params"]
         name = self.language(voice, lang)
-        cap = max_new_tokens(text, p["chars_per_second"])
-        kwargs = dict(max_new_tokens=cap, do_sample=True, temperature=p["temperature"], top_k=p["top_k"],
-                      top_p=p["top_p"], repetition_penalty=p["repetition_penalty"])
-        _, runtime = _model(voice["model"], voice["load"])
-        engine.seed_everything(seed)
+        qwen = _model(voice["model"], voice["load"])
         if p["mode"] == "clone":
             if style:
                 log.warning(f"Qwen3-TTS Base takes no instruction; the line's style {style!r} is not used")
-            prompt = voice["prompt"]
-            wavs, rate = runtime.generate_voice_clone(text=text, language=name, ref_text=prompt[0].ref_text or "",
-                                                      voice_clone_prompt=prompt, **kwargs)
+            codes = voice["prompt"]["codes"]
+            prompt = prompts.clone(qwen.tokenizer, qwen.config, text, name, voice["prompt"]["text"],
+                                   0 if codes is None else codes.shape[0])
         elif p["mode"] == "design":
-            wavs, rate = runtime.generate_voice_design(text=text, instruct=join_style(p["instruct"], style), language=name,
-                                                       **kwargs)
+            prompt = prompts.design(qwen.tokenizer, qwen.config, text, name, join_style(p["instruct"], style))
         else:
+            instruct = join_style(p["instruct"], style)
             if style and voice["model"].startswith("0.6B"):
                 log.warning(f"Qwen3-TTS {voice['model']} takes no instruction; the line's style {style!r} is not used")
-            wavs, rate = runtime.generate_custom_voice(text=text, speaker=p["speaker"], language=name,
-                                                       instruct=join_style(p["instruct"], style) or None, **kwargs)
-        samples = engine.output_samples(wavs[0])
-        if samples.numel() >= (cap - 1) * SAMPLES_PER_TOKEN:
-            raise ValueError(f"Qwen3-TTS reached its {cap}-token cap ({cap / TOKEN_RATE:.1f} s) on the line "
-                             f"{text[:40]!r}, so its end may be cut; lower chars_per_second (the slowest rate the "
-                             f"voice speaks) to raise the cap.")
-        if voice["load"]["runtime"] == CUDA_GRAPHS:
-            # the decode stops at the step that would fill the static cache's last place: the cache then holds
-            # max_seq_len - 1 tokens (the prompt and the speech); a line that ended on its own holds fewer
-            graph = runtime.talker_graph
-            if int(graph.static_cache.get_seq_length()) >= graph.max_seq_len - 1:
-                raise ValueError(f"Qwen3-TTS cuda_graphs reached the end of its {graph.max_seq_len}-token sequence (the "
-                                 f"prompt included) on the line {text[:40]!r}, so its end may be cut; split the line in "
-                                 f"the script, or use the transformers runtime.")
-        return samples, int(rate)
+                instruct = ""
+            prompt = prompts.custom_voice(qwen.tokenizer, qwen.config, text, name, p["speaker"], instruct)
+        sampling = Sampling(p["temperature"], p["top_k"], p["top_p"], repetition_penalty=p["repetition_penalty"])
+        cap = max_new_tokens(text, p["chars_per_second"])
+        return _speak(qwen, prompt, voice["prompt"], text, sampling, cap, seed), SAMPLE_RATE
