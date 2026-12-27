@@ -50,6 +50,13 @@ QWEN3_TR = "tts/qwen3_tts/erkamk--qwen3-0.6b-tr/"
 QWEN3_TR_SHARDS = "`model-00001-of-00002.safetensors` and `model-00002-of-00002.safetensors`"
 KIRAAT = ("trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging "
           "Face, 2026, serdarcaglar/kiraat")
+QWEN3_TR_INT8 = (f"| `{QWEN3_TR}model_int8_convrot.safetensors` | erkamk/qwen3-0.6b-tr, {QWEN3_TR_SHARDS} (*modified*: "
+                 "joined, cast to bfloat16, the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's "
+                 "format) | Apache-2.0 |")
+# hcfk/qwen3-tts-turkish: a LoRA on Qwen3-TTS 0.6B-Base, MIT by its model card, with its training data's attribution
+QWEN3_LORA_ROW = ("| `tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/` | hcfk/qwen3-tts-turkish, `adapter/` "
+                  "(`adapter_model.safetensors`, `adapter_config.json`; a LoRA on Qwen3-TTS 0.6B-Base, trained on "
+                  "ISSAI's Turkish Speech Corpus, issai/Turkish_Speech_Corpus) | MIT (model card) |")
 # IndexTTS-2.5 and the models it runs
 BILIBILI = "bilibili Model Use License Agreement"
 INDEXTTS2 = "tts/indextts2/IndexTeam--IndexTTS-2.5/"
@@ -112,9 +119,8 @@ README_EDITS = [
            f"| `{QWEN3_TR}` | erkamk/qwen3-0.6b-tr ({KIRAAT}) | Apache-2.0 |",
            f"| `{QWEN3_TR}model.safetensors` | erkamk/qwen3-0.6b-tr, {QWEN3_TR_SHARDS} (*modified*: joined into one "
            "file, float32 cast to bfloat16) | Apache-2.0 |",
-           f"| `{QWEN3_TR}model_int8_convrot.safetensors` | erkamk/qwen3-0.6b-tr, {QWEN3_TR_SHARDS} (*modified*: "
-           "joined, cast to bfloat16, the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) "
-           "| Apache-2.0 |"),
+           QWEN3_TR_INT8,
+           QWEN3_LORA_ROW),
     ("## VoxCPM2\n\n| Folder | Source | Licence |", "## VoxCPM2\n\n| File or folder | Source | Licence |"),
     _after("| `tts/voxcpm2/openbmb--VoxCPM2/` | openbmb/VoxCPM2 | Apache-2.0 |",
            f"| `tts/voxcpm2/openbmb--VoxCPM2/audiovae.safetensors` | openbmb/VoxCPM2, `audiovae.pth` ({SAFETENSORS}) "
@@ -158,8 +164,9 @@ README_EDITS = [
      "`licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt` |"),
     ("## Step-Audio-EditX", INDEXTTS2_SECTION + "\n\n## Step-Audio-EditX"),
     ("| MIT | Mel-Band-RoFormer, as its model card states; upstream ships no licence text | - |",
-     "| MIT | Mel-Band-RoFormer and w2v-BERT 2.0, as their model cards state (upstream ships no licence text); "
-     "BigVGAN v2 | `licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt` (BigVGAN v2's) |\n"
+     "| MIT | Mel-Band-RoFormer, w2v-BERT 2.0 and hcfk/qwen3-tts-turkish's LoRA, as their model cards state "
+     "(upstream ships no licence text); BigVGAN v2 | `licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt` "
+     "(BigVGAN v2's) |\n"
      f"| {BILIBILI} | the `{INDEXTTS2}` files | `licenses/IndexTeam_IndexTTS-2.5_LICENSE.txt` (English), "
      "`licenses/IndexTeam_IndexTTS-2_LICENSE_ZH.txt` (Chinese, which prevails) |"),
 ]

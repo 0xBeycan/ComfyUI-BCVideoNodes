@@ -318,6 +318,14 @@ QWEN3_TR_FILES = ("config.json", "generation_config.json", "merges.txt", "vocab.
                   "tokenizer_config.json", "added_tokens.json", "special_tokens_map.json", "training-origin.json",
                   "speech_tokenizer/config.json", "speech_tokenizer/configuration.json",
                   "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json")
+# hcfk/qwen3-tts-turkish (MIT): a PEFT LoRA on Qwen3-TTS 0.6B-Base's talker decoder (the Qwen3-TTS engine's LoRA
+# fine-tune), under the engine's loras/ folder: its weights (safetensors as released) and its adapter_config.json (the
+# LoRA's scale), from adapter/, the folder its card's usage loads. Its adapter/code_predictor.pt (a pickle) is not
+# carried: its train.py saves the code predictor's state dict at every checkpoint, and the released run kept the code
+# predictor frozen (cp_lr 0), so the file holds 0.6B-Base's own code predictor, which its inference.py never loads.
+QWEN3_LORA_REPO = "hcfk/qwen3-tts-turkish"
+QWEN3_LORA = "tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/"
+QWEN3_LORA_FILES = ("adapter_model.safetensors", "adapter_config.json")
 
 
 # IndexTTS-2.5 (bilibili Model Use License Agreement) and the models it runs, each under tts/indextts2/<owner>--<name>/
@@ -375,6 +383,8 @@ ENTRIES = [
     Join(QWEN3_TR + "model.safetensors", "model.safetensors.index.json",
          ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"), QWEN3_TR_REPO),
     *(Copy(QWEN3_TR + path, path, QWEN3_TR_REPO) for path in QWEN3_TR_FILES),
+    # the Qwen3-TTS LoRA fine-tune's files, as released
+    *(Copy(QWEN3_LORA + name, "adapter/" + name, QWEN3_LORA_REPO) for name in QWEN3_LORA_FILES),
     # IndexTTS-2.5: its pickles as safetensors with config.yaml's section of each model as JSON in its metadata (the
     # engine's configs; yaml reads config.yaml as the official OmegaConf.load does: it has no interpolation, and its
     # floats are written with a point). The GPT (456 float32 tensors) with its block Conv1D weights transposed (96)
