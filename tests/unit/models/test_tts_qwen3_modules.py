@@ -460,9 +460,7 @@ class Qwen3TTSTokenizerV2DecoderRMSNorm(nn.Module):
 
     def forward(self, hidden_states):
         input_dtype = hidden_states.dtype
-        # upstream: .to(torch.float32); promoted here so the float64 comparison is not rounded to float32 (the same
-        # for float32 and bfloat16, the dtypes upstream runs)
-        hidden_states = hidden_states.to(torch.promote_types(input_dtype, torch.float32))
+        hidden_states = hidden_states.to(torch.float32)
         variance = hidden_states.pow(2).mean(-1, keepdim=True)
         hidden_states = hidden_states * torch.rsqrt(variance + self.variance_epsilon)
         return self.weight * hidden_states.to(input_dtype)
