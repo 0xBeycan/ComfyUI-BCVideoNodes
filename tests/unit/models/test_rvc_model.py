@@ -66,14 +66,19 @@ def test_pitch_track_unvoiced_modes(monkeypatch):
 def test_missing_pitch_engine_says_what_to_install(monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "pyworld", None)
     monkeypatch.setitem(sys.modules, "parselmouth", None)
     from bcvideonodes.models.rvc import convert
 
-    with pytest.raises(ImportError, match="pip install pyworld"):
-        convert.pitch_hz(np.zeros(1600), 10, "harvest")
     with pytest.raises(ImportError, match="pip install praat-parselmouth"):
         convert.pitch_hz(np.zeros(1600), 10, "pm")
+
+
+def test_the_f0_methods_are_rmvpe_and_pm():
+    # harvest (pyworld, no wheel for Python 3.14) is gone; rmvpe stays the default of both nodes
+    assert voice.F0_METHODS == ("rmvpe", "pm")
+    assert voice.RVCConvertConfig().f0_method == voice.RVCDatasetConfig().f0_method == "rmvpe"
+    with pytest.raises(ValueError, match="unknown f0 method 'harvest'; expected one of rmvpe, pm"):
+        voice.pitch_track(np.zeros(1600), "harvest", 0, voice.ZERO)
 
 
 def test_rmvpe_decodes_the_salience_peak():
@@ -309,7 +314,7 @@ def test_voice_file_round_trip(tmp_path):
     built = voice.build_synthesizer(checkpoint)  # strict load
     assert not hasattr(built, "enc_q")
     for k, v in built.state_dict().items():
-        assert torch.equal(v, net.state_dict()[k].half().float())
+        assert v.dtype == torch.float16 and torch.equal(v, net.state_dict()[k].half())  # the file's own tensors
 
 
 def test_the_checkpoints_of_a_voice_share_its_index(tmp_path, monkeypatch):
@@ -490,7 +495,7 @@ def test_a_voice_and_an_index_written_again_are_read_again(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("load, first", [
     ("load_hubert", "rvc_base/hubert_base/config.json"),
-    ("load_rmvpe", "rvc_base/rmvpe.pt"),
+    ("load_rmvpe", "rvc_base/rmvpe.safetensors"),
 ])
 def test_a_missing_shared_model_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):
     import folder_paths

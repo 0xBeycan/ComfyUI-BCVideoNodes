@@ -28,8 +28,9 @@ def feature_frames(samples):
 
 
 def load_hubert(folder, dtype):
-    """The ContentVec model in `folder` (a transformers folder: config.json and the weights, RVC's
-    assets/hubert_base) in `dtype`, in eval mode on the CPU, with its final projection."""
+    """The ContentVec model in `folder` (a transformers folder: config.json and model.safetensors, RVC's
+    assets/hubert_base) in `dtype`, in eval mode on the CPU, with its final projection. Safetensors only: a folder
+    with only pytorch_model.bin is refused, never unpickled."""
     from torch import nn
     from transformers import HubertModel
 
@@ -38,7 +39,8 @@ def load_hubert(folder, dtype):
             super().__init__(config)
             self.final_proj = nn.Linear(config.hidden_size, config.classifier_proj_size)
 
-    model = HubertModelWithFinalProj.from_pretrained(folder, local_files_only=True, dtype=dtype)
+    model = HubertModelWithFinalProj.from_pretrained(folder, local_files_only=True, use_safetensors=True,
+                                                     dtype=dtype)
     return model.eval()
 
 

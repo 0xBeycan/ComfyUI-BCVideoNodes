@@ -7,9 +7,13 @@ import os
 import numpy as np
 import pytest
 
+from names import Names, refs
 from voice_fakes import tiny_config, voice
 
 torch = pytest.importorskip("torch")
+
+# the index's own names (the integration moves these rows into voice_fakes' `voice` table)
+index = Names("rvc_index", {**refs("models.rvc.training", "kmeans", "nearest"), **refs("models.rvc.convert", "retrieve")})
 
 RATE = 40000
 
@@ -109,6 +113,73 @@ def test_ivf_lists():
     assert [voice.ivf_lists(n) for n in (10, 100, 1000, 120000)] == [1, 2, 25, 3076]
 
 
+def blobs(count, per, dim, seed):
+    """`count` unit-variance Gaussian blobs of `per` rows in `dim` dimensions, their means 10 apart on average,
+    shuffled: (rows, the mean of each row's blob)."""
+    generator = torch.Generator().manual_seed(seed)
+    means = 10 * torch.randn(count, dim, generator=generator)
+    order = torch.randperm(count * per, generator=generator)
+    own = means.repeat_interleave(per, 0)[order]
+    return own + torch.randn(count * per, dim, generator=generator), own
+
+
+def brute_search(vectors):
+    """faiss' Index.search over `vectors` [n, dim] by brute force: (squared L2 distances, ids) of the k nearest."""
+    def search(queries, k):
+        distances = torch.cdist(torch.from_numpy(queries), vectors).pow(2)
+        scores, ids = distances.topk(k, dim=1, largest=False)
+        return scores.numpy(), ids.numpy()
+    return search
+
+
+def lloyd(rows, clusters, seed, steps=100):
+    """Full-batch k-means (Lloyd's algorithm) from `clusters` random rows: the clustering the mini-batch one
+    approximates."""
+    centers = rows[torch.randperm(rows.shape[0], generator=torch.Generator().manual_seed(seed))[:clusters]]
+    for _ in range(steps):
+        labels = torch.cdist(rows, centers).argmin(1)
+        sums = torch.zeros_like(centers).index_add_(0, labels, rows)
+        counts = torch.bincount(labels, minlength=clusters)[:, None]
+        centers = torch.where(counts > 0, sums / counts.clamp(min=1), centers)
+    return centers
+
+
+def clustered(seed=0):
+    """64 centres of 16 blobs of 250 rows in 8 dimensions by kmeans (train_index's MiniBatchKMeans in torch) and by
+    Lloyd's algorithm, with the rows and each row's blob mean."""
+    rows, own = blobs(16, 250, 8, seed=0)
+    return index.kmeans(rows, 64, 256, torch.Generator().manual_seed(seed), torch.device("cpu")), lloyd(rows, 64, seed), \
+        rows, own
+
+
+def test_kmeans_is_seeded_and_fits_as_full_kmeans_does():
+    # every row ends about as near its centre as full k-means puts it (within 6%: 3% on this case, 2-3% over seeds),
+    # and nearer than its blob's mean (8 on average in 8 dimensions): no blob is left without centres, whose rows
+    # would sit ~1600 away
+    centers, reference, rows, own = clustered()
+    assert centers.shape == (64, 8) and centers.dtype == torch.float32
+    assert torch.equal(centers, clustered()[0]) and not torch.equal(centers, clustered(seed=1)[0])
+    to_centers, to_reference = index.nearest(rows, centers)[1], index.nearest(rows, reference)[1]
+    assert float(to_centers.mean()) < 1.06 * float(to_reference.mean())
+    assert float(to_centers.mean()) < float((rows - own).pow(2).sum(1).mean()) and float(to_centers.max()) < 60
+
+
+def test_retrieval_through_the_clustered_index_is_full_kmeans_one():
+    # RVC Convert swaps each frame's features for its 8 nearest index vectors (retrieve); over 200000 rows the index
+    # holds the k-means centres instead of the rows. Retrieval through them lands where retrieval through full
+    # k-means' centres does, as far from retrieval through every row (within 5%: 2% on this case), and inside the
+    # query's own blob (its radius sqrt(8))
+    centers, reference, rows, _ = clustered()
+    queries, own = blobs(16, 10, 8, seed=0)  # the same means, fresh rows
+    features = queries.numpy()
+    every = index.retrieve(features, brute_search(rows), rows.numpy())
+    ours = index.retrieve(features, brute_search(centers), centers.numpy())
+    full = index.retrieve(features, brute_search(reference), reference.numpy())
+    gap, full_gap = np.linalg.norm(ours - every, axis=1).mean(), np.linalg.norm(full - every, axis=1).mean()
+    assert gap < 1.05 * full_gap
+    assert np.linalg.norm(ours - own.numpy(), axis=1).max() < 8 ** 0.5
+
+
 def test_configs_are_upstreams():
     assert voice.RATE_TAGS == {32000: "32k", 40000: "40k", 48000: "48k"}
     # v2 40k trains on configs/v1/40k.json: hop 400, 125 mels, upsampling 10 x 10 x 2 x 2
@@ -143,10 +214,11 @@ def test_the_pretrained_pair_at_the_rate_is_downloaded_from_the_mirror(monkeypat
 
     monkeypatch.setattr(voice, "download", download)
     folder = tmp_path / "rvc_base" / "pretrained_v2"
-    assert voice.pretrained_paths("40k") == (str(folder / "f0G40k.pth"), str(folder / "f0D40k.pth"))
-    # beycanai/tts-models' rvc_base/ (a copy of lj1995/VoiceConversionWebUI's pretrained_v2)
+    names = ("f0G40k.safetensors", "f0D40k.safetensors")
+    assert voice.pretrained_paths("40k") == tuple(str(folder / name) for name in names)
+    # beycanai/tts-models' rvc_base/ (lj1995/VoiceConversionWebUI's pretrained_v2, as safetensors)
     url = "https://huggingface.co/beycanai/tts-models/resolve/main/rvc_base/pretrained_v2/"
-    assert fetched == [(url + "f0G40k.pth", str(folder / "f0G40k.pth")), (url + "f0D40k.pth", str(folder / "f0D40k.pth"))]
+    assert fetched == [(url + name, str(folder / name)) for name in names]
     assert voice.pretrained_paths("40k") and len(fetched) == 2  # there now: not fetched again
 
 
@@ -160,7 +232,7 @@ def test_a_failed_pretrained_download_stops_training(monkeypatch, tmp_path):
         raise RuntimeError(f"Could not download {os.path.basename(path)}")
 
     monkeypatch.setattr(voice, "download", download)
-    with pytest.raises(RuntimeError, match="f0G40k.pth"):
+    with pytest.raises(RuntimeError, match="f0G40k.safetensors"):
         voice.pretrained_paths("40k")
 
 
@@ -221,6 +293,7 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     # tensors made there are inference tensors, and the first backward fails ("element 0 of tensors does not
     # require grad"). Train Voice on a tiny generator and discriminator, on the CPU, inside inference mode.
     from comfy import model_management as mm
+    from safetensors.torch import load_file, save_file
 
     config = tiny_config()
     data = config["data"]
@@ -232,9 +305,9 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     index = exp / "added.index"
     index.write_bytes(b"index")
     torch.manual_seed(1)
-    base_g, base_d = str(tmp_path / "f0G40k.pth"), str(tmp_path / "f0D40k.pth")
-    torch.save({"model": voice.build_generator(config, RATE).state_dict()}, base_g)
-    torch.save({"model": TinyDiscriminator().state_dict()}, base_d)
+    base_g, base_d = str(tmp_path / "f0G40k.safetensors"), str(tmp_path / "f0D40k.safetensors")
+    save_file(voice.build_generator(config, RATE).state_dict(), base_g)
+    save_file(TinyDiscriminator().state_dict(), base_d)
     monkeypatch.setitem(voice.CONFIGS, "40k", config)
     monkeypatch.setattr(voice, "pretrained_paths", lambda tag: (base_g, base_d))
     monkeypatch.setattr(voice, "build_index", lambda dataset: str(index))
@@ -244,8 +317,12 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     settings = voice.RVCTrainConfig(epochs=1, batch_size=2, save_every=1, cache_in_gpu=True, fp16=True, resume=False)
     with torch.inference_mode():
         result = voice.train_voice({"name": "v", "folder": str(exp), "sample_rate": RATE}, settings)
-    assert result["path"] == str(voices / "v.pth") and os.path.exists(result["path"])
-    trained = torch.load(result["path"], map_location="cpu", weights_only=False)
-    base = torch.load(base_g, map_location="cpu", weights_only=True)["model"]
+    # the voice as safetensors, RVC Convert's reader reads it; the resume checkpoints stay torch.save files
+    assert result["path"] == str(voices / "v.safetensors") and result["name"] == os.path.join("v", "v.safetensors")
+    trained = voice.read_voice(result["path"])
+    base = load_file(base_g)
     assert not torch.equal(trained["weight"]["enc_p.emb_phone.weight"], base["enc_p.emb_phone.weight"].half())
-    assert os.path.exists(exp / "G_latest.pth") and os.path.exists(exp / "D_latest.pth")
+    assert (trained["info"], trained["sr"], trained["f0"], trained["version"]) == ("1epoch", "40k", 1, "v2")
+    assert sorted(os.listdir(voices)) == ["added.index", "v.safetensors", "v_e1_s1.safetensors"]
+    assert set(torch.load(exp / "G_latest.pth", weights_only=True)) == {"model", "iteration", "optimizer", "learning_rate"}
+    assert os.path.exists(exp / "D_latest.pth")

@@ -145,9 +145,9 @@ The model weights keep their own licences:
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
-| RVC pretrained_v2 (RVC Train) | `f0G*.pth`, `f0D*.pth` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
-| ContentVec (RVC's hubert_base) | `hubert_base/pytorch_model.bin` | MIT card (lj1995)*; ContentVec MIT |
-| RMVPE | `rmvpe.pt` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
+| RVC pretrained_v2 (RVC Train) | `f0G*.safetensors`, `f0D*.safetensors` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
+| ContentVec (RVC's hubert_base) | `hubert_base/model.safetensors` | MIT card (lj1995)*; ContentVec MIT |
+| RMVPE | `rmvpe.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
 | Mel-Band-RoFormer (Kim) | `MelBandRoformer.ckpt` | MIT |
 | htdemucs_ft | `htdemucs_ft/*.th` | none stated for the weights (demucs' code is MIT) |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | none stated for the weights (the model card names none; its README's "License Agreement" covers the code, Apache-2.0) |

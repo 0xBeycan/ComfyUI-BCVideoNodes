@@ -7,7 +7,7 @@
 # a6db1cd7), Apache License 2.0, see models/rvc/LICENSE-rmvpe. This file is changed: see below.
 """RMVPE, the pitch estimator RVC uses by default, vendored from
 RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8, infer/rmvpe.py), which took it from
-Dream-High/RMVPE: the E2E network (parameter names upstream's, so rmvpe.pt loads as it is), its
+Dream-High/RMVPE: the E2E network (parameter names upstream's, so rmvpe.pt's tensors load as they are), its
 log-mel input and the salience decoding. Changed: librosa's HTK mel filter bank comes from libs/mel.py
 instead of librosa, and the DirectML / ONNX paths are left out."""
 import numpy as np
@@ -177,7 +177,7 @@ class DeepUnet(nn.Module):
 
 class E2E(nn.Module):
     """The RMVPE network: log-mel [batch, 128, frames] (frames a multiple of 32) -> pitch salience
-    [batch, frames, 360] over 20-cent bins. rmvpe.pt is E2E(4, 1, (2, 2))."""
+    [batch, frames, 360] over 20-cent bins. rmvpe.safetensors (upstream's rmvpe.pt) is E2E(4, 1, (2, 2))."""
 
     def __init__(self, n_blocks=4, n_gru=1, kernel_size=(2, 2), en_de_layers=5, inter_layers=4, in_channels=1,
                  en_out_channels=16):
