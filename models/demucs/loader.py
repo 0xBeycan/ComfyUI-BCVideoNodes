@@ -22,6 +22,8 @@ VOCALS = "vocals"
 # demucs' own separate.py defaults
 SHIFTS = 1
 OVERLAP = 0.25
+# the seed the shifts are drawn from (apply.apply_bag): demucs draws them unseeded, so its stems change run to run
+SEED = 0
 KIND = "bcvideonodes/htdemucs_ft"
 # the class an official file's metadata names (demucs' hf.py writes klass, args and kwargs as JSON)
 CLASS = "demucs.htdemucs.HTDemucs"
