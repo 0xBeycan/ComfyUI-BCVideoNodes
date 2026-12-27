@@ -58,7 +58,7 @@ LATEST_G, LATEST_D = "G_latest.pth", "D_latest.pth"
 @dataclass
 class RVCDatasetConfig:
     sample_rate: str = choice("40k", tuple(CONFIGS), "The voice model's rate: 40k (the default, upstream's) or 32k / 48k. Train at or below the rate of the source audio: a 24 kHz TTS has nothing above 12 kHz for a 48k model to learn.")
-    f0_method: str = choice("rmvpe", F0_METHODS, "How the pitch of the training audio is measured: rmvpe (upstream's default), harvest (pyworld) or pm (praat-parselmouth).")
+    f0_method: str = choice("rmvpe", F0_METHODS, "How the pitch of the training audio is measured: rmvpe (upstream's default) or pm (praat-parselmouth).")
     slice_seconds: float = number(3.7, 1.5, 10.0, 0.1, "The length of the training pieces, 0.3 s apart (upstream's 3.7; 3.0 on small GPUs).")
     unvoiced_f0: str = choice(INTERPOLATE, UNVOICED, "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07); a piece with no voiced frame is dropped. zero: left at 0, as RVC up to 2.2 and the pretrained_v2 base. Convert with the same setting.")
 

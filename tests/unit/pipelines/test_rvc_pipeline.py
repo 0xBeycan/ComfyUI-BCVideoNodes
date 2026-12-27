@@ -110,7 +110,7 @@ def test_rmvpe_loaded_only_for_pitch_guided_rmvpe(fake_rvc, monkeypatch):
     fake_rvc.voice = fake_voice(f0=True)
     monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: torch.full((frames,), 120.0).numpy())
     voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="rmvpe"), speech=speech)
-    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="harvest"), speech=speech)
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="pm"), speech=speech)
     assert fake_rvc.prepared == [False, True, False]
 
 

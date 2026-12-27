@@ -66,14 +66,19 @@ def test_pitch_track_unvoiced_modes(monkeypatch):
 def test_missing_pitch_engine_says_what_to_install(monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "pyworld", None)
     monkeypatch.setitem(sys.modules, "parselmouth", None)
     from bcvideonodes.models.rvc import convert
 
-    with pytest.raises(ImportError, match="pip install pyworld"):
-        convert.pitch_hz(np.zeros(1600), 10, "harvest")
     with pytest.raises(ImportError, match="pip install praat-parselmouth"):
         convert.pitch_hz(np.zeros(1600), 10, "pm")
+
+
+def test_the_f0_methods_are_rmvpe_and_pm():
+    # harvest (pyworld, no wheel for Python 3.14) is gone; rmvpe stays the default of both nodes
+    assert voice.F0_METHODS == ("rmvpe", "pm")
+    assert voice.RVCConvertConfig().f0_method == voice.RVCDatasetConfig().f0_method == "rmvpe"
+    with pytest.raises(ValueError, match="unknown f0 method 'harvest'; expected one of rmvpe, pm"):
+        voice.pitch_track(np.zeros(1600), "harvest", 0, voice.ZERO)
 
 
 def test_rmvpe_decodes_the_salience_peak():
