@@ -50,6 +50,11 @@ LICENCE_ADDS: list[tuple[str, str]] = []
 SAFETENSORS = "*modified*: as safetensors, tensors unchanged"
 INT8 = "*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format"
 QWEN3 = ("1.7B-Base", "1.7B-VoiceDesign", "1.7B-CustomVoice", "0.6B-Base", "0.6B-CustomVoice")
+# erkamk/qwen3-0.6b-tr: its card asks that the training data's attribution be kept with any redistribution
+QWEN3_TR = "tts/qwen3_tts/erkamk--qwen3-0.6b-tr/"
+QWEN3_TR_SHARDS = "`model-00001-of-00002.safetensors` and `model-00002-of-00002.safetensors`"
+KIRAAT = ("trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging "
+          "Face, 2026, serdarcaglar/kiraat")
 
 
 def _after(row, *rows):
@@ -57,14 +62,26 @@ def _after(row, *rows):
     return row, "\n".join((row, *rows))
 
 
+def _qwen3_int8(model):
+    """The README row of a Qwen3-TTS model's int8 ConvRot file."""
+    return (f"| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{model}/model_int8_convrot.safetensors` | "
+            f"Qwen/Qwen3-TTS-12Hz-{model}, `model.safetensors` ({INT8}) | Apache-2.0 |")
+
+
 # README.md (hf-repos' collection template): (old, new) applied in order. `old` is one or more whole lines as they are
 # on the Hub, found exactly once; `new` replaces them ("" deletes them). Each edit is the row of one file or folder (a
 # file change edits only its own row), but for the Qwen3-TTS and VoxCPM2 headers, which now list files too.
 README_EDITS = [
     ("## Qwen3-TTS\n\n| Folder | Source | Licence |", "## Qwen3-TTS\n\n| File or folder | Source | Licence |"),
-    *(_after(f"| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{m}/` | Qwen/Qwen3-TTS-12Hz-{m} | Apache-2.0 |",
-             f"| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{m}/model_int8_convrot.safetensors` | Qwen/Qwen3-TTS-12Hz-{m}, "
-             f"`model.safetensors` ({INT8}) | Apache-2.0 |") for m in QWEN3),
+    *(_after(f"| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{m}/` | Qwen/Qwen3-TTS-12Hz-{m} | Apache-2.0 |", _qwen3_int8(m))
+      for m in QWEN3),
+    _after(_qwen3_int8("0.6B-CustomVoice"),
+           f"| `{QWEN3_TR}` | erkamk/qwen3-0.6b-tr ({KIRAAT}) | Apache-2.0 |",
+           f"| `{QWEN3_TR}model.safetensors` | erkamk/qwen3-0.6b-tr, {QWEN3_TR_SHARDS} (*modified*: joined into one "
+           "file, float32 cast to bfloat16) | Apache-2.0 |",
+           f"| `{QWEN3_TR}model_int8_convrot.safetensors` | erkamk/qwen3-0.6b-tr, {QWEN3_TR_SHARDS} (*modified*: "
+           "joined, cast to bfloat16, the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) "
+           "| Apache-2.0 |"),
     ("## VoxCPM2\n\n| Folder | Source | Licence |", "## VoxCPM2\n\n| File or folder | Source | Licence |"),
     _after("| `tts/voxcpm2/openbmb--VoxCPM2/` | openbmb/VoxCPM2 | Apache-2.0 |",
            f"| `tts/voxcpm2/openbmb--VoxCPM2/audiovae.safetensors` | openbmb/VoxCPM2, `audiovae.pth` ({SAFETENSORS}) "
@@ -236,10 +253,12 @@ def main(argv=None):
                   + [CommitOperationDelete(path_in_repo=path, is_folder=path.endswith("/")) for path in DELETES])
     commit = HfApi(token=token).create_commit(
         REPO, operations, parent_commit=parent,
-        commit_message="Safetensors for the speech models' pickles, int8 ConvRot TTS models, ZONOS3-Mini",
+        commit_message="Safetensors for the speech models' pickles, int8 ConvRot TTS models, ZONOS3-Mini, Qwen3-TTS "
+                       "0.6B Turkish",
         commit_description="Pickles converted to safetensors (tensors unchanged), htdemucs_ft's vocals model from "
                            "adefossez/HTDemucs-ft, int8 ConvRot files beside the Qwen3-TTS and VoxCPM2 originals, "
-                           "ZONOS3-Mini's files; the old pickles and BreezyVoice removed.")
+                           "ZONOS3-Mini's files, erkamk/qwen3-0.6b-tr's files (its shards joined in bfloat16); the "
+                           "old pickles and BreezyVoice removed.")
     print(f"committed: {commit.commit_url}")
 
 

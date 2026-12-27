@@ -1,18 +1,19 @@
 """scripts/convert_tts_models.py and scripts/upload_tts_models.py, the pod job behind beycanai/tts-models' speech files,
 on tiny made-up files: each old pickle layout converted and proven bit-identical, a changed tensor caught, a copy
-checked by its hash, an int8 ConvRot file checked through ComfyUI core (and each way of breaking it caught), the
-recipes' layer regexes on the released key names, the release check, the README edits, the manifest and the token.
-No network.
+checked by its hash, float32 shards joined in bfloat16 (and the shards that do not agree refused), an int8
+ConvRot file checked through ComfyUI core (and each way of breaking it caught), the recipes' layer regexes on the
+released key names, the Turkish Qwen3-TTS files where the engine reads them, the release check, the README edits, the
+manifest and the token. No network.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/test_convert_tts_models.py
 """
 import argparse
 import difflib
 import json
-import os
 import pickle
 import re
 import subprocess
+import types
 from typing import Any
 
 import pytest
@@ -22,6 +23,7 @@ from safetensors.torch import save_file
 
 from bcvideonodes.scripts import convert_tts_models as convert
 from bcvideonodes.scripts import upload_tts_models as upload
+from qwen3_tts_fakes import qwen3
 
 
 def tiny_state():
@@ -168,6 +170,7 @@ VOXCPM2_KEYS = [*_layer_keys("base_lm.layers", 28), *_layer_keys("residual_lm.la
 
 
 @pytest.mark.parametrize(("target", "keys"), [("Qwen3-TTS-12Hz-1.7B-Base/model_int8_convrot.safetensors", QWEN3_KEYS),
+                                               ("erkamk--qwen3-0.6b-tr/model_int8_convrot.safetensors", QWEN3_KEYS),
                                                ("openbmb--VoxCPM2/model_int8_convrot.safetensors", VOXCPM2_KEYS)])
 def test_the_recipes_quantize_the_block_linears_alone(target, keys):
     entry = next(entry for entry in convert.ENTRIES if entry.target.endswith(target))
@@ -296,7 +299,107 @@ def test_the_table_converts_every_pickle_it_deletes_and_deletes_no_target():
     assert len(set(targets)) == len(targets)
     pickles = {entry.source for entry in convert.ENTRIES if isinstance(entry, convert.Convert)}
     assert pickles <= set(upload.DELETES) and not set(targets) & set(upload.DELETES)
-    assert all(entry.repo == convert.REPO for entry in convert.ENTRIES if not isinstance(entry, convert.Copy))
+    assert all(entry.repo == convert.REPO for entry in convert.ENTRIES
+               if not isinstance(entry, (convert.Copy, convert.Join)))
+
+
+def shards(folder, metadata=({"format": "pt"}, {"format": "pt"}), move=None, both=False):
+    """Two float32 shards and their index in `folder`, as erkamk/qwen3-0.6b-tr releases them: a trained talker tensor,
+    an int64 buffer, a speaker encoder weight exact in bfloat16 (frozen from a bf16 release) and a bias. `move`: a key
+    the index puts in the other shard; `both`: the first shard's weight written into the second too. Returns the
+    tensors."""
+    g = torch.Generator().manual_seed(2)
+    held = {"model-00001-of-00002.safetensors": {"talker.a.weight": torch.randn(8, 4, generator=g),
+                                                 "talker.steps": torch.tensor(3)},
+            "model-00002-of-00002.safetensors": {
+                "speaker_encoder.fc.weight": torch.randn(4, 4, generator=g).to(torch.bfloat16).float(),
+                "speaker_encoder.fc.bias": torch.randn(4, generator=g)}}
+    weight_map = {key: name for name, tensors in held.items() for key in tensors}
+    if move:
+        weight_map[move] = next(name for name in held if name != weight_map[move])
+    for (name, tensors), meta in zip(held.items(), metadata):
+        extra = {"talker.a.weight": torch.zeros(8, 4)} if both and name.startswith("model-00002") else {}
+        save_file({**tensors, **extra}, str(folder / name), metadata=meta)
+    (folder / "model.safetensors.index.json").write_text(json.dumps({"metadata": {"total_size": 0},
+                                                                     "weight_map": weight_map}))
+    return {key: tensor for tensors in held.values() for key, tensor in tensors.items()}
+
+
+def join_entry():
+    return convert.Join("t/model.safetensors", "model.safetensors.index.json",
+                        ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"), "o/t")
+
+
+def test_a_sharded_checkpoint_is_joined_in_bfloat16(tmp_path):
+    source = shards(tmp_path)
+    src, out = str(tmp_path / "model.safetensors.index.json"), str(tmp_path / "model.safetensors")
+    entry = join_entry()
+    assert entry.paths() == ("model.safetensors.index.json", "model-00001-of-00002.safetensors",
+                             "model-00002-of-00002.safetensors")
+    assert entry.make(src, out) == {"tensors": 4, "cast": ["float32 -> bfloat16"]}
+    # lossless: the int64 buffer and the weight exact in bfloat16
+    assert entry.verify(src, out, None) == {"identical_to_the_cast": 4, "lossless": 2}
+    written, metadata = read(out)
+    assert metadata == {"format": "pt"} and set(written) == set(source)
+    for key, tensor in source.items():
+        assert convert.same(written[key], tensor.to(torch.bfloat16) if tensor.is_floating_point() else tensor), key
+
+
+JOIN_BREAKS = {
+    "the index names another shard": (dict(move="speaker_encoder.fc.bias"),
+                                      "the index does not give these tensors' shards: speaker_encoder.fc.bias"),
+    "a tensor in both shards": (dict(both=True), "talker.a.weight is in model-00001-of-00002.safetensors and "
+                                                 "model-00002-of-00002.safetensors"),
+    "the shards' metadata differ": (dict(metadata=({"format": "pt"}, {})), "the shards' metadata differ"),
+}
+
+
+@pytest.mark.parametrize("case", JOIN_BREAKS)
+def test_the_join_refuses_shards_that_do_not_agree(tmp_path, case):
+    changes, message = JOIN_BREAKS[case]
+    shards(tmp_path, **changes)
+    with pytest.raises(convert.Failed, match=re.escape(message)):
+        join_entry().make(str(tmp_path / "model.safetensors.index.json"), str(tmp_path / "model.safetensors"))
+
+
+def test_the_join_check_catches_a_file_that_is_not_the_cast(tmp_path):
+    shards(tmp_path)
+    src, out = str(tmp_path / "model.safetensors.index.json"), str(tmp_path / "model.safetensors")
+    join_entry().make(src, out)
+    _rewrite(out, lambda t: {**t, "talker.a.weight": t["talker.a.weight"].float()})
+    with pytest.raises(convert.Failed, match=re.escape("talker.a.weight: torch.bfloat16 [8, 4] in the source, "
+                                                       "torch.float32 [8, 4] in the file")):
+        join_entry().verify(src, out, None)
+
+
+def test_a_joined_checkpoints_source_is_its_index_and_shards_on_the_hub():
+    class Hub:
+        def get_paths_info(self, repo, paths):
+            lfs = types.SimpleNamespace(sha256=f"{repo}:{paths[0]}") if paths[0].endswith(".safetensors") else None
+            return [types.SimpleNamespace(blob_id=f"{repo}:{paths[0]}", lfs=lfs)]
+
+    assert convert.source_id(Hub(), None, join_entry()) == ("git:o/t:model.safetensors.index.json"
+                                                            "+sha256:o/t:model-00001-of-00002.safetensors"
+                                                            "+sha256:o/t:model-00002-of-00002.safetensors")
+
+
+def test_the_turkish_qwen3_files_are_where_the_engine_reads_them():
+    engine = qwen3.engine
+    folder = f"tts/qwen3_tts/{engine.repo('0.6B-Turkish').replace('/', '--')}/"
+    entries = [entry for entry in convert.ENTRIES if entry.target.startswith(folder)]
+    join = next(entry for entry in entries if isinstance(entry, convert.Join))
+    int8 = next(entry for entry in entries if isinstance(entry, convert.Int8))
+    official = next(entry for entry in convert.ENTRIES
+                    if entry.target.endswith("0.6B-Base/model_int8_convrot.safetensors"))
+    assert isinstance(join, convert.Join) and isinstance(int8, convert.Int8) and isinstance(official, convert.Int8)
+    copies = {entry.source for entry in entries if isinstance(entry, convert.Copy)}
+    assert (join.target, join.repo, join.dtype) == (folder + "model.safetensors", "erkamk/qwen3-0.6b-tr", "bfloat16")
+    assert set(engine.FILES) <= copies and "model.safetensors.index.json" not in copies
+    assert all(entry.target == folder + entry.source for entry in entries if isinstance(entry, convert.Copy))
+    assert {join.target, int8.target} == {folder + name for name in engine.PRECISIONS.values()}
+    # the 0.6B recipe: the same layers as Qwen's 0.6B-Base, from the joined file this job makes first
+    assert (int8.source, int8.upstream, int8.layers, int8.count) == (join.target, None, official.layers, official.count)
+    assert convert.ENTRIES.index(join) < convert.ENTRIES.index(int8)
 
 
 def _git(repo, *args):
@@ -412,9 +515,13 @@ def test_the_readme_edits_change_only_their_rows():
     assert {line[2:] for line in diff if line.startswith("- ")} <= old_lines
     assert {line[2:] for line in diff if line.startswith("+ ")} <= new_lines
     assert "breezyvoice" not in new.lower() and ".ckpt` |" not in new and "rmvpe.pt` |" not in new
-    for target in (entry.target for entry in convert.ENTRIES):  # every new file has its row, or its folder's
-        assert f"`{target}`" in new or f"`{os.path.dirname(target)}/`" in new, target
+    for target in (entry.target for entry in convert.ENTRIES):  # every new file has its row, or a folder's above it
+        folders = [target[:i + 1] for i, char in enumerate(target) if char == "/"]
+        assert any(f"`{path}`" in new for path in (target, *folders)), target
     assert new.index("## VoxCPM2") < new.index("## ZONOS3-Mini") < new.index("## Step-Audio-EditX")
+    # the Turkish fine-tune's rows in the Qwen3-TTS table, with its training data's attribution its card asks to keep
+    turkish = new.index("| `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/` | erkamk/qwen3-0.6b-tr (trained on Kiraat: Serdar I.")
+    assert new.index("0.6B-CustomVoice/model_int8_convrot.safetensors") < turkish < new.index("## VoxCPM2")
 
 
 def test_one_row_edit_touches_only_that_row():

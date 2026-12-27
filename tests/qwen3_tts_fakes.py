@@ -74,9 +74,15 @@ def vocabulary():
     return vocab, merges, config
 
 
+def clones(model):
+    """Whether `model` is a Base model (Qwen's, or a fine-tune of one): the engine's clone mode."""
+    return qwen3.engine.MODELS[model] == "clone"
+
+
 def config(model):
-    """config.json of `model` ("1.7B-Base", "0.6B-CustomVoice", ...): a 0.6B code predictor as wide as its talker (no
-    projection between them), a 1.7B one narrower; Base models with a speaker encoder, CustomVoice ones with speakers."""
+    """config.json of `model` ("1.7B-Base", "0.6B-CustomVoice", "0.6B-Turkish", ...): a 0.6B code predictor as wide as
+    its talker (no projection between them), a 1.7B one narrower; Base models (and their fine-tunes) with a speaker
+    encoder, CustomVoice ones with speakers."""
     vocab, _, tokenizer = vocabulary()
     ids = {token["content"]: int(index) for index, token in tokenizer["added_tokens_decoder"].items()}
     width = 32
@@ -97,7 +103,7 @@ def config(model):
                   rope_theta=1000000, text_hidden_size=24, text_vocab_size=len(vocab) + len(ADDED), vocab_size=VOCAB)
     out = {"tts_bos_token_id": ids["<tts_text_bos>"], "tts_eos_token_id": ids["<tts_text_eod>"],
            "tts_pad_token_id": ids["<tts_pad>"], "talker_config": talker}
-    if model.endswith("Base"):
+    if clones(model):
         out["speaker_encoder_config"] = dict(enc_dim=width, sample_rate=24000, enc_channels=[16, 16, 16, 16, 48],
                                              enc_attention_channels=8, enc_se_channels=8)
     return out
@@ -199,7 +205,7 @@ def write(folder, model, names=("model.safetensors",)):
     with open(os.path.join(folder, "merges.txt"), "w", encoding="utf-8") as f:
         f.write("#version: 0.2\n" + "\n".join(merges) + "\n")
     state = {"talker." + k: v for k, v in talker(model).state_dict().items()}
-    if model.endswith("Base"):
+    if clones(model):
         speaker = randomize(qwen3.speaker.SpeakerEncoder(model_config["speaker_encoder_config"], ops), 1)
         state.update({"speaker_encoder." + k: v for k, v in speaker.state_dict().items()})
     decoder = randomize(qwen3.codec.Decoder(DECODER, ops), 2)

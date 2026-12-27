@@ -1025,9 +1025,10 @@ def generate_talker_input(model, input_id, instruct_id, ref_id, voice_clone_prom
 
 
 def upstream_prompt(hf, model, mode, text, language, instruct="", speaker=None, reference_text=None,
-                    reference_frames=0):
+                    reference_frames=0, streaming=True):
     """Qwen3TTSModel's generate_voice_design / generate_custom_voice / generate_voice_clone (a voice_clone_prompt of
-    create_voice_clone_prompt's items) up to model.generate, at their non_streaming_mode defaults."""
+    create_voice_clone_prompt's items) up to model.generate, at their non_streaming_mode defaults; a clone with
+    `streaming` False at non_streaming_mode=True."""
     def tokenize(string):
         return hf(string, return_tensors="pt")["input_ids"]
 
@@ -1041,7 +1042,8 @@ def upstream_prompt(hf, model, mode, text, language, instruct="", speaker=None, 
             ref_code[:, 0] = REF + torch.arange(reference_frames)
         prompt = dict(ref_code=[ref_code], ref_spk_embedding=[XVECTOR], x_vector_only_mode=[not icl], icl_mode=[icl])
         ref_id = tokenize(f"<|im_start|>assistant\n{reference_text}<|im_end|>\n") if icl else None  # _build_ref_text
-        return generate_talker_input(model, input_id, None, ref_id, prompt, language, None, non_streaming_mode=False)
+        return generate_talker_input(model, input_id, None, ref_id, prompt, language, None,
+                                     non_streaming_mode=not streaming)
     return generate_talker_input(model, input_id, instruct_id, None, None, language, speaker, non_streaming_mode=True)
 
 
@@ -1096,6 +1098,7 @@ LINE = "Hello world, the world!"
     ("custom_voice", dict(language="auto", speaker="Dylan")),  # its dialect's language id
     ("custom_voice", dict(language="English", speaker="Dylan")),  # English: no dialect
     ("clone", dict(language="German")),  # x_vector_only
+    ("clone", dict(language="Auto", streaming=False)),  # x_vector_only, non-streaming (the Turkish fine-tune's way)
     ("clone", dict(language="English", reference_text="Hello", reference_frames=40)),  # more frames than text
     ("clone", dict(language="Auto", reference_text="Hello the world, Hello the world, user assistant",
                    reference_frames=3)),  # more text than frames: the rest trails
@@ -1141,3 +1144,5 @@ def test_an_unknown_language_or_speaker_or_a_transcriptless_context_raises(token
         text.custom_voice(ours, config, LINE, "English", "Nobody")
     with pytest.raises(ValueError, match="give reference_text"):
         text.clone(ours, config, LINE, "English", reference_text="", reference_frames=4)
+    with pytest.raises(ValueError, match="in context only in the streaming layout"):
+        text.clone(ours, config, LINE, "Auto", reference_text="Hello", reference_frames=4, streaming=False)
