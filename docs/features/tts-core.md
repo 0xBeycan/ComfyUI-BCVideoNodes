@@ -145,7 +145,17 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   `tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr.safetensors`,
   `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/tokenizer/superbpe8192.json`,
   `tts/zonos3/Zyphra--ZONOS3-Mini/voices/<name>.safetensors` (27) and `voices/voices.json`.
-- `tts/indextts2/...`: from unit I1.
+- IndexTTS-2.5 (bilibili Model Use License Agreement), in `tts/indextts2/IndexTeam--IndexTTS-2.5/`:
+  `gpt.safetensors` (gpt.pth's 456 tensors in bf16, as the official runtime casts the whole GPT on CUDA, its 96 block
+  Conv1D weights transposed to Linear [out, in]), `gpt_int8_convrot.safetensors` (from that file: those 96 Linears),
+  `codec.safetensors` (codec.pth's `model`), `s2mel.safetensors` (s2mel.pth's `net` parts `cfm` and
+  `length_regulator`, keys `<part>.<key>`) (these three with config.yaml's section, `gpt`, `semantic_codec`, `s2mel`,
+  as JSON under the metadata's `config`), `wav2vec2bert_stats.safetensors`, and
+  `multilingual_zh_ja_yue_char_del.tiktoken` as released; `tts/indextts2/facebook--w2v-bert-2.0/` (`model.safetensors`,
+  `config.json`, `preprocessor_config.json` as released),
+  `tts/indextts2/funasr--campplus/campplus_cn_common.safetensors` (the `.bin` state dict),
+  `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` (`bigvgan_generator.safetensors`: the `.pt`'s `generator`;
+  `config.json` as released). Licence texts in `licenses/`: the agreement in English and Chinese, BigVGAN's MIT.
 - Old pickles and `tts/breezyvoice/` are deleted after the new files are up, once no released version
   downloads them. `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in
   `scripts/convert_tts_models.py`).

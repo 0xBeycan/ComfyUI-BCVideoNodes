@@ -40,12 +40,7 @@ DELETES = [
     "separation/htdemucs_ft/htdemucs_ft.yaml",
     "tts/voxcpm2/openbmb--VoxCPM2/audiovae.pth",
     "tts/breezyvoice/",
-    # IndexTTS-2.5 (unit I1): nothing of it is in the repository yet
 ]
-
-# (path in the repository, local file): files the commit adds besides the manifest's, e.g. IndexTTS-2.5's licence
-# texts for licenses/ (unit I1)
-LICENCE_ADDS: list[tuple[str, str]] = []
 
 SAFETENSORS = "*modified*: as safetensors, tensors unchanged"
 INT8 = "*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format"
@@ -55,6 +50,14 @@ QWEN3_TR = "tts/qwen3_tts/erkamk--qwen3-0.6b-tr/"
 QWEN3_TR_SHARDS = "`model-00001-of-00002.safetensors` and `model-00002-of-00002.safetensors`"
 KIRAAT = ("trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging "
           "Face, 2026, serdarcaglar/kiraat")
+# IndexTTS-2.5 and the models it runs
+BILIBILI = "bilibili Model Use License Agreement"
+INDEXTTS2 = "tts/indextts2/IndexTeam--IndexTTS-2.5/"
+BIGVGAN = "tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/"
+# the statement the agreement (4.1 a) requires on the page of a Derivative Work, in its words
+NOT_ENDORSED = ("Any modifications made to the original model in this Derivative Work are not endorsed, warranted, or "
+                "guaranteed by the original right-holder of the original model, and the original right-holder "
+                "disclaims all liability related to this Derivative Work.")
 
 
 def _after(row, *rows):
@@ -68,9 +71,39 @@ def _qwen3_int8(model):
             f"Qwen/Qwen3-TTS-12Hz-{model}, `model.safetensors` ({INT8}) | Apache-2.0 |")
 
 
+def _indextts2(name, source):
+    """The README row of an IndexTTS-2.5 file."""
+    return f"| `{INDEXTTS2}{name}` | IndexTeam/IndexTTS-2.5{source} | {BILIBILI} |"
+
+
+INDEXTTS2_SECTION = "\n".join((
+    "## IndexTTS-2.5", "", "| File or folder | Source | Licence |", "|---|---|---|",
+    _indextts2("gpt.safetensors", ", `gpt.pth` (*modified*: as safetensors in bfloat16, the Conv1D weights of its "
+                                  "GPT-2 blocks transposed into Linear weights, config.yaml's `gpt` section in the "
+                                  "metadata)"),
+    _indextts2("gpt_int8_convrot.safetensors", ", `gpt.pth` (*modified*: as `gpt.safetensors`, then the Linear weights "
+                                               "of its GPT-2 blocks in int8 ConvRot, ComfyUI's format)"),
+    _indextts2("codec.safetensors", ", `codec.pth` (*modified*: its `model` weights as safetensors, tensors unchanged, "
+                                    "config.yaml's `semantic_codec` section in the metadata)"),
+    _indextts2("s2mel.safetensors", ", `s2mel.pth` (*modified*: its `cfm` and `length_regulator` weights as "
+                                    "safetensors, each name under its part's, tensors unchanged, config.yaml's `s2mel` "
+                                    "section in the metadata)"),
+    _indextts2("wav2vec2bert_stats.safetensors", f", `wav2vec2bert_stats.pt` ({SAFETENSORS})"),
+    _indextts2("multilingual_zh_ja_yue_char_del.tiktoken", ""),
+    "| `tts/indextts2/facebook--w2v-bert-2.0/` | facebook/w2v-bert-2.0 (`model.safetensors`, `config.json`, "
+    "`preprocessor_config.json`) | MIT (model card) |",
+    "| `tts/indextts2/funasr--campplus/campplus_cn_common.safetensors` | funasr/campplus, `campplus_cn_common.bin` "
+    f"({SAFETENSORS}) | Apache-2.0 (model card) |",
+    f"| `{BIGVGAN}bigvgan_generator.safetensors` | nvidia/bigvgan_v2_22khz_80band_256x, `bigvgan_generator.pt` "
+    "(*modified*: its `generator` weights as safetensors, tensors unchanged) | MIT |",
+    f"| `{BIGVGAN}config.json` | nvidia/bigvgan_v2_22khz_80band_256x | MIT |",
+    "",
+    f'The *modified* IndexTTS-2.5 files are a Derivative Work under the {BILIBILI}: "{NOT_ENDORSED}"'))
+
 # README.md (hf-repos' collection template): (old, new) applied in order. `old` is one or more whole lines as they are
 # on the Hub, found exactly once; `new` replaces them ("" deletes them). Each edit is the row of one file or folder (a
-# file change edits only its own row), but for the Qwen3-TTS and VoxCPM2 headers, which now list files too.
+# file change edits only its own row), a new family's section, or a Licences row whose coverage changes; the Qwen3-TTS
+# and VoxCPM2 headers change too, as their tables now list files.
 README_EDITS = [
     ("## Qwen3-TTS\n\n| Folder | Source | Licence |", "## Qwen3-TTS\n\n| File or folder | Source | Licence |"),
     *(_after(f"| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{m}/` | Qwen/Qwen3-TTS-12Hz-{m} | Apache-2.0 |", _qwen3_int8(m))
@@ -123,7 +156,12 @@ README_EDITS = [
     ("| Apache-2.0 | every row marked Apache-2.0 | `licenses/Apache-2.0.txt` |",
      "| Apache-2.0 | every row marked Apache-2.0 | `licenses/Apache-2.0.txt`; ZONOS3-Mini-hf's notice: "
      "`licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt` |"),
-    # IndexTTS-2.5 (unit I1): its section before "## Step-Audio-EditX", its rows in the Licences table
+    ("## Step-Audio-EditX", INDEXTTS2_SECTION + "\n\n## Step-Audio-EditX"),
+    ("| MIT | Mel-Band-RoFormer, as its model card states; upstream ships no licence text | - |",
+     "| MIT | Mel-Band-RoFormer and w2v-BERT 2.0, as their model cards state (upstream ships no licence text); "
+     "BigVGAN v2 | `licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt` (BigVGAN v2's) |\n"
+     f"| {BILIBILI} | the `{INDEXTTS2}` files | `licenses/IndexTeam_IndexTTS-2.5_LICENSE.txt` (English), "
+     "`licenses/IndexTeam_IndexTTS-2_LICENSE_ZH.txt` (Chinese, which prevails) |"),
 ]
 
 
@@ -210,7 +248,7 @@ def main(argv=None):
     from convert_tts_models import ENTRIES, REPO, sha256, source_id  # the table the files were made from
     from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf_hub_download
 
-    adds = checked_adds(args.work, ENTRIES, sha256) + LICENCE_ADDS
+    adds = checked_adds(args.work, ENTRIES, sha256)
     api = HfApi()
     with open(os.path.join(args.work, "manifest.json")) as f:
         files = json.load(f)["files"]
@@ -254,11 +292,13 @@ def main(argv=None):
     commit = HfApi(token=token).create_commit(
         REPO, operations, parent_commit=parent,
         commit_message="Safetensors for the speech models' pickles, int8 ConvRot TTS models, ZONOS3-Mini, Qwen3-TTS "
-                       "0.6B Turkish",
+                       "0.6B Turkish, IndexTTS-2.5",
         commit_description="Pickles converted to safetensors (tensors unchanged), htdemucs_ft's vocals model from "
                            "adefossez/HTDemucs-ft, int8 ConvRot files beside the Qwen3-TTS and VoxCPM2 originals, "
-                           "ZONOS3-Mini's files, erkamk/qwen3-0.6b-tr's files (its shards joined in bfloat16); the "
-                           "old pickles and BreezyVoice removed.")
+                           "ZONOS3-Mini's files, erkamk/qwen3-0.6b-tr's files (its shards joined in bfloat16), "
+                           "IndexTTS-2.5's files (its pickles as safetensors, its GPT in bfloat16 and int8 ConvRot) "
+                           "with w2v-BERT 2.0, CAMPPlus and BigVGAN v2 and the licence texts; the old pickles and "
+                           "BreezyVoice removed.")
     print(f"committed: {commit.commit_url}")
 
 
