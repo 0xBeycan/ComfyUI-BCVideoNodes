@@ -1,0 +1,63 @@
+"""The TTS engines' model files: safetensors only (the core never unpickles), read through ComfyUI's loader, their
+config read from the file's metadata, their module built on the meta device and given the file's tensors themselves,
+so RAM holds one copy of the weights. Whoever keeps the module decides where it lives; this module holds nothing."""
+from collections import Counter
+import itertools
+import json
+
+import torch
+
+# the file names comfy.utils.load_torch_file reads as safetensors; it hands any other file to torch.load
+SAFETENSORS = (".safetensors", ".sft")
+
+
+def read(path):
+    """(state dict, metadata) of the safetensors file `path`; metadata is {} when the file has none."""
+    import comfy.utils
+
+    if not path.lower().endswith(SAFETENSORS):
+        raise ValueError(f"{path} is not a safetensors file: the speech nodes read only .safetensors model files. "
+                         "Use the file the node downloads, or convert this one to safetensors.")
+    state, metadata = comfy.utils.load_torch_file(path, safe_load=True, return_metadata=True)
+    return state, metadata or {}
+
+
+def config(metadata, key="config"):
+    """The JSON stored under `key` in a model file's metadata."""
+    if key not in metadata:
+        raise ValueError(f"the model file's metadata has no {key!r} (it has {sorted(metadata) or 'nothing'}): "
+                         "use the file the node downloads.")
+    return json.loads(metadata[key])
+
+
+def _listed(keys):
+    keys = sorted(keys)
+    return ", ".join(keys[:8]) + (f" and {len(keys) - 8} more" if len(keys) > 8 else "")
+
+
+def build(factory, state, *, rename=None, drop=None, strict=True):
+    """The module `factory()` makes, made on the meta device and loaded with load_state_dict(assign=True): it holds the
+    tensors of `state` themselves, in their own dtypes (no init, no copy). `drop(key)`: true for a released key to
+    leave out; `rename(key)`: the module's name for a released key. Strict: every tensor of the module filled and no
+    key left over, else ValueError naming them; not strict: unexpected keys are ignored and missing tensors stay on the
+    meta device for the caller to fill (a tied weight)."""
+    if drop is not None:
+        state = {key: tensor for key, tensor in state.items() if not drop(key)}
+    if rename is not None:
+        names = [rename(key) for key in state]
+        if len(set(names)) < len(names):
+            raise ValueError("several keys are renamed onto "
+                             f"{_listed(name for name, count in Counter(names).items() if count > 1)}")
+        state = dict(zip(names, state.values()))
+    with torch.device("meta"):
+        module = factory()
+    missing, unexpected = module.load_state_dict(state, strict=False, assign=True)
+    if strict:
+        # the missing keys, and a buffer no file holds (persistent=False, made in __init__): still on the meta device
+        unfilled = {name for name, tensor in itertools.chain(module.named_parameters(), module.named_buffers())
+                    if tensor.is_meta}
+        problems = [f"{what}: {_listed(keys)}" for what, keys in
+                    (("not filled", unfilled | set(missing)), ("unexpected", unexpected)) if keys]
+        if problems:
+            raise ValueError(f"the weights do not fit {type(module).__name__} ({'; '.join(problems)})")
+    return module
