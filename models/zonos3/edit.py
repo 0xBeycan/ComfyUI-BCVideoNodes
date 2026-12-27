@@ -40,7 +40,7 @@ MARGIN_SECONDS = 0.08  # a diffed region's margin on both sides
 MIN_FILL_RATIO = 0.7
 MIN_GAP_FRAMES = 5  # diffed regions closer than this merge
 GROUP_LETTERS_PER_SYMBOL = 1.4
-ICU_INSTALL = "pip install pyicu-wheels"
+ICU_INSTALL = "pip install pyicu-wheels==2.15.2"
 _QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201b": "'", "\u02bc": "'"})
 _KEEP = re.compile(r"[^\w']+")
 _CJK_RUN = re.compile("[\u3005\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]+")
@@ -55,7 +55,7 @@ def normalize(text: str) -> str:
 
 def _cjk_words(run: str) -> list[tuple[int, int]]:
     try:
-        import icu  # ty: ignore[import-not-found]  optional: belongs in pyproject's allowed-unresolved-imports
+        import icu
     except ImportError as error:
         raise missing_package("pyicu-wheels (ZONOS3-Mini's speech editing: Chinese and Japanese words)", ICU_INSTALL,
                               error) from error

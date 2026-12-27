@@ -5,8 +5,10 @@ a voice (an engine, a model and a speaker: cloned from a reference or built
 in), a design node makes the reference of a voice described in words, and
 the Speech Router speaks every line with the voice its routing rule names and
 joins them into one speech track, with the timing of every line, for the
-audio-video nodes. Speech Preview shows a speech in the node, Save Speech keeps it as a
-file and Load Speech gives it back, so a speech is generated once. Category
+audio-video nodes. Each engine's Options node holds the settings its nodes
+rarely change. Speech Preview shows a speech in the node, Save Speech keeps it as a
+file and Load Speech gives it back, so a speech is generated once; the two
+edit nodes change it before it is locked. Category
 `BCVideoNodes/Audio`; the keys, names and widgets are provisional
 (pre-release).
 
@@ -16,6 +18,9 @@ VoxCPM2 Voice Design ─── reference_audio ─┴─ Save Audio (the seed yo
 
 Load Audio ─ audio ─ reference_audio of a clone node (Qwen3-TTS, VoxCPM2, ZONOS3-Mini, IndexTTS-2.5)
 
+Qwen3-TTS / VoxCPM2 / ZONOS3-Mini / IndexTTS-2.5 Options ─ options ─ that engine's nodes (optional)
+ZONOS3-Mini Voice Design ─ design ─ ZONOS3-Mini Clone or Voice (optional)
+
 Script Parse ─ script ────────────┐
 Qwen3-TTS Clone ─ voice ──────────┤   (any voice ─ TTS LoRA ─ voice: a LoRA added)
 Qwen3-TTS Custom Voice ─ voice ───┤
@@ -23,16 +28,16 @@ VoxCPM2 Clone ─ voice ────────────┼─ Speech Router
 ZONOS3-Mini Clone or Voice ─ voice┤
 IndexTTS-2.5 Clone ─ voice ───────┘
 
-Speech Router ─ speech ─ Step-Audio-EditX Edit (optional) ─ speech, audio
+Speech Router ─ speech ─ ZONOS3-Mini Speech Edit and / or Step-Audio-EditX Edit (optional) ─ speech, audio
 
 speech ─ Speech Preview, Save Speech         Load Speech ─ speech, audio
 ```
 
-The speech is never edited: a line is generated whole (never split at
-punctuation), never time-stretched, never normalised; the lines are only
-resampled to the master rate and laid end to end with digital silence
-between them. Step-Audio-EditX Edit is the one deliberate edit pass, before
-the speech stem is locked (below).
+The speech is never edited behind your back: a line is generated whole (never
+split at punctuation), never time-stretched, never normalised; the lines are
+only resampled to the master rate and laid end to end with digital silence
+between them. ZONOS3-Mini Speech Edit and Step-Audio-EditX Edit are the
+deliberate edit passes, before the speech stem is locked (below).
 
 ## `BCVScriptParse` — Script Parse
 
@@ -73,14 +78,17 @@ node is not a voice: it speaks one sample passage once, with its `seed`, and
 outputs that clip as AUDIO. Audition seeds, save the sample you like (Save
 Audio), and load it into a clone node's `reference_audio` with the sample's
 words in `reference_text`: the clone keeps that one speaker on every line.
+ZONOS3-Mini Voice Design is no design node of this kind: it steers a voice
+with fixed directions, the same on every line, and plugs into the voice node
+([below](#bcvzonos3voicedesign--zonos3-mini-voice-design)).
 
 ## The voice nodes
 
 Every voice node outputs a `voice` (BCV_TTS_VOICE) for the Speech Router. Its
 model is loaded when the node runs, and a reference is turned into the
 engine's speaker prompt there, once (Qwen3-TTS's voice clone prompt, VoxCPM2's
-reference patches, ZONOS3-Mini's speaker embedding, IndexTTS-2.5's
-conditioning), so every line reuses it.
+reference patches, ZONOS3-Mini's speaker embedding or reference codes,
+IndexTTS-2.5's conditioning), so every line reuses it.
 
 - in: `reference_audio` (AUDIO; required and first on the clone nodes): one
   clip of the speaker, alone.
@@ -94,19 +102,12 @@ conditioning), so every line reuses it.
   default) speaks each line in its own language; one of the engine's languages
   (`zh — Chinese`, `en — English`, ...) speaks every line routed to the voice
   in it.
-- `precision` (the Qwen3-TTS, VoxCPM2 and IndexTTS-2.5 nodes): `INT8 ConvRot`
-  (the default: the language model's block linears in ComfyUI core's int8
-  ConvRot format, on core's int8 kernels, every other layer as released) or
-  `BF16` (the weights as released). Each choice is its own file
-  ([Models](#models)).
-- `chars_per_second` 2 (every engine but VoxCPM2, which has `max_len`): the
-  slowest rate the voice speaks. A model stops a line on its own; its cap, the
-  line's length at this rate (at least 2 s), only guards against one that
-  never stops. A line that reaches its cap raises instead of coming out cut;
-  lower `chars_per_second` to raise the cap.
+- in: `options` (optional, every voice and design node): the engine's Options
+  node ([below](#the-options-nodes)); not connected, its defaults.
 - A line's `style` reaches the voices that take one (Qwen3-TTS 1.7B
   CustomVoice, after `instruct`; VoxCPM2 controlled_clone, inside the
-  parentheses); the others log that they do not use it.
+  parentheses; IndexTTS-2.5's text emotion); the others log that they do not
+  use it.
 
 The models go through ComfyUI's model management: loading Wan evicts them
 like any other model, and they come back on their next line. What an engine
@@ -121,34 +122,55 @@ them. Their weights are downloaded on first use from beycanai/tts-models into
 own code on its TTS core: no TTS package is installed for them; a few text
 normalisers are optional installs ([Installing the text normalisers](#installing-the-text-normalisers)).
 
+### The Options nodes
+
+Each engine's settings are split by one rule. The voice node keeps what
+defines the voice and what you set for each voice: its inputs, the model,
+speaker or mode that picks it, the words that describe or steer it, its
+language, the controls that change how it sounds (emotion, speaker mode,
+blend, pace) and its seed. What tunes how the engine draws and bounds a line
+(the sampler, guidance scales and steps, the caps and retries, text
+normalisation, the output stage, the precision) is on the engine's Options
+node (`Qwen3-TTS Options`, `VoxCPM2 Options`, `ZONOS3-Mini Options`,
+`IndexTTS-2.5 Options`), whose one output plugs into the `options` of any of
+that engine's nodes. Without it a node uses the Options node's defaults,
+upstream's, so a voice sounds the same with or without an Options node at
+its defaults. One Options node can feed several voices.
+
+Two settings several Options nodes hold:
+
+- `chars_per_second` 2 (VoxCPM2 has `max_len`): the slowest rate the voice
+  speaks. A model stops a line on its own; its cap, the line's length at this
+  rate (at least 2 s), only guards against one that never stops. A line that
+  reaches its cap raises instead of coming out cut; lower `chars_per_second`
+  to raise the cap.
+- `precision` (Qwen3-TTS, VoxCPM2, IndexTTS-2.5): `INT8 ConvRot` (the
+  default: the language model's block linears in ComfyUI core's int8 ConvRot
+  format, on core's int8 kernels, every other layer as released) or `BF16`
+  (the weights as released). Each choice is its own file ([Models](#models)).
+  ZONOS3-Mini runs in BF16 alone.
+
+### Qwen3-TTS
+
 Qwen3-TTS (Alibaba Qwen): Chinese, English, Japanese, Korean, German, French,
 Russian, Portuguese, Spanish, Italian, and Turkish through the 0.6B-Turkish
-model, which speaks Turkish alone; 24 kHz. Its three nodes share these
-settings:
+model, which speaks Turkish alone; 24 kHz. Its three nodes share `seed`.
 
-- `temperature` 0.9, `top_k` 50, `top_p` 1.0, `repetition_penalty` 1.05: the
-  models' generation_config
-- `chars_per_second` 2: 12.5 codec frames per second of speech. The talker
-  also holds at most 2048 positions with the prompt (163.84 s of speech, less
-  the prompt); a line that reaches that end raises too: split it.
-- `precision` `INT8 ConvRot`: everything computes in bfloat16, as qwen_tts
-  runs it (the speech tokenizer's float32 weights cast to it)
-- `seed`
+### `BCVQwen3TTSOptions` — Qwen3-TTS Options
 
-VoxCPM2 (OpenBMB): 30 languages read from the text itself (so its nodes have
-no language setting), 48 kHz. Its two nodes share `cfg_value` 2.0,
-`inference_timesteps` 10, `min_len` 2, `max_len` 4096, `normalize` off (the
-text normaliser, an optional install: numbers and symbols spelled out),
-`retry_badcase` on (a line whose audio is far too long for its text is spoken
-again, whole, up to `retry_badcase_max_times` 3 times in all, the first
-included), `precision` `INT8 ConvRot` (the model computes in bfloat16, in
-float32 on macOS, as voxcpm picks; the AudioVAE in float32) and `seed`. Each
-of its two language models holds 8192 positions; a line past them raises.
+- widgets: `temperature` 0.9, `top_k` 50, `top_p` 1.0, `repetition_penalty`
+  1.05 (the models' generation_config), `chars_per_second` 2 (12.5 codec
+  frames per second of speech; the talker also holds at most 2048 positions
+  with the prompt, 163.84 s of speech less the prompt, and a line that reaches
+  that end raises too: split it), `precision` `INT8 ConvRot` (everything
+  computes in bfloat16, as qwen_tts runs it; the speech tokenizer's float32
+  weights cast to it)
+- out: `options`, for Qwen3-TTS Voice Design, Clone and Custom Voice
 
 ### `BCVQwen3TTSVoiceDesign` — Qwen3-TTS Voice Design
 
 - widgets: `instruct` (the voice, described in words), `sample_text`,
-  `language` `auto`, and the shared Qwen3-TTS settings
+  `language` `auto`, `seed`; in: `options` (optional)
 - out: `reference_audio` (AUDIO, mono, 24 kHz, as generated: not normalised)
 
 The 1.7B-VoiceDesign model speaks `sample_text` once, as one passage (its
@@ -160,10 +182,9 @@ languages.
 
 ### `BCVQwen3TTSClone` — Qwen3-TTS Clone
 
-- in: `reference_audio` (AUDIO)
+- in: `reference_audio` (AUDIO), `options` (optional)
 - widgets: `model` `1.7B-Base` / `0.6B-Base` / `0.6B-Turkish`, `language`,
-  `reference_text` (optional), `x_vector_only` off, and the shared Qwen3-TTS
-  settings
+  `reference_text` (optional), `x_vector_only` off, `seed`
 - out: `voice`
 
 With `reference_text` the model clones in context, from the reference and its
@@ -186,7 +207,7 @@ other Base models set to `per line` has its Turkish lines spoken by
 ### `BCVQwen3TTSCustomVoice` — Qwen3-TTS Custom Voice
 
 - widgets: `model` `1.7B-CustomVoice` / `0.6B-CustomVoice`, `speaker`,
-  `language`, `instruct` (1.7B only), and the shared Qwen3-TTS settings
+  `language`, `instruct` (1.7B only), `seed`; in: `options` (optional)
 - out: `voice`
 
 `speaker` picks one of the models' nine built-in speakers, listed with their
@@ -196,10 +217,29 @@ dialect), Ryan and Aiden (English), Ono_Anna (Japanese), Sohee (Korean). Every
 speaker speaks all ten languages, most naturally its native one. `instruct`
 is an optional style instruction (the 0.6B model takes none).
 
+### VoxCPM2
+
+VoxCPM2 (OpenBMB): 30 languages read from the text itself (so its nodes have
+no language setting), 48 kHz. Its two nodes share `seed`. Each of its two
+language models holds 8192 positions; a line past them raises.
+
+### `BCVVoxCPM2Options` — VoxCPM2 Options
+
+- widgets: `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len`
+  4096, `normalize` off (the text normaliser, an optional install: numbers
+  and symbols spelled out), `retry_badcase` on (a line whose audio is far too
+  long for its text is spoken again, whole, up to `retry_badcase_max_times` 3
+  times in all, the first included; `retry_badcase_ratio_threshold` 6.0),
+  `ultimate_reference` on (VoxCPM2 Clone's ultimate_clone also passes the
+  clip as the voice reference, as the README advises), `precision`
+  `INT8 ConvRot` (the model computes in bfloat16, in float32 on macOS, as
+  voxcpm picks; the AudioVAE in float32)
+- out: `options`, for VoxCPM2 Voice Design and Clone
+
 ### `BCVVoxCPM2VoiceDesign` — VoxCPM2 Voice Design
 
-- widgets: `control` (the voice, described in words), `sample_text`, and the
-  shared VoxCPM2 settings
+- widgets: `control` (the voice, described in words), `sample_text`, `seed`;
+  in: `options` (optional)
 - out: `reference_audio` (AUDIO, mono, 48 kHz, as generated: not normalised)
 
 VoxCPM2's design mode speaks `sample_text` once, as one passage, with `seed`,
@@ -208,18 +248,17 @@ VoxCPM2's design mode speaks `sample_text` once, as one passage, with `seed`,
 
 ### `BCVVoxCPM2Clone` — VoxCPM2 Clone
 
-- in: `reference_audio` (AUDIO)
-- widgets: `mode`, `control`, `reference_text` (optional),
-  `ultimate_reference` on, and the shared VoxCPM2 settings
+- in: `reference_audio` (AUDIO), `options` (optional)
+- widgets: `mode`, `control`, `reference_text` (optional), `seed`
 - out: `voice`
 
 `mode`: `controlled_clone` (the reference's timbre, steered by an optional
 `control` such as "slightly faster, cheerful tone", written in parentheses
 before each line) or `ultimate_clone` (the model continues from the reference
-and its exact words in `reference_text`, which it then needs;
-`ultimate_reference` also passes the clip as the voice reference, as the
-README advises). The reference is resampled to 16 kHz as voxcpm reads it
-(soxr's HQ resampler, cut to librosa's length).
+and its exact words in `reference_text`, which it then needs; VoxCPM2
+Options' `ultimate_reference` also passes the clip as the voice reference).
+The reference is resampled to 16 kHz as voxcpm reads it (soxr's HQ
+resampler, cut to librosa's length).
 
 ### ZONOS3-Mini
 
@@ -228,19 +267,23 @@ ZONOS3-Mini (Zyphra; its weights Apache-2.0, its code MIT): 43 languages,
 normalisation (numbers, dates, currencies and units written out, as the model
 was trained; zyphra-textnorm, an optional install the nodes need for every
 line). It runs in BF16 alone (most of its weights are mixture-of-experts
-tensors, which ComfyUI's int8 ConvRot does not hold), so its nodes have no
-`precision`. Its two nodes share these settings, Zyphra's defaults:
+tensors, which ComfyUI's int8 ConvRot does not hold), so it has no
+`precision`. Its two voice nodes share these widgets, Zyphra's defaults:
 
+- `speaker_mode` (each node's own default, below): `embedding` puts the
+  speaker's 192-d embedding in the prompt's speaker row; `reference` places
+  the speaker's own codec codes (up to 60 s) before each line, Zyphra's
+  default for an uploaded clip and for its voices. The Voice Design's
+  speaker-embedding controls and `blend` need `embedding`, and raise in
+  `reference` mode saying so; its hidden-space controls work in both.
 - `language` `per line` (or one of the 43)
 - `speaking_rate` 0: the pace, in UTF-8 bytes of text per second (about 6.5
   to 30 in speech); 0 leaves it unknown, the model's own pace
-- `cfg_scale` 1.5: speaker guidance, how strongly the line follows the voice
-  (a second pass beside the line, batched with it; 1 turns it off)
-- `temperature` 0.75, `top_k` 80, `top_p` 0.69 (0 or 1: off),
-  `repetition_penalty` 2.4 (over the last 96 frames)
-- `chars_per_second` 2: 15 frames per second of speech; each branch also holds
-  8192 positions with the prompt, and a line past them raises
+- `blend` 0.5, with `blend_audio` connected: the speaker embedding moves
+  toward `blend_audio`'s by this much (a slerp; 0 the voice, 1 the other)
 - `seed`
+- in, all optional: `design` (ZONOS3-Mini Voice Design), `blend_audio`
+  (AUDIO, a second speaker), `options` (ZONOS3-Mini Options)
 
 A line ends 10 frames after the model's first end-of-audio code; it is decoded
 whole (up to 2000 frames, about 2 min 13 s, in one window, a longer line in
@@ -250,18 +293,24 @@ decoder head is the bundle's `keep2_plain`; no widget picks it.
 
 ### `BCVZonos3Clone` — ZONOS3-Mini Clone
 
-- in: `reference_audio` (AUDIO)
-- widgets: the shared ZONOS3-Mini settings
+- in: `reference_audio` (AUDIO); optional `design`, `blend_audio`, `options`
+- widgets: `speaker_mode` `embedding`, and the shared ZONOS3-Mini widgets
 - out: `voice`
 
-Clones the speaker embedding of `reference_audio` (MECT, read at 16 kHz,
-resampled by core's resampler as Zyphra's torchaudio resampler reads it), not
-the raw clip: cloning from the clip itself needs ZAC's encoder, which is not
-offered.
+`embedding` (the default for now) clones the speaker embedding of
+`reference_audio` (MECT, read at 16 kHz, resampled by core's resampler as
+Zyphra's torchaudio resampler reads it), from the main model file.
+`reference` clones from the clip itself: Zyphra's ZAC-1 encoder (4.8 GB,
+downloaded on first use; a Wav2Vec2-BERT teacher inside) encodes its first
+`reference_seconds` (ZONOS3-Mini Options, 60) into codec codes placed before
+each line, Zyphra's default for an upload, closer to the clip. Which of the
+two stays the default is settled by a measurement on a GPU (speaker
+similarity, WER).
 
 ### `BCVZonos3Voice` — ZONOS3-Mini Voice
 
-- widgets: `speaker`, and the shared ZONOS3-Mini settings
+- widgets: `speaker`, `speaker_mode` `reference`, and the shared ZONOS3-Mini
+  widgets; in: optional `design`, `blend_audio`, `options`
 - out: `voice`
 
 `speaker` picks one of Zyphra's 27 released voices, listed with their
@@ -270,17 +319,122 @@ Morgana, Rupert, Sakura, Savannah, Thaddeus, Willow and Wyatt (English),
 Gaspard (French), Liesel and Wolfgang (German), Ananya and Arjun (Hindi),
 Ginevra and Lorenzo (Italian), Minjun and Seoyeon (Korean), Haoran and Meilin
 (Mandarin Chinese), Leonor and Thiago (Portuguese), Rodrigo and Ximena
-(Spanish), Chaitanya and Sravya (Telugu). A voice is its precomputed codec
-codes, placed before each line as Zyphra's reference mode does.
+(Spanish), Chaitanya and Sravya (Telugu). `reference` (the default, Zyphra's)
+places the voice's precomputed codec codes before each line; `embedding` puts
+its stored speaker embedding in the speaker row (no encoder either way).
+
+### `BCVZonos3VoiceDesign` — ZONOS3-Mini Voice Design
+
+- widgets, Zyphra's studio sliders in its groups, each 0 (off) by default,
+  with its range, safe range and Zyphra's measured effect in its tooltip:
+  - Who: `gender` (masculine − / feminine +, -3 to 3), `age` (younger /
+    older, -3 to 3), `pitch` (lower / higher, -3 to 3), `range` (intonation:
+    monotone / varied, -3 to 3)
+  - Accent: `accent` `none` / the studio's 15 (american, british, scottish,
+    irish, welsh, australian, indian; hin, spa, fra, por, deu, vie, pol;
+    mandarin) / `hindi_hidden`, `accent_strength` 1.0 (0 to 2, safe to 1.5)
+  - Texture: `deep`, `bright`, `husky`, `raspy`, `soft`, `authority` (0 to 6)
+  - Room: `room` (phone − / studio +, -4 to 6)
+  - Delivery: `projection` (whisper / loud, -3 to 4), `pace` (slower /
+    faster, -3 to 3), `chatty` (read / chatty, -5 to 5), `hesitant` (fluent /
+    hesitant, -8 to 20), `lively` (flat / lively, -16 to 16), `emphasis` (0 to
+    6)
+  - Mood: `valence` (negative / positive, -6 to 6), `arousal` (calm /
+    excited, -6 to 6), `angry` (0 to 6), `happy` (0 to 6), `sad` (0 to 8),
+    `calm` (0 to 8), `scared` (0 to 14), `confused` (0 to 4)
+- widgets, outside the studio: `persona` `none` / Zyphra's six persona
+  presets (elderly Scottish narrator, young Australian, gravelly old man, BBC
+  newsreader, soft-spoken Irish woman, Indian English caller) and
+  `persona_strength` 1.0 (0 to 2, the preset's doses scaled); `emotion`
+  `none` / angry, sad, happy, fearful, disgusted, surprised, `emotion_space`
+  `hidden` / `embedding`, `emotion_strength` 2.0 (0 to 4)
+- widgets, timing and advanced: `steer_hold` 0.35, `steer_onset_seconds` 4,
+  `steer_ramp_seconds` 1, `controls_cfg_scale` 1, `controls` (JSON, empty),
+  `control_spans` (JSON, empty)
+- out: `design` (BCV_ZONOS3_DESIGN), for a ZONOS3-Mini Clone's or Voice's
+  `design`
+
+Zyphra's steering: measured direction vectors that move a voice's identity,
+accent, texture, room, delivery and mood without changing the model. Unlike
+the other design nodes it makes no sample: the directions are fixed vectors,
+the same on every line, so the design rides on the voice it plugs into and
+every line of it is steered alike. A slider at v moves its directions by v
+times their dose (the studio's own table); the doses of every control are
+summed per direction.
+
+- Who, Texture, Room, the accents (but `hindi_hidden`), the personas and the
+  `embedding`-space emotions move the 192-d speaker embedding (rescaled to
+  its norm): they need the voice's `speaker_mode` `embedding`, and raise in
+  `reference` mode saying so. Delivery, Mood, `hindi_hidden` and the
+  `hidden`-space emotions are added to the language model's hidden state on
+  every generated frame (never the prompt) and work in both modes.
+- Steer then hold: the hidden-space controls run at full dose for
+  `steer_onset_seconds` of speech, then ramp over `steer_ramp_seconds` to
+  `steer_hold` of it (the studio's 0.35; 1 keeps them constant); pace and
+  whisper stay constant (the bundle exempts them).
+- `controls_cfg_scale` above 1 also runs each step unsteered and pushes the
+  steering by that scale (a second pass).
+- `persona` (Zyphra's speaker_traits presets) and `emotion` come from
+  Zyphra's direction sets outside the studio bundle (`speaker_traits`,
+  `speaker_emotions`, `ears_emotions`; `hindi_hidden` is `accent_directions`).
+  The embedding-space emotions move the heard emotion most, at a larger cost
+  to the voice; fearful, disgusted and surprised are only here. A persona is
+  a different speaker by design.
+- `controls`: raw doses as JSON, `{"<set>.<direction>": dose}`, added to the
+  sliders' (any direction of the bundle, e.g. `{"mood.dominance": 2}` or
+  `{"emotions.proud": 3}`). `control_spans`: hidden-space doses on character
+  ranges of each line, `[{"start": 0, "end": 12, "controls": {...}}]`,
+  placed by ZONOS3-Mini Options' `control_span_*`; as a voice speaks every
+  line it is routed, a span applies to each of them.
+
+The steering bundle (Zyphra's studio bundle and the four sets above, one file)
+is downloaded the first time a voice is steered.
+
+### `BCVZonos3Options` — ZONOS3-Mini Options
+
+- widgets, the sampler: `cfg_scale` 1.5 (speaker guidance: how strongly the
+  line follows the voice, a second pass beside the line, batched with it; 1
+  turns it off), `temperature` 0.75, `top_k` 80, `top_p` 0.69 (0 or 1: off),
+  `repetition_penalty` 2.4 (over the last 96 frames), `min_p` 0 (off),
+  `chars_per_second` 2 (15 frames per second of speech; each branch also
+  holds 8192 positions with the prompt, and a line past them raises)
+- widgets, the prompt: `reference_seconds` 60 (`reference` mode: the clip's
+  seconds, or a released voice's, placed before each line), `loudness` 0 and
+  `fmax` 0 (the loudness, in LUFS, and bandwidth, in Hz, conditions; 0 leaves
+  them unknown, Zyphra's default), `silence_frames` -1 (the silence frames a
+  line's prompt ends with; -1 is Zyphra's 3, or none when the line starts at
+  once), `start_immediately` off (Zyphra's start marker before every line),
+  `text_normalization` on
+- widgets, the reading: `short_text` `auto` (a line of one or two words is
+  generated with a filler sentence and cut where the filler starts; only
+  without CFG), `laci` off (each line read back while it is generated, a
+  skipped, hallucinated or cut part generated again from the failure, with
+  another seed; it runs without CFG: `cfg_scale` and the Voice Design's
+  `controls_cfg_scale` 1, else it raises)
+- widgets, the output: `decode_context` off and `decode_context_frames` 30
+  (`reference` mode: each line decoded after the reference's last frames, so
+  it starts in the reference's sound), `headroom_db` 3, `fade_out_ms` 0
+- widgets, the Voice Design's control spans: `control_span_rate` 1 (frames
+  per character), `control_span_follow` `rate` (by that rate) / `reading`
+  (following the model's reading position), `control_span_lead` 1 and
+  `control_span_lag` 0 (tokens, `reading` only)
+- out: `options`, for ZONOS3-Mini Clone and Voice
+
+The text markers ZONOS3-Mini reads in a line's text (pronunciation groups,
+the start marker U+E002, the pause markers U+E003 to U+E00A) load Zyphra's
+release text rows the first time a line carries one; `short_text` `auto` and
+`laci` load the line's language's alignment heads and Zyphra's short-text
+registry the first time they need them.
 
 ### `BCVIndexTTSClone` — IndexTTS-2.5 Clone
 
-- in: `reference_audio` (AUDIO, the speaker), `emotion_audio` (AUDIO,
-  optional)
-- widgets: `emotion_alpha` 1.0, `language` `per line` (or `zh`, `en`, `ja`,
-  `es`, `ar`), `temperature` 0.8, `top_k` 30, `top_p` 0.8,
-  `repetition_penalty` 10, `beams` 3, `chars_per_second` 2, `precision`
-  `INT8 ConvRot`, `seed` (upstream's defaults)
+- in: `reference_audio` (AUDIO, the speaker); optional `emotion_audio`
+  (AUDIO), `options`
+- widgets: `language` `per line` (or `zh`, `en`, `ja`, `es`, `ar`),
+  `emotion` `audio` / `vector` / `text`, `emotion_alpha` 1.0, the eight
+  weights `happy`, `angry`, `sad`, `afraid`, `disgusted`, `melancholic`,
+  `surprised`, `calm` (0 each, 0 to 1), `emotion_text` (multiline, empty),
+  `duration_factor` 1.0 (0.5 to 2), `seed` (upstream's defaults)
 - out: `voice`
 
 IndexTTS-2.5 (bilibili IndexTeam; its weights and code under the bilibili
@@ -289,17 +443,47 @@ Chinese, English, Japanese, Spanish and Arabic at 22.05 kHz. The voice is
 computed once from the first 15 s of `reference_audio`, read at 22.05 kHz as
 upstream reads it (soxr's HQ resampler), then at 16 kHz by core's resampler
 (upstream's torchaudio) for its w2v-BERT features and CAMPPlus style: the
-speaker's style and features and its emotion. With `emotion_audio` connected the emotion
-moves from the reference's toward the clip's by `emotion_alpha` (1: the
-clip's own); without it the reference's own emotion is used. `beams` is the
-beam-sampling width upstream draws with (1: plain sampling, faster). A line's
-codes stop at upstream's 1500 at most (60 s, 25 codes a second); its last
-20 ms is faded out as upstream does. The GPT computes in bfloat16 on a CUDA
-GPU that has it and in float32 elsewhere, every other model in float32, as
-upstream runs them. Its text normalisation is optional per language: wetext
-(Chinese, English), fugashi with unidic-lite (Japanese word segmentation),
-NeMo (Spanish: without it Spanish lines are read as written, logged once);
-Arabic needs none.
+speaker's style and features and its emotion. `emotion`, upstream's four
+emotion controls:
+
+- `audio`: with `emotion_audio` connected the emotion moves from the
+  reference's toward the clip's by `emotion_alpha` (1: the clip's own);
+  without it the reference's own emotion (upstream's "same as the voice
+  reference" and "emotion reference audio", which the connection tells
+  apart).
+- `vector`: the eight weights, through upstream's web UI's normalisation
+  (each weight biased, the sum capped at 0.8), scaled by `emotion_alpha`,
+  over the released emotion rows nearest the speaker's style; the rest of the
+  weight stays the reference's own emotion.
+- `text`: the same with the weights QwenEmotion (a Qwen3-0.6B fine-tune in
+  IndexTeam's repo, its own model, downloaded and loaded only for this) reads
+  in a text: each line's `style` when it has one, else `emotion_text` (read
+  once per voice), else the line itself.
+
+A connected `emotion_audio` is used by `audio` alone (the others log that
+they do not use it). `duration_factor` stretches the speech (each line's mel
+frames times it). A line's codes stop at IndexTTS-2.5 Options' `max_codes`
+(upstream's 1500, 60 s at 25 codes a second); its last 20 ms is faded out as
+upstream does. The GPT computes in bfloat16 on a CUDA GPU that has it and in
+float32 elsewhere, every other model in float32, as upstream runs them;
+QwenEmotion in float16 (float32 on the CPU). Its text normalisation is
+optional per language: wetext (Chinese, English), fugashi with unidic-lite
+(Japanese word segmentation), NeMo (Spanish: without it Spanish lines are
+read as written, logged once); Arabic needs none.
+
+### `BCVIndexTTSOptions` — IndexTTS-2.5 Options
+
+- widgets: `temperature` 0.8, `top_k` 30, `top_p` 0.8, `repetition_penalty`
+  10, `beams` 3 (the beam-sampling width upstream draws with; 1: plain
+  sampling, faster), `do_sample` on (off: greedy with 1 beam, beam search
+  with more), `length_penalty` 0 (on the beams' hypotheses), `max_codes` 1500
+  (50 to 1815, the model's code positions), `chars_per_second` 2,
+  `text_normalization` on (off: only upstream's punctuation map and casing),
+  `glossary` (YAML term readings, applied in the Chinese and English
+  normaliser), `emotion_random` off (the vector and text emotions' rows drawn
+  at random, once per voice from its seed, instead of the ones nearest the
+  speaker's style), `precision` `INT8 ConvRot`
+- out: `options`, for IndexTTS-2.5 Clone
 
 ## `BCVTTSLoRA` — TTS LoRA
 
@@ -495,6 +679,85 @@ the user clones it). No licence is stated for its weights: the model card names
 none, and its README's "License Agreement" covers the code. Step-Audio-Tokenizer's
 model card says Apache-2.0.
 
+## `BCVZonos3SpeechEdit` — ZONOS3-Mini Speech Edit
+
+- in: `speech` (BCV_SPEECH); optional `voice` (a ZONOS3-Mini voice), `words`
+  (Speech QA's `metrics`, run with `word_timestamps` on)
+- widgets: `edits` (hidden: the speech view writes it), `target_text`
+  (multiline, empty), `takes` 1 (1 to 4), `seed` 0, `min_fill_ratio` 0.7,
+  `margin_seconds` 0.08, `max_span_seconds` 30, `context_seconds` 4,
+  `speaker_row` on (Zyphra's defaults)
+- out: `speech` (BCV_SPEECH), `audio` (its AUDIO)
+
+ZONOS3-Mini's speech editing (Zyphra's edit runtime on its speech-edit LoRA;
+the 43 languages, Turkish included) regenerates words of a line so the line
+says a new text, and keeps every other codec frame of it. It edits words;
+Step-Audio-EditX edits emotion, style and paralinguistic sounds. Like it, it
+is an edit layer before the speech stem is locked: run it before the video is
+generated on the speech.
+
+On the node's speech view:
+
+1. Run the workflow once with no edit: the node passes the speech on as it
+   is and shows it, with each line's words as chips in a strip under the
+   waveform.
+2. Click a word, shift-click or drag across words of the same line to pick a
+   range. When you let go a box opens at the pointer, holding the picked
+   words: type what they become and press Enter (an empty box deletes them;
+   Escape or a click elsewhere drops it). A line without words takes a drag
+   on the waveform instead, a time span, and its box holds the line's whole
+   text to rewrite (a plain click there plays the line). Up to three ranges
+   a line; a new pick replaces one it overlaps.
+3. A picked edit is drawn on the waveform with its new text: a click on it
+   plays that part of the original, its × removes it. The top row counts the
+   picked edits, and those whose words no longer match the speech.
+4. Queue again: the edited regions are highlighted, `A original` / `B edited`
+   at the top switch the view between the original and the output, and a
+   line edited with more than one take shows tabs under it, 1 to `takes`: a
+   click on a tab shows and plays that take and makes it the one that goes
+   out (the next queue sends it out without generating again). A region
+   whose fill ran to `max_span_seconds` (it did not end on its own) carries a
+   red `cap` badge; one far from its expected length (more than 1.5 times
+   longer or shorter) an amber `long` or `short` badge, and its tab a dot.
+
+Without the view, `target_text` takes a line's whole new text, one per line,
+`line_id: new text`; its regions are found by a word diff of the line's words
+(a line may not be edited both ways; its tabs on the view still pick its
+take).
+
+- The words: Speech QA's `metrics` when `words` is connected; else the node
+  times them itself, once per speech, with the pack's ASR engines as Speech
+  QA picks them (Qwen3-ASR with its aligner, Whisper large-v3 for the
+  languages that aligner does not time, Breeze-ASR-25 for zh-TW), downloaded
+  into `models/asr` on first use. A line no engine times has no chips (time
+  spans then). A picked edit remembers the words it was picked on: if the
+  speech's words change, it raises and asks to pick again.
+- Each edited line is one clip (its span of the speech, channels averaged),
+  encoded by Zyphra's ZAC-1 encoder (4.8 GB, downloaded on first use; at most
+  150 s), in the voice's `language` or else the line's own. A region is the
+  picked words widened by `margin_seconds`, or the time span; each region is
+  filled by the edit model until it ends on its own, not before
+  `min_fill_ratio` of its expected length (the new words' share of the old
+  words' time), at most `max_span_seconds`. A line longer than 16 s is edited
+  on windows of its words, `context_seconds` of context around each region.
+  `speaker_row` puts the line's own speaker embedding in the speaker row.
+- `voice`: its sampling (ZONOS3-Mini Options), its Voice Design's steering
+  and its language apply to the edit; its speaker does not (the speaker is
+  the line's own), nor do its TTS LoRA nodes' LoRAs (the edit runs on the
+  speech-edit LoRA alone, which it was trained with). Not connected: Zyphra's
+  defaults.
+- `takes` takes per line, with seeds `seed + line_id`, `+ 1`, ...; the node
+  keeps each line's takes, so picking another take, or editing another line,
+  runs the model only for what changed.
+- The line is decoded whole from its spliced codec frames, as Zyphra decodes
+  an edit: its untouched words are the codec's reconstruction of the
+  original, not its samples. It is resampled to the speech's rate and the
+  speech rebuilt as Step-Audio-EditX Edit rebuilds it (what precedes, every
+  pause and the other lines kept sample for sample; the later lines move by
+  the change in length). The edited line's `text` is its new text.
+- Chinese and Japanese edits cut their words with ICU (an optional install,
+  [below](#installing-the-text-normalisers)).
+
 ## Speech Preview, Save Speech and Load Speech
 
 A speech (BCV_SPEECH) seen and heard in the node, kept as a file, and loaded
@@ -557,6 +820,7 @@ that line with its install command.
 | IndexTTS-2.5, Chinese and English lines | `pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1` |
 | IndexTTS-2.5, Japanese lines | `pip install --no-deps fugashi==1.5.2 unidic-lite==1.0.8` |
 | IndexTTS-2.5, Spanish lines (optional: without it they are read as written, logged once) | `pip install nemo_text_processing==1.2.0` |
+| ZONOS3-Mini Speech Edit, Chinese and Japanese edits | `pip install pyicu-wheels==2.15.2` |
 | VoxCPM2 with `normalize` on | `pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1 inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0` |
 
 Qwen3-TTS needs none of them. IndexTTS-2.5 runs wetext on every platform

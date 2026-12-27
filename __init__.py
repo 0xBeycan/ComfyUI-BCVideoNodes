@@ -13,13 +13,14 @@ from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
-from .nodes.tts import (BCVIndexTTSClone, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign,
-                        BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign, BCVZonos3Clone,
-                        BCVZonos3Voice)
+from .nodes.tts import (BCVIndexTTSClone, BCVIndexTTSOptions, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice,
+                        BCVQwen3TTSOptions, BCVQwen3TTSVoiceDesign, BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone,
+                        BCVVoxCPM2Options, BCVVoxCPM2VoiceDesign, BCVZonos3Clone, BCVZonos3Options, BCVZonos3Voice,
+                        BCVZonos3VoiceDesign)
 from .nodes.tts_lora import BCVTTSLoRA
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateAudio)
-from .nodes.speech_edit import BCVStepAudioEdit
+from .nodes.speech_edit import BCVStepAudioEdit, BCVZonos3SpeechEdit
 from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
 from .nodes.sigmas import BCVDynamicSigmas
 from .nodes.color_match import BCVColorMatch
@@ -65,6 +66,11 @@ NODE_CLASS_MAPPINGS = {
     "BCVZonos3Clone": BCVZonos3Clone,
     "BCVZonos3Voice": BCVZonos3Voice,
     "BCVIndexTTSClone": BCVIndexTTSClone,
+    "BCVQwen3TTSOptions": BCVQwen3TTSOptions,
+    "BCVVoxCPM2Options": BCVVoxCPM2Options,
+    "BCVZonos3Options": BCVZonos3Options,
+    "BCVZonos3VoiceDesign": BCVZonos3VoiceDesign,
+    "BCVIndexTTSOptions": BCVIndexTTSOptions,
     "BCVTTSLoRA": BCVTTSLoRA,
     "BCVSpeechRouter": BCVSpeechRouter,
     "BCVRVCLoader": BCVRVCLoader,
@@ -74,6 +80,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVRVCTrain": BCVRVCTrain,
     "BCVSeparateAudio": BCVSeparateAudio,
     "BCVStepAudioEdit": BCVStepAudioEdit,
+    "BCVZonos3SpeechEdit": BCVZonos3SpeechEdit,
     "BCVSpeechPreview": BCVSpeechPreview,
     "BCVSaveSpeech": BCVSaveSpeech,
     "BCVLoadSpeech": BCVLoadSpeech,
@@ -122,6 +129,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVZonos3Clone": "ZONOS3-Mini Clone",
     "BCVZonos3Voice": "ZONOS3-Mini Voice",
     "BCVIndexTTSClone": "IndexTTS-2.5 Clone",
+    "BCVQwen3TTSOptions": "Qwen3-TTS Options",
+    "BCVVoxCPM2Options": "VoxCPM2 Options",
+    "BCVZonos3Options": "ZONOS3-Mini Options",
+    "BCVZonos3VoiceDesign": "ZONOS3-Mini Voice Design",
+    "BCVIndexTTSOptions": "IndexTTS-2.5 Options",
     "BCVTTSLoRA": "TTS LoRA",
     "BCVSpeechRouter": "Speech Router",
     "BCVRVCLoader": "RVC Loader",
@@ -131,6 +143,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVRVCTrain": "RVC Train",
     "BCVSeparateAudio": "Separate Audio",
     "BCVStepAudioEdit": "Step-Audio-EditX Edit",
+    "BCVZonos3SpeechEdit": "ZONOS3-Mini Speech Edit",
     "BCVSpeechPreview": "Speech Preview",
     "BCVSaveSpeech": "Save Speech",
     "BCVLoadSpeech": "Load Speech",

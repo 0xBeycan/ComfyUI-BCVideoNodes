@@ -1,6 +1,7 @@
 """nodes/tts.py: Script Parse, the voice nodes, the design nodes and the Speech Router: their widgets (each
-node's are its configs' fields; a clone node's reference_audio required and first, its reference_text, or
-IndexTTS-2.5's emotion_audio, optional), their defaults where an official source sets them, the types they pass,
+node's are its configs' fields; a clone node's reference_audio required and first, its reference_text, IndexTTS-2.5's
+emotion_audio, ZONOS3-Mini's design and blend_audio, and every node's options optional), their defaults where an
+official source sets them, the types they pass,
 and one run of each: the Qwen3-TTS and VoxCPM2 nodes through their engines on tiny random-weight models
 (tests/qwen3_tts_fakes.py, tests/voxcpm2_fakes.py), the ZONOS3-Mini and IndexTTS-2.5 nodes into a recording engine
 registered under their engine's name (their engines run end to end in tests/unit/models/test_tts_zonos3.py and
@@ -18,15 +19,26 @@ from tts_fakes import tts
 
 # node -> (kind, where its reference_audio is: "required" or None, its optional inputs)
 VOICE_NODES = {
-    "BCVQwen3TTSClone": ("qwen3_tts_clone", "required", ["reference_text"]),
-    "BCVQwen3TTSCustomVoice": ("qwen3_tts_custom_voice", None, []),
-    "BCVVoxCPM2Clone": ("voxcpm2_clone", "required", ["reference_text"]),
-    "BCVZonos3Clone": ("zonos3_clone", "required", []),
-    "BCVZonos3Voice": ("zonos3_voice", None, []),
-    "BCVIndexTTSClone": ("indextts2_clone", "required", ["emotion_audio"]),
+    "BCVQwen3TTSClone": ("qwen3_tts_clone", "required", ["reference_text", "options"]),
+    "BCVQwen3TTSCustomVoice": ("qwen3_tts_custom_voice", None, ["options"]),
+    "BCVVoxCPM2Clone": ("voxcpm2_clone", "required", ["reference_text", "options"]),
+    "BCVZonos3Clone": ("zonos3_clone", "required", ["design", "blend_audio", "options"]),
+    "BCVZonos3Voice": ("zonos3_voice", None, ["design", "blend_audio", "options"]),
+    "BCVIndexTTSClone": ("indextts2_clone", "required", ["emotion_audio", "options"]),
 }
 DESIGN_NODES = {"BCVQwen3TTSVoiceDesign": "qwen3_tts_design", "BCVVoxCPM2VoiceDesign": "voxcpm2_design"}
-MULTILINE = ("reference_text", "instruct", "control", "sample_text")
+MULTILINE = ("reference_text", "instruct", "control", "sample_text", "emotion_text")
+# each node's options type: its engine's Options node's output
+OPTIONS = {"BCVQwen3TTSClone": "BCV_QWEN3_TTS_OPTIONS", "BCVQwen3TTSCustomVoice": "BCV_QWEN3_TTS_OPTIONS",
+           "BCVQwen3TTSVoiceDesign": "BCV_QWEN3_TTS_OPTIONS", "BCVVoxCPM2Clone": "BCV_VOXCPM2_OPTIONS",
+           "BCVVoxCPM2VoiceDesign": "BCV_VOXCPM2_OPTIONS", "BCVZonos3Clone": "BCV_ZONOS3_OPTIONS",
+           "BCVZonos3Voice": "BCV_ZONOS3_OPTIONS", "BCVIndexTTSClone": "BCV_INDEXTTS_OPTIONS"}
+SOCKETS = {"AUDIO", "BCV_ZONOS3_DESIGN", *OPTIONS.values()}
+
+
+def socket(options):
+    """Whether an input is a socket (no widget): a link type of SOCKETS (a combo's type is its list of choices)."""
+    return isinstance(options[0], str) and options[0] in SOCKETS
 
 
 @pytest.fixture(autouse=True)
@@ -49,11 +61,15 @@ def config_defaults(kind):
     return {k: v for config in tts.node_configs(kind) for k, v in dataclasses.asdict(config()).items()}
 
 
+def options_defaults(kind):
+    return dataclasses.asdict(tts.node_options(kind)())
+
+
 def check_widgets(inputs):
     for part in ("required", "optional"):
         for name, options in inputs.get(part, {}).items():
             assert options[1].get("tooltip"), name
-            if options[0] != "AUDIO":
+            if not socket(options):
                 assert options[1].get("multiline", False) == (name in MULTILINE), name
 
 
@@ -99,17 +115,18 @@ def test_a_voice_nodes_widgets_are_its_configs(node_id):
     kind, reference, optional = VOICE_NODES[node_id]
     inputs = spec(node_id)
     widgets = [name for part in ("required", "optional") for name in inputs.get(part, {})
-               if inputs[part][name][0] != "AUDIO"]
+               if not socket(inputs[part][name])]
     assert sorted(widgets) == sorted(config_fields(kind))
     assert defaults(node_id, "required", "optional") == config_defaults(kind)
+    assert list(inputs["optional"]) == optional
+    types = {"reference_text": "STRING", "emotion_audio": "AUDIO", "blend_audio": "AUDIO",
+             "design": "BCV_ZONOS3_DESIGN", "options": OPTIONS[node_id]}
+    assert all(inputs["optional"][name][0] == types[name] for name in optional)
     if reference == "required":
         assert list(inputs["required"])[0] == "reference_audio" and inputs["required"]["reference_audio"][0] == "AUDIO"
-        assert list(inputs.get("optional", {})) == optional
         assert list(inputs["required"])[1:] == [f for f in config_fields(kind) if f != "reference_text"]
-        types = {"reference_text": "STRING", "emotion_audio": "AUDIO"}
-        assert all(inputs["optional"][name][0] == types[name] for name in optional)
     else:
-        assert "optional" not in inputs and list(inputs["required"]) == config_fields(kind)
+        assert list(inputs["required"]) == config_fields(kind)
     check_widgets(inputs)
     cls = getattr(tts, node_id)
     assert cls.KIND == kind and cls.RETURN_TYPES == (tts.VOICE_TYPE,) and cls.RETURN_NAMES == ("voice",)
@@ -120,7 +137,8 @@ def test_a_voice_nodes_widgets_are_its_configs(node_id):
 def test_a_design_nodes_widgets_are_its_configs_and_it_outputs_audio(node_id):
     kind = DESIGN_NODES[node_id]
     inputs = spec(node_id)
-    assert list(inputs) == ["required"] and list(inputs["required"]) == config_fields(kind)
+    assert list(inputs) == ["required", "optional"] and list(inputs["required"]) == config_fields(kind)
+    assert list(inputs["optional"]) == ["options"] and inputs["optional"]["options"][0] == OPTIONS[node_id]
     assert defaults(node_id) == config_defaults(kind)
     assert "reference_audio" not in inputs["required"] and "sample_text" in inputs["required"]
     check_widgets(inputs)
@@ -137,7 +155,7 @@ def test_each_node_shows_only_the_widgets_its_job_uses():
     assert not widgets["BCVQwen3TTSClone"] & {"instruct", "speaker", "sample_text"}
     assert not widgets["BCVQwen3TTSCustomVoice"] & {"reference_text", "x_vector_only", "sample_text"}
     assert not widgets["BCVVoxCPM2VoiceDesign"] & {"mode", "reference_text", "ultimate_reference"}
-    assert not widgets["BCVVoxCPM2Clone"] & {"sample_text"}
+    assert not widgets["BCVVoxCPM2Clone"] & {"sample_text", "ultimate_reference"}
     assert not widgets["BCVZonos3Clone"] & {"speaker", "reference_text", "precision"}
     assert widgets["BCVZonos3Voice"] - widgets["BCVZonos3Clone"] == {"speaker"}
     assert widgets["BCVZonos3Clone"] - widgets["BCVZonos3Voice"] == {"reference_audio"}
@@ -146,8 +164,11 @@ def test_each_node_shows_only_the_widgets_its_job_uses():
     assert spec("BCVQwen3TTSClone")["required"]["model"][0] == ["1.7B-Base", "0.6B-Base", "0.6B-Turkish"]
     assert spec("BCVQwen3TTSCustomVoice")["required"]["model"][0] == ["1.7B-CustomVoice", "0.6B-CustomVoice"]
     assert spec("BCVVoxCPM2Clone")["required"]["mode"][0] == ["controlled_clone", "ultimate_clone"]
-    for node_id in ("BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice", "BCVQwen3TTSVoiceDesign", "BCVVoxCPM2Clone",
-                    "BCVVoxCPM2VoiceDesign", "BCVIndexTTSClone"):
+    # the settings a user rarely changes are on the engine's Options node, never on the voice and design nodes
+    rare = {"precision", "temperature", "top_k", "top_p", "repetition_penalty", "chars_per_second", "cfg_value",
+            "cfg_scale", "beams", "max_len", "retry_badcase"}
+    assert {node_id: names & rare for node_id, names in widgets.items()} == dict.fromkeys(widgets, set())
+    for node_id in ("BCVQwen3TTSOptions", "BCVVoxCPM2Options", "BCVIndexTTSOptions"):
         assert spec(node_id)["required"]["precision"][0] == ["INT8 ConvRot", "BF16"]
 
 
@@ -191,26 +212,27 @@ def test_the_speaker_selects():
 
 
 def test_the_official_defaults():
-    for node_id in ("BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice", "BCVQwen3TTSVoiceDesign"):
-        qwen = defaults(node_id)
-        assert qwen["precision"] == "INT8 ConvRot" and not {"runtime", "dtype", "attention"} & set(qwen)
-        assert (qwen["temperature"], qwen["top_k"], qwen["top_p"], qwen["repetition_penalty"]) == (0.9, 50, 1.0, 1.05)
+    qwen = defaults("BCVQwen3TTSOptions")
+    assert qwen["precision"] == "INT8 ConvRot" and not {"runtime", "dtype", "attention"} & set(qwen)
+    assert (qwen["temperature"], qwen["top_k"], qwen["top_p"], qwen["repetition_penalty"]) == (0.9, 50, 1.0, 1.05)
     assert defaults("BCVQwen3TTSClone")["model"] == "1.7B-Base"
     assert defaults("BCVQwen3TTSCustomVoice")["model"] == "1.7B-CustomVoice"
     assert defaults("BCVQwen3TTSVoiceDesign")["language"] == "auto — the model picks"
-    for node_id in ("BCVVoxCPM2Clone", "BCVVoxCPM2VoiceDesign"):
-        vox = defaults(node_id)
-        assert (vox["cfg_value"], vox["inference_timesteps"], vox["max_len"]) == (2.0, 10, 4096)
-        assert vox["precision"] == "INT8 ConvRot" and "optimize" not in vox
+    vox = defaults("BCVVoxCPM2Options")
+    assert (vox["cfg_value"], vox["inference_timesteps"], vox["max_len"]) == (2.0, 10, 4096)
+    assert vox["precision"] == "INT8 ConvRot" and "optimize" not in vox and vox["ultimate_reference"] is True
     assert defaults("BCVVoxCPM2Clone")["mode"] == "controlled_clone"
-    for node_id in ("BCVZonos3Clone", "BCVZonos3Voice"):
-        zonos3 = defaults(node_id)
-        assert (zonos3["cfg_scale"], zonos3["temperature"], zonos3["top_k"], zonos3["top_p"],
-                zonos3["repetition_penalty"]) == (1.5, 0.75, 80, 0.69, 2.4)
-        assert zonos3["speaking_rate"] == 0.0 and "precision" not in zonos3
-    index = defaults("BCVIndexTTSClone")
-    assert (index["emotion_alpha"], index["temperature"], index["top_k"], index["top_p"], index["repetition_penalty"],
-            index["beams"], index["precision"]) == (1.0, 0.8, 30, 0.8, 10.0, 3, "INT8 ConvRot")
+    zonos3 = defaults("BCVZonos3Options")
+    assert (zonos3["cfg_scale"], zonos3["temperature"], zonos3["top_k"], zonos3["top_p"],
+            zonos3["repetition_penalty"]) == (1.5, 0.75, 80, 0.69, 2.4)
+    assert "precision" not in zonos3
+    for node_id, mode in (("BCVZonos3Clone", "embedding"), ("BCVZonos3Voice", "reference")):
+        assert defaults(node_id)["speaking_rate"] == 0.0 and defaults(node_id)["speaker_mode"] == mode
+        assert defaults(node_id)["blend"] == 0.5
+    index, options = defaults("BCVIndexTTSClone"), defaults("BCVIndexTTSOptions")
+    assert (index["emotion"], index["emotion_alpha"], index["duration_factor"]) == ("audio", 1.0, 1.0)
+    assert (options["temperature"], options["top_k"], options["top_p"], options["repetition_penalty"],
+            options["beams"], options["precision"], options["max_codes"]) == (0.8, 30, 0.8, 10.0, 3, "INT8 ConvRot", 1500)
 
 
 def engines():
@@ -269,10 +291,11 @@ def test_a_design_node_speaks_its_sample_once_as_one_passage(monkeypatch, tmp_pa
     else:
         voxcpm2_fakes.place()
     spoken = tts_fakes.record_speech(monkeypatch, *engines())
-    # the tiny VoxCPM2 holds 128 positions: its line capped well inside them
+    # the tiny VoxCPM2 holds 128 positions: its line capped well inside them (VoxCPM2 Options' max_len)
     values = {**defaults(node_id), "instruct" if qwen else "control": "a calm low voice", "seed": 11,
-              "sample_text": "First sentence.\n  Second   sentence.\n", **({} if qwen else {"max_len": 32})}
-    (audio,) = getattr(tts, node_id)().design(**values)
+              "sample_text": "First sentence.\n  Second   sentence.\n"}
+    options = None if qwen else tts.VoxCPM2Options(max_len=32)
+    (audio,) = getattr(tts, node_id)().design(options=options, **values)
     (call,) = spoken
     assert (call.text, call.style, call.seed, call.rate) == ("First sentence. Second sentence.", "", 11, rate)
     assert call.lang == ("auto" if qwen else "")
@@ -338,14 +361,17 @@ def test_the_new_voice_nodes_hand_their_widgets_and_inputs_to_their_engine(recor
     clip = tts_fakes.reference(seconds=0.5) if reference else None
     inputs = {} if clip is None else {"reference_audio": clip}
     (voice,) = getattr(tts, node_id)().voice(**inputs, **values)
-    expected = {**config_defaults(kind), "seed": 9}
-    if "emotion_audio" in optional:
-        expected["emotion_audio"] = None
+    expected = {**config_defaults(kind), **options_defaults(kind), "seed": 9}
+    if engine == "zonos3":
+        # Zyphra's unknown / automatic values as the engine reads them; no blend without blend_audio; no design
+        expected |= {"loudness": None, "fmax": None, "silence_frames": None, "blend": None}
+    else:
+        expected |= {"emotion_audio": None, "emotion": "reference_audio"}
     assert Recorder.made == [(expected, clip)] and voice["settings"] == expected
     if "emotion_audio" in optional:
         emotion = tts_fakes.reference(seconds=0.25)
         getattr(tts, node_id)().voice(reference_audio=clip, emotion_audio=emotion, **values)
-        assert Recorder.made[1][0]["emotion_audio"] is emotion
+        assert Recorder.made[1][0]["emotion_audio"] is emotion and Recorder.made[1][0]["emotion"] == "emotion_audio"
 
 
 def test_the_speech_router_node(monkeypatch, tmp_path):

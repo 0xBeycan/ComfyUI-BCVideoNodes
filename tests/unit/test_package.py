@@ -69,6 +69,7 @@ AV = {
     "BCVZonos3Clone": ("ZONOS3-Mini Clone", "BCVideoNodes/Audio", ("voice",)),
     "BCVZonos3Voice": ("ZONOS3-Mini Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVIndexTTSClone": ("IndexTTS-2.5 Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVZonos3VoiceDesign": ("ZONOS3-Mini Voice Design", "BCVideoNodes/Audio", ("design",)),
     "BCVTTSLoRA": ("TTS LoRA", "BCVideoNodes/Audio", ("voice",)),
     "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
@@ -78,6 +79,7 @@ AV = {
     "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVSeparateAudio": ("Separate Audio", "BCVideoNodes/Audio", ("vocals", "background")),
     "BCVStepAudioEdit": ("Step-Audio-EditX Edit", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVZonos3SpeechEdit": ("ZONOS3-Mini Speech Edit", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVLoadSpeech": ("Load Speech", "BCVideoNodes/Audio", ("speech", "audio")),
 }
 
@@ -91,11 +93,17 @@ OUTPUT = {
     "BCVSaveSpeech": ("Save Speech", "BCVideoNodes/Audio", ()),
 }
 
-# id -> (display name, category, output names, output types): the diffusion video nodes and their options
+# id -> (display name, category, output names, output types): the diffusion video nodes and their options, the
+# TTS engines' options
 VIDEO_DIFFUSION = {
     "BCVKandinskyVideoUpscale": ("Kandinsky Video Upscale", "BCVideoNodes/Video", ("images",), ("IMAGE",)),
     "BCVFlashVSRPlusUpscale": ("FlashVSR+ Upscale", "BCVideoNodes/Video", ("images",), ("IMAGE",)),
     "BCVFlashVSRPlusOptions": ("FlashVSR+ Options", "BCVideoNodes/Video", ("options",), ("FLASHVSR_PLUS_OPTIONS",)),
+    # the TTS engines' options, each node's `options`
+    "BCVQwen3TTSOptions": ("Qwen3-TTS Options", "BCVideoNodes/Audio", ("options",), ("BCV_QWEN3_TTS_OPTIONS",)),
+    "BCVVoxCPM2Options": ("VoxCPM2 Options", "BCVideoNodes/Audio", ("options",), ("BCV_VOXCPM2_OPTIONS",)),
+    "BCVZonos3Options": ("ZONOS3-Mini Options", "BCVideoNodes/Audio", ("options",), ("BCV_ZONOS3_OPTIONS",)),
+    "BCVIndexTTSOptions": ("IndexTTS-2.5 Options", "BCVideoNodes/Audio", ("options",), ("BCV_INDEXTTS_OPTIONS",)),
 }
 
 # id -> (display name, category, output names): the schedules
