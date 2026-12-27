@@ -1,12 +1,13 @@
 """Make the files of beycanai/tts-models that the speech nodes load: every pickle converted to safetensors (its tensors
-unchanged), files copied byte for byte from their official repositories, a sharded checkpoint joined into one file, and
-int8 ConvRot files of the TTS language models (ComfyUI core's format, made with convert_to_quant beside the bf16
-originals, which stay). Each file is proven before it is kept and recorded in a manifest (sha256, size, its checks)
-that scripts/upload_tts_models.py uploads from.
+unchanged, or transposed and cast where its recipe says), files copied byte for byte from their official repositories,
+a sharded checkpoint joined into one file, and int8 ConvRot files of the TTS language models (ComfyUI core's format,
+made with convert_to_quant beside the bf16 originals, which stay). Each file is proven before it is kept and recorded
+in a manifest (sha256, size, its checks) that scripts/upload_tts_models.py uploads from.
 
-Offline and CPU only. Needs torch, safetensors, huggingface_hub, convert_to_quant 1.3.4 (with
+Offline and CPU only. Needs torch, safetensors, huggingface_hub, PyYAML, convert_to_quant 1.3.4 (with
 prodigy-plus-schedule-free, which it imports) and, for the int8 files' load check, a ComfyUI checkout on PYTHONPATH;
-scripts/tts_models_job.sh installs them in a venv and runs this script and the upload.
+scripts/tts_models_job.sh installs them in a venv (PyYAML with ComfyUI's requirements) and runs this script and the
+upload.
 
     PYTHONPATH=/path/to/ComfyUI python scripts/convert_tts_models.py --work /path/to/work [--only TARGET ...]
 
@@ -14,12 +15,14 @@ scripts/tts_models_job.sh installs them in a venv and runs this script and the u
 sha256, another file's git blob id; a file already there is not downloaded again); <work>/out/ the files made, in the
 repository's layout; <work>/manifest.json their record. A file is written as <target>.part and renamed only once its
 checks pass; a failed check stops the run and leaves the .part file for a look. A target made before by the same
-recipe from the same source, its file unchanged, is kept as it is.
+recipe from the same sources (its source and, for some recipes, the files beside it: a config, the shards), its file
+unchanged, is kept as it is.
 
 The checks:
-- a converted pickle: the source read again (torch.load, weights_only=True) and the written file hold the same tensor
-  names, each with the same dtype, shape and bytes (ai-gauge's bit_identical criterion); the file's metadata is the
-  recipe's; a known tensor count is met.
+- a converted pickle: the source read again (torch.load, weights_only=True), transformed as its recipe says (tensors
+  transposed, cast with torch's Tensor.to: round to nearest even), and the written file hold the same tensor names,
+  each with the same dtype, shape and bytes (ai-gauge's bit_identical criterion; with no transform, the source's own);
+  the file's metadata is the recipe's; a known tensor count is met.
 - a copy: the file's hash is the one the Hub lists for its source.
 - a joined checkpoint: its index maps every tensor to the shard that holds it, no tensor is in two shards and the
   shards' metadata agree; the written file holds every shard tensor, each bit-identical to its source cast to the
@@ -63,33 +66,83 @@ class Failed(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Convert:
-    """A pickled state dict (`source` in `repo`) written as the safetensors file `target`, its tensors unchanged."""
+    """A pickled state dict (`source` in `repo`) written as the safetensors file `target`: its tensors unchanged, but
+    for the `transpose` and `dtype` the recipe gives."""
     target: str
     source: str
     pick: tuple[str, ...] = ()  # the keys from the loaded object down to the state dict: ("model",) is ckpt["model"]
     unwrap: bool = False  # take the state dict's "state_dict" entry when it has one
+    # the parts of a state dict of state dicts written, each key as "<part>.<key>"; its other parts are left out
+    flatten: tuple[str, ...] = ()
+    transpose: str | None = None  # regex over the keys: the 2-D tensors written transposed
+    dtype: str | None = None  # every floating tensor cast to it (torch's Tensor.to: round to nearest even)
     # the file's metadata; entries of the state dict that are not tensors are added as JSON under "config"
     metadata: dict[str, str] | None = None
-    count: int | None = None  # the tensor count the source is known to hold
+    # (a YAML file beside the source in `repo`, one of its sections): that section added as JSON under "config"
+    config: tuple[str, str] | None = None
+    count: int | None = None  # the tensor count of the state dict the recipe reads
     repo: str = REPO
+
+    def paths(self):
+        """The files of `repo` the target is made from: the source, and the config file beside it."""
+        if self.config is None:
+            return (self.source,)
+        return (self.source, os.path.join(os.path.dirname(self.source), self.config[0]))
+
+    def transform(self, tensors):
+        """{name: tensor} as the file holds them: the `transpose` tensors transposed, then cast to `dtype`. Failed when
+        `transpose` names a tensor that is not 2-D."""
+        dtype = getattr(torch, self.dtype) if self.dtype else None
+        out = {}
+        for key, tensor in tensors.items():
+            if self.transpose and re.search(self.transpose, key):
+                if tensor.ndim != 2:
+                    raise Failed(self.target, [f"{key} is {tensor.ndim}-D: only a 2-D tensor is transposed"])
+                tensor = tensor.t()
+            if dtype is not None and tensor.is_floating_point():
+                tensor = tensor.to(dtype)
+            out[key] = tensor
+        return out
 
     def make(self, src, out):
         from safetensors.torch import save_file
 
         tensors, others, dropped = read_pickle(self, src)
         # save_file refuses tensors that share memory: such a file needs a look, not a copy that breaks the tie
-        save_file({key: tensor.contiguous() for key, tensor in tensors.items()}, out,
-                  metadata=self.file_metadata(others) or None)
+        save_file({key: tensor.contiguous() for key, tensor in self.transform(tensors).items()}, out,
+                  metadata=self.file_metadata(others, src) or None)
         if dropped:
             print(f"  not carried (beside the state dict): {dropped}", flush=True)
-        return {"tensors": len(tensors), "dropped": dropped}
+        checks = {"tensors": len(tensors), "dropped": dropped}
+        if self.transpose:
+            checks["transposed"] = sum(bool(re.search(self.transpose, key)) for key in tensors)
+        if self.dtype:
+            checks["cast"] = sorted({f"{_dtype_name(t.dtype)} -> {self.dtype}" for t in tensors.values()
+                                     if t.is_floating_point()})
+        return checks
 
-    def file_metadata(self, others):
+    def read_config(self, src):
+        """The recipe's config section, from its YAML file beside the source `src` (None when the recipe has none)."""
+        if self.config is None:
+            return None
+        import yaml
+
+        name, section = self.config
+        with open(os.path.join(os.path.dirname(src), name), encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        if not isinstance(data, dict) or section not in data:
+            raise Failed(self.target, [f"{name} has no section {section!r}"])
+        return data[section]
+
+    def file_metadata(self, others, src):
+        """The recipe's metadata, plus as JSON under "config" the state dict's other entries or the config section."""
         metadata = dict(self.metadata or {})
-        if others:
-            if "config" in metadata:
-                raise Failed(self.target, ["the recipe's metadata has a config and the state dict has other entries"])
-            metadata["config"] = json.dumps(others, sort_keys=True)
+        configs = [config for config in (others, self.read_config(src)) if config]
+        if len(configs) + ("config" in metadata) > 1:
+            raise Failed(self.target, ["two configs for one file (from the recipe's metadata, the state dict's other "
+                                       "entries, the config section)"])
+        if configs:
+            metadata["config"] = json.dumps(configs[0], sort_keys=True)
         return metadata
 
     def verify(self, src, out, src_id):
@@ -99,9 +152,9 @@ class Convert:
         with safe_open(out, framework="pt") as f:
             metadata = f.metadata() or {}
             written = {key: f.get_tensor(key) for key in f.keys()}
-        problems = compare(tensors, written)
-        if metadata != self.file_metadata(others):
-            problems.append(f"metadata {metadata} differs from the recipe's {self.file_metadata(others)}")
+        problems = compare(self.transform(tensors), written)
+        if metadata != self.file_metadata(others, src):
+            problems.append(f"metadata {metadata} differs from the recipe's {self.file_metadata(others, src)}")
         if self.count is not None and len(tensors) != self.count:
             problems.append(f"the source holds {len(tensors)} tensors, {self.count} expected")
         if problems:
@@ -115,6 +168,9 @@ class Copy:
     target: str
     source: str
     repo: str
+
+    def paths(self):
+        return (self.source,)
 
     def make(self, src, out):
         shutil.copyfile(src, out)
@@ -210,6 +266,9 @@ class Int8:
     group: int = GROUP
     repo: str = REPO
 
+    def paths(self):
+        return (self.source,)
+
     def make(self, src, out):
         command = quant_command(self, src, out)
         print(f"  {' '.join(command)}", flush=True)
@@ -261,15 +320,28 @@ QWEN3_TR_FILES = ("config.json", "generation_config.json", "merges.txt", "vocab.
                   "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json")
 
 
+# IndexTTS-2.5 (bilibili Model Use License Agreement) and the models it runs, each under tts/indextts2/<owner>--<name>/
+INDEXTTS2_REPO = "IndexTeam/IndexTTS-2.5"
+INDEXTTS2 = "tts/indextts2/IndexTeam--IndexTTS-2.5/"
+W2V_REPO = "facebook/w2v-bert-2.0"
+BIGVGAN_REPO = "nvidia/bigvgan_v2_22khz_80band_256x"
+BIGVGAN = "tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/"
+# the transformers Conv1D weights of its GPT's 24 GPT-2 blocks ([in, out] in gpt.pth, plain Linear weights [out, in]
+# in the files): the layers its int8 ConvRot quantizes. Not quantized: the text, code, language and position tables,
+# the code head, the speaker projection, the emotion encoder (Conformer, Perceiver, its projections), the LayerNorms
+# and the text head (training only).
+INDEXTTS2_CONV1D = r"^gpt\.h\.\d+\.(attn\.c_attn|attn\.c_proj|mlp\.c_fc|mlp\.c_proj)\.weight$"
+
+
 def qwen3(model):
     folder = f"tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{model}/"
     return Int8(folder + "model_int8_convrot.safetensors", folder + "model.safetensors",
                 (f"Qwen/Qwen3-TTS-12Hz-{model}", "model.safetensors"), QWEN3_LAYERS, QWEN3_COUNT)
 
 
-def zonos3(repo, path):
-    """A ZONOS3-Mini file copied under tts/zonos3/<owner>--<name>/ with its upstream path."""
-    return Copy(f"tts/zonos3/{repo.replace('/', '--')}/{path}", path, repo)
+def copied(engine, repo, path):
+    """The file `path` of `repo` copied under tts/<engine>/<owner>--<name>/ with its upstream path."""
+    return Copy(f"tts/{engine}/{repo.replace('/', '--')}/{path}", path, repo)
 
 
 # Every file the job makes, in the order it makes them: the conversions and copies first, the int8 files last.
@@ -290,11 +362,11 @@ ENTRIES = [
     # ZONOS3-Mini, bf16 as released (no int8: most of its weights are 3-D MoE expert tensors, which core's int8 ConvRot
     # does not read): the transformers bundle (LM, MECT speaker encoder, keep2_plain decoder), the full_mr decoder,
     # the SuperBPE tokenizer, the release voices, and the bundle's NOTICE (Apache-2.0 section 4(d))
-    zonos3("Zyphra/ZONOS3-Mini-hf", "model.safetensors"),
-    zonos3("Zyphra/ZAC-1", "zac-1-decoder-full_mr.safetensors"),
-    zonos3("Zyphra/ZONOS3-Mini", "lm/zonos3_mini/tokenizer/superbpe8192.json"),
-    *(zonos3("Zyphra/ZONOS3-Mini", f"voices/{name}.safetensors") for name in ZONOS3_VOICES),
-    zonos3("Zyphra/ZONOS3-Mini", "voices/voices.json"),
+    copied("zonos3", "Zyphra/ZONOS3-Mini-hf", "model.safetensors"),
+    copied("zonos3", "Zyphra/ZAC-1", "zac-1-decoder-full_mr.safetensors"),
+    copied("zonos3", "Zyphra/ZONOS3-Mini", "lm/zonos3_mini/tokenizer/superbpe8192.json"),
+    *(copied("zonos3", "Zyphra/ZONOS3-Mini", f"voices/{name}.safetensors") for name in ZONOS3_VOICES),
+    copied("zonos3", "Zyphra/ZONOS3-Mini", "voices/voices.json"),
     Copy("licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt", "NOTICE", "Zyphra/ZONOS3-Mini-hf"),
     # Qwen3-TTS 0.6B Turkish: the float32 shards joined into one model.safetensors in bfloat16 (the dtype the engine
     # computes in and Qwen's releases hold; the card says the speaker encoder was kept frozen from 0.6B-Base, whose
@@ -303,17 +375,43 @@ ENTRIES = [
     Join(QWEN3_TR + "model.safetensors", "model.safetensors.index.json",
          ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"), QWEN3_TR_REPO),
     *(Copy(QWEN3_TR + path, path, QWEN3_TR_REPO) for path in QWEN3_TR_FILES),
-    # IndexTTS-2.5 (unit I1): a Convert entry per pickle (pick= the keys down to the state dict, metadata= its config
-    # sections as JSON strings), Copy entries for files re-hosted unchanged, and an Int8 entry for its GPT, e.g.
-    #   Int8("tts/indextts2/<folder>/gpt_int8_convrot.safetensors", "tts/indextts2/<folder>/gpt.safetensors", None,
-    #        r"<its block Linears>", <count>, preserve=r"<its float32 layers>"),
-    # (upstream None: its source is the gpt.safetensors an earlier Convert entry of this job makes)
+    # IndexTTS-2.5: its pickles as safetensors with config.yaml's section of each model as JSON in its metadata (the
+    # engine's configs; yaml reads config.yaml as the official OmegaConf.load does: it has no interpolation, and its
+    # floats are written with a point). The GPT (456 float32 tensors) with its block Conv1D weights transposed (96)
+    # and every tensor in bfloat16, as the official runtime casts the whole model (gpt.bfloat16()) to compute it on
+    # CUDA; the semantic codec's "model" weights (243; its optimizer state and training counters left out); the S2M's
+    # "cfm" and "length_regulator" weights (278; its "gpt_layer", which IndexTTS-2.5 does not run, left out); the
+    # w2v-BERT statistics; the tokenizer as released
+    Convert(INDEXTTS2 + "gpt.safetensors", "gpt.pth", transpose=INDEXTTS2_CONV1D, dtype="bfloat16",
+            config=("config.yaml", "gpt"), count=456, repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "codec.safetensors", "codec.pth", pick=("model",), config=("config.yaml", "semantic_codec"),
+            count=243, repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "s2mel.safetensors", "s2mel.pth", pick=("net",), flatten=("cfm", "length_regulator"),
+            config=("config.yaml", "s2mel"), count=278, repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "wav2vec2bert_stats.safetensors", "wav2vec2bert_stats.pt", count=2, repo=INDEXTTS2_REPO),
+    copied("indextts2", INDEXTTS2_REPO, "multilingual_zh_ja_yue_char_del.tiktoken"),
+    # w2v-BERT 2.0 as released; CAMPPlus' state dict (937 tensors); BigVGAN v2's generator (783: the weight-norm pairs
+    # as released, the engine folds them) and its config
+    *(copied("indextts2", W2V_REPO, path) for path in ("model.safetensors", "config.json", "preprocessor_config.json")),
+    Convert("tts/indextts2/funasr--campplus/campplus_cn_common.safetensors", "campplus_cn_common.bin", count=937,
+            repo="funasr/campplus"),
+    Convert(BIGVGAN + "bigvgan_generator.safetensors", "bigvgan_generator.pt", pick=("generator",), count=783,
+            repo=BIGVGAN_REPO),
+    copied("indextts2", BIGVGAN_REPO, "config.json"),
+    # the bilibili Model Use License Agreement in English (IndexTTS-2.5's) and in Chinese, the text that prevails
+    # (IndexTTS-2's, the same agreement: IndexTTS-2.5's repository holds only the English; index-tts' LICENSE_ZH.txt
+    # is the same file), and BigVGAN's MIT licence
+    Copy("licenses/IndexTeam_IndexTTS-2.5_LICENSE.txt", "LICENSE", INDEXTTS2_REPO),
+    Copy("licenses/IndexTeam_IndexTTS-2_LICENSE_ZH.txt", "LICENSE_ZH.txt", "IndexTeam/IndexTTS-2"),
+    Copy("licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt", "LICENSE", BIGVGAN_REPO),
     # int8 ConvRot
     *(qwen3(model) for model in QWEN3_MODELS),
     Int8(QWEN3_TR + "model_int8_convrot.safetensors", QWEN3_TR + "model.safetensors", None, QWEN3_LAYERS, QWEN3_COUNT),
     # 28 base LM + 8 residual LM + 12 LocEnc + 12 LocDiT blocks, 7 Linears each
     Int8(VOXCPM2 + "model_int8_convrot.safetensors", VOXCPM2 + "model.safetensors",
          ("openbmb/VoxCPM2", "model.safetensors"), VOXCPM2_LAYERS, 420),
+    # IndexTTS-2.5's GPT, from the gpt.safetensors made above: 24 blocks, 4 Linears each (in_features 1280 and 5120)
+    Int8(INDEXTTS2 + "gpt_int8_convrot.safetensors", INDEXTTS2 + "gpt.safetensors", None, INDEXTTS2_CONV1D, 96),
 ]
 
 
@@ -342,13 +440,11 @@ def hub_id(api, repo, path):
 
 
 def source_id(api, work, entry):
-    """The hash of `entry`'s source as it is now: the Hub's (a joined checkpoint's: its index's and its shards', joined
-    by "+"), or for a file this job makes, its sha256 in <work>/out/."""
+    """The hash of `entry`'s source as it is now: the Hub's (of an entry made from several files, such as a joined
+    checkpoint's index and shards: theirs, joined by "+"), or for a file this job makes, its sha256 in <work>/out/."""
     if isinstance(entry, Int8) and entry.upstream is None:
         return "sha256:" + sha256(os.path.join(work, "out", entry.source))
-    if isinstance(entry, Join):
-        return "+".join(hub_id(api, entry.repo, path) for path in entry.paths())
-    return hub_id(api, entry.repo, entry.source)
+    return "+".join(hub_id(api, entry.repo, path) for path in entry.paths())
 
 
 def fetch(api, repo, path, folder):
@@ -387,6 +483,13 @@ def read_pickle(entry, path):
         if not keys:
             dropped = {k: _describe(v) for k, v in obj.items() if k != "state_dict"}
         obj = obj["state_dict"]
+    if entry.flatten:
+        parts = obj if isinstance(obj, dict) else {}
+        missing = [part for part in entry.flatten if not isinstance(parts.get(part), dict)]
+        if missing:
+            raise Failed(entry.target, [f"{path}: {'/'.join(keys) or 'the file'} has no state dict {missing}"])
+        dropped |= {k: _describe(v) for k, v in parts.items() if k not in entry.flatten}
+        obj = {f"{part}.{key}": value for part in entry.flatten for key, value in parts[part].items()}
     if not isinstance(obj, dict):
         raise Failed(entry.target, [f"{path}: {'/'.join(keys) or 'the file'} is a {type(obj).__name__}, "
                                     "not a state dict"])
@@ -569,12 +672,11 @@ def run(work, entries):
         if isinstance(entry, Int8) and entry.upstream is None:
             src = os.path.join(work, "out", entry.source)
             src_id = source_id(api, work, entry)
-        elif isinstance(entry, Join):  # the index and its shards, each checked; the index is the source
+        else:  # its files (a joined checkpoint's index and shards, a pickle and its config), each checked; the first
+            # is the source
             folder = os.path.join(work, "src", entry.repo.replace("/", "--"))
             fetched = [fetch(api, entry.repo, path, folder) for path in entry.paths()]
             src, src_id = fetched[0][0], "+".join(hash_ for _, hash_ in fetched)
-        else:
-            src, src_id = fetch(api, entry.repo, entry.source, os.path.join(work, "src", entry.repo.replace("/", "--")))
             if isinstance(entry, Int8) and entry.upstream is not None and hub_id(api, *entry.upstream) != src_id:
                 raise Failed(entry.target, [f"the source is not {'/'.join(entry.upstream)} as released (another hash)"])
         os.makedirs(os.path.dirname(out), exist_ok=True)

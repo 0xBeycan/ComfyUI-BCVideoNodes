@@ -1,15 +1,19 @@
 """scripts/convert_tts_models.py and scripts/upload_tts_models.py, the pod job behind beycanai/tts-models' speech files,
 on tiny made-up files: each old pickle layout converted and proven bit-identical, a changed tensor caught, a copy
-checked by its hash, float32 shards joined in bfloat16 (and the shards that do not agree refused), an int8
-ConvRot file checked through ComfyUI core (and each way of breaking it caught), the recipes' layer regexes on the
-released key names, the Turkish Qwen3-TTS files where the engine reads them, the release check, the README edits, the
-manifest and the token. No network.
+checked by its hash, float32 shards joined in bfloat16 (and the shards that do not agree refused), IndexTTS-2.5's
+pickles converted by their recipes (the GPT's Conv1D weights transposed and every tensor cast to bfloat16, the S2M's
+parts flattened, the codec's model weights alone, config.yaml's sections in the metadata) and a wrong transpose or
+cast caught, an int8 ConvRot file checked through ComfyUI core (and each way of breaking it caught), the recipes'
+layer regexes on the released key names, the Turkish Qwen3-TTS and IndexTTS-2.5 files where their engines read them,
+the release check, the README edits, the manifest and the token. No network.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/test_convert_tts_models.py
 """
 import argparse
+import dataclasses
 import difflib
 import json
+import pathlib
 import pickle
 import re
 import subprocess
@@ -23,7 +27,10 @@ from safetensors.torch import save_file
 
 from bcvideonodes.scripts import convert_tts_models as convert
 from bcvideonodes.scripts import upload_tts_models as upload
+from names import Names, Ref
 from qwen3_tts_fakes import qwen3
+
+indextts2 = Names("indextts2_files", {"engine": Ref("models.indextts2.engine")})
 
 
 def tiny_state():
@@ -145,6 +152,160 @@ def test_a_copy_is_checked_against_the_hash_the_hub_lists(tmp_path):
         entry.verify(str(src), out, "sha256:" + "0" * 64)
 
 
+# IndexTTS-2.5's config.yaml, shortened: other sections around the three the files carry
+CONFIG_YAML = """dataset:
+    sample_rate: 24000
+gpt:
+    model_dim: 8
+    layers: 1
+    condition_type: "conformer_perceiver"
+    emo_condition_module:
+        output_size: 512
+        input_layer: "conv2d2"
+semantic_codec:
+    codebook_size: 8192
+    vocos_num_layers: 12
+s2mel:
+    preprocess_params:
+        sr: 22050
+        spect_params:
+            fmax: "None"
+    length_regulator:
+        sampling_ratios: [1, 1, 1, 1]
+        quantizer_dropout: 0.0
+gpt_checkpoint: gpt.pth
+"""
+# those sections as the files' "config" metadata holds them
+SECTIONS = {
+    "gpt": '{"condition_type": "conformer_perceiver", "emo_condition_module": {"input_layer": "conv2d2", '
+           '"output_size": 512}, "layers": 1, "model_dim": 8}',
+    "semantic_codec": '{"codebook_size": 8192, "vocos_num_layers": 12}',
+    "s2mel": '{"length_regulator": {"quantizer_dropout": 0.0, "sampling_ratios": [1, 1, 1, 1]}, '
+             '"preprocess_params": {"spect_params": {"fmax": "None"}, "sr": 22050}}',
+}
+# a GPT-2 block's transformers Conv1D weights in gpt.pth
+CONV1D = {"gpt.h.0.attn.c_attn.weight", "gpt.h.0.attn.c_proj.weight", "gpt.h.0.mlp.c_fc.weight",
+          "gpt.h.0.mlp.c_proj.weight"}
+
+
+def gpt_state():
+    """gpt.pth's layout at a tiny shape, float32: a GPT-2 block's Conv1D weights [in, out] (one square), a bias and a
+    LayerNorm, the code head, an emotion convolution (4-D) and the Conformer's position table."""
+    g = torch.Generator().manual_seed(3)
+    return {"gpt.h.0.attn.c_attn.weight": torch.randn(8, 24, generator=g),
+            "gpt.h.0.attn.c_attn.bias": torch.randn(24, generator=g),
+            "gpt.h.0.attn.c_proj.weight": torch.randn(8, 8, generator=g),
+            "gpt.h.0.mlp.c_fc.weight": torch.randn(8, 32, generator=g),
+            "gpt.h.0.mlp.c_proj.weight": torch.randn(32, 8, generator=g),
+            "gpt.h.0.ln_1.weight": torch.randn(8, generator=g),
+            "mel_head.weight": torch.randn(20, 8, generator=g),
+            "emo_conditioning_encoder.embed.conv.0.weight": torch.randn(4, 1, 3, 3, generator=g),
+            "emo_conditioning_encoder.embed.pos_enc.pe": torch.randn(1, 16, 8, generator=g)}
+
+
+def indextts2_recipe(name, count):
+    """The table's recipe of the IndexTTS-2.5 file `name`, expecting `count` tensors (a tiny file's)."""
+    entry = next(entry for entry in convert.ENTRIES if entry.target == convert.INDEXTTS2 + name)
+    return dataclasses.replace(entry, count=count)
+
+
+def write_pickle(tmp_path, name, obj, config=CONFIG_YAML):
+    """`obj` pickled as `name` in tmp_path with config.yaml beside it; the pickle's path."""
+    torch.save(obj, tmp_path / name)
+    (tmp_path / "config.yaml").write_text(config, encoding="utf-8")
+    return str(tmp_path / name)
+
+
+def test_the_gpt_is_written_in_bfloat16_with_its_conv1d_weights_as_linear_weights(tmp_path):
+    state = gpt_state()
+    src, out = write_pickle(tmp_path, "gpt.pth", state), str(tmp_path / "gpt.safetensors")
+    entry = indextts2_recipe("gpt.safetensors", 9)
+    assert entry.make(src, out) == {"tensors": 9, "dropped": {}, "transposed": 4, "cast": ["float32 -> bfloat16"]}
+    assert entry.verify(src, out, None) == {"identical": 9}
+    written, metadata = read(out)
+    assert metadata == {"config": SECTIONS["gpt"]} and set(written) == set(state)
+    for key, tensor in state.items():
+        assert convert.same(written[key], (tensor.t() if key in CONV1D else tensor).to(torch.bfloat16)), key
+    assert written["gpt.h.0.attn.c_attn.weight"].shape == (24, 8)  # [out, in], as a Linear holds it
+
+
+GPT_BREAKS = {
+    "a square Conv1D weight left as released": (
+        "gpt.h.0.attn.c_proj.weight", lambda w: w.t().contiguous(),
+        "gpt.h.0.attn.c_proj.weight: torch.bfloat16 [8, 8] in the source, torch.bfloat16 [8, 8] in the file "
+        "(other bytes)"),
+    "a Conv1D weight left as released": (
+        "gpt.h.0.attn.c_attn.weight", lambda w: w.t().contiguous(),
+        "gpt.h.0.attn.c_attn.weight: torch.bfloat16 [24, 8] in the source, torch.bfloat16 [8, 24] in the file"),
+    "a tensor left in float32": (
+        "mel_head.weight", lambda w: w.float(),
+        "mel_head.weight: torch.bfloat16 [20, 8] in the source, torch.float32 [20, 8] in the file"),
+}
+
+
+@pytest.mark.parametrize("case", GPT_BREAKS)
+def test_the_check_catches_a_gpt_not_transposed_or_cast_as_its_recipe_says(tmp_path, case):
+    key, change, message = GPT_BREAKS[case]
+    src, out = write_pickle(tmp_path, "gpt.pth", gpt_state()), str(tmp_path / "gpt.safetensors")
+    entry = indextts2_recipe("gpt.safetensors", 9)
+    entry.make(src, out)
+    _rewrite(out, lambda t: {**t, key: change(t[key])})
+    with pytest.raises(convert.Failed, match=re.escape(message)):
+        entry.verify(src, out, None)
+
+
+def test_the_s2m_parts_are_written_under_their_names_and_its_gpt_layer_left_out(tmp_path):
+    g = torch.Generator().manual_seed(4)
+    net = {"cfm": {"estimator.x_embedder.weight": torch.randn(4, 3, generator=g),
+                   "estimator.input_pos": torch.arange(6)},
+           "length_regulator": {"model.0.weight": torch.randn(5, 4, generator=g)},
+           "gpt_layer": {"0.weight": torch.randn(2, 2, generator=g), "0.bias": torch.randn(2, generator=g)}}
+    src, out = write_pickle(tmp_path, "s2mel.pth", {"net": net}), str(tmp_path / "s2mel.safetensors")
+    entry = indextts2_recipe("s2mel.safetensors", 3)
+    assert entry.make(src, out) == {"tensors": 3, "dropped": {"gpt_layer": "dict of 2"}}
+    assert entry.verify(src, out, None) == {"identical": 3}
+    written, metadata = read(out)
+    assert metadata == {"config": SECTIONS["s2mel"]}
+    assert set(written) == {"cfm.estimator.x_embedder.weight", "cfm.estimator.input_pos",
+                            "length_regulator.model.0.weight"}
+    assert all(convert.same(written[f"{part}.{key}"], tensor)
+               for part in ("cfm", "length_regulator") for key, tensor in net[part].items())
+
+
+def test_the_codec_keeps_its_model_weights_alone(tmp_path):
+    ckpt = {"model": tiny_state(), "iteration": 1, "learning_rate": 1e-4,
+            "optimizer": {"state": {0: {"exp_avg": torch.zeros(4), "step": torch.tensor(3.0)}},
+                          "param_groups": [{"lr": 1e-4, "betas": [0.8, 0.99], "foreach": None, "params": [0]}]}}
+    src, out = write_pickle(tmp_path, "codec.pth", ckpt), str(tmp_path / "codec.safetensors")
+    entry = indextts2_recipe("codec.safetensors", 7)
+    assert entry.make(src, out) == {"tensors": 7, "dropped": {"iteration": "int 1", "learning_rate": "float 0.0001",
+                                                              "optimizer": "dict of 2"}}
+    assert entry.verify(src, out, None) == {"identical": 7}
+    written, metadata = read(out)
+    assert metadata == {"config": SECTIONS["semantic_codec"]} and set(written) == set(ckpt["model"])
+    assert all(convert.same(written[key], tensor) for key, tensor in ckpt["model"].items())
+
+
+INDEXTTS2_REFUSALS = {
+    "a config section missing": ("codec.safetensors", {"model": tiny_state()}, "dataset:\n    sample_rate: 24000\n",
+                                 "config.yaml has no section 'semantic_codec'"),
+    "a config beside entries that are not tensors": ("codec.safetensors", {"model": {**tiny_state(), "version": 2}},
+                                                     CONFIG_YAML, "two configs for one file"),
+    "a part missing": ("s2mel.safetensors", {"net": {"cfm": {"estimator.a": torch.ones(2)}}}, CONFIG_YAML,
+                       "net has no state dict ['length_regulator']"),
+    "a Conv1D weight that is not 2-D": ("gpt.safetensors", {"gpt.h.0.mlp.c_fc.weight": torch.ones(2, 3, 4)},
+                                        CONFIG_YAML, "gpt.h.0.mlp.c_fc.weight is 3-D: only a 2-D tensor is transposed"),
+}
+
+
+@pytest.mark.parametrize("case", INDEXTTS2_REFUSALS)
+def test_a_pickle_its_recipe_does_not_fit_is_refused(tmp_path, case):
+    name, obj, config, message = INDEXTTS2_REFUSALS[case]
+    src = write_pickle(tmp_path, "source.pth", obj, config)
+    with pytest.raises(convert.Failed, match=re.escape(message)):
+        indextts2_recipe(name, None).make(src, str(tmp_path / name))
+
+
 def _layer_keys(prefix, layers, attn="self_attn"):
     return [f"{prefix}.{i}.{part}.weight" for i in range(layers)
             for part in (f"{attn}.q_proj", f"{attn}.k_proj", f"{attn}.v_proj", f"{attn}.o_proj",
@@ -181,6 +342,34 @@ def test_the_recipes_quantize_the_block_linears_alone(target, keys):
     # convert_to_quant skips what its --exclude-layers pattern finds: exactly the keys the recipe does not name
     exclude = convert.exclude_pattern(entry.layers)
     assert {key for key in keys if not re.search(exclude, key)} == wanted
+
+
+# IndexTTS-2.5 gpt.pth's tensor names (as its header lists them): each GPT-2 block's, and one of each other kind
+GPT_BLOCK = ("attn.c_attn.weight", "attn.c_attn.bias", "attn.c_proj.weight", "attn.c_proj.bias", "ln_1.weight",
+             "ln_1.bias", "ln_2.weight", "ln_2.bias", "mlp.c_fc.weight", "mlp.c_fc.bias", "mlp.c_proj.weight",
+             "mlp.c_proj.bias")
+GPT_KEYS = [*(f"gpt.h.{i}.{name}" for i in range(24) for name in GPT_BLOCK), "gpt.ln_f.weight", "final_norm.weight",
+            "mel_head.weight", "text_head.weight", "spk_emb_proj.weight", "emo_layer.weight", "emovec_layer.weight",
+            "text_embedding.weight", "mel_embedding.weight", "lang_embedding.weight", "mel_pos_embedding.emb.weight",
+            "text_pos_embedding.emb.weight", "emo_perceiver_encoder.proj_context.weight",
+            "emo_perceiver_encoder.layers.0.0.to_q.weight", "emo_perceiver_encoder.layers.0.1.0.weight",
+            "emo_conditioning_encoder.embed.out.0.weight", "emo_conditioning_encoder.encoders.0.self_attn.linear_q.weight",
+            "emo_conditioning_encoder.encoders.0.feed_forward.w_1.weight",
+            "emo_conditioning_encoder.encoders.0.conv_module.pointwise_conv1.weight"]
+
+
+def test_the_indextts2_gpt_recipes_transpose_and_quantize_its_block_conv1d_weights_alone():
+    gpt = next(e for e in convert.ENTRIES if e.target == convert.INDEXTTS2 + "gpt.safetensors")
+    int8 = next(e for e in convert.ENTRIES if e.target == convert.INDEXTTS2 + "gpt_int8_convrot.safetensors")
+    assert isinstance(gpt, convert.Convert) and isinstance(int8, convert.Int8) and gpt.transpose is not None
+    conv1d = {f"gpt.h.{i}.{name}" for i in range(24) for name in GPT_BLOCK
+              if name in ("attn.c_attn.weight", "attn.c_proj.weight", "mlp.c_fc.weight", "mlp.c_proj.weight")}
+    assert {key for key in GPT_KEYS if re.search(gpt.transpose, key)} == conv1d
+    # the int8 file of the converted GPT: the same 96 layers, a ConvRot group that divides their in_features
+    assert (int8.source, int8.upstream, int8.layers, int8.count) == (gpt.target, None, gpt.transpose, len(conv1d))
+    assert {key for key in GPT_KEYS if not re.search(convert.exclude_pattern(int8.layers), key)} == conv1d
+    assert 1280 % int8.group == 5120 % int8.group == 0
+    assert convert.ENTRIES.index(gpt) < convert.ENTRIES.index(int8)
 
 
 def test_the_quant_command_is_the_reference_recipe():
@@ -297,10 +486,11 @@ def test_the_int8_check_counts_the_recipe_layers(tmp_path):
 def test_the_table_converts_every_pickle_it_deletes_and_deletes_no_target():
     targets = [entry.target for entry in convert.ENTRIES]
     assert len(set(targets)) == len(targets)
-    pickles = {entry.source for entry in convert.ENTRIES if isinstance(entry, convert.Convert)}
+    # the pickles the repository holds are deleted once converted (IndexTTS-2.5's are read from their own repositories)
+    pickles = {entry.source for entry in convert.ENTRIES
+               if isinstance(entry, convert.Convert) and entry.repo == convert.REPO}
     assert pickles <= set(upload.DELETES) and not set(targets) & set(upload.DELETES)
-    assert all(entry.repo == convert.REPO for entry in convert.ENTRIES
-               if not isinstance(entry, (convert.Copy, convert.Join)))
+    assert all(entry.repo == convert.REPO for entry in convert.ENTRIES if isinstance(entry, convert.Int8))
 
 
 def shards(folder, metadata=({"format": "pt"}, {"format": "pt"}), move=None, both=False):
@@ -372,15 +562,22 @@ def test_the_join_check_catches_a_file_that_is_not_the_cast(tmp_path):
         join_entry().verify(src, out, None)
 
 
-def test_a_joined_checkpoints_source_is_its_index_and_shards_on_the_hub():
+@pytest.mark.parametrize(("entry", "want"), [
+    # a joined checkpoint: its index and its shards
+    (join_entry(), "git:o/t:model.safetensors.index.json+sha256:o/t:model-00001-of-00002.safetensors"
+                   "+sha256:o/t:model-00002-of-00002.safetensors"),
+    # a pickle converted with a config section: the pickle and the config file beside it
+    (convert.Convert("t/gpt.safetensors", "sub/gpt.pth", config=("config.yaml", "gpt"), repo="o/t"),
+     "sha256:o/t:sub/gpt.pth+git:o/t:sub/config.yaml"),
+    (convert.Copy("t/a.json", "a.json", "o/t"), "git:o/t:a.json")])
+def test_an_entrys_source_is_every_file_of_the_hub_it_is_made_from(entry, want):
     class Hub:
         def get_paths_info(self, repo, paths):
-            lfs = types.SimpleNamespace(sha256=f"{repo}:{paths[0]}") if paths[0].endswith(".safetensors") else None
+            lfs = types.SimpleNamespace(sha256=f"{repo}:{paths[0]}") if paths[0].endswith((".safetensors", ".pth")) \
+                else None
             return [types.SimpleNamespace(blob_id=f"{repo}:{paths[0]}", lfs=lfs)]
 
-    assert convert.source_id(Hub(), None, join_entry()) == ("git:o/t:model.safetensors.index.json"
-                                                            "+sha256:o/t:model-00001-of-00002.safetensors"
-                                                            "+sha256:o/t:model-00002-of-00002.safetensors")
+    assert convert.source_id(Hub(), None, entry) == want
 
 
 def test_the_turkish_qwen3_files_are_where_the_engine_reads_them():
@@ -400,6 +597,15 @@ def test_the_turkish_qwen3_files_are_where_the_engine_reads_them():
     # the 0.6B recipe: the same layers as Qwen's 0.6B-Base, from the joined file this job makes first
     assert (int8.source, int8.upstream, int8.layers, int8.count) == (join.target, None, official.layers, official.count)
     assert convert.ENTRIES.index(join) < convert.ENTRIES.index(int8)
+
+
+def test_the_indextts2_files_are_the_ones_its_engine_reads_where_it_reads_them():
+    engine = indextts2.engine
+    fetched = [(engine.REPO, name) for name in (*engine.GPT_FILES.values(), *engine.FILES)]
+    fetched += [(engine.W2V_REPO, name) for name in engine.W2V_FILES] + [(engine.CAMPPLUS_REPO, engine.CAMPPLUS_FILE)]
+    fetched += [(engine.BIGVGAN_REPO, name) for name in engine.BIGVGAN_FILES]
+    made = {entry.target for entry in convert.ENTRIES if entry.target.startswith(f"tts/{engine.ENGINE}/")}
+    assert made == {f"tts/{engine.ENGINE}/{repo.replace('/', '--')}/{name}" for repo, name in fetched}
 
 
 def _git(repo, *args):
@@ -453,6 +659,14 @@ tags:
 
 Speech models for ComfyUI, grouped by model family: text to speech, speech recognition and forced alignment, voice conversion and source separation.
 
+Folders match ComfyUI's `models/` folders:
+
+```bash
+hf download beycanai/tts-models --local-dir ComfyUI/models
+```
+
+Every file is copied unchanged from its source and keeps its source's licence, unless its row says *modified*. A folder named after a Hugging Face repository (`Owner--Name`, or the repository name) holds that repository's files with their upstream names and subfolders. Licence texts and notices are in `licenses/`.
+
 ## Qwen3-TTS
 
 | Folder | Source | Licence |
@@ -482,6 +696,16 @@ Speech models for ComfyUI, grouped by model family: text to speech, speech recog
 | Folder | Source | Licence |
 |---|---|---|
 | `tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | stepfun-ai/Step-Audio-EditX | not stated upstream |
+| `tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | stepfun-ai/Step-Audio-Tokenizer | Apache-2.0 (model card) |
+
+## Speech recognition and forced alignment
+
+| Folder | Source | Licence |
+|---|---|---|
+| `asr/Qwen3-ASR-1.7B-hf/` | Qwen/Qwen3-ASR-1.7B-hf | Apache-2.0 |
+| `asr/Qwen3-ForcedAligner-0.6B-hf/` | Qwen/Qwen3-ForcedAligner-0.6B-hf | Apache-2.0 |
+| `asr/whisper-large-v3/` | openai/whisper-large-v3 | Apache-2.0 |
+| `asr/Breeze-ASR-25/` | MediaTek-Research/Breeze-ASR-25 | Apache-2.0 (its own `LICENSE` is in the folder) |
 
 ## RVC
 
@@ -504,6 +728,8 @@ Speech models for ComfyUI, grouped by model family: text to speech, speech recog
 |---|---|---|
 | Apache-2.0 | every row marked Apache-2.0 | `licenses/Apache-2.0.txt` |
 | lj1995 licence | the `rvc_base/` files | `licenses/lj1995_VoiceConversionWebUI_LICENSE.txt` |
+| MIT | Mel-Band-RoFormer, as its model card states; upstream ships no licence text | - |
+| none stated | Step-Audio-EditX and the htdemucs_ft weights: their sources state no licence for the weights; none is added or claimed here | - |
 """
 
 
@@ -518,10 +744,19 @@ def test_the_readme_edits_change_only_their_rows():
     for target in (entry.target for entry in convert.ENTRIES):  # every new file has its row, or a folder's above it
         folders = [target[:i + 1] for i, char in enumerate(target) if char == "/"]
         assert any(f"`{path}`" in new for path in (target, *folders)), target
-    assert new.index("## VoxCPM2") < new.index("## ZONOS3-Mini") < new.index("## Step-Audio-EditX")
+    assert new.index("## VoxCPM2") < new.index("## ZONOS3-Mini") < new.index("## IndexTTS-2.5") < new.index(
+        "## Step-Audio-EditX")
     # the Turkish fine-tune's rows in the Qwen3-TTS table, with its training data's attribution its card asks to keep
     turkish = new.index("| `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/` | erkamk/qwen3-0.6b-tr (trained on Kiraat: Serdar I.")
     assert new.index("0.6B-CustomVoice/model_int8_convrot.safetensors") < turkish < new.index("## VoxCPM2")
+    # IndexTTS-2.5's section carries the statement its agreement (4.1 a) requires, word for word as the agreement
+    # gives it (models/indextts2/LICENSE is its English text), and the agreement's row in the Licences table
+    agreement = pathlib.Path(indextts2.engine.__file__).with_name("LICENSE").read_text(encoding="utf-8")
+    assert upload.NOT_ENDORSED in agreement
+    assert upload.NOT_ENDORSED in new[new.index("## IndexTTS-2.5"):new.index("## Step-Audio-EditX")]
+    licences = new[new.index("## Licences"):]
+    assert "| bilibili Model Use License Agreement | the `tts/indextts2/IndexTeam--IndexTTS-2.5/` files |" in licences
+    assert "`licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt`" in licences
 
 
 def test_one_row_edit_touches_only_that_row():
