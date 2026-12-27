@@ -10,17 +10,71 @@ Mask Guard reproduces (nodes/preprocess.py).
 """
 
 from ..libs.config_widgets import config_inputs
+from ..libs.server import prompt_server
 
 PREPROCESS = "BCVideoNodes"
 VIDEO = "BCVideoNodes/Video"
 
 
-def prompt_server():
-    """ComfyUI's PromptServer instance, read from sys.modules, never imported: importing `server`
-    would load aiohttp with the package. None outside ComfyUI."""
-    import sys
+def _input_files(kind):
+    """The files of ComfyUI's input folder whose content type is `kind` ("video", "image", "audio"), sorted."""
+    import os
 
-    return getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
+    import folder_paths
+
+    folder = folder_paths.get_input_directory()
+    files = [f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))]
+    return sorted(folder_paths.filter_files_content_types(files, [kind]))
+
+
+def _missing_file(name, kind, input_name):
+    """None when `name` is a file (of the input folder, or of the folder its annotation names:
+    "name [output]", "name [temp]"), else the message ComfyUI shows; no name says that none is chosen
+    (`input_name`: the node's input). "" names the input folder itself, which exists."""
+    import os
+
+    import folder_paths
+
+    if not name:
+        return f"No {kind} file is chosen: choose one in {input_name}'s list or upload one."
+    if folder_paths.exists_annotated_filepath(name) and os.path.isfile(folder_paths.get_annotated_filepath(name)):
+        return None
+    return f"Invalid {kind} file: {name}"
+
+
+def _chosen_file(name, kind, input_name):
+    """The path of the file a loader's file input `name` names (core's annotated file path). A name that is
+    not a file stops with _missing_file's message: VALIDATE_INPUTS gets a linked input as None (ComfyUI's
+    execution.get_input_data), so a linked value, and null from a workflow saved before a file was chosen,
+    are first checked here."""
+    import folder_paths
+
+    if missing := _missing_file(name, kind, input_name):
+        raise ValueError(missing)
+    return folder_paths.get_annotated_filepath(name)
+
+
+def _file_changed(name):
+    """IS_CHANGED of a node that loads the file `name` (annotated as _missing_file reads it): the
+    file's modification time; None when no file is chosen (_chosen_file: the run stops in the node's
+    load with the error naming its input)."""
+    import os
+
+    import folder_paths
+
+    if name is None:
+        return None
+    return os.path.getmtime(folder_paths.get_annotated_filepath(name))
+
+
+def _workflow_metadata(prompt, extra_pnginfo):
+    """What a saver writes into its file so that dropping the file on ComfyUI loads the workflow:
+    extra_pnginfo's entries (the workflow) and the prompt; None under ComfyUI's --disable-metadata."""
+    from comfy.cli_args import args
+
+    if args.disable_metadata:
+        return None
+    return {**(extra_pnginfo or {}), **({"prompt": prompt} if prompt is not None else {})}
 
 
 # ComfyUI-BCNodes' Process Monitor publishes the running prompt's performance through this (the contract, shared

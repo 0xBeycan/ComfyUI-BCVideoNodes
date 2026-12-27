@@ -174,6 +174,7 @@ CHECK3_MODULES = [
     "libs.av_types",
     "libs.av_timing",
     "pipelines.frame_resample",
+    "libs.server",
     "models.common.operations",
     "pipelines.flashvsr_plus",
     "models.flashvsr_plus",

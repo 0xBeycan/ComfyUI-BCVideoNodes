@@ -1,5 +1,5 @@
 import { app } from "../../../scripts/app.js";
-import { PlayerWidget, drawMessage, guard, installPlayer, isRecord, isViewFile, storedOutput, viewUrl, } from "./player.js";
+import { PlayerWidget, drawMessage, guard, installPlayer, isRecord, isViewFile, storedOutput, viewUrl, widget, } from "./player.js";
 // Save Video: the codec's widgets and the preview of the saved file.
 //
 // The values crf, preset and pix_fmt offer depend on the codec. The table lives in Python and
@@ -12,9 +12,6 @@ import { PlayerWidget, drawMessage, guard, installPlayer, isRecord, isViewFile, 
 const NODE = "BCVSaveVideo";
 const PREVIEW = "BCVPreviewVideo";
 const UI_KEY = "bcv_video";
-function widget(node, name) {
-    return node.widgets?.find((w) => w.name === name);
-}
 function isChoices(value) {
     return (isRecord(value) &&
         Array.isArray(value.values) &&

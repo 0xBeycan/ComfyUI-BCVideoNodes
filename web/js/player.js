@@ -65,6 +65,14 @@ export function viewUrl(info) {
     });
     return api.apiURL(`/view?${q}`);
 }
+// The node's widget called `name`, or undefined.
+export function widget(node, name) {
+    return node.widgets?.find((w) => w.name === name);
+}
+// A number as text: at most 3 decimals, no trailing zeros (2.5, 0.267, 15).
+export function shortNumber(x) {
+    return String(+x.toFixed(3));
+}
 // The active workflow's change tracker (the frontend's undo history).
 export function changeTracker() {
     return app.extensionManager.workflow.activeWorkflow?.changeTracker;
@@ -86,13 +94,30 @@ export function fitRect(w, h, x, y, bw, bh) {
 }
 // `text` in ctx's current font, cut with an ellipsis to at most `maxWidth` pixels ("" when not
 // even the ellipsis fits).
-function fitText(ctx, text, maxWidth) {
+export function fitText(ctx, text, maxWidth) {
     if (ctx.measureText(text).width <= maxWidth)
         return text;
     let n = text.length;
     while (n > 0 && ctx.measureText(`${text.slice(0, n)}…`).width > maxWidth)
         n--;
     return n > 0 ? `${text.slice(0, n)}…` : "";
+}
+// `text` in ctx's current font, broken into lines of at most `width` pixels at the spaces.
+export function wrapText(ctx, text, width) {
+    const lines = [];
+    let line = "";
+    for (const word of text.split(/\s+/)) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && ctx.measureText(next).width > width) {
+            lines.push(line);
+            line = word;
+        }
+        else
+            line = next;
+    }
+    if (line)
+        lines.push(line);
+    return lines;
 }
 // A label on a dark box, its box at most `maxWidth` wide: x is its left edge (align "left") or its
 // right edge (align "right").
@@ -115,6 +140,23 @@ export function drawMessage(ctx, text, [bx, by, bw, bh]) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(fitText(ctx, text, bw - 8), bx + bw / 2, by + bh / 2);
+}
+// An error over the top of a picture box, wrapped to its width, cut to its height.
+export function drawError(ctx, text, [bx, by, bw, bh]) {
+    const lineH = 15;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bx, by, bw, bh);
+    ctx.clip();
+    ctx.font = "12px sans-serif";
+    const lines = wrapText(ctx, text, bw - 24).slice(0, Math.max(1, Math.floor((bh - 22) / lineH)));
+    ctx.fillStyle = "rgba(0,0,0,.75)";
+    ctx.fillRect(bx + 6, by + 6, bw - 12, lines.length * lineH + 10);
+    ctx.fillStyle = "#e0b060";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    lines.forEach((line, i) => ctx.fillText(line, bx + 12, by + 11 + i * lineH));
+    ctx.restore();
 }
 // Copies the source pixels [x0, x0 + w) x [y0, y0 + h) of one side of the picture (`side`: { sx, sw,
 // sh }, its left edge in the picture and its size) to (dx, 0) of `ctx`, one to one; what lies
@@ -687,7 +729,7 @@ export class PlayerWidget {
         if (this.node.graph)
             return this;
         const node = app.canvas.graph?.getNodeById(this.node.id);
-        const next = node?.widgets?.find((w) => w.name === this.name);
+        const next = node ? widget(node, this.name) : undefined;
         if (!isPlayerWidget(next, this.type))
             return null; // not instanceof: addCustomWidget re-prototypes the widget
         next.triggerDraw ??= () => this.triggerDraw?.();

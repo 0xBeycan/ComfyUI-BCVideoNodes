@@ -1,4 +1,4 @@
-import type { IBaseWidget, LGraphNode } from "@comfyorg/comfyui-frontend-types";
+import type { LGraphNode } from "@comfyorg/comfyui-frontend-types";
 import { app } from "../../../scripts/app.js";
 import {
 	PlayerWidget,
@@ -9,6 +9,7 @@ import {
 	isViewFile,
 	storedOutput,
 	viewUrl,
+	widget,
 	type Rect,
 	type ViewFile,
 } from "./player.js";
@@ -34,15 +35,10 @@ type CodecSpec = { crf: { min: number; max: number; default: number }; preset: C
 // The saved file in the node's output (nodes/video_output.py _preview).
 type SavedFile = ViewFile & { fps?: number; audio?: boolean };
 
-// The node hooks and the widget callback chained here, typed as function properties rather than methods: each
-// original is read apart from its object and called on it with apply, which the lint (unbound-method) cannot see
-// for a method.
+// The node hooks chained here, typed as function properties rather than methods: each original is read apart from
+// its object and called on it with apply, which the lint (unbound-method) cannot see for a method (the widget
+// callback likewise: player.ts, Widget).
 type Hooks = { [K in "onNodeCreated" | "onConfigure"]?: LGraphNode[K] };
-type Widget = Omit<IBaseWidget, "callback"> & { callback?: IBaseWidget["callback"] };
-
-function widget(node: LGraphNode, name: string): Widget | undefined {
-	return node.widgets?.find((w) => w.name === name);
-}
 
 function isChoices(value: unknown): value is Choices {
 	return (

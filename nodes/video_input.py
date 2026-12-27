@@ -3,10 +3,11 @@ Video's preview asks what the loader will load (PLAN_ROUTE)."""
 from functools import lru_cache, partial
 
 from ..libs import log
+from ..libs.server import prompt_server
 from ..libs.video import FP16, PRECISIONS
 from ..libs.video_sizes import FPS_MODES, MAX
 from ..libs.video_info import COMFY_TYPES, VideoInfo
-from .common import VIDEO, prompt_server
+from .common import VIDEO, _chosen_file, _file_changed, _input_files, _missing_file
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
 # GET, with Load Video's widget values as the query (PLAN_PARAMS): web/js/load_video.js
@@ -19,44 +20,6 @@ PLAN_PARAMS = ("video", "model", "resolution", "orientation", "force_fps", "star
 # end of the slider: the whole clip, as an empty frame_count.
 SECONDS = "seconds"
 SECONDS_MAX = 86400.0
-
-
-def _input_files(kind):
-    """The files of ComfyUI's input folder whose content type is `kind` ("video", "image"), sorted."""
-    import os
-
-    import folder_paths
-
-    folder = folder_paths.get_input_directory()
-    files = [f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))]
-    return sorted(folder_paths.filter_files_content_types(files, [kind]))
-
-
-def _missing_file(name, kind, input_name):
-    """None when `name` is a file (of the input folder, or of the folder its annotation names:
-    "name [output]", "name [temp]"), else the message ComfyUI shows; no name says that none is chosen
-    (`input_name`: the node's input). "" names the input folder itself, which exists."""
-    import os
-
-    import folder_paths
-
-    if not name:
-        return f"No {kind} file is chosen: choose one in {input_name}'s list or upload one."
-    if folder_paths.exists_annotated_filepath(name) and os.path.isfile(folder_paths.get_annotated_filepath(name)):
-        return None
-    return f"Invalid {kind} file: {name}"
-
-
-def _chosen_file(name, kind, input_name):
-    """The path of the file a loader's file input `name` names (core's annotated file path). A name that is
-    not a file stops with _missing_file's message: VALIDATE_INPUTS gets a linked input as None (ComfyUI's
-    execution.get_input_data), so a linked value, and null from a workflow saved before a file was chosen,
-    are first checked here."""
-    import folder_paths
-
-    if missing := _missing_file(name, kind, input_name):
-        raise ValueError(missing)
-    return folder_paths.get_annotated_filepath(name)
 
 
 class BCVLoadVideo:
@@ -111,13 +74,7 @@ class BCVLoadVideo:
 
     @classmethod
     def IS_CHANGED(cls, video, **kwargs):
-        import os
-
-        import folder_paths
-
-        if video is None:  # no file chosen (_chosen_file): the run stops in load with the error naming video
-            return None
-        return os.path.getmtime(folder_paths.get_annotated_filepath(video))
+        return _file_changed(video)
 
     # video alone: ComfyUI reports what this returns on every input it takes, and checks the inputs it
     # does not take against their lists. A resolution of another model stops the run (video_input.plan).

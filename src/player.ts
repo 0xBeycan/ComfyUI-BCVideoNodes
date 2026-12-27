@@ -79,6 +79,20 @@ export function viewUrl(info: ViewFile) {
 	return api.apiURL(`/view?${q}`);
 }
 
+// A widget, its callback a function property: a caller that wraps the callback reads it apart from the widget and
+// calls it on the widget with apply, which the lint (unbound-method) cannot see for a method.
+export type Widget = Omit<IBaseWidget, "callback"> & { callback?: IBaseWidget["callback"] };
+
+// The node's widget called `name`, or undefined.
+export function widget(node: LGraphNode, name: string): Widget | undefined {
+	return node.widgets?.find((w) => w.name === name);
+}
+
+// A number as text: at most 3 decimals, no trailing zeros (2.5, 0.267, 15).
+export function shortNumber(x: number) {
+	return String(+x.toFixed(3));
+}
+
 // The active workflow's change tracker (the frontend's undo history).
 export function changeTracker() {
 	return app.extensionManager.workflow.activeWorkflow?.changeTracker;
@@ -102,11 +116,26 @@ export function fitRect(w: number, h: number, x: number, y: number, bw: number, 
 
 // `text` in ctx's current font, cut with an ellipsis to at most `maxWidth` pixels ("" when not
 // even the ellipsis fits).
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
+export function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
 	if (ctx.measureText(text).width <= maxWidth) return text;
 	let n = text.length;
 	while (n > 0 && ctx.measureText(`${text.slice(0, n)}…`).width > maxWidth) n--;
 	return n > 0 ? `${text.slice(0, n)}…` : "";
+}
+
+// `text` in ctx's current font, broken into lines of at most `width` pixels at the spaces.
+export function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number) {
+	const lines: string[] = [];
+	let line = "";
+	for (const word of text.split(/\s+/)) {
+		const next = line ? `${line} ${word}` : word;
+		if (line && ctx.measureText(next).width > width) {
+			lines.push(line);
+			line = word;
+		} else line = next;
+	}
+	if (line) lines.push(line);
+	return lines;
 }
 
 // A label on a dark box, its box at most `maxWidth` wide: x is its left edge (align "left") or its
@@ -137,6 +166,24 @@ export function drawMessage(ctx: CanvasRenderingContext2D, text: string, [bx, by
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
 	ctx.fillText(fitText(ctx, text, bw - 8), bx + bw / 2, by + bh / 2);
+}
+
+// An error over the top of a picture box, wrapped to its width, cut to its height.
+export function drawError(ctx: CanvasRenderingContext2D, text: string, [bx, by, bw, bh]: Rect) {
+	const lineH = 15;
+	ctx.save();
+	ctx.beginPath();
+	ctx.rect(bx, by, bw, bh);
+	ctx.clip();
+	ctx.font = "12px sans-serif";
+	const lines = wrapText(ctx, text, bw - 24).slice(0, Math.max(1, Math.floor((bh - 22) / lineH)));
+	ctx.fillStyle = "rgba(0,0,0,.75)";
+	ctx.fillRect(bx + 6, by + 6, bw - 12, lines.length * lineH + 10);
+	ctx.fillStyle = "#e0b060";
+	ctx.textAlign = "left";
+	ctx.textBaseline = "top";
+	lines.forEach((line, i) => ctx.fillText(line, bx + 12, by + 11 + i * lineH));
+	ctx.restore();
 }
 
 export type Side = { sx: number; sw: number; sh: number };
@@ -805,7 +852,7 @@ export class PlayerWidget {
 	live(): PlayerWidget | null {
 		if (this.node.graph) return this;
 		const node = app.canvas.graph?.getNodeById(this.node.id);
-		const next = node?.widgets?.find((w) => w.name === this.name);
+		const next = node ? widget(node, this.name) : undefined;
 		if (!isPlayerWidget(next, this.type)) return null; // not instanceof: addCustomWidget re-prototypes the widget
 		next.triggerDraw ??= () => this.triggerDraw?.();
 		return next;
@@ -932,7 +979,7 @@ export class PlayerWidget {
 }
 
 // A widget of a PlayerWidget's type is one (PlayerWidget.live).
-function isPlayerWidget(w: IBaseWidget | undefined, type: string): w is PlayerWidget {
+function isPlayerWidget(w: Widget | undefined, type: string): w is PlayerWidget {
 	return w?.type === type;
 }
 
