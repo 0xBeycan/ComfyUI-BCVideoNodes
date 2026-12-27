@@ -1,7 +1,8 @@
 """Make the files of beycanai/tts-models that the speech nodes load: every pickle converted to safetensors (its tensors
-unchanged), files copied byte for byte from their official repositories, and int8 ConvRot files of the TTS language
-models (ComfyUI core's format, made with convert_to_quant beside the bf16 originals, which stay). Each file is proven
-before it is kept and recorded in a manifest (sha256, size, its checks) that scripts/upload_tts_models.py uploads from.
+unchanged), files copied byte for byte from their official repositories, a sharded checkpoint joined into one file, and
+int8 ConvRot files of the TTS language models (ComfyUI core's format, made with convert_to_quant beside the bf16
+originals, which stay). Each file is proven before it is kept and recorded in a manifest (sha256, size, its checks)
+that scripts/upload_tts_models.py uploads from.
 
 Offline and CPU only. Needs torch, safetensors, huggingface_hub, convert_to_quant 1.3.4 (with
 prodigy-plus-schedule-free, which it imports) and, for the int8 files' load check, a ComfyUI checkout on PYTHONPATH;
@@ -20,6 +21,9 @@ The checks:
   names, each with the same dtype, shape and bytes (ai-gauge's bit_identical criterion); the file's metadata is the
   recipe's; a known tensor count is met.
 - a copy: the file's hash is the one the Hub lists for its source.
+- a joined checkpoint: its index maps every tensor to the shard that holds it, no tensor is in two shards and the
+  shards' metadata agree; the written file holds every shard tensor, each bit-identical to its source cast to the
+  recipe's dtype with torch's Tensor.to (round to nearest even), and the shards' metadata.
 - an int8 ConvRot file (ai-gauge's references/quantization.md): its source is the official release (the same sha256
   as the upstream repository's file), or a file this job converted and checked first; its keys are the source's
   plus `.comfy_quant` and `.weight_scale` for each quantized layer; the quantized layers are exactly the recipe's
@@ -123,6 +127,75 @@ class Copy:
 
 
 @dataclasses.dataclass(frozen=True)
+class Join:
+    """The sharded safetensors checkpoint of `repo` (its index `source` and the `shards` beside it, by the names the
+    index gives them) joined into the one file `target`, each floating tensor cast to `dtype`, otherwise unchanged."""
+    target: str
+    source: str  # the index, model.safetensors.index.json
+    shards: tuple[str, ...]
+    repo: str
+    dtype: str = "bfloat16"  # the dtype the official runtime computes in
+
+    def paths(self):
+        """The index and the shards, as paths in `repo`."""
+        folder = os.path.dirname(self.source)
+        return (self.source, *(os.path.join(folder, name) for name in self.shards))
+
+    def read(self, src):
+        """({name: tensor} of every shard beside the index `src`, the shards' metadata). Failed when the index does not
+        map each tensor to the shard that holds it, a tensor is in two shards, or the shards' metadata differ."""
+        from safetensors import safe_open
+
+        with open(src) as f:
+            weight_map = json.load(f)["weight_map"]
+        tensors, holders, metadata, problems = {}, {}, set(), []
+        for name in self.shards:
+            with safe_open(os.path.join(os.path.dirname(src), name), framework="pt") as f:
+                metadata.add(json.dumps(f.metadata() or {}, sort_keys=True))
+                for key in f.keys():
+                    if key in tensors:
+                        problems.append(f"{key} is in {holders[key]} and {name}")
+                    tensors[key], holders[key] = f.get_tensor(key), name
+        wrong = sorted(key for key in set(weight_map) | set(holders) if weight_map.get(key) != holders.get(key))
+        if wrong:
+            problems.append(f"the index does not give these tensors' shards: {_listed(wrong)}")
+        if len(metadata) > 1:
+            problems.append(f"the shards' metadata differ: {sorted(metadata)}")
+        if problems:
+            raise Failed(self.target, problems)
+        return tensors, json.loads(metadata.pop()) if metadata else {}
+
+    def cast(self, tensors):
+        dtype = getattr(torch, self.dtype)
+        return {key: tensor.to(dtype) if tensor.is_floating_point() else tensor for key, tensor in tensors.items()}
+
+    def make(self, src, out):
+        from safetensors.torch import save_file
+
+        tensors, metadata = self.read(src)
+        save_file(self.cast(tensors), out, metadata=metadata or None)
+        casts = {f"{_dtype_name(t.dtype)} -> {self.dtype}" for t in tensors.values() if t.is_floating_point()}
+        return {"tensors": len(tensors), "cast": sorted(casts)}
+
+    def verify(self, src, out, src_id):
+        from safetensors import safe_open
+
+        tensors, metadata = self.read(src)
+        cast = self.cast(tensors)
+        with safe_open(out, framework="pt") as f:
+            written_metadata = f.metadata() or {}
+            written = {key: f.get_tensor(key) for key in f.keys()}
+        problems = compare(cast, written)
+        if written_metadata != metadata:
+            problems.append(f"metadata {written_metadata} differs from the shards' {metadata}")
+        if problems:
+            raise Failed(self.target, problems)
+        # the tensors the cast leaves exact (parts a fine-tune kept from a release in that dtype, frozen)
+        lossless = sum(same(cast[key].to(tensors[key].dtype), tensors[key]) for key in tensors)
+        return {"identical_to_the_cast": len(written), "lossless": lossless}
+
+
+@dataclasses.dataclass(frozen=True)
 class Int8:
     """The int8 ConvRot file `target` of the bf16 file `source` (ai-gauge's references/quantization.md): the Linear
     weights `layers` matches, exactly `count` of them, quantized by convert_to_quant; everything else as released."""
@@ -175,11 +248,23 @@ ZONOS3_VOICES = ("Ananya", "Arjun", "Chaitanya", "Cillian", "Gaspard", "Ginevra"
                  "Seoyeon", "Sravya", "Thaddeus", "Thiago", "Willow", "Wolfgang", "Wyatt", "Ximena")
 
 
+# 28 talker blocks + 5 code predictor blocks, 7 Linears each, in both sizes
+QWEN3_COUNT = 231
+# erkamk/qwen3-0.6b-tr: Qwen3-TTS-12Hz-0.6B-Base with its talker trained on Turkish (the engine's "0.6B-Turkish"),
+# released as two float32 shards; the files the job copies beside the joined model.safetensors (not the index, which
+# names the shards)
+QWEN3_TR_REPO = "erkamk/qwen3-0.6b-tr"
+QWEN3_TR = "tts/qwen3_tts/erkamk--qwen3-0.6b-tr/"
+QWEN3_TR_FILES = ("config.json", "generation_config.json", "merges.txt", "vocab.json", "tokenizer.json",
+                  "tokenizer_config.json", "added_tokens.json", "special_tokens_map.json", "training-origin.json",
+                  "speech_tokenizer/config.json", "speech_tokenizer/configuration.json",
+                  "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json")
+
+
 def qwen3(model):
     folder = f"tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{model}/"
-    # 28 talker blocks + 5 code predictor blocks, 7 Linears each, in both sizes
     return Int8(folder + "model_int8_convrot.safetensors", folder + "model.safetensors",
-                (f"Qwen/Qwen3-TTS-12Hz-{model}", "model.safetensors"), QWEN3_LAYERS, 231)
+                (f"Qwen/Qwen3-TTS-12Hz-{model}", "model.safetensors"), QWEN3_LAYERS, QWEN3_COUNT)
 
 
 def zonos3(repo, path):
@@ -211,6 +296,13 @@ ENTRIES = [
     *(zonos3("Zyphra/ZONOS3-Mini", f"voices/{name}.safetensors") for name in ZONOS3_VOICES),
     zonos3("Zyphra/ZONOS3-Mini", "voices/voices.json"),
     Copy("licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt", "NOTICE", "Zyphra/ZONOS3-Mini-hf"),
+    # Qwen3-TTS 0.6B Turkish: the float32 shards joined into one model.safetensors in bfloat16 (the dtype the engine
+    # computes in and Qwen's releases hold; the card says the speaker encoder was kept frozen from 0.6B-Base, whose
+    # tensors are bf16: the manifest's `lossless` count shows which tensors the cast leaves exact), the other files as
+    # released
+    Join(QWEN3_TR + "model.safetensors", "model.safetensors.index.json",
+         ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"), QWEN3_TR_REPO),
+    *(Copy(QWEN3_TR + path, path, QWEN3_TR_REPO) for path in QWEN3_TR_FILES),
     # IndexTTS-2.5 (unit I1): a Convert entry per pickle (pick= the keys down to the state dict, metadata= its config
     # sections as JSON strings), Copy entries for files re-hosted unchanged, and an Int8 entry for its GPT, e.g.
     #   Int8("tts/indextts2/<folder>/gpt_int8_convrot.safetensors", "tts/indextts2/<folder>/gpt.safetensors", None,
@@ -218,6 +310,7 @@ ENTRIES = [
     # (upstream None: its source is the gpt.safetensors an earlier Convert entry of this job makes)
     # int8 ConvRot
     *(qwen3(model) for model in QWEN3_MODELS),
+    Int8(QWEN3_TR + "model_int8_convrot.safetensors", QWEN3_TR + "model.safetensors", None, QWEN3_LAYERS, QWEN3_COUNT),
     # 28 base LM + 8 residual LM + 12 LocEnc + 12 LocDiT blocks, 7 Linears each
     Int8(VOXCPM2 + "model_int8_convrot.safetensors", VOXCPM2 + "model.safetensors",
          ("openbmb/VoxCPM2", "model.safetensors"), VOXCPM2_LAYERS, 420),
@@ -249,9 +342,12 @@ def hub_id(api, repo, path):
 
 
 def source_id(api, work, entry):
-    """The hash of `entry`'s source as it is now: the Hub's, or for a file this job makes, its sha256 in <work>/out/."""
+    """The hash of `entry`'s source as it is now: the Hub's (a joined checkpoint's: its index's and its shards', joined
+    by "+"), or for a file this job makes, its sha256 in <work>/out/."""
     if isinstance(entry, Int8) and entry.upstream is None:
         return "sha256:" + sha256(os.path.join(work, "out", entry.source))
+    if isinstance(entry, Join):
+        return "+".join(hub_id(api, entry.repo, path) for path in entry.paths())
     return hub_id(api, entry.repo, entry.source)
 
 
@@ -473,6 +569,10 @@ def run(work, entries):
         if isinstance(entry, Int8) and entry.upstream is None:
             src = os.path.join(work, "out", entry.source)
             src_id = source_id(api, work, entry)
+        elif isinstance(entry, Join):  # the index and its shards, each checked; the index is the source
+            folder = os.path.join(work, "src", entry.repo.replace("/", "--"))
+            fetched = [fetch(api, entry.repo, path, folder) for path in entry.paths()]
+            src, src_id = fetched[0][0], "+".join(hash_ for _, hash_ in fetched)
         else:
             src, src_id = fetch(api, entry.repo, entry.source, os.path.join(work, "src", entry.repo.replace("/", "--")))
             if isinstance(entry, Int8) and entry.upstream is not None and hub_id(api, *entry.upstream) != src_id:
