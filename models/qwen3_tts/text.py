@@ -15,8 +15,9 @@ embeds them. `config` is the model's config.json. In order:
   without a language codec_nothink, codec_think_bos, codec_think_eos), then the speaker (CustomVoice: its spk_id
   token; Base: SPEAKER), then tts_bos over codec_pad;
 - the line, "{text}<|im_end|>\\n<|im_start|>assistant\\n" without its last five tokens:
-  - VoiceDesign, CustomVoice (non_streaming_mode, their default): every token then tts_eos over codec_pad, then
-    tts_pad over codec_bos; generation adds tts_pad at every step;
+  - VoiceDesign, CustomVoice (non_streaming_mode, their default), and Base from the speaker embedding in
+    non_streaming_mode: every token then tts_eos over codec_pad, then tts_pad over codec_bos; generation adds tts_pad
+    at every step;
   - Base from the speaker embedding (x_vector_only; its default is streaming): the first token over codec_bos; the
     other tokens then tts_eos are added to the input at generation steps 0, 1, ..., tts_pad after them;
   - Base in context (streaming): the transcript's tokens, the line's, tts_eos over codec_bos then the reference's
@@ -134,11 +135,15 @@ def custom_voice(tokenizer, config, text, language, speaker, instruct=""):
                    instruct=instruct)
 
 
-def clone(tokenizer, config, text, language, reference_text=None, reference_frames=0):
+def clone(tokenizer, config, text, language, reference_text=None, reference_frames=0, *, streaming=True):
     """Base: `text` in the reference's voice, from its speaker embedding alone when `reference_text` is None
-    (x_vector_only), else in context: its transcript and its `reference_frames` codec frames before the line."""
+    (x_vector_only), else in context: its transcript and its `reference_frames` codec frames before the line.
+    `streaming` False: the line in the non-streaming layout (non_streaming_mode), from the speaker embedding alone."""
     if reference_text is not None and not reference_text:
         raise ValueError("Qwen3-TTS clones in context from the reference's transcript: give reference_text, or clone "
                          "from the speaker embedding alone (reference_text None).")
+    if reference_text is not None and not streaming:
+        raise ValueError("Qwen3-TTS clones in context only in the streaming layout here; clone from the speaker "
+                         "embedding alone (reference_text None) for the non-streaming one.")
     reference = None if reference_text is None else (reference_text, reference_frames)
-    return _prompt(tokenizer, config, text, language, SPEAKER, reference=reference, streaming=True)
+    return _prompt(tokenizer, config, text, language, SPEAKER, reference=reference, streaming=streaming)

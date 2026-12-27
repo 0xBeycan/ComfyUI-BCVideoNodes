@@ -1,7 +1,7 @@
 """models/qwen3_tts: the Qwen3-TTS engine on the TTS core (engine.py, talker.py), on tiny random-weight models written
 where the engine reads them (tests/qwen3_tts_fakes.py): the files and the load, each mode end to end on the CPU
-(design, a clone from the speaker embedding and in context, custom voice), the cap and the end of the talker's cache
-that raise, a line's seed, ComfyUI's eviction and moved weights, the CUDA-graph steps through a stand-in capture; the
+(design, a clone from the speaker embedding and in context, custom voice, the Turkish fine-tune's one trained way),
+the cap and the end of the talker's cache that raise, a line's seed, ComfyUI's eviction and moved weights, the CUDA-graph steps through a stand-in capture; the
 talker's loop against qwen_tts's generate written out on the same weights (transformers' own logits processors, the
 global generator's draws), bit for bit, greedy and sampling; the talker's and the Mimi encoder's names and shapes
 against the released files' headers; the reference's resampling; the languages, speakers and cap arithmetic.
@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import types
 
@@ -91,14 +92,15 @@ def composed(voice, prompt, seed, cap):
 
 @pytest.fixture
 def prompts(monkeypatch):
-    """The text module's prompt builders the engine calls, recorded: [(mode, args)]."""
+    """The text module's prompt builders the engine calls, recorded: [(mode, args after the tokenizer and config, then
+    the keyword arguments' values)]."""
     calls = []
     for mode in ("design", "custom_voice", "clone"):
         built = getattr(qwen3.text, mode)
 
-        def record(*args, mode=mode, built=built):
-            calls.append((mode, args[2:]))
-            return built(*args)
+        def record(*args, mode=mode, built=built, **kwargs):
+            calls.append((mode, args[2:] + tuple(kwargs.values())))
+            return built(*args, **kwargs)
 
         monkeypatch.setattr(qwen3.text, mode, record)
     return calls
@@ -157,7 +159,7 @@ def test_a_clone_from_the_speaker_embedding(models, prompts):
     assert torch.equal(voice["prompt"]["speaker"], qwen.speaker(qwen3.speaker.mel(wave))[0])
     assert voice["prompt"]["codes"] is None and voice["prompt"]["text"] is None
     samples, _ = engine().speak(voice, "Hello world.", "de", "", 3)
-    assert prompts == [("clone", ("Hello world.", "German", None, 0))]
+    assert prompts == [("clone", ("Hello world.", "German", None, 0, True))]  # streaming, Qwen's Base default
     expected = composed(voice, qwen3.text.clone(qwen.tokenizer, qwen.config, "Hello world.", "German"), 3,
                         tts.qwen3.max_new_tokens("Hello world.", 2.0))
     assert torch.equal(samples, expected)
@@ -179,7 +181,7 @@ def test_a_clone_in_context_continues_the_reference_and_cuts_it_off(models, prom
     assert codes.shape == (6, qwen3_tts_fakes.GROUPS) and torch.equal(codes, expected_codes)
     assert voice["prompt"]["text"] == "Hello there"
     samples, _ = engine().speak(voice, "Hello world.", "en", "", 5)
-    assert prompts == [("clone", ("Hello world.", "English", "Hello there", 6))]
+    assert prompts == [("clone", ("Hello world.", "English", "Hello there", 6, True))]
     qwen = loaded("1.7B-Base").runtime
     expected = composed(voice, qwen3.text.clone(qwen.tokenizer, qwen.config, "Hello world.", "English", "Hello there",
                                                 6), 5, tts.qwen3.max_new_tokens("Hello world.", 2.0))
@@ -214,6 +216,40 @@ def test_base_takes_no_style(models, caplog):
     assert "style 'happy' is not used" in caplog.text
 
 
+def test_the_turkish_fine_tune_speaks_turkish_as_its_card_trained_it(models, fake, prompts, caplog):
+    """erkamk/qwen3-0.6b-tr's one trained way: language Auto, the speaker embedding alone, the non-streaming layout;
+    its folder is its own repository's, under the files the job writes (scripts/convert_tts_models.py)."""
+    models("0.6B-Turkish")
+    assert tts_fakes.weights_dir("qwen3_tts", tts.qwen3.repo("0.6B-Turkish")).endswith("erkamk--qwen3-0.6b-tr")
+    with caplog.at_level("WARNING"):  # reference_text set, x_vector_only off: still from the speaker embedding
+        voice = engine().make_voice(settings("clone", model="0.6B-Turkish", language=tts.qwen3.PER_LINE,
+                                             reference_text="Hello there"), reference_audio())
+    assert "clones from the speaker embedding alone" in caplog.text and "reference_text is not used" in caplog.text
+    assert fake.fetched == [] and voice["prompt"]["codes"] is None and voice["prompt"]["text"] is None
+    model = loaded("0.6B-Turkish")
+    assert list(model.weights) == ["talker", "codec", "speaker"]  # no Mimi encoder: it never clones in context
+    assert engine().language(voice, "tr-TR") == "Auto"
+    samples, rate = engine().speak(voice, "Merhaba dünya.", "tr", "", 3)
+    assert rate == 24000 and prompts == [("clone", ("Merhaba dünya.", "Auto", None, 0, False))]
+    qwen = model.runtime
+    prompt = qwen3.text.clone(qwen.tokenizer, qwen.config, "Merhaba dünya.", "Auto", streaming=False)
+    talker = qwen.config["talker_config"]
+    assert prompt.codec[3:6] == [talker["codec_nothink_id"], talker["codec_think_bos_id"], talker["codec_think_eos_id"]]
+    assert prompt.trailing == [qwen.config["tts_pad_token_id"]]  # the whole line in the prompt: non-streaming
+    expected = composed(voice, prompt, 3, tts.qwen3.max_new_tokens("Merhaba dünya.", 2.0))
+    assert torch.equal(samples, expected) and samples.numel() > 0
+
+
+def test_the_turkish_fine_tune_speaks_turkish_alone(models):
+    models("0.6B-Turkish")
+    voice = engine().make_voice(settings("clone", model="0.6B-Turkish", language="tr — Turkish"), reference_audio())
+    assert voice["lang"] == "tr"
+    with pytest.raises(ValueError, match=r"does not speak 'en' \(0\.6B-Turkish speaks auto, tr\); route"):
+        engine().language(voice, "en")
+    with pytest.raises(ValueError, match=r"does not speak 'tr' \(1\.7B-Base speaks"):  # nor does a Qwen model
+        engine().make_voice(settings("clone", language="tr — Turkish"), reference_audio())
+
+
 # --- the cap, the end of the cache, the seed, the eviction -------------------------------------------------
 
 def never_ends(model):
@@ -231,6 +267,14 @@ def test_a_line_at_its_cap_raises(models):
     # 2 s at 20 characters per second: 25 tokens, of which qwen_tts's generate makes 24 frames
     with pytest.raises(ValueError, match=r"25-token cap \(2.0 s\) on the line 'xxxx.*lower chars_per_second"):
         engine().speak(voice, text, "en", "", 1)
+
+
+def test_a_turkish_line_at_its_cap_raises(models):
+    models("0.6B-Turkish")
+    voice = engine().make_voice(settings("clone", model="0.6B-Turkish", chars_per_second=20.0), reference_audio())
+    never_ends("0.6B-Turkish")
+    with pytest.raises(ValueError, match=r"25-token cap \(2.0 s\) on the line 'çççç"):
+        engine().speak(voice, "ç" * 40, "tr", "", 1)
 
 
 def test_a_line_past_the_end_of_the_talkers_cache_raises(models, monkeypatch):
@@ -616,6 +660,7 @@ def test_a_reference_needing_resampling_without_soxr_names_the_install(monkeypat
     ("design", {"instruct": ""}, False, "describe one"),
     ("design", {}, True, "takes no reference_audio"),
     ("design", {"language": "tr"}, False, "unknown Qwen3-TTS language 'tr'"),
+    ("design", {"language": "tr — Turkish"}, False, r"does not speak 'tr' \(1\.7B-VoiceDesign speaks"),
     ("design", {"precision": "FP8"}, False, "unknown Qwen3-TTS precision 'FP8'; expected one of INT8 ConvRot, BF16"),
     ("custom", {"speaker": "Ryan"}, False, "no speaker 'Ryan'; pick one of: Vivian — "),
     ("custom", {"model": "0.6B-CustomVoice", "instruct": "calm"}, False, "0.6B CustomVoice"),
@@ -652,21 +697,32 @@ def test_the_language_choices_map_to_the_codes():
     assert list(tts.qwen3.LANGUAGE_LABELS) == ["zh — Chinese", "en — English", "ja — Japanese", "ko — Korean",
                                                "de — German", "fr — French", "ru — Russian", "pt — Portuguese",
                                                "es — Spanish", "it — Italian"]
-    assert [tts.qwen3.language_code(c) for c in (tts.qwen3.PER_LINE, tts.qwen3.AUTO, "zh — Chinese")] == [
-        "", "auto", "zh"]
+    assert tts.qwen3.FINE_TUNE_LANGUAGES == {"tr — Turkish": "tr"}
+    assert [tts.qwen3.language_code(c) for c in (tts.qwen3.PER_LINE, tts.qwen3.AUTO, "zh — Chinese",
+                                                 "tr — Turkish")] == ["", "auto", "zh", "tr"]
     for label, code in tts.qwen3.LANGUAGE_LABELS.items():
-        assert tts.qwen3.language(code) == label.split(" — ")[1]
+        assert tts.qwen3.language(code, "1.7B-Base") == label.split(" — ")[1]
 
 
-@pytest.mark.parametrize("lang, name", [("zh-TW", "Chinese"), ("pt-BR", "Portuguese"), ("en", "English"),
-                                        ("auto", "Auto"), ("ja", "Japanese")])
-def test_languages(lang, name):
-    assert tts.qwen3.language(lang) == name
+@pytest.mark.parametrize("lang, model, name", [
+    ("zh-TW", "1.7B-Base", "Chinese"), ("pt-BR", "0.6B-CustomVoice", "Portuguese"),
+    ("en", "1.7B-VoiceDesign", "English"), ("auto", "1.7B-Base", "Auto"), ("ja", "0.6B-Base", "Japanese"),
+    ("tr", "0.6B-Turkish", "Auto"), ("tr-TR", "0.6B-Turkish", "Auto"), ("auto", "0.6B-Turkish", "Auto")])
+def test_languages(lang, model, name):
+    assert tts.qwen3.language(lang, model) == name
 
 
-def test_turkish_raises():
-    with pytest.raises(ValueError, match="does not speak 'tr'"):
-        tts.qwen3.language("tr")
+@pytest.mark.parametrize("lang, model", [("tr", "1.7B-Base"), ("tr", "1.7B-CustomVoice"), ("en", "0.6B-Turkish"),
+                                         ("de", "0.6B-Turkish")])
+def test_a_language_the_model_does_not_speak_raises(lang, model):
+    with pytest.raises(ValueError, match=re.escape(f"Qwen3-TTS does not speak '{lang}' ({model} speaks ")):
+        tts.qwen3.language(lang, model)
+
+
+def test_the_models_and_their_repositories():
+    assert tts.qwen3.MODELS["0.6B-Turkish"] == "clone"
+    assert tts.qwen3.repo("0.6B-Turkish") == "erkamk/qwen3-0.6b-tr"
+    assert tts.qwen3.repo("1.7B-Base") == "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 
 
 def test_max_new_tokens_is_the_line_at_the_slowest_rate():

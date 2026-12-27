@@ -137,6 +137,10 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   1.7B-CustomVoice,0.6B-Base,0.6B-CustomVoice}/model_int8_convrot.safetensors` (the talker's and code predictor's
   block Linears, 231 per model), `tts/voxcpm2/openbmb--VoxCPM2/model_int8_convrot.safetensors` (the block Linears of
   the base LM, residual LM, LocEnc and LocDiT, 420).
+- Qwen3-TTS 0.6B Turkish (erkamk/qwen3-0.6b-tr, Apache-2.0; 0.6B-Base with its talker trained on Turkish, run only
+  as its card trained it: language Auto, cloned from the speaker embedding, non-streaming), in
+  `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/`: `model.safetensors` (its two float32 shards joined, cast to bf16),
+  `model_int8_convrot.safetensors` (from that file, the 0.6B recipe: 231), the other files copied as released.
 - ZONOS3-Mini, copied as released (bf16): `tts/zonos3/Zyphra--ZONOS3-Mini-hf/model.safetensors`,
   `tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr.safetensors`,
   `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/tokenizer/superbpe8192.json`,
@@ -152,6 +156,9 @@ Changed:
 
 - Qwen3-TTS Voice Design / Clone / Custom Voice: `runtime` removed (one runtime: CUDA graphs on CUDA,
   eager elsewhere, same output). New `precision`: `INT8 ConvRot` (default) / `BF16`.
+- Qwen3-TTS Clone: `model` adds `0.6B-Turkish` (erkamk/qwen3-0.6b-tr); `language` adds `tr — Turkish` after the
+  ten, which only that model speaks (the others raise). That model speaks Turkish alone and clones from the speaker
+  embedding alone: it reads neither `reference_text` nor `x_vector_only`.
 - VoxCPM2 Voice Design / Clone: `optimize` (torch.compile) removed, replaced by the core's graphed step.
   New `precision`: `INT8 ConvRot` (default) / `BF16`. `normalize` stays (optional dependency).
 - Every engine: `seed` seeds one generator per line.
