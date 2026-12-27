@@ -30,14 +30,19 @@ tts = Names("tts", {
     "voxcpm2": Ref("models.voxcpm2.engine"),
     "zonos3": Ref("models.zonos3.engine"),
     "indextts2": Ref("models.indextts2.engine"),
-    **refs("pipelines.tts", "VOICES", "DESIGNS", "node_configs", "Qwen3Settings", "Qwen3VoiceDesignConfig",
-           "Qwen3CloneConfig", "Qwen3CustomVoiceConfig", "VoxCPM2Settings", "VoxCPM2VoiceDesignConfig",
-           "VoxCPM2CloneConfig", "Zonos3Settings", "Zonos3VoiceConfig", "IndexTTS2CloneConfig", "make_voice",
-           "design_sample", "one_passage", "tts_engine", "SCRIPT_LANGUAGES", "SCRIPT_DEFAULT_LANGUAGE"),
+    **refs("pipelines.tts", "VOICES", "DESIGNS", "node_configs", "node_options", "Qwen3Settings", "Qwen3Options",
+           "Qwen3VoiceDesignConfig", "Qwen3CloneConfig", "Qwen3CustomVoiceConfig", "VoxCPM2Settings",
+           "VoxCPM2Options", "VoxCPM2VoiceDesignConfig", "VoxCPM2CloneConfig", "Zonos3Settings", "Zonos3Options",
+           "Zonos3CloneConfig", "Zonos3VoiceConfig", "Zonos3DesignConfig", "IndexTTS2CloneConfig", "IndexTTS2Options",
+           "zonos3_design", "zonos3_settings", "ZONOS3_ACCENTS", "NONE", "make_voice", "design_sample",
+           "one_passage", "tts_engine", "SCRIPT_LANGUAGES", "SCRIPT_DEFAULT_LANGUAGE"),
     **refs("pipelines.speech_router", "SLOTS", "plan", "speak", "speak_line", "spoken_language"),
     **refs("nodes.tts", "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
            "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVZonos3Clone", "BCVZonos3Voice", "BCVIndexTTSClone",
-           "BCVSpeechRouter"),
+           "BCVSpeechRouter", "BCVQwen3TTSOptions", "BCVVoxCPM2Options", "BCVZonos3Options", "BCVIndexTTSOptions",
+           "BCVZonos3VoiceDesign", "QWEN3_OPTIONS", "VOXCPM2_OPTIONS", "ZONOS3_OPTIONS", "INDEXTTS2_OPTIONS",
+           "ZONOS3_DESIGN"),
+    "steering": Ref("models.zonos3.steering"),
     "drop_cached_models": Ref("nodes.full_clear", "drop_cached_models"),
     "AUDIO_CATEGORY": Ref("nodes.common", "AUDIO"),
 })
@@ -120,12 +125,12 @@ def reference(seconds=3.0, rate=44100, channels=2):
 
 
 def configs(kind, **changes):
-    """The config dataclasses of the speech node `kind` (pipelines/tts.VOICES or DESIGNS), each with the
-    `changes` that are its fields on its defaults."""
+    """The config dataclasses of the speech node `kind` (pipelines/tts.VOICES or DESIGNS), then its engine's Options,
+    each with the `changes` that are its fields on its defaults."""
     import dataclasses
 
     built, used = [], set()
-    for cls in tts.node_configs(kind):
+    for cls in (*tts.node_configs(kind), tts.node_options(kind)):
         names = {f.name for f in dataclasses.fields(cls)} & set(changes)
         built.append(cls(**{name: changes[name] for name in names}))
         used |= names
@@ -139,10 +144,11 @@ def voice(kind, reference=None, **changes):
     node's as design_sample makes it before speaking its sample (the engine tests speak lines with it too)."""
     import dataclasses
 
+    *own, options = configs(kind, **changes)
     if kind in tts.VOICES:
-        return tts.make_voice(kind, configs(kind, **changes), reference)
-    engine, _, design = tts.DESIGNS[kind]
-    settings = {k: v for c in configs(kind, **changes) for k, v in dataclasses.asdict(c).items()}
+        return tts.make_voice(kind, own, reference, options)
+    engine, _, _, design = tts.DESIGNS[kind]
+    settings = {k: v for c in (*own, options) for k, v in dataclasses.asdict(c).items()}
     del settings["sample_text"]
     return tts.tts_engine(engine).make_voice({**settings, **design}, reference)
 

@@ -91,9 +91,9 @@ def selected(spec, lines):
     return sorted(wanted)
 
 
-def target_texts(text, lines, positions):
-    """A paralinguistic edit's new texts, {position: text}, from `text`: one `line_id: text` per line,
-    for exactly the selected lines (`positions`)."""
+def target_rows(text, form="new text with its [tags]"):
+    """{line_id: new text} of `text`: one `line_id: text` per line (blank lines skipped); `form` names a row's text
+    in the error of a malformed row."""
     rows = {}
     for row_number, raw in enumerate(text.splitlines(), start=1):
         row = raw.strip()
@@ -101,11 +101,18 @@ def target_texts(text, lines, positions):
             continue
         match = _TARGET_ROW.match(row)
         if not match:
-            raise ValueError(f"target_text line {row_number}: a line is `line_id: new text with its [tags]`, got {row!r}.")
+            raise ValueError(f"target_text line {row_number}: a line is `line_id: {form}`, got {row!r}.")
         line_id = int(match.group(1))
         if line_id in rows:
             raise ValueError(f"target_text line {row_number}: line {line_id} is given twice.")
         rows[line_id] = match.group(2).strip()
+    return rows
+
+
+def target_texts(text, lines, positions):
+    """A paralinguistic edit's new texts, {position: text}, from `text`: one `line_id: text` per line,
+    for exactly the selected lines (`positions`)."""
+    rows = target_rows(text)
     chosen = {lines[position]["line_id"]: position for position in positions}
     missing, extra = sorted(set(chosen) - set(rows)), sorted(set(rows) - set(chosen))
     if missing or extra:

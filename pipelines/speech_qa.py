@@ -9,6 +9,9 @@ script's line of the same line_id when a script is connected, else the speech li
 character and word error rates per line and over the whole speech (libs/error_rate.py), as a
 readable report and a JSON record, and optionally the words' times in the speech. The engine is
 picked per line language (auto) or forced for every line.
+
+The words of lines for ZONOS3-Mini Speech Edit (line_words, metrics_words): timed by an engine that times the line's
+language, or read from Speech QA's metrics.
 """
 import json
 from dataclasses import dataclass
@@ -21,7 +24,7 @@ from ..libs.av_types import Speech, SpeechLine
 from ..libs.script import language_labels
 from ..models.asr import loader as asr
 from ..models.asr.engine import SAMPLE_RATE
-from ..models.asr.qwen3_asr import LANGUAGES as QWEN3_ASR_LANGUAGES
+from ..models.asr.qwen3_asr import LANGUAGES as QWEN3_ASR_LANGUAGES, aligned
 from ..models.common import vad
 
 AUTO = "auto"
@@ -183,6 +186,41 @@ def _report(rows, overall, choice):
             out.append("  words:  " + (" ".join(f"{w['word']}@{w['start_s']:.2f}-{w['end_s']:.2f}" for w in row["word_times"])
                                        or "(none)"))
     return "\n".join(out)
+
+
+def timing_engine(lang):
+    """The engine that times a line's words in `lang`: auto's (engine_for), or whisper-large-v3 where auto's is
+    qwen3-asr and its forced aligner does not time the language (Whisper's own alignment times any language)."""
+    engine = engine_for(lang, AUTO)
+    return "whisper-large-v3" if engine == DEFAULT_ENGINE and lang and not aligned(lang) else engine
+
+
+def line_words(speech, positions):
+    """{line_id: the words heard in the line, [{word, start_s, end_s}] in the speech's seconds} of the lines of
+    `speech` at `positions`, each engine (timing_engine) run once on its lines; a line no engine timed is left out."""
+    _check_speech(speech)
+    lines = [speech["lines"][p] for p in positions]
+    clips = _clips(_mono_16k(speech["audio"]), lines)
+    transcripts = _transcribe(clips, lines, [timing_engine(line["lang"]) for line in lines], True)
+    return {line["line_id"]: [{"word": w["word"], "start_s": line["start_s"] + w["start_s"],
+                               "end_s": line["start_s"] + w["end_s"]} for w in transcript["words"]]
+            for line, transcript in zip(lines, transcripts) if transcript["words"]}
+
+
+def metrics_words(metrics):
+    """{line_id: [{word, start_s, end_s}] in the speech's seconds} of Speech QA's `metrics` (its JSON output), the
+    lines it timed (word_timestamps on); raises when the text is not Speech QA's metrics or no line has word times."""
+    try:
+        record = json.loads(metrics)
+        rows = record["lines"]
+        words = {int(row["line_id"]): [{"word": str(w["word"]), "start_s": float(w["start_s"]),
+                                        "end_s": float(w["end_s"])} for w in row["word_times"]]
+                 for row in rows if row.get("word_times") is not None}
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        raise ValueError(f"words takes Speech QA's metrics output ({error!r}): connect Speech QA's metrics.") from None
+    if not words:
+        raise ValueError("Speech QA's metrics hold no word times: run Speech QA with word_timestamps on.")
+    return words
 
 
 def speech_qa(speech, script, choice, word_timestamps):
