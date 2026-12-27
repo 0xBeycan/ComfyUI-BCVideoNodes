@@ -3,9 +3,9 @@
 # Copyright (c) 2023 Ftps
 # MIT License, see models/rvc/LICENSE.
 """One RVC conversion, ported from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8,
-infer/vc/pipeline.py; harvest from 2.2.231006 infer/modules/vc/pipeline.py): the 48 Hz high-pass,
-reflect padding, pitch (rmvpe, harvest or pm), ContentVec features, index retrieval (k = 8, weights
-1 / score^2), consonant protection, the synthesizer, and the RMS envelope mix.
+infer/vc/pipeline.py): the 48 Hz high-pass, reflect padding, pitch (rmvpe or pm), ContentVec
+features, index retrieval (k = 8, weights 1 / score^2), consonant protection, the synthesizer, and
+the RMS envelope mix.
 
 What differs from upstream, on purpose:
 
@@ -25,8 +25,8 @@ What differs from upstream, on purpose:
 - The segment constants are upstream's fp16 tier (x_pad 3, x_query 10, x_center 60, x_max 65 s) on
   every device, so the output does not depend on the GPU.
 
-numpy and torch only at module level; scipy, pyworld and parselmouth are imported inside the
-functions that use them.
+numpy and torch only at module level; scipy and parselmouth are imported inside the functions that
+use them.
 """
 import numpy as np
 import torch
@@ -48,7 +48,7 @@ F0_MAX = 1100.0
 F0_MEL_MIN = 1127 * np.log(1 + F0_MIN / 700)
 F0_MEL_MAX = 1127 * np.log(1 + F0_MAX / 700)
 RETRIEVAL_K = 8
-F0_METHODS = ("rmvpe", "harvest", "pm")
+F0_METHODS = ("rmvpe", "pm")
 INTERPOLATE, ZERO = "interpolate", "zero"
 UNVOICED = (INTERPOLATE, ZERO)
 # the score below which a neighbour counts as an exact match (squared L2 distance)
@@ -117,16 +117,6 @@ def pitch_hz(audio, frames, method, rmvpe_model=None):
         network, mel, device, dtype = rmvpe_model
         # float32 before the move, as upstream's rmvpe does: MPS has no float64
         f0 = rmvpe.infer_from_audio(network, mel, torch.from_numpy(audio).float().to(device), dtype)
-    elif method == "harvest":
-        try:
-            import pyworld
-        except ImportError as error:
-            raise missing_package("pyworld (the harvest f0 method)", "python -m pip install pyworld", error) from error
-        from scipy import signal
-
-        x = audio.astype(np.double)
-        f0, t = pyworld.harvest(x, fs=SAMPLE_RATE, f0_ceil=F0_MAX, f0_floor=F0_MIN, frame_period=10)
-        f0 = signal.medfilt(pyworld.stonemask(x, f0, t, SAMPLE_RATE), 3)
     elif method == "pm":
         try:
             import parselmouth

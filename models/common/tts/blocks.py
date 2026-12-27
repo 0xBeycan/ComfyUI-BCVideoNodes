@@ -8,11 +8,11 @@ VoxCPM2's MiniCPM4 base and residual LMs, its local encoder and DiT), on ComfyUI
 `Decoder` is RMSNorm, grouped-query attention through torch's SDPA, SwiGLU, an optional per-head RMSNorm on queries
 and keys (Qwen3), causal or bidirectional, an optional residual scale (MiniCPM4's muP scale_depth / sqrt(layers)).
 Its parameter names are the released checkpoints' below their model's prefix (`talker.model.`, `base_lm.`, ...): a
-checkpoint maps with a prefix rename. Its Linear and RMSNorm layers come from the `operations` passed in (comfy.ops),
-so ComfyUI casts, offloads and reads int8 ConvRot weights.
+checkpoint maps with a prefix rename. Its Linear layers come from the `operations` passed in (comfy.ops), so ComfyUI
+casts, offloads and reads int8 ConvRot weights; its RMSNorm is its own (`RMSNorm`), to round as the upstreams do.
 
-`Rope` holds one model's rotary tables for positions 0..capacity-1 in float32, computed once on the CPU and moved to
-the device of the positions asked for."""
+`Rope` holds one model's rotary tables for positions 0..capacity-1 in float32, computed once on the CPU (also when the
+module is built on the meta device) and moved to the device of the positions asked for."""
 import math
 from dataclasses import dataclass
 
@@ -43,14 +43,15 @@ class Rope:
         if kind not in ROPE_KINDS:
             raise ValueError(f"RoPE kind must be one of {', '.join(ROPE_KINDS)}, not {kind!r}")
         self.kind = kind
-        positions = torch.arange(capacity, dtype=torch.float32)
-        inverse = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
+        # on the CPU by name: a Rope made inside a meta-device build (weights.build) would else hold meta tables
+        positions = torch.arange(capacity, dtype=torch.float32, device="cpu")
+        inverse = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32, device="cpu") / head_dim))
         scale = 1.0
         self.streams = None
         if kind == "longrope":
             maximum, original = params["max_position_embeddings"], params["original_max_position_embeddings"]
             factors = torch.tensor(params["long_factor"] if maximum > original else params["short_factor"],
-                                   dtype=torch.float32)
+                                   dtype=torch.float32, device="cpu")
             angles = torch.outer(positions, 1.0 / factors) * inverse
             scale = math.sqrt(1 + math.log(maximum / original) / math.log(original))
         else:
@@ -59,8 +60,8 @@ class Rope:
             section = params["mrope_section"]
             if sum(section) != head_dim // 2:
                 raise ValueError(f"mrope_section {section} must add up to head_dim / 2 = {head_dim // 2}")
-            index = torch.arange(head_dim // 2)
-            streams = torch.zeros(head_dim // 2, dtype=torch.long)
+            index = torch.arange(head_dim // 2, device="cpu")
+            streams = torch.zeros(head_dim // 2, dtype=torch.long, device="cpu")
             streams[(index % 3 == 1) & (index < 3 * section[1])] = 1
             streams[(index % 3 == 2) & (index < 3 * section[2])] = 2
             self.streams = torch.cat((streams, streams))
@@ -89,6 +90,23 @@ def rotate(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tenso
     h = x.to(cos.dtype)
     first, second = h.chunk(2, dim=-1)
     return (h * cos + torch.cat((-second, first), dim=-1) * sin).to(x.dtype)
+
+
+class RMSNorm(torch.nn.Module):
+    """x normalized in float32, rounded to x's dtype, then times the weight in that dtype: transformers'
+    Qwen3RMSNorm / LlamaRMSNorm (qwen-tts' Qwen3TTSRMSNorm is the same) and MiniCPM4's rms_layernorm (VoxCPM2), which
+    round alike. Not comfy.ops' RMSNorm: torch's fused rms_norm takes the weight before it rounds, one ulp off on
+    about a quarter of bfloat16 values. The weight is cast to x's dtype and device, as ComfyUI casts."""
+
+    def __init__(self, size, eps, dtype=None, device=None):
+        super().__init__()
+        self.eps = eps
+        self.weight = torch.nn.Parameter(torch.empty(size, dtype=dtype, device=device))
+
+    def forward(self, x):
+        h = x.to(torch.float32)
+        h = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + self.eps)
+        return self.weight.to(dtype=x.dtype, device=x.device) * h.to(x.dtype)
 
 
 @dataclass(frozen=True)
@@ -132,8 +150,8 @@ class Attention(torch.nn.Module):
         self.v_proj = operations.Linear(hidden, config.kv_heads * head_dim, bias=False, dtype=dtype, device=device)
         self.o_proj = operations.Linear(config.heads * head_dim, hidden, bias=False, dtype=dtype, device=device)
         if config.qk_norm:
-            self.q_norm = operations.RMSNorm(head_dim, eps=config.eps, dtype=dtype, device=device)
-            self.k_norm = operations.RMSNorm(head_dim, eps=config.eps, dtype=dtype, device=device)
+            self.q_norm = RMSNorm(head_dim, config.eps, dtype=dtype, device=device)
+            self.k_norm = RMSNorm(head_dim, config.eps, dtype=dtype, device=device)
 
     def forward(self, x, rope, mask, is_causal, cache, slot, pos):
         batch, tokens, _ = x.shape
@@ -169,8 +187,8 @@ class Layer(torch.nn.Module):
         self.residual_scale = config.residual_scale
         self.self_attn = Attention(config, operations, dtype=dtype, device=device)
         self.mlp = MLP(config, operations, dtype=dtype, device=device)
-        self.input_layernorm = operations.RMSNorm(config.hidden, eps=config.eps, dtype=dtype, device=device)
-        self.post_attention_layernorm = operations.RMSNorm(config.hidden, eps=config.eps, dtype=dtype, device=device)
+        self.input_layernorm = RMSNorm(config.hidden, config.eps, dtype=dtype, device=device)
+        self.post_attention_layernorm = RMSNorm(config.hidden, config.eps, dtype=dtype, device=device)
 
     def forward(self, x, rope, mask, is_causal, cache, slot, pos):
         out = self.self_attn(self.input_layernorm(x), rope, mask, is_causal, cache, slot, pos)
@@ -187,7 +205,7 @@ class Decoder(torch.nn.Module):
         self.config = config
         self.layers = torch.nn.ModuleList(Layer(config, operations, dtype=dtype, device=device)
                                           for _ in range(config.layers))
-        self.norm = operations.RMSNorm(config.hidden, eps=config.eps, dtype=dtype, device=device)
+        self.norm = RMSNorm(config.hidden, config.eps, dtype=dtype, device=device)
 
     def forward(self, embeds: torch.Tensor, pos: int | torch.Tensor, cache: KVCache | None = None,
                 mask: torch.Tensor | None = None) -> torch.Tensor:
@@ -206,9 +224,11 @@ class Decoder(torch.nn.Module):
         rope = None
         if self.config.rope is not None:
             cos, sin = self.config.rope.at(positions)
-            # MiniCPM4 rotates in float32 (its apply_rotary_pos_emb), transformers in the hidden states' dtype
-            dtype = torch.float32 if self.config.rope.kind == "longrope" else embeds.dtype
-            rope = (cos.to(dtype), sin.to(dtype))
+            rope = (cos.to(embeds.dtype), sin.to(embeds.dtype))
+            if self.config.rope.kind == "longrope":
+                # transformers rotates in the hidden states' dtype; MiniCPM4 in float32 (its apply_rotary_pos_emb)
+                # with its cached tables, which VoxCPM2's model.to(dtype) has rounded to the model's dtype
+                rope = (rope[0].float(), rope[1].float())
         attn_mask, is_causal = self.attention_mask(tokens, pos, positions, cache, mask)
         h = embeds
         for slot, layer in enumerate(self.layers):

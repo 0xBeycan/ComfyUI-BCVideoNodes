@@ -5,19 +5,17 @@
 """What RVC's v2 training needs besides the networks, vendored from
 RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8): the configs (configs/v1/40k.json,
 configs/v2/32k.json, 48k.json: upstream trains a v2 40k voice on the v1 40k config), the
-spectrogram and mel loss input (train/mel_processing.py; librosa's mel bank from libs/mel.py), the
 losses (train/losses.py), the length buckets (train/data_utils.py DistributedBucketSampler, one
 process, on _filter's length of an item), the pretrained generator load (train/train.py, the speaker embedding resized), the voice
-file a checkpoint is saved as (train/process_ckpt.py savee), and the index size
-(train/train_index.py)."""
+file a checkpoint is saved as (train/process_ckpt.py savee), and the index's size and clustering
+(train/train_index.py, its MiniBatchKMeans written in torch). The spectrogram and the mel loss input
+(train/mel_processing.py) are libs/mel.py's hifigan_spectrogram, log_mel and hifigan_mel."""
 import math
 import os
 from typing import TypedDict
 
 import numpy as np
 import torch
-
-from ...libs.mel import mel_filters
 
 
 class TrainConfig(TypedDict):     # a config's "train"
@@ -136,37 +134,6 @@ def build_discriminator(config):
     from .synthesizer import MultiPeriodDiscriminatorV2
 
     return MultiPeriodDiscriminatorV2(config["model"]["use_spectral_norm"])
-
-
-def spectrogram(y, n_fft, hop_size, win_size):
-    """[batch, samples] -> [batch, 1 + n_fft // 2, frames] linear magnitude: frames of `win_size` every
-    `hop_size`, the signal reflect-padded by (n_fft - hop) / 2 on each side, not centred."""
-    window = torch.hann_window(win_size, dtype=y.dtype, device=y.device)
-    pad = int((n_fft - hop_size) / 2)
-    y = torch.nn.functional.pad(y.unsqueeze(1), (pad, pad), mode="reflect").squeeze(1)
-    spec = torch.stft(y, n_fft, hop_length=hop_size, win_length=win_size, window=window, center=False,
-                      pad_mode="reflect", normalized=False, onesided=True, return_complex=True)
-    return torch.sqrt(spec.real.pow(2) + spec.imag.pow(2) + 2e-7)
-
-
-# (settings, dtype, device) -> the mel bank, built once (upstream's mel_basis cache)
-_mel_basis = {}
-
-
-def spec_to_mel(spec, n_fft, num_mels, sampling_rate, fmin, fmax):
-    """Linear magnitude -> natural-log mel (Slaney bank, values clamped at 2e-6)."""
-    key = (n_fft, num_mels, sampling_rate, fmin, fmax, spec.dtype, str(spec.device))
-    if key not in _mel_basis:
-        _mel_basis[key] = torch.from_numpy(mel_filters(sampling_rate, n_fft, num_mels, fmin, fmax)).to(
-            dtype=spec.dtype, device=spec.device)
-    return torch.log(torch.clamp(torch.matmul(_mel_basis[key], spec), min=2e-6))
-
-
-def mel_spectrogram(y, data):
-    """The log-mel of waveforms [batch, samples] with the config's `data` settings."""
-    spec = spectrogram(y, data["filter_length"], data["hop_length"], data["win_length"])
-    return spec_to_mel(spec, data["filter_length"], data["n_mel_channels"], data["sampling_rate"], data["mel_fmin"],
-                       data["mel_fmax"])
 
 
 def feature_loss(fmap_r, fmap_g):
@@ -293,9 +260,83 @@ def ivf_lists(vectors):
     return max(1, min(int(16 * math.sqrt(vectors)), vectors // 39))
 
 
-# train_index clusters more rows than this to KMEANS_CENTERS centres first
+# train_index clusters more rows than this to KMEANS_CENTERS centres first, with sklearn's MiniBatchKMeans (init
+# "random", its other settings at their defaults, below)
 KMEANS_ABOVE = 200000
 KMEANS_CENTERS = 10000
+KMEANS_INITS = 3  # n_init "auto" with init "random"
+KMEANS_MAX_ITER = 100  # passes over the rows, at most
+KMEANS_PATIENCE = 10  # max_no_improvement: steps without a lower smoothed inertia before it stops
+KMEANS_REASSIGN = 0.01  # reassignment_ratio: a centre under this share of the largest count is moved
+
+
+def nearest(rows, centers, chunk=8192):
+    """(index, squared L2 distance) of the nearest of `centers` to each of `rows`, `chunk` rows at a time."""
+    labels = torch.empty(rows.shape[0], dtype=torch.long, device=rows.device)
+    distances = torch.empty(rows.shape[0], dtype=rows.dtype, device=rows.device)
+    norms = centers.pow(2).sum(1)
+    for start in range(0, rows.shape[0], chunk):
+        part = rows[start:start + chunk]
+        squared = torch.addmm(norms, part, centers.T, alpha=-2).add_(part.pow(2).sum(1, keepdim=True))
+        distances[start:start + chunk], labels[start:start + chunk] = squared.min(1)
+    return labels, distances.clamp_(min=0)
+
+
+def kmeans(rows, clusters, batch_size, generator, device):
+    """`clusters` centres [clusters, dim] (float32, on the CPU) of `rows` [n, dim] (float32, on the CPU; n > clusters)
+    as train_index's MiniBatchKMeans fits them: the best of KMEANS_INITS draws of `clusters` rows out of a sample (3
+    batches, at least 3 x clusters rows), by their inertia on another sample; then steps of `batch_size` rows drawn
+    with replacement, each centre moved to the running mean of every row ever assigned to it, and, when a centre is
+    empty or every 10 x clusters rows, the centres under KMEANS_REASSIGN of the largest count (at most half a batch)
+    moved onto rows of the batch; until the batch inertia's moving average has not dropped for KMEANS_PATIENCE steps,
+    or after KMEANS_MAX_ITER passes. The draws come from `generator` (a CPU torch.Generator); the steps run on
+    `device`."""
+    n = rows.shape[0]
+    batch_size = min(batch_size, n)
+    init_size = min(3 * batch_size if 3 * batch_size >= clusters else 3 * clusters, n)
+
+    def draw(count):
+        return rows[torch.randint(n, (count,), generator=generator)].to(device)
+
+    valid = draw(init_size)
+    inits = [draw(init_size)[torch.randperm(init_size, generator=generator)[:clusters].to(device)]
+             for _ in range(KMEANS_INITS)]
+    centers = min(inits, key=lambda init: float(nearest(valid, init)[1].sum()))
+    counts = torch.zeros(clusters, dtype=rows.dtype, device=device)
+    alpha = min(1.0, 2.0 * batch_size / (n + 1))
+    seen, smoothed, lowest, stale = 0, 0.0, None, 0
+    for step in range(KMEANS_MAX_ITER * n // batch_size):
+        batch = draw(batch_size)
+        seen += batch_size
+        reassign = bool((counts == 0).any()) or seen >= 10 * clusters
+        if reassign:
+            seen = 0
+        labels, distances = nearest(batch, centers)
+        got = torch.zeros_like(counts).index_add_(0, labels, torch.ones_like(distances))
+        total = counts + got
+        sums = torch.zeros_like(centers).index_add_(0, labels, batch)
+        centers = torch.where((got > 0)[:, None], (centers * counts[:, None] + sums) / total.clamp(min=1)[:, None],
+                              centers)
+        counts = total
+        if reassign:
+            low = counts < KMEANS_REASSIGN * counts.max()
+            if low.sum() > batch_size // 2:
+                low[torch.argsort(counts)[batch_size // 2:]] = False
+            moved = int(low.sum())
+            if moved:
+                centers[low] = batch[torch.randperm(batch_size, generator=generator)[:moved].to(device)]
+                counts[low] = counts[~low].min()
+        if step == 0:
+            continue  # its inertia is the init's
+        inertia = float(distances.sum()) / batch_size
+        smoothed = inertia if lowest is None else smoothed * (1 - alpha) + inertia * alpha
+        if lowest is None or smoothed < lowest:
+            lowest, stale = smoothed, 0
+        else:
+            stale += 1
+            if stale >= KMEANS_PATIENCE:
+                break
+    return centers.cpu()
 
 
 def shuffled_features(arrays, seed):

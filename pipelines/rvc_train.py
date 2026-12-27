@@ -15,10 +15,12 @@ train/train.py, train/train_index.py), in one process and one folder per experim
 3. ContentVec layer 12 features per piece (3_feature768);
 4. the file list (every piece in all four folders, plus two 3 s digital-silence entries, shuffled)
    and config.json;
-5. the index (train_index: IVF Flat over every feature row, nprobe 1), built before training so a
-   missing faiss fails in seconds;
+5. the index (train_index: IVF Flat over every feature row, nprobe 1; more than 200000 rows clustered
+   to 10000 first, models/rvc/training.kmeans), built before training so a missing faiss fails in
+   seconds;
 6. training from pretrained_v2 f0G/f0D at the rate (downloaded when missing; a failed download is an
-   error: no silent training from scratch), checkpoints for resuming, the voice saved every `save_every` epochs and at the end
+   error: no silent training from scratch), checkpoints for resuming (G_latest.pth, D_latest.pth, with
+   the optimizers' state), the voice saved as .safetensors every `save_every` epochs and at the end
    into ComfyUI's models/rvc/<name>/ with the index.
 
 The pure parts (slicing, normalising, the file list, the index size, the buckets, the voice file)
@@ -58,7 +60,7 @@ LATEST_G, LATEST_D = "G_latest.pth", "D_latest.pth"
 @dataclass
 class RVCDatasetConfig:
     sample_rate: str = choice("40k", tuple(CONFIGS), "The voice model's rate: 40k (the default, upstream's) or 32k / 48k. Train at or below the rate of the source audio: a 24 kHz TTS has nothing above 12 kHz for a 48k model to learn.")
-    f0_method: str = choice("rmvpe", F0_METHODS, "How the pitch of the training audio is measured: rmvpe (upstream's default), harvest (pyworld) or pm (praat-parselmouth).")
+    f0_method: str = choice("rmvpe", F0_METHODS, "How the pitch of the training audio is measured: rmvpe (upstream's default) or pm (praat-parselmouth).")
     slice_seconds: float = number(3.7, 1.5, 10.0, 0.1, "The length of the training pieces, 0.3 s apart (upstream's 3.7; 3.0 on small GPUs).")
     unvoiced_f0: str = choice(INTERPOLATE, UNVOICED, "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07); a piece with no voiced frame is dropped. zero: left at 0, as RVC up to 2.2 and the pretrained_v2 base. Convert with the same setting.")
 
@@ -67,7 +69,7 @@ class RVCDatasetConfig:
 class RVCTrainConfig:
     epochs: int = number(300, 1, 10000, 1, "Training epochs. 200-300 for a clean 30-50 min corpus; pick the checkpoint by listening and speaker similarity, not by loss.")
     batch_size: int = number(8, 1, 64, 1, "Pieces per step.")
-    save_every: int = number(25, 1, 1000, 1, "Every this many epochs the voice is saved as models/rvc/<name>/<name>_e<epoch>_s<step>.pth, and the training checkpoints are written for resume.")
+    save_every: int = number(25, 1, 1000, 1, "Every this many epochs the voice is saved as models/rvc/<name>/<name>_e<epoch>_s<step>.safetensors, and the training checkpoints are written for resume.")
     cache_in_gpu: bool = widget(True, "Keep the whole dataset on the GPU (about 2 GB for 40 min at 40k): no data loading between steps.")
     fp16: bool = widget(True, "Mixed precision (fp16 autocast with a gradient scaler) on CUDA, as upstream on fp16 GPUs. Ignored on other devices.")
     resume: bool = widget(True, "Continue from the experiment's last checkpoint when there is one; off starts again from the pretrained base.")
@@ -333,11 +335,13 @@ def prepare_dataset(name, config, folder="", speech=None):
 
 def build_index(dataset):
     """train_index: an IVF Flat faiss index (nprobe 1) over every feature row of the dataset, the rows
-    clustered to 10000 centres first above 200000 (sklearn's MiniBatchKMeans); written to the
+    clustered to 10000 centres first above 200000 (its MiniBatchKMeans: models/rvc/training.kmeans, on the
+    compute device, batches of upstream's 256 rows per CPU core, seeded by the config's seed); written to the
     experiment folder as added_IVF<n>_Flat_nprobe_1_<name>_v2.index. Returns its path."""
-    from ..models.common.engine import SHARED_INSTALL
+    from comfy import model_management as mm
+
     from ..models.rvc.loader import FAISS_INSTALL
-    from ..models.rvc.training import KMEANS_ABOVE, KMEANS_CENTERS, ivf_lists, shuffled_features
+    from ..models.rvc.training import KMEANS_ABOVE, KMEANS_CENTERS, ivf_lists, kmeans, shuffled_features
 
     try:
         import faiss
@@ -345,16 +349,12 @@ def build_index(dataset):
         raise missing_package("faiss-cpu (the RVC index)", FAISS_INSTALL, error) from error
     folder = os.path.join(dataset["folder"], DIRS[4])
     arrays = [np.load(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.endswith(".npy")]
-    big = shuffled_features(arrays, CONFIGS[RATE_TAGS[dataset["sample_rate"]]]["train"]["seed"])
+    seed = CONFIGS[RATE_TAGS[dataset["sample_rate"]]]["train"]["seed"]
+    big = shuffled_features(arrays, seed)
     if big.shape[0] > KMEANS_ABOVE:
-        try:
-            from sklearn.cluster import MiniBatchKMeans
-        except ImportError as error:
-            raise missing_package(f"scikit-learn (an RVC index over more than {KMEANS_ABOVE} feature rows)",
-                                  f"{SHARED_INSTALL} (the speech engines' shared line: scikit-learn with its joblib "
-                                  f"and cloudpickle)", error) from error
-        big = MiniBatchKMeans(n_clusters=KMEANS_CENTERS, verbose=False, batch_size=256 * (os.cpu_count() or 1),
-                              compute_labels=False, init="random").fit(big).cluster_centers_
+        with log.step(f"RVC index: clustering {big.shape[0]} rows to {KMEANS_CENTERS}"):
+            big = kmeans(torch.from_numpy(big), KMEANS_CENTERS, 256 * (os.cpu_count() or 1),
+                         torch.Generator().manual_seed(seed), mm.get_torch_device()).numpy()
     big = np.ascontiguousarray(big, dtype=np.float32)
     lists = ivf_lists(big.shape[0])
     with log.step(f"RVC index: {big.shape[0]} rows, IVF{lists}"):
@@ -375,7 +375,7 @@ def pretrained_paths(rate_tag):
     failed download raises): training never starts from scratch."""
     from ..models.rvc.loader import PRETRAINED_DIR, base_dir
 
-    names = tuple(f"f0{kind}{rate_tag}.pth" for kind in ("G", "D"))
+    names = tuple(f"f0{kind}{rate_tag}.safetensors" for kind in ("G", "D"))
     folder = base_dir(PRETRAINED_DIR, names)
     return tuple(os.path.join(folder, name) for name in names)
 
@@ -383,7 +383,8 @@ def pretrained_paths(rate_tag):
 def load_item(line, data):
     """One file list line as (spec, wav, phone, pitch, pitchf, speaker), cut to their common frames
     (the features repeated to 10 ms, at most 900 frames): data_utils' get_audio_text_pair."""
-    from ..models.rvc.training import MAX_FRAMES, spectrogram
+    from ..libs.mel import hifigan_spectrogram
+    from ..models.rvc.training import MAX_FRAMES
 
     wav_path, feature, f0, f0nsf, speaker = line.split("|")[:5]
     wav, rate = _read_wav(wav_path)
@@ -394,7 +395,7 @@ def load_item(line, data):
     n = min(phone.shape[0], MAX_FRAMES)
     phone, pitch, pitchf = torch.FloatTensor(phone[:n]), torch.LongTensor(pitch[:n]), torch.FloatTensor(pitchf[:n])
     wav = torch.from_numpy(wav).unsqueeze(0)
-    spec = spectrogram(wav, data["filter_length"], data["hop_length"], data["win_length"]).squeeze(0)
+    spec = hifigan_spectrogram(wav, data["filter_length"], data["hop_length"], data["win_length"], 2e-7).squeeze(0)
     frames = min(phone.shape[0], spec.shape[-1], pitch.shape[0])
     return (spec[:, :frames], wav[:, :frames * data["hop_length"]], phone[:frames], pitch[:frames], pitchf[:frames],
             int(speaker))
@@ -442,9 +443,10 @@ def _voice_folder(name):
 
 
 def _save_voice(net, cfg, rate_tag, epoch, path):
+    from ..models.rvc.loader import write_voice
     from ..models.rvc.training import voice_checkpoint
 
-    torch.save(voice_checkpoint(net.state_dict(), cfg, rate_tag, epoch), path)
+    write_voice(voice_checkpoint(net.state_dict(), cfg, rate_tag, epoch), path)
     log.info(f"RVC voice saved: {path}")
 
 
@@ -454,9 +456,9 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
     KL (x c_kl) losses; fp16 autocast with the gradient scaler when `fp16`. Returns the losses."""
     from torch.nn import functional as F
 
+    from ..libs.mel import hifigan_mel, log_mel
     from ..models.rvc import commons
-    from ..models.rvc.training import (discriminator_loss, feature_loss, generator_loss, kl_loss, mel_spectrogram,
-                                       segment_frames, spec_to_mel)
+    from ..models.rvc.training import discriminator_loss, feature_loss, generator_loss, kl_loss, segment_frames
 
     data, train = cfg["data"], cfg["train"]
     segment = segment_frames(cfg)
@@ -465,11 +467,13 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
     with torch.autocast(device.type, dtype=torch.float16, enabled=fp16):
         y_hat, ids_slice, x_mask, z_mask, (z, z_p, m_p, logs_p, m_q, logs_q) = net_g(
             phone, phone_lengths, pitch, pitchf, spec, spec_lengths, sid)
-        mel = spec_to_mel(spec, data["filter_length"], data["n_mel_channels"], data["sampling_rate"],
-                          data["mel_fmin"], data["mel_fmax"])
+        mel = log_mel(spec, data["sampling_rate"], data["filter_length"], data["n_mel_channels"], data["mel_fmin"],
+                      data["mel_fmax"], 2e-6)
         y_mel = commons.slice_segments(mel, ids_slice, segment)
         with torch.autocast(device.type, enabled=False):
-            y_hat_mel = mel_spectrogram(y_hat.float().squeeze(1), data)
+            y_hat_mel = hifigan_mel(y_hat.float().squeeze(1), data["sampling_rate"], data["filter_length"],
+                                    data["hop_length"], data["win_length"], data["n_mel_channels"], data["mel_fmin"],
+                                    data["mel_fmax"], 2e-7, 2e-6)
         if fp16:
             y_hat_mel = y_hat_mel.half()
         wave = commons.slice_segments(wave, ids_slice * data["hop_length"], train["segment_size"])
@@ -511,6 +515,7 @@ def train_voice(dataset, config):
     from comfy import model_management as mm
     from comfy.utils import ProgressBar
 
+    from ..models.common.tts import weights
     from ..models.rvc.training import (build_discriminator, build_generator, bucket_batches, bucket_length,
                                        load_generator_weights)
 
@@ -554,8 +559,8 @@ def train_voice(dataset, config):
         first_epoch = state_g["iteration"] + 1
         log.info(f"RVC train {name}: resuming after epoch {state_g['iteration']}")
     else:
-        load_generator_weights(net_g, torch.load(pretrained_g, map_location="cpu", weights_only=True)["model"])
-        net_d.load_state_dict(torch.load(pretrained_d, map_location="cpu", weights_only=True)["model"])
+        load_generator_weights(net_g, weights.read(pretrained_g)[0])
+        net_d.load_state_dict(weights.read(pretrained_d)[0])
         log.info(f"RVC train {name}: from {os.path.basename(pretrained_g)} and {os.path.basename(pretrained_d)}")
     scheduler_g = torch.optim.lr_scheduler.ExponentialLR(optim_g, gamma=train["lr_decay"], last_epoch=first_epoch - 2)
     scheduler_d = torch.optim.lr_scheduler.ExponentialLR(optim_d, gamma=train["lr_decay"], last_epoch=first_epoch - 2)
@@ -583,16 +588,16 @@ def train_voice(dataset, config):
         if epoch % config.save_every == 0 or epoch == config.epochs:
             _save_state(latest_g, net_g, optim_g, train["learning_rate"], epoch)
             _save_state(latest_d, net_d, optim_d, train["learning_rate"], epoch)
-            _save_voice(net_g, cfg, tag, epoch, os.path.join(voice_dir, f"{name}_e{epoch}_s{step}.pth"))
+            _save_voice(net_g, cfg, tag, epoch, os.path.join(voice_dir, f"{name}_e{epoch}_s{step}.safetensors"))
         log.info(f"RVC train {name}: epoch {epoch} of {config.epochs} done")
 
-    final = os.path.join(voice_dir, f"{name}.pth")
+    final = os.path.join(voice_dir, f"{name}.safetensors")
     _save_voice(net_g, cfg, tag, config.epochs, final)
     del net_g, net_d, optim_g, optim_d
     mm.soft_empty_cache()
     from ..models.rvc.loader import VOICE_FOLDER
 
-    relative = os.path.join(name, f"{name}.pth")
+    relative = os.path.join(name, f"{name}.safetensors")
     index_name = os.path.join(name, os.path.basename(index_path))
     log.info(f"RVC train {name}: done; the voice is models/{VOICE_FOLDER}/{relative}")
     return {"name": relative, "path": final, "index": index_name,
