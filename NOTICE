@@ -35,7 +35,7 @@ The TTS core and engines: code ported under Apache-2.0
 
 The speech engines are ported onto the pack's TTS core; each file names its sources and their licences in its header,
 and the Apache License, Version 2.0 is beside them (LICENSE-APACHE in models/common/tts, models/qwen3_tts,
-models/voxcpm2, models/zonos3 and models/indextts2).
+models/voxcpm2, models/zonos3, models/indextts2 and models/fusealign).
 
 - QwenLM/Qwen3-TTS 0.1.1 (https://github.com/QwenLM/Qwen3-TTS): models/qwen3_tts/talker.py, speaker.py, codec.py,
   text.py, and models/common/tts/blocks.py.
@@ -44,7 +44,10 @@ models/voxcpm2, models/zonos3 and models/indextts2).
   and models/common/tts/blocks.py.
 - huggingface/transformers (https://github.com/huggingface/transformers): the chunked gated delta rule in
   models/zonos3/gdn.py; Qwen2Tokenizer in models/qwen3_tts/text.py; GPT-2 and 4.52.1's beam-sampling loop in
-  models/indextts2/gpt.py.
+  models/indextts2/gpt.py; Dia's text encoder in models/fusealign/net.py.
+- Zyphra/fusealign-multilingual 3f11097 (https://github.com/Zyphra/fusealign-multilingual, "Copyright (c) 2026 Zyphra,
+  Inc."): FuseAlign v2's aligner, models/fusealign/net.py, aligner.py and longform.py (the ZONOS3-Mini Speech Edit's
+  word timer).
 - AntSpeaker's MECT-B2 speaker encoder ("Copyright (c) 2026 Ant Group Co., Ltd."), as Zyphra/ZONOS3-Mini-hf
   re-implements it: models/zonos3/mect.py.
 - In IndexTTS-2.5's code: 3D-Speaker's CAMPPlus (models/indextts2/campplus.py), WeNet's conformer

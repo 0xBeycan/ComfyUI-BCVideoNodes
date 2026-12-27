@@ -205,6 +205,9 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   `adapter/`, as released. Its `adapter/code_predictor.pt` (a pickle) is not carried: its train.py saves the code
   predictor's state dict at every checkpoint and the released run kept it frozen (cp_lr 0), so it holds 0.6B-Base's
   own code predictor, which its inference.py never loads.
+- FuseAlign v2 (Apache-2.0; its text encoder nari-labs/Dia-1.6B-0626's, Apache-2.0), ZONOS3-Mini Speech Edit's word
+  timer, copied as released: `asr/zyphra-fusealign-v2/fusealign-multilingual-v2.safetensors` (FuseAlign fp32, the text
+  encoder bf16).
 - `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in `scripts/convert_tts_models.py`) in
   one commit that only adds. Old pickles, the old htdemucs_ft files and `tts/breezyvoice/` are deleted later in a commit
   of their own (`scripts/upload_tts_models.py --delete-old`), once no released version downloads them. The pod run that
@@ -258,7 +261,13 @@ New, ZONOS3-Mini (Zyphra; weights Apache-2.0, code MIT), 43 languages, 44.1 kHz:
   widgets `edits` (hidden, the speech view's), `target_text`, `takes`, `seed`, `min_fill_ratio`, `margin_seconds`,
   `max_span_seconds`, `context_seconds`, `speaker_row`; out `speech`, `audio`; the timeline rebuilt with
   `pipelines/speech_edit.rebuild`. Its view (web/js/zonos3_speech_edit.js) picks words or time spans, takes the new
-  text inline, auditions, shows the edit A/B, takes as tabs and badges.
+  text inline, auditions, shows the edit A/B, takes as tabs and badges. Its words without `words`, as Zyphra's edit
+  runtime times them: a line with a text in a language ZONOS3-Mini speaks (its edit language: the voice's, else the
+  line's) is timed on that text by FuseAlign v2 (`models/fusealign/`, Zyphra/fusealign-multilingual 3f11097 ported:
+  the network, Dia's text encoder, the byte front end, long-form routing by the ASR's words and Silero VAD's regions;
+  `pipelines/fusealign.text_words`; Zyphra's word tokens and word reading in `models/zonos3/edit.py`), the chips the
+  script's words; the other lines keep the ASR's words (`pipelines/speech_qa.line_words`). ADR
+  `2026-12-27-speech-edit-fusealign-word-timer.md`.
 - Decoder: one default (`keep2_plain` or `full_mr`, chosen by measurement), no widget.
 
 New, IndexTTS-2.5 (bilibili Model Use License), zh / en / ja / es / ar, 22.05 kHz:
@@ -350,6 +359,10 @@ Failure modes:
 - [ ] ZONOS3-Mini's raw-clip clone, steering (the Voice Design) and speech edit, and IndexTTS-2.5's vector and text
       emotions, on real weights on a GPU: speaker similarity and WER against their upstreams' outputs (the pod run),
       which also picks ZONOS3-Mini Clone's default `speaker_mode`.
+- [x] FuseAlign v2's port computes what Zyphra's fusealign_hub computes on tiny random weights: the network and Dia's
+      text encoder bit for bit, the words of short and long-form clips (tests/unit/models/test_fusealign.py).
+- [ ] FuseAlign v2 on real weights in the Speech Edit (the pod run): its words' boundaries on the pack's speech against
+      Zyphra's fusealign_hub on the same clips, its time and peak VRAM.
 - [x] A LoRA patched through core's ModelPatcher equals the merged-weight reference bit for bit (bf16), an int8
       ConvRot weight within its int8 step; unpatching restores the bytes; PEFT (hcfk's shape), kohya, ComfyUI's and
       VoxCPM's formats map onto the engine's layers (tests/unit/models/test_tts_core_lora.py).

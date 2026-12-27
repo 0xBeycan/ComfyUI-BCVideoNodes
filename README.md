@@ -130,6 +130,9 @@ Apache-2.0, with a copy of the licence beside the files (`LICENSE-APACHE`):
   `locdit.py`, `text.py` and `normalize.py` (with helpers of
   FunAudioLLM/CosyVoice), and `models/common/tts/blocks.py`;
 - transformers' chunked gated delta rule: `models/zonos3/gdn.py`;
+- from Zyphra/fusealign-multilingual (3f11097), FuseAlign v2's aligner:
+  `models/fusealign/net.py` (with transformers' Dia text encoder), `aligner.py`
+  and `longform.py`;
 - AntSpeaker's MECT-B2 speaker encoder (Ant Group), as Zyphra re-implemented
   it: `models/zonos3/mect.py`;
 - in IndexTTS-2.5's code, 3D-Speaker's CAMPPlus (`models/indextts2/campplus.py`),
@@ -184,6 +187,7 @@ The model weights keep their own licences:
 | Qwen3-ASR-1.7B, Qwen3-ForcedAligner-0.6B | `Qwen/Qwen3-ASR-1.7B-hf`, `Qwen/Qwen3-ForcedAligner-0.6B-hf` | Apache-2.0 |
 | Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
+| FuseAlign v2 (ZONOS3-Mini Speech Edit's word timer) | `Zyphra/zyphra-fusealign-v2` | Apache-2.0; its text encoder from `nari-labs/Dia-1.6B-0626`, Apache-2.0 |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | Qwen3-TTS 0.6B-Turkish | `erkamk/qwen3-0.6b-tr` | Apache-2.0; trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging Face, 2026, serdarcaglar/kiraat |
 | Qwen3-TTS Turkish LoRA (TTS LoRA) | `hcfk/qwen3-tts-turkish` | MIT (model card); trained on ISSAI's Turkish Speech Corpus (issai/Turkish_Speech_Corpus) |
