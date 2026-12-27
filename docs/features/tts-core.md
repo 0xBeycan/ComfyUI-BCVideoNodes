@@ -37,13 +37,20 @@ Several model files are pickles (`.pth`, `.pt`, `.ckpt`, `.bin`, `.th`).
   (`weights_only=True`).
 - Separate Audio runs only the htdemucs_ft model that yields vocals, if it is bit-identical to today.
 - Own torch k-means for RVC's index (scikit-learn leaves the pack).
+- Every ZONOS3-Mini feature Zyphra ships that works one line at a time: raw-clip cloning (the ZAC-1 encoder,
+  device-agnostic), steering (the studio's controls, the direction sets outside the studio bundle, steer then hold,
+  controls CFG, control spans), LoRA adapters, speech editing (the speech-edit LoRA), LACI, short texts, the
+  condition rows and the output options.
+- IndexTTS-2.5's emotion controls: vectors, the text emotion's Qwen classifier (QwenEmotion), every line option.
+- One Options node per engine for the settings a user rarely changes; ZONOS3-Mini Voice Design and Speech Edit,
+  with the speech-editing view.
 
 **Out of scope:**
 
 - Step-Audio-EditX: stays in its own venv and worker, untouched.
 - V2A / Foley and every video node.
-- ZONOS3-Mini raw-clip cloning (ZAC encoder, 4.8 GB, CUDA-only upstream), its steering and editing
-  controls; IndexTTS-2.5's optional Qwen emotion classifier; live streaming; splitting a line into segments.
+- Live streaming; splitting a line into segments; ZONOS3-Mini's phonemize endpoint (a private lexicon or GPL
+  espeak-ng) and its servers and studio.
 - RVC's own HuBERT (RVC keeps transformers' HuBERT for now).
 - ComfyUI core's `comfy/text_encoders/llama.py` blocks, cache and sampler: not used (ADR
   `2026-12-27-tts-core-own-runtime.md`).
@@ -188,9 +195,9 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   downloads them. `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in
   `scripts/convert_tts_models.py`).
 
-## Node surface (approved by the maintainer; each node's section in `docs/guide/speech-nodes.md` follows it)
+## Node surface (each node's section in `docs/guide/speech-nodes.md` is the reference; this is the record)
 
-Changed:
+Changed (approved by the maintainer):
 
 - Qwen3-TTS Voice Design / Clone / Custom Voice: `runtime` removed (one runtime: CUDA graphs on CUDA,
   eager elsewhere, same output). New `precision`: `INT8 ConvRot` (default) / `BF16`.
@@ -201,25 +208,54 @@ Changed:
   New `precision`: `INT8 ConvRot` (default) / `BF16`. `normalize` stays (optional dependency).
 - Every engine: `seed` seeds one generator per line.
 
+The Options split (the maintainer's rule; built, for the maintainer's review): each engine's settings that a user
+rarely changes move to one Options node per engine, as FlashVSR+ Options does (an optional `options` input on every
+node of the engine; not connected, upstream's defaults, so the same settings reach the engine as before). The voice
+node keeps what defines the voice and what a user sets per voice (its inputs, the model / speaker / mode that picks
+it, the words that describe or steer it, language, the controls that change how it sounds: emotion, speaker mode,
+blend, pace; seed); the Options node holds what tunes how the engine draws and bounds a line (the sampler, guidance
+scales and steps, caps and retries, text normalisation, the output stage, precision):
+
+| Engine | On the voice / design nodes | On its Options node |
+|---|---|---|
+| Qwen3-TTS (`BCVQwen3TTSOptions`) | model, speaker, language, reference_text, x_vector_only, instruct, sample_text, seed | temperature, top_k, top_p, repetition_penalty, chars_per_second, precision |
+| VoxCPM2 (`BCVVoxCPM2Options`) | mode, control, reference_text, sample_text, seed | cfg_value, inference_timesteps, min_len, max_len, normalize, retry_badcase (+ max_times, ratio_threshold), ultimate_reference, precision |
+| ZONOS3-Mini (`BCVZonos3Options`) | speaker, speaker_mode, language, speaking_rate, blend (+ `blend_audio`), seed; `design` input | cfg_scale, temperature, top_k, top_p, repetition_penalty, min_p, chars_per_second, reference_seconds, loudness, fmax, silence_frames, start_immediately, text_normalization, short_text, laci, decode_context (+ frames), headroom_db, fade_out_ms, control_span_rate / follow / lead / lag |
+| IndexTTS-2.5 (`BCVIndexTTSOptions`) | language, emotion (audio / vector / text), emotion_alpha, the eight weights, emotion_text, duration_factor, seed; `emotion_audio` input | temperature, top_k, top_p, repetition_penalty, beams, do_sample, length_penalty, max_codes, chars_per_second, text_normalization, glossary, emotion_random, precision |
+
+ZONOS3-Mini's `adapter` / `adapter_strength` (a user's LoRA) are left to the TTS LoRA work (its own node and voice
+setting). ZONOS3-Mini's `speaker_mode`: Clone `embedding` (provisional: no 4.8 GB encoder unless asked; the pod's
+measurement picks the default), Voice `reference` (Zyphra's, its precomputed codes).
+
 New, ZONOS3-Mini (Zyphra; weights Apache-2.0, code MIT), 43 languages, 44.1 kHz:
 
-- `BCVZonos3Clone` — ZONOS3-Mini Clone. In: `reference_audio` (AUDIO; speaker embedding, not the raw clip).
-  Widgets: `language` (`per line` / one of 43; drives text normalisation), `speaking_rate`, `cfg_scale` 1.5,
-  `temperature` 0.75, `top_k` 80, `top_p` 0.69, `repetition_penalty` 2.4, `chars_per_second` (the cap),
-  `seed`. Out: `voice`. No `precision`: the model runs in BF16 alone (most of its weights are 3-D MoE expert
-  tensors, which int8 ConvRot does not hold; the maintainer agreed), and a select of one choice is no widget.
-- `BCVZonos3Voice` — ZONOS3-Mini Voice: one of Zyphra's released voices (`speaker`), the same widgets
-  without `reference_audio`. Out: `voice`.
+- `BCVZonos3Clone` — ZONOS3-Mini Clone. In: `reference_audio`; optional `design`, `blend_audio`, `options`. Widgets:
+  `speaker_mode` (`embedding` / `reference`), `language`, `speaking_rate`, `blend` 0.5, `seed`. Out: `voice`. No
+  `precision`: BF16 alone (most of its weights are 3-D MoE expert tensors, which int8 ConvRot does not hold).
+- `BCVZonos3Voice` — ZONOS3-Mini Voice: one of Zyphra's released voices (`speaker`), `speaker_mode` `reference`, the
+  same widgets and inputs without `reference_audio`. Out: `voice`.
+- `BCVZonos3VoiceDesign` — ZONOS3-Mini Voice Design: the studio's 25 sliders in its groups (Who, accent + strength,
+  Texture, Room, Delivery, Mood), persona presets + strength (`speaker_traits`), an emotion + space + strength
+  (`speaker_emotions` / `ears_emotions`), a hidden Hindi accent (`accent_directions`), steer then hold, controls CFG,
+  raw `controls` and `control_spans` JSON. Out: `design` (BCV_ZONOS3_DESIGN: the engine's Options keys it sets),
+  into a voice node's `design`.
+- `BCVZonos3SpeechEdit` — ZONOS3-Mini Speech Edit: in `speech`, optional `voice` and `words` (Speech QA's metrics);
+  widgets `edits` (hidden, the speech view's), `target_text`, `takes`, `seed`, `min_fill_ratio`, `margin_seconds`,
+  `max_span_seconds`, `context_seconds`, `speaker_row`; out `speech`, `audio`; the timeline rebuilt with
+  `pipelines/speech_edit.rebuild`. Its view (web/js/zonos3_speech_edit.js) picks words or time spans, takes the new
+  text inline, auditions, shows the edit A/B, takes as tabs and badges.
 - Decoder: one default (`keep2_plain` or `full_mr`, chosen by measurement), no widget.
 
 New, IndexTTS-2.5 (bilibili Model Use License), zh / en / ja / es / ar, 22.05 kHz:
 
-- `BCVIndexTTSClone` — IndexTTS-2.5 Clone. In: `reference_audio` (AUDIO, the speaker), optional
-  `emotion_audio` (AUDIO). Widgets: `emotion_alpha` 1.0, `language` (`per line` / the five),
-  `temperature` 0.8, `top_k` 30, `top_p` 0.8, `repetition_penalty` 10, `beams` 3 (1 = plain sampling),
-  `chars_per_second`, `precision`, `seed`. Out: `voice`.
+- `BCVIndexTTSClone` — IndexTTS-2.5 Clone. In: `reference_audio`, optional `emotion_audio`, `options`. Widgets:
+  `language`, `emotion` (`audio`: emotion_audio's when connected, else the reference's; `vector`; `text`),
+  `emotion_alpha` 1.0, the eight weights, `emotion_text`, `duration_factor` 1.0, `seed`. Out: `voice`.
 - Its Hugging Face copy carries the agreement (EN + ZH) and the non-endorsement statement; its node doc
   names the licence.
+
+Saved workflows: the widgets that moved to the Options nodes, and the new ones, shift the widget values of a workflow
+saved with these nodes before (pre-release; ComfyUI offers no standard migration for V1 nodes' widget values).
 
 ## Flow
 
@@ -254,3 +290,8 @@ Failure modes:
 - [ ] Separate Audio vocals bit-identical to today with one htdemucs_ft model (else all four stay).
 - [x] RVC Train writes safetensors; RVC Convert reads `.safetensors` and `.pth` voices.
 - [x] Unit tests for every core module on tiny random-weight models; no download, no GPU in unit tests.
+- [x] Without an Options node every engine gets the settings its voice node handed it before the split
+      (tests/unit/pipelines/test_tts_options.py).
+- [ ] ZONOS3-Mini's raw-clip clone, steering (the Voice Design) and speech edit, and IndexTTS-2.5's vector and text
+      emotions, on real weights on a GPU: speaker similarity and WER against their upstreams' outputs (the pod run),
+      which also picks ZONOS3-Mini Clone's default `speaker_mode`.
