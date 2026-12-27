@@ -1,8 +1,9 @@
 # Derived from index-tts/index-tts (d9e41aa): indextts/gpt/conformer_encoder.py (ConformerEncoder and its layers) with
 # indextts/gpt/conformer/{attention,embedding,subsampling}.py, from WeNet (Apache-2.0); indextts/gpt/perceiver.py
 # (PerceiverResampler), from lucidrains/naturalspeech2-pytorch (MIT); indextts/gpt/model_v2.py (UnifiedVoice
-# .get_emo_conditioning, .get_emovec, .merge_emovec) and indextts/infer_v2_5.py (IndexTTS2.get_emb, the emotion
-# vector of infer_generator, find_most_similar_cosine), bilibili Model Use License Agreement (models/indextts2/LICENSE).
+# .get_emo_conditioning, .get_emovec, .merge_emovec), indextts/infer_v2_5.py (IndexTTS2.get_emb, normalize_emo_vec,
+# the emotion vector of infer_generator with use_random, find_most_similar_cosine) and webui.py (gen_single's emotion
+# vector), bilibili Model Use License Agreement (models/indextts2/LICENSE).
 # Modified: ported onto this pack's layers.
 """IndexTTS-2.5's speaker features and emotion vector, the GPT's conditioning beside CAMPPlus' style.
 
@@ -15,8 +16,9 @@
   the speaker's vector toward the emotion reference's by emotion_alpha (`EmotionEncoder.mixed`). Upstream passes the
   feature count of the last axis (1024) as the clip length, so its padding mask is all valid for any clip up to 20 s
   (it cuts references to 15 s): every frame is valid here.
-- Emotion vectors (`guided`): eight weights over IndexTTS's emotion matrices (feat2.pt), each emotion's row picked by
-  the speaker matrix (feat1.pt) row nearest the speaker's style."""
+- Emotion vectors (`rows`, `mix`): eight weights over IndexTTS's emotion matrices (feat2.pt), each emotion's row
+  picked by the speaker matrix (feat1.pt) row nearest the speaker's style, or at random; webui.py's sliders reach
+  them through `weighed`."""
 import math
 
 import torch
@@ -278,16 +280,50 @@ def build_encoder(state, config, operations, semantic=1024):
                          {key: tensor for key, tensor in state.items() if key.startswith(PREFIXES)}).eval()
 
 
-def guided(vector, alpha, style, speakers, emotions, counts, emovec):
-    """The emotion vector guided by eight weights `vector` (happy, angry, sad, afraid, disgusted, melancholic,
-    surprised, calm) scaled by `alpha` (clamped to [0, 1], truncated to 4 decimals as upstream prints them): for
-    each emotion, the row of its block of `emotions` (feat2.pt, split by `counts`, config.yaml's emo_num) whose
-    `speakers` row (feat1.pt) is most cosine-similar to `style`; their weighted sum plus the rest of the weight's
-    share of `emovec`, the reference's emotion vector."""
+# the eight emotions of an emotion vector, in its order (infer_v2_5.py's emo_vector, QwenEmotion's)
+EMOTIONS = ("happy", "angry", "sad", "afraid", "disgusted", "melancholic", "surprised", "calm")
+# webui.py's sliders through normalize_emo_vec: each weight times its bias (de-emphasising the emotions that can
+# sound strange), then the vector scaled down to a sum of MAX_SUM when it adds up to more
+BIAS = (0.9375, 0.875, 1.0, 1.0, 0.9375, 0.9375, 0.6875, 0.5625)
+MAX_SUM = 0.8
+
+
+def weighed(vector):
+    """The eight slider weights `vector` as webui.py hands them to inference (normalize_emo_vec, apply_bias=True)."""
+    vector = [weight * bias for weight, bias in zip(vector, BIAS, strict=True)]
+    total = sum(vector)
+    if total > MAX_SUM:
+        scale = MAX_SUM / total
+        vector = [weight * scale for weight in vector]
+    return vector
+
+
+def rows(style, speakers, emotions, counts, generator=None):
+    """[len(counts), dim]: one row of each emotion's block of `emotions` (feat2.pt, split by `counts`, config.yaml's
+    emo_num), on emotions' device: the one whose `speakers` row (feat1.pt) is most cosine-similar to `style`
+    (find_most_similar_cosine), or with a CPU `generator` one drawn at random (upstream's use_random draws with
+    Python's unseeded random.randint)."""
+    picked = emotions.new_empty((len(counts), emotions.shape[1]))
+    for i, (keys, block) in enumerate(zip(speakers.split(counts), emotions.split(counts), strict=True)):
+        if generator is None:
+            index = torch.argmax(F.cosine_similarity(style.float(), keys.float(), dim=1))
+        else:
+            index = int(torch.randint(len(block), (1,), generator=generator))
+        picked[i] = block[index]
+    return picked
+
+
+def mix(vector, alpha, picked, emovec):
+    """The emotion vector guided by the eight weights `vector` (EMOTIONS) scaled by `alpha` (clamped to [0, 1],
+    truncated to 4 decimals as upstream prints them): their weighted sum of the emotion rows `picked` (rows()) plus
+    the rest of the weight's share of `emovec`, the reference's emotion vector."""
     scale = max(0.0, min(1.0, alpha))
     if scale != 1.0:
         vector = [int(x * scale * 10000) / 10000 for x in vector]
     weight = torch.tensor(vector, device=emovec.device)
-    rows = [block[torch.argmax(F.cosine_similarity(style.float(), keys.float(), dim=1))]
-            for keys, block in zip(speakers.split(counts), emotions.split(counts))]
-    return torch.sum(weight.unsqueeze(1) * torch.stack(rows), 0).unsqueeze(0) + (1 - torch.sum(weight)) * emovec
+    return torch.sum(weight.unsqueeze(1) * picked, 0).unsqueeze(0) + (1 - torch.sum(weight)) * emovec
+
+
+def guided(vector, alpha, style, speakers, emotions, counts, emovec):
+    """mix() of the rows nearest the speaker's `style` (rows())."""
+    return mix(vector, alpha, rows(style, speakers, emotions, counts), emovec)
