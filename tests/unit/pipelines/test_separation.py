@@ -117,7 +117,7 @@ def test_htdemucs_keeps_a_silent_input_silent(identity_demucs):
 
 
 @pytest.mark.parametrize("load, first", [
-    ("load_kim", "separation/MelBandRoformer.ckpt"),
+    ("load_kim", "separation/MelBandRoformer.safetensors"),
     ("load_htdemucs_ft", "separation/htdemucs_ft/htdemucs_ft.yaml"),
 ])
 def test_a_missing_separator_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):

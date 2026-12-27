@@ -1,14 +1,15 @@
 """Kim's Mel-Band-RoFormer vocal model (KimberleyJSN/melbandroformer, MIT) from ComfyUI's
 models/separation, built once and held by the model center (models/shared/center.py, this pack's kind KIND),
-run through ComfyUI's model management. A missing file is downloaded there from its copy in
-beycanai/tts-models' separation/."""
+run through ComfyUI's model management. Its file is the published MelBandRoformer.ckpt's state dict as
+safetensors, the tensors unchanged; a missing file is downloaded there from its copy in beycanai/tts-models'
+separation/."""
 import os
 
 from ...libs import log
 from ...libs.tensor_bytes import module_bytes
 
 FOLDER = "separation"
-KIM_FILE = "MelBandRoformer.ckpt"
+KIM_FILE = "MelBandRoformer.safetensors"
 # ZFTurbo's configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml: the model, then the
 # audio and inference settings
 KIM_CONFIG = dict(dim=384, depth=6, stereo=True, num_stems=1, time_transformer_depth=1, freq_transformer_depth=1,
@@ -31,7 +32,9 @@ def unload():
 
 
 def _build(path):
-    """(model, patcher) of the Mel-Band-RoFormer file `path`, in eval mode."""
+    """(model, patcher) of the Mel-Band-RoFormer safetensors file `path`, in eval mode."""
+    if not path.endswith(".safetensors"):
+        raise ValueError(f"{path}: expected a .safetensors file; Mel-Band-RoFormer loads {KIM_FILE}")
     import comfy.utils
     from comfy import model_management as mm
     from comfy.model_patcher import ModelPatcher
@@ -45,8 +48,8 @@ def _build(path):
 
 
 def load_kim():
-    """(model, patcher): Kim's vocal Mel-Band-RoFormer from models/separation/MelBandRoformer.ckpt (downloaded
-    on first use), in eval mode, built once and held by the model center."""
+    """(model, patcher): Kim's vocal Mel-Band-RoFormer from models/separation/MelBandRoformer.safetensors
+    (downloaded on first use), in eval mode, built once and held by the model center."""
     from ..common.download import TTS_MODELS, model_file
     from ..shared import center
 

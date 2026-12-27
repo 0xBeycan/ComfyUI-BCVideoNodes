@@ -1,12 +1,17 @@
 """models/mel_roformer: the vendored Mel-Band-RoFormer without einops. The reshapes are checked end to end
 (a unit mask gives the input back through the STFT, band split, mask averaging and inverse STFT),
 the attention against the einops formulation of the original with rotary-embedding-torch's rotation
-written out, and the parameter names against the original's."""
+written out, and the parameter names against the original's. The loader refuses a file that is not
+safetensors."""
 import pytest
 
+from names import Names, Ref
 from voice_fakes import voice
 
 torch = pytest.importorskip("torch")
+
+# a row for tests/voice_fakes.py's `voice` table
+roformer = Names("roformer", {"build": Ref("models.mel_roformer.loader", "_build")})
 
 
 def tiny(stereo=True, num_bands=60):
@@ -106,3 +111,9 @@ def test_kim_config_is_zfturbos_yaml():
                                     stft_hop_length=441, stft_win_length=2048, stft_normalized=False,
                                     mask_estimator_depth=2)
     assert voice.roformer_rate == 44100 and voice.CHUNK_SIZE == 352800 == 800 * 441
+
+
+@pytest.mark.parametrize("name", ["MelBandRoformer.ckpt", "MelBandRoformer.pth"])
+def test_the_loader_refuses_a_file_that_is_not_safetensors(tmp_path, name):
+    with pytest.raises(ValueError, match=f"{name}: expected a .safetensors file"):
+        roformer.build(str(tmp_path / name))
