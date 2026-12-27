@@ -1,0 +1,7 @@
+"""IndexTTS-2.5 (bilibili IndexTeam; weights and code under the bilibili Model Use License Agreement, LICENSE here) on
+the pack's TTS core: zero-shot speech in zh, en, ja, es and ar at 22.05 kHz.
+
+A line goes text.py (normalised text -> token ids, language id) -> the GPT (gpt.py) conditioned on CAMPPlus' speaker
+style (campplus.py) and the emotion vector of w2v-BERT 2.0 features (emotion.py) -> 25 Hz semantic codes -> the
+semantic codec (codec.py, 50 Hz features) -> the S2M flow-matching stage (s2m.py, the 80-band mel after the
+reference's) -> BigVGAN v2 (bigvgan.py, audio). engine.py drives them."""
