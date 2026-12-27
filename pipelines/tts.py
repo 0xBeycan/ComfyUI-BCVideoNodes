@@ -252,8 +252,12 @@ def _settings(kind, configs):
 def make_voice(kind, configs, reference=None, **inputs):
     """The voice of the voice node `kind` (a VOICES key) with `configs` (its config dataclasses, in order), cloned
     from `reference` (AUDIO) when given; `inputs` are the node's other inputs the engine reads beside its settings
-    (IndexTTS-2.5's emotion_audio)."""
-    return tts_engine(VOICES[kind][0]).make_voice({**_settings(kind, configs), **inputs}, reference)
+    (IndexTTS-2.5's emotion_audio). The voice keeps the settings and the reference as its `source` (the speech router
+    makes a fine-tune's voice from them)."""
+    settings = {**_settings(kind, configs), **inputs}
+    voice = tts_engine(VOICES[kind][0]).make_voice(settings, reference)
+    voice["source"] = {"settings": settings, "reference": reference}
+    return voice
 
 
 def one_passage(text):

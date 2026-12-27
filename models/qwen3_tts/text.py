@@ -135,15 +135,18 @@ def custom_voice(tokenizer, config, text, language, speaker, instruct=""):
                    instruct=instruct)
 
 
-def clone(tokenizer, config, text, language, reference_text=None, reference_frames=0, *, streaming=True):
+def clone(tokenizer, config, text, language, reference_text=None, reference_frames=0, *, streaming=True, speaker=True):
     """Base: `text` in the reference's voice, from its speaker embedding alone when `reference_text` is None
     (x_vector_only), else in context: its transcript and its `reference_frames` codec frames before the line.
-    `streaming` False: the line in the non-streaming layout (non_streaming_mode), from the speaker embedding alone."""
+    `streaming` False: the line in the non-streaming layout (non_streaming_mode), from the speaker embedding alone.
+    `speaker` False: no speaker embedding in the prompt either (a fine-tune trained so: qwen_tts's generate with no
+    voice clone prompt)."""
     if reference_text is not None and not reference_text:
         raise ValueError("Qwen3-TTS clones in context from the reference's transcript: give reference_text, or clone "
                          "from the speaker embedding alone (reference_text None).")
-    if reference_text is not None and not streaming:
-        raise ValueError("Qwen3-TTS clones in context only in the streaming layout here; clone from the speaker "
-                         "embedding alone (reference_text None) for the non-streaming one.")
+    if reference_text is not None and not (streaming and speaker):
+        raise ValueError("Qwen3-TTS clones in context only in the streaming layout, with the speaker embedding, here; "
+                         "clone from the speaker embedding alone (reference_text None) for the others.")
     reference = None if reference_text is None else (reference_text, reference_frames)
-    return _prompt(tokenizer, config, text, language, SPEAKER, reference=reference, streaming=streaming)
+    return _prompt(tokenizer, config, text, language, SPEAKER if speaker else None, reference=reference,
+                   streaming=streaming)

@@ -6,8 +6,11 @@ tokenizer encodes them.
 - The model picks the mode: Base clones a reference (with its transcript: in context; or from the speaker embedding
   alone, x_vector_only, also when no transcript is given), VoiceDesign speaks a voice described in words (`instruct`),
   CustomVoice one of its built-in speakers (SPEAKERS, with an optional `instruct` on 1.7B). Each mode reads only its
-  own settings. A fine-tune by another team (FINE_TUNES) runs only the way its card trained and tested it: its own
-  languages, each without a language id ("Auto"), and its own clone settings.
+  own settings. A fine-tune by another team (FINE_TUNES, models/common/fine_tunes.py) runs only the way its card
+  trained and tested it: its own languages, each under the language id it was trained with or none ("Auto"), and its
+  own prompt (its clone settings; the speaker embedding, or none). One with weights of its own is a `model`; a LoRA
+  fine-tune runs when a TTS LoRA node attaches it to a voice of its base model, whose other LoRAs patch the weights as
+  well (voice["loras"], EngineModel.load).
 - `precision` picks the talker's file (PRECISIONS): int8 ConvRot (its block linears on ComfyUI core's int8 kernels)
   or bfloat16. Everything computes in the file's own precision, bfloat16 (an int8 ConvRot file's orig_dtype), as
   qwen_tts runs it: the speech tokenizer's float32 file is cast to it.
@@ -27,6 +30,7 @@ tokenizer encodes them.
 import json
 import math
 import os
+from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -35,26 +39,43 @@ import torch
 from ...libs import log
 from ...libs.audio import soxr_resample
 from ...libs.script import join_style, language_labels, language_names, primary_language
-from ..common import engine
+from ..common import engine, fine_tunes
 from ..common.operations import speech_operations
 
 ENGINE = "qwen3_tts"
-# model -> mode; the repository is Qwen/Qwen3-TTS-12Hz-<model>, or a fine-tune's own (FINE_TUNES)
-MODELS = {"1.7B-Base": "clone", "1.7B-VoiceDesign": "design", "1.7B-CustomVoice": "custom_voice",
-          "0.6B-Base": "clone", "0.6B-CustomVoice": "custom_voice", "0.6B-Turkish": "clone"}
+# Qwen's models -> mode; the repository is Qwen/Qwen3-TTS-12Hz-<model>
+BASE_MODELS = {"1.7B-Base": "clone", "1.7B-VoiceDesign": "design", "1.7B-CustomVoice": "custom_voice",
+               "0.6B-Base": "clone", "0.6B-CustomVoice": "custom_voice"}
 
 
-class FineTune(NamedTuple):
-    """A fine-tune of a Qwen3-TTS model by another team, run only the way its card trained and tested it."""
-    repo: str  # its Hugging Face repository
-    languages: tuple[str, ...]  # the only languages it speaks, by code, each without a language id (as "Auto")
-    x_vector_only: bool  # a Base fine-tune clones from the reference's speaker embedding alone, never in context
-    streaming: bool  # a Base fine-tune's line in qwen_tts's streaming layout (Qwen's Base default), else non-streaming
+@dataclass(frozen=True)
+class FineTune(fine_tunes.FineTune):
+    """A Qwen3-TTS fine-tune (models/common/fine_tunes.py) and the prompt its card trained it on."""
+    # the languages it speaks with a codec language id of its own: ((code, its name in the prompt, the id), ...); any
+    # other language of `languages` it speaks without one ("Auto")
+    language_ids: tuple[tuple[str, str, int], ...] = ()
+    speaker: bool = True  # a Base fine-tune's prompt carries the reference's speaker embedding
+    x_vector_only: bool = False  # a Base fine-tune clones from the speaker embedding alone, never in context
+    streaming: bool = True  # its line in qwen_tts's streaming layout (Qwen's Base default), else non-streaming
 
 
+KIRAAT = "Kiraat: Serdar I. Çağlar, Kiraat: a Turkish read-speech corpus for text-to-speech (serdarcaglar/kiraat)"
 # erkamk/qwen3-0.6b-tr (Apache-2.0): 0.6B-Base with its talker trained on Turkish read speech (Kiraat); its card's
-# only trained and tested settings: language "Auto", x_vector_only_mode, non_streaming_mode
-FINE_TUNES = {"0.6B-Turkish": FineTune("erkamk/qwen3-0.6b-tr", ("tr",), x_vector_only=True, streaming=False)}
+# only trained and tested settings: language "Auto", x_vector_only_mode, non_streaming_mode.
+# hcfk/qwen3-tts-turkish (MIT, experimental): a PEFT LoRA (r 16, alpha 32) on 0.6B-Base's talker decoder, trained on
+# ISSAI's Turkish Speech Corpus (MIT) with no speaker in the prompt, Turkish under the codec language id 2072 its
+# training registers as "turkish", in the non-streaming layout (its train.py and inference.py)
+FINE_TUNES = {
+    "0.6B-Turkish": FineTune("0.6B-Base", "erkamk/qwen3-0.6b-tr", ("tr",), ("clone",), "Apache-2.0", KIRAAT,
+                             x_vector_only=True, streaming=False),
+    "hcfk--qwen3-tts-turkish/adapter_model.safetensors": FineTune(
+        "0.6B-Base", "hcfk/qwen3-tts-turkish", ("tr",), (), "MIT",
+        "trained on ISSAI's Turkish Speech Corpus (issai/Turkish_Speech_Corpus)",
+        lora_files=("adapter_model.safetensors", "adapter_config.json"), language_ids=(("tr", "turkish", 2072),),
+        speaker=False, streaming=False),
+}
+# model -> mode: Qwen's models, then the fine-tunes with weights of their own, in their base model's mode
+MODELS = {**BASE_MODELS, **{name: BASE_MODELS[tune.base] for name, tune in FINE_TUNES.items() if not tune.lora_files}}
 # the precision widget's choices -> the talker's file: model.safetensors (as released; a sharded fine-tune's joined in
 # bfloat16 by scripts/convert_tts_models.py), or its int8 ConvRot copy
 INT8, BF16 = "INT8 ConvRot", "BF16"
@@ -62,6 +83,9 @@ PRECISIONS = {INT8: "model_int8_convrot.safetensors", BF16: "model.safetensors"}
 # the files every model reads besides its talker file
 FILES = ("config.json", "generation_config.json", "merges.txt", "tokenizer_config.json", "vocab.json",
          "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors")
+# the loaded modules -> their tensors' prefix in the released files: a LoRA names a layer by its released name
+# (models/common/tts/lora.py); the talker and the speaker encoder keep their names below it, the codec decoder too
+LORA_PREFIXES = {"talker": "talker.", "speaker": "speaker_encoder.", "codec": "decoder."}
 # qwen_tts's hard defaults of the code predictor's sampling, under generation_config.json's subtalker_* values
 SUBTALKER: dict[str, Any] = dict(subtalker_dosample=True, subtalker_temperature=0.9, subtalker_top_k=50,
                                  subtalker_top_p=1.0)
@@ -119,11 +143,14 @@ def max_new_tokens(text, chars_per_second):
     return math.ceil(seconds * TOKEN_RATE)
 
 
-def languages(model):
-    """{language code: the Qwen3-TTS language `model` speaks it as}: LANGUAGES; a fine-tune's own languages, all as
-    "Auto" (no language id), and auto."""
-    tune = FINE_TUNES.get(model)
-    return LANGUAGES if tune is None else {**dict.fromkeys(tune.languages, "Auto"), "auto": "Auto"}
+def languages(model, tune=None):
+    """{language code: the Qwen3-TTS language `model` speaks it as}: LANGUAGES; a fine-tune's own languages (the model's
+    own, or `tune`, a LoRA fine-tune on it), each as the name of its own language id or "Auto" (none), and auto."""
+    tune = tune or FINE_TUNES.get(model)
+    if tune is None:
+        return LANGUAGES
+    return {**dict.fromkeys(tune.languages, "Auto"), **{code: name for code, name, _ in tune.language_ids},
+            "auto": "Auto"}
 
 
 def _x_vector_only(model):
@@ -133,14 +160,38 @@ def _x_vector_only(model):
     return tune is not None and tune.x_vector_only
 
 
-def language(lang, model):
-    """The Qwen3-TTS language `model` speaks the language code `lang` in (zh-TW -> Chinese, pt-BR -> Portuguese)."""
-    spoken = languages(model)
+def language(lang, model, tune=None):
+    """The Qwen3-TTS language `model` (with the LoRA fine-tune `tune`) speaks the language code `lang` in (zh-TW ->
+    Chinese, pt-BR -> Portuguese)."""
+    spoken = languages(model, tune)
     name = spoken.get(primary_language(lang))
     if name is None:
-        raise ValueError(f"Qwen3-TTS does not speak {lang!r} ({model} speaks {', '.join(sorted(spoken))}); route "
+        speaker = model if tune is None else f"{model} with {tune.repo}"
+        raise ValueError(f"Qwen3-TTS does not speak {lang!r} ({speaker} speaks {', '.join(sorted(spoken))}); route "
                          f"these lines to another voice.")
     return name
+
+
+def _lora_tune(voice):
+    """The LoRA fine-tune of FINE_TUNES among the voice's LoRAs (a TTS LoRA node's), or None; raises for two, or for
+    one trained on another model than the voice's."""
+    tuned = [FINE_TUNES[lora.name] for lora in voice.get("loras", ()) if lora.name in fine_tunes.loras(FINE_TUNES)]
+    if len(tuned) > 1:
+        raise ValueError(f"A Qwen3-TTS voice runs one LoRA fine-tune at a time, not {', '.join(t.repo for t in tuned)}; "
+                         f"keep one TTS LoRA node of them.")
+    if tuned and tuned[0].base != voice["model"]:
+        raise ValueError(f"{tuned[0].repo} is a LoRA on Qwen3-TTS {tuned[0].base}, and this voice runs {voice['model']}: "
+                         f"pick {tuned[0].base} on its voice node.")
+    return tuned[0] if tuned else None
+
+
+def _with_language_ids(config, tune):
+    """config.json with the codec language ids `tune` (a fine-tune) trained beside Qwen's."""
+    if tune is None or not tune.language_ids:
+        return config
+    talker = config["talker_config"]
+    ids = {**talker["codec_language_id"], **{name: index for _, name, index in tune.language_ids}}
+    return {**config, "talker_config": {**talker, "codec_language_id": ids}}
 
 
 def speaker_name(speaker):
@@ -237,7 +288,7 @@ def _build(model, load):
                                            state, rename=speaker.rename, drop=speaker.drop)
         if not _x_vector_only(model):  # the encoder gives an in-context clone its reference's codes
             modules["encoder"] = _mimi(tokenizer_config["encoder_config"], tokenizer_state)
-    loaded = engine.EngineModel(_label(model, load), None, modules)
+    loaded = engine.EngineModel(_label(model, load), None, modules, lora_prefixes=LORA_PREFIXES)
     loaded.load()  # the weights on the device before the caches go there
     lm = modules["talker"]
     loaded.runtime = Qwen3(config, text.load_tokenizer(folder), lm, talker.Runner(lm, subtalker, loaded.device, dtype),
@@ -247,9 +298,9 @@ def _build(model, load):
     return loaded
 
 
-def _model(model, load):
-    """The loaded model, its weights on the compute device."""
-    return engine.loaded(_key(model, load), _label(model, load), lambda: _build(model, load)).load()
+def _model(model, load, loras=()):
+    """The loaded model, its weights on the compute device, patched with the LoRAs `loras` (lora.Lora)."""
+    return engine.loaded(_key(model, load), _label(model, load), lambda: _build(model, load)).load(loras)
 
 
 def _check(settings):
@@ -313,6 +364,7 @@ def _speak(qwen, prompt, voice_prompt, text, sampling, cap, seed):
 class Qwen3TTSEngine:
     ENGINE = ENGINE
     MODELS = tuple(MODELS)
+    FINE_TUNES = FINE_TUNES
 
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the Qwen3-TTS configs in pipelines/tts.py: the load and sampling
@@ -362,7 +414,20 @@ class Qwen3TTSEngine:
 
     def language(self, voice, lang):
         """The Qwen3-TTS language `voice` speaks a `lang` line in; raises when it cannot speak it."""
-        return language(lang, voice["model"])
+        return language(lang, voice["model"], _lora_tune(voice))
+
+    def lora(self, voice):
+        """Loads the voice's model patched with its LoRAs (voice["loras"], models/common/tts/lora.Lora) now: raises for
+        one that does not fit the model before a line runs. A LoRA fine-tune (FINE_TUNES) runs its card's way: its
+        languages alone, its prompt (a voice that speaks another language raises)."""
+        tune = _lora_tune(voice)
+        if tune is not None:
+            if voice["lang"]:
+                language(voice["lang"], voice["model"], tune)
+            if not tune.speaker:
+                log.warning(f"{tune.repo} speaks in the voice it learned, without the reference's speaker embedding "
+                            f"(the one way its card trained it); reference_audio is not used")
+        _model(voice["model"], voice["load"], voice["loras"])
 
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text` in `lang`, a 1-D float32 tensor; its sample rate)."""
@@ -371,14 +436,20 @@ class Qwen3TTSEngine:
 
         p = voice["params"]
         name = self.language(voice, lang)
-        qwen = _model(voice["model"], voice["load"])
+        qwen = _model(voice["model"], voice["load"], voice.get("loras", ()))
+        voice_prompt = voice["prompt"]
         if p["mode"] == "clone":
             if style:
                 log.warning(f"Qwen3-TTS Base takes no instruction; the line's style {style!r} is not used")
-            codes = voice["prompt"]["codes"]
-            tune = FINE_TUNES.get(voice["model"])
-            prompt = prompts.clone(qwen.tokenizer, qwen.config, text, name, voice["prompt"]["text"],
-                                   0 if codes is None else codes.shape[0], streaming=tune is None or tune.streaming)
+            tune = _lora_tune(voice) or FINE_TUNES.get(voice["model"])
+            config = _with_language_ids(qwen.config, tune)
+            if tune is not None and not tune.speaker:  # a fine-tune trained with no speaker in the prompt
+                voice_prompt = None
+                prompt = prompts.clone(qwen.tokenizer, config, text, name, streaming=tune.streaming, speaker=False)
+            else:
+                codes = voice_prompt["codes"]
+                prompt = prompts.clone(qwen.tokenizer, config, text, name, voice_prompt["text"],
+                                       0 if codes is None else codes.shape[0], streaming=tune is None or tune.streaming)
         elif p["mode"] == "design":
             prompt = prompts.design(qwen.tokenizer, qwen.config, text, name, join_style(p["instruct"], style))
         else:
@@ -389,4 +460,4 @@ class Qwen3TTSEngine:
             prompt = prompts.custom_voice(qwen.tokenizer, qwen.config, text, name, p["speaker"], instruct)
         sampling = Sampling(p["temperature"], p["top_k"], p["top_p"], repetition_penalty=p["repetition_penalty"])
         cap = max_new_tokens(text, p["chars_per_second"])
-        return _speak(qwen, prompt, voice["prompt"], text, sampling, cap, seed), SAMPLE_RATE
+        return _speak(qwen, prompt, voice_prompt, text, sampling, cap, seed), SAMPLE_RATE

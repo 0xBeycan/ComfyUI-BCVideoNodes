@@ -17,7 +17,7 @@ VoxCPM2 Voice Design ─── reference_audio ─┴─ Save Audio (the seed yo
 Load Audio ─ audio ─ reference_audio of a clone node (Qwen3-TTS, VoxCPM2, ZONOS3-Mini, IndexTTS-2.5)
 
 Script Parse ─ script ────────────┐
-Qwen3-TTS Clone ─ voice ──────────┤
+Qwen3-TTS Clone ─ voice ──────────┤   (any voice ─ TTS LoRA ─ voice: a LoRA added)
 Qwen3-TTS Custom Voice ─ voice ───┤
 VoxCPM2 Clone ─ voice ────────────┼─ Speech Router ─ speech (BCV_SPEECH), audio (AUDIO)
 ZONOS3-Mini Clone or Voice ─ voice┤
@@ -179,7 +179,9 @@ it: Turkish alone, without a language id, cloned from the speaker embedding
 alone and non-streaming, so it reads neither `reference_text` nor
 `x_vector_only` (a given `reference_text` is logged as unused). `language`
 lists `tr — Turkish` after the ten: only this model speaks it, and the other
-models raise on it, as this model raises on any other language.
+models raise on it, as this model raises on any other language. A voice of the
+other Base models set to `per line` has its Turkish lines spoken by
+`0.6B-Turkish` from the same reference ([Speech Router](#bcvspeechrouter--speech-router)).
 
 ### `BCVQwen3TTSCustomVoice` — Qwen3-TTS Custom Voice
 
@@ -299,6 +301,57 @@ upstream runs them. Its text normalisation is optional per language: wetext
 NeMo (Spanish: without it Spanish lines are read as written, logged once);
 Arabic needs none.
 
+## `BCVTTSLoRA` — TTS LoRA
+
+- in: `voice` (BCV_TTS_VOICE)
+- widgets: `lora` (the TTS LoRA list), `strength` 1.0 (-10 to 10)
+- out: `voice`
+
+```
+Qwen3-TTS Clone ─ voice ─ TTS LoRA ─ voice ─ TTS LoRA ─ voice ─ voice_1 of Speech Router
+```
+
+Adds a LoRA to a voice: every line of the voice runs on its model patched with the
+LoRA at `strength`, as ComfyUI patches any model (the weight plus strength x scale
+x up x down, rounded to the weight's precision; an int8 ConvRot weight dequantized,
+patched and quantized again). Another voice of the same model runs without it:
+ComfyUI takes one voice's patches off before it puts another's on. Several TTS LoRA
+nodes chain, each adding its LoRA; `strength` 0 leaves the voice as it is.
+
+The list holds, for each engine, `<engine>/<file>` for every `.safetensors` file in
+`ComfyUI/models/tts/<engine>/loras/` (subfolders included), and the engine's LoRA
+fine-tunes, listed before their first download and downloaded into that folder when
+they first run ([Models](models.md#tts-loras)). The node loads the voice's model
+patched with its LoRAs: a LoRA of another engine raises here, and so does one whose
+layers are not the model's (another model size, another architecture), before a line
+runs.
+
+What a LoRA file may be:
+
+- PEFT's `adapter_model.safetensors`, its scale from the `adapter_config.json` beside
+  it (`lora_alpha` / `r`, `alpha_pattern`, `use_rslora`);
+- VoxCPM's LoRA training's `lora_weights.safetensors`, its scale from the
+  `lora_config.json` beside it;
+- kohya's and ComfyUI's (`lora_down` / `lora_up` with `alpha`, names with dots or
+  kohya's underscores).
+
+A file that gives no alpha anywhere is scaled 1 (alpha = rank, as ComfyUI scales it),
+and the log says so. A layer is named as the engine's released checkpoint names it,
+or as ComfyUI's patcher does; a LoRA trained on a part of the model (PEFT on a
+submodule) names its layers below that part, which the node finds. ZONOS3-Mini also
+runs Zyphra's own adapters (`zonos-accent-lora`, converted to safetensors): one per
+voice, beside its layers, as Zyphra's runtime serves them (its speech-edit LoRA stays
+the edit's own).
+
+The LoRA fine-tunes in the list:
+
+| Entry | On | How it runs |
+|---|---|---|
+| `qwen3_tts/hcfk--qwen3-tts-turkish/adapter_model.safetensors` | Qwen3-TTS Clone with `0.6B-Base` | hcfk/qwen3-tts-turkish (MIT; experimental by its card: understandable Turkish with a foreign accent). Only its card's way: Turkish alone, under the language id it was trained with, in the voice it learned (no speaker embedding: `reference_audio` is not used, and the log says so), non-streaming. Leave the clone's `language` at `per line`. |
+
+A LoRA fine-tune on another model than the voice's raises, as two of them on one
+voice do.
+
 ## `BCVSpeechRouter` — Speech Router
 
 - in: `script` (BCV_SCRIPT), `voice_1` (BCV_TTS_VOICE), optional `voice_2` to
@@ -319,9 +372,15 @@ B|* = 3
 ```
 
 The most specific rule wins: speaker and language, then speaker, then
-language, then `*|*`. A line no rule matches, a rule naming a voice input with
-nothing connected, or a line its voice cannot speak (a Turkish line for a
-Qwen3-TTS voice other than 0.6B-Turkish) raises before anything is spoken. Every line is
+language, then `*|*`. A line in a language its voice's model does not speak goes
+to a fine-tune of the voice's engine that speaks it, when the voice allows it: the
+voice speaks each line's own language (`per line`), carries no LoRA, and the
+fine-tune clones in the voice's mode; the fine-tune's voice is made once from the
+voice's own settings and reference (the log names it). Today: the Turkish lines of
+a per-line Qwen3-TTS Clone voice go to `0.6B-Turkish`, cloned from the same
+reference. A line no rule matches, a rule naming a voice input with nothing
+connected, or a line neither its voice nor a fine-tune can speak raises before
+anything is spoken. Every line is
 spoken once, resampled to `sample_rate` (core's resampler) and laid end to end
 with the script's pauses; `start_s` and `end_s` are sample-exact at
 `sample_rate`. The speech's `lang` is the language the line was spoken in (the

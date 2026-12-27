@@ -16,6 +16,9 @@ libs/optional.missing_package's ImportError, which names the install command, wh
 - What the engines build is kept in one cache with a slot per key (engine, model, load options), so a
   graph that alternates two models never reloads either; every kept object names what it holds
   (held(): {name: bytes of its weights}), and the full clear drops them all (unload).
+- A voice's LoRAs (the TTS LoRA node's, files in ComfyUI/models/tts/<engine>/loras/: lora_files, lora_path) patch
+  its model's weights while its lines run: EngineModel.load(loras), through ComfyUI's patches
+  (models/common/tts/lora.py).
 """
 import os
 
@@ -29,6 +32,11 @@ from . import wrapper
 
 # the models folder the TTS engines' weights go into: ComfyUI/models/tts/<engine>/<owner>--<name>/
 TTS_FOLDER = "tts"
+# each engine's folder of LoRA files: ComfyUI/models/tts/<engine>/loras/
+LORAS = "loras"
+# the LoRA sets a loaded model keeps a patcher clone for (each holds its LoRAs' tensors): the most recent ones, so a
+# strength tried again and again holds no more than this
+LORA_SETS = 4
 
 _loaded = {}
 
@@ -46,6 +54,42 @@ def fetch(engine, repo, files):
     from .download import TTS_MODELS, model_dir
 
     return model_dir(TTS_FOLDER, _tts_path(engine, repo), files, TTS_MODELS)
+
+
+def lora_files(engine):
+    """The LoRA files of the TTS engine `engine`, by their path below its loras/ folder (ComfyUI/models/tts/<engine>/
+    loras/, in every tts folder ComfyUI has; subfolders included): its .safetensors files, sorted."""
+    import folder_paths
+
+    from .folders import model_folder
+
+    model_folder(TTS_FOLDER)
+    found = set()
+    for root in folder_paths.get_folder_paths(TTS_FOLDER):
+        top = os.path.join(root, engine, LORAS)
+        for folder, _, names in os.walk(top, followlinks=True):
+            found.update(os.path.relpath(os.path.join(folder, name), top).replace(os.sep, "/") for name in names
+                         if name.lower().endswith(".safetensors"))
+    return sorted(found)
+
+
+def lora_path(engine, name, tunes):
+    """The file of the LoRA `name` (a path below the engine's loras/ folder): the first tts folder's that holds it; a
+    LoRA fine-tune of `tunes` (the engine's FINE_TUNES) not there yet downloaded with the files beside it from
+    beycanai/tts-models' copy (download.model_dir)."""
+    from . import fine_tunes
+    from .download import TTS_MODELS, model_dir
+    from .folders import find_in_folder
+
+    found = find_in_folder(TTS_FOLDER, engine, LORAS, name)
+    if found is not None:
+        return found
+    tune = fine_tunes.loras(tunes).get(name)
+    if tune is None:
+        raise ValueError(f"no LoRA {name!r} in ComfyUI/models/{TTS_FOLDER}/{engine}/{LORAS}/: put the file there, or "
+                         f"pick one of the list.")
+    folder = model_dir(TTS_FOLDER, f"{engine}/{LORAS}/{tune.folder}", tune.lora_files, TTS_MODELS)
+    return os.path.join(folder, tune.lora_files[0])
 
 
 def files_bytes(folder, files):
@@ -82,26 +126,53 @@ def container_patcher(modules):
                         offload_device=mm.unet_offload_device())
 
 
+class _Patched:
+    """A LoRA set's clone of an EngineModel's patcher, as wrapper.load_models takes it."""
+
+    def __init__(self, label, patcher):
+        self.label, self.patcher = label, patcher
+
+
 class EngineModel:
     """A loaded engine model: the library's object (`runtime`), the nn.Modules holding its weights
     (`modules`, {name: module}) under one ModelPatcher, and what else the engine keeps with it
-    (`extras`). `label` names it in log lines and in the full clear's report."""
+    (`extras`). `label` names it in log lines and in the full clear's report. `lora_prefixes` ({module name: the
+    prefix of its tensors in the engine's released checkpoint}) let a LoRA name the modules by their released names
+    (models/common/tts/lora.py)."""
 
-    def __init__(self, label, runtime, modules, **extras):
+    def __init__(self, label, runtime, modules, lora_prefixes=None, **extras):
         self.label = label
         self.runtime = runtime
         self.patcher = container_patcher(modules)
         self.weights = self.patcher.model
+        self.lora_prefixes = lora_prefixes or {}
         self.extras = extras
+        self._patched = {}
 
     @property
     def device(self):
         """The compute device, where the inputs go."""
         return self.patcher.load_device
 
-    def load(self):
-        """The runtime, its weights on the compute device (brought back when ComfyUI evicted them)."""
-        wrapper.load_models(self)
+    def load(self, loras=()):
+        """The runtime, its weights on the compute device (brought back when ComfyUI evicted them), patched with the
+        LoRAs `loras` (models/common/tts/lora.Lora, in order; none: the weights as loaded). Each LoRA set has its own
+        clone of the patcher, made once; ComfyUI unpatches one set's weights before it patches another's, and a
+        CUDA graph that read the old weights is captured again (decode.GraphedStep.valid)."""
+        loras = tuple(loras)
+        if not loras:
+            wrapper.load_models(self)
+            return self.runtime
+        if loras not in self._patched:
+            from .tts import lora
+
+            names = ", ".join(f"{item.name} at {item.strength:g}" for item in loras)
+            with log.step(f"{self.label}: patching LoRA {names}"):
+                patched = _Patched(f"{self.label} + {names}", lora.patched(self.patcher, loras, self.lora_prefixes))
+            if len(self._patched) >= LORA_SETS:  # the oldest set's clone goes; ComfyUI hands its weights to the base
+                del self._patched[next(iter(self._patched))]
+            self._patched[loras] = patched
+        wrapper.load_models(self._patched[loras])
         return self.runtime
 
     def held(self):
