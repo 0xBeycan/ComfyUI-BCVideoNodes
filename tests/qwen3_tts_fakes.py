@@ -182,6 +182,15 @@ def mimi_names(state):
     return named
 
 
+def place(model):
+    """The tiny `model`'s files where the engine fetches them (under the models folder tests/tts_fakes.install set),
+    its talker file under both precisions' names; write's result."""
+    import tts_fakes
+
+    folder = tts_fakes.weights_dir("qwen3_tts", qwen3.engine.repo(model))
+    return write(folder, model, names=tuple(qwen3.engine.PRECISIONS.values()))
+
+
 def write(folder, model, names=("model.safetensors",)):
     """The tiny `model`'s files in `folder`, its talker file under each of `names`: (the state dicts written, {file:
     state}; the MimiModel whose tensors speech_tokenizer/model.safetensors holds)."""

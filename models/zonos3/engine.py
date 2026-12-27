@@ -43,8 +43,8 @@ ZAC_REPO = "Zyphra/ZAC-1"
 # the decoder head (zac.VARIANTS): keep2_plain (in the bundle, ~3x faster) or full_mr (its own file); the pod's
 # listening comparison settles which one stays
 DECODER = "keep2_plain"
+# the one precision: most of the LM's weights are 3-D MoE expert tensors, which ComfyUI's int8 ConvRot does not hold
 BF16 = "BF16"
-PRECISIONS = (BF16,)
 # the sizes of what the files hold (they carry no config): the release's; the tests stand tiny ones in
 LM = lm.LMConfig()
 DECODERS = {name: zac.ZacConfig(layers=layers) for name, layers in zac.VARIANTS.items()}
@@ -165,17 +165,15 @@ class Zonos3Engine:
 
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the ZONOS3-Mini configs in pipelines/tts.py: the generation
-        settings, `language`, `precision`, and the Voice node's `speaker`), its model loaded: a clone's speaker
-        embedding is computed from `reference` (AUDIO) here, a released voice's codes read from its file."""
-        if settings["precision"] not in PRECISIONS:
-            raise ValueError(f"ZONOS3-Mini runs in BF16 only (most of its weights are MoE experts, which int8 ConvRot "
-                             f"does not hold), not {settings['precision']!r}: set precision to BF16.")
+        settings, `language`, and the Voice node's `speaker`), its model loaded in BF16, the one precision (no widget
+        picks it): a clone's speaker embedding is computed from `reference` (AUDIO) here, a released voice's codes
+        read from its file."""
         speaker = settings.get("speaker")
         if (reference is None) == (speaker is None):
             raise ValueError("A ZONOS3-Mini voice is either a clone of reference_audio or one of Zyphra's voices "
                              "(speaker), one of the two.")
         lang = language_code(settings["language"])
-        load = {"precision": settings["precision"]}
+        load = {"precision": BF16}
         loaded, runtime = _model(load)
         prompt = {"embedding": None, "codes": None}
         if reference is not None:
