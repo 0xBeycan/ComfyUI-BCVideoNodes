@@ -32,16 +32,17 @@ card, its code unchanged).
   tokenizer in bf16, the caches), INT8 about 4 GB; VoxCPM2 about 6 GB (4.58 GB, its AudioVAE in fp32); ZONOS3-Mini about
   9 GB in speaker_mode reference (2.39 GB and the 4.8 GB ZAC-1 encoder), 4 GB in embedding; IndexTTS-2.5 about 6-7 GB
   (the GPT, 17 w2v-BERT layers, S2M, BigVGAN, QwenEmotion in fp16, three beams); Speech QA's Qwen3-ASR-1.7B about 4.7 GB
-  (Whisper large-v3 3.1 GB) beside the engine of the same job; alpha's runtimes as large as the core's; ZONOS3-Mini's
+  (Whisper large-v3 3.1 GB) beside the engine of the same job; ZONOS3-Mini Speech Edit's word timer, FuseAlign v2, about
+  2 GB (1.34 GB of weights) before the edit runs; alpha's runtimes as large as the core's; ZONOS3-Mini's
   reference runtime about 9 GB. The largest stage, a ZONOS3-Mini reference clone with the ASR beside it, is about 14 GB:
   a 16 GB card leaves no margin, 24 GB does.
 - CPU and RAM: 16 or more cores (the int8 ConvRot files are made on the CPU), 64 GB (the models job peaks near 15 GB on
   the GPT and the 1.7B int8 files, beside two ComfyUI processes); the preflight refuses less than 48 GB.
-- Disk: 220 GB (the preflight wants 180 GB free under `/workspace`): the models job's downloads 46 GB and its files 37
+- Disk: 220 GB (the preflight wants 180 GB free under `/workspace`): the models job's downloads 47 GB and its files 38
   GB, the store's other files (Qwen3-TTS's speech tokenizers, alpha's htdemucs files, the ASR models) about 12 GB,
   three venvs about 19 GB, the upstream runtimes' own downloads about 12 GB.
-- Bandwidth: about 90 GB down (the models job 46, the ASR and alpha's own files 12, the venvs' wheels 13, the upstream
-  downloads 12, the run's code and inputs), 37 GB up (the upload); at $3/TB, under $0.40.
+- Bandwidth: about 91 GB down (the models job 47, the ASR and alpha's own files 12, the venvs' wheels 13, the upstream
+  downloads 12, the run's code and inputs), 38 GB up (the upload); at $3/TB, under $0.40.
 - Cost: pick by price per result, not per hour: the run is bound by the CPU (int8 files), the network and model loads
   more than by the card, so a 3090 with 16+ cores and a fast link costs least.
 
@@ -96,7 +97,7 @@ link or fewer cores lengthens it first.
 | Run | Pack | Arms |
 |---|---|---|
 | tts-alpha | alpha | Qwen3-TTS Clone 1.7B / 0.6B, Custom Voice 1.7B / 0.6B, Voice Design; VoxCPM2 Clone, Voice Design; RVC Convert; Separate Audio (htdemucs_ft) |
-| tts-core-bf16 | this pack | the same arms, ZONOS3-Mini (Voice and Clone in both speaker modes, Voice Design, LACI, short texts, Speech Edit), IndexTTS-2.5 (audio, vector, text emotions), Qwen3-TTS 0.6B-Turkish and hcfk/qwen3-tts-turkish's LoRA |
+| tts-core-bf16 | this pack | the same arms, ZONOS3-Mini (Voice and Clone in both speaker modes, Voice Design, LACI, short texts, Speech Edit with its words timed by FuseAlign v2 from the models job's file), IndexTTS-2.5 (audio, vector, text emotions), Qwen3-TTS 0.6B-Turkish and hcfk/qwen3-tts-turkish's LoRA |
 | tts-core-int8 | this pack | the INT8 ConvRot arms, English and Turkish |
 | tts-core-eager | this pack | one arm of each engine with the graphs off |
 | tts-upstream | this pack (measuring) | ZONOS3-Mini's clones and IndexTTS-2.5's emotion modes, spoken by their upstream runtimes |

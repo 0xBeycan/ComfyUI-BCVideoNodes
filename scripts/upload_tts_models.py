@@ -190,6 +190,9 @@ README_ADDS = [
                          f"`MelBandRoformer.ckpt` ({SAFETENSORS}) | MIT (model card) |"),
     _after(HTDEMUCS, "| `separation/htdemucs_ft/04573f0d.safetensors` | adefossez/HTDemucs-ft | weights: not stated "
                      "upstream |"),
+    _after("| `asr/Breeze-ASR-25/` | MediaTek-Research/Breeze-ASR-25 | Apache-2.0 (its own `LICENSE` is in the folder) |",
+           "| `asr/zyphra-fusealign-v2/fusealign-multilingual-v2.safetensors` | Zyphra/zyphra-fusealign-v2 (with the "
+           "text encoder of nari-labs/Dia-1.6B-0626, Apache-2.0) | Apache-2.0 |"),
     ("| Apache-2.0 | every row marked Apache-2.0 | `licenses/Apache-2.0.txt` |",
      "| Apache-2.0 | every row marked Apache-2.0 | `licenses/Apache-2.0.txt`; ZONOS3-Mini-hf's notice: "
      "`licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt` |"),

@@ -694,6 +694,10 @@ ENTRIES = [
     # the Demucs author's official safetensors
     Convert("separation/MelBandRoformer.safetensors", "separation/MelBandRoformer.ckpt", unwrap=True),
     Copy("separation/htdemucs_ft/04573f0d.safetensors", "04573f0d.safetensors", "adefossez/HTDemucs-ft"),
+    # FuseAlign v2, ZONOS3-Mini Speech Edit's word timer, as released (the network fp32, Dia's text encoder bf16), where
+    # the ASR engines' copies are: asr/<repository name>/
+    Copy("asr/zyphra-fusealign-v2/fusealign-multilingual-v2.safetensors", "fusealign-multilingual-v2.safetensors",
+         "Zyphra/zyphra-fusealign-v2"),
     # VoxCPM2's AudioVAE: 312 tensors, names unchanged (an int32 buffer among them)
     Convert(VOXCPM2 + "audiovae.safetensors", VOXCPM2 + "audiovae.pth", unwrap=True, count=312),
     # ZONOS3-Mini, bf16 as released (no int8: most of its weights are 3-D MoE expert tensors, which core's int8 ConvRot

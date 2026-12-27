@@ -1,9 +1,9 @@
 # Derived from Zyphra/ZONOS3-Mini (9d9dfaa, MIT): model/src/zonos3/tts/edit.py (sheared_block, edit_prompt_tokens,
 # extract_fill, splice_edit, validate_edit_spans), model/src/zonos3/tts/edit_align.py (seconds_to_spans, diff_spans,
-# edit_words, WordDiff, plan_edit_windows, whole_clip_window, expected_fill_seconds, target_tokens, token_chars),
-# model/src/zonos3/tts/edit_runtime.py (EditRuntime.edit: the order of the steps), model/src/zonos3/tts/textmatch.py
-# (normalize, tokens; normalize after z-speech-alignment, MIT, Copyright (c) 2026 Sofian Mejjoute) and
-# model/src/zonos3/tts/align_text.py (split_cjk).
+# edit_words, WordDiff, plan_edit_windows, whole_clip_window, expected_fill_seconds, target_tokens, token_chars,
+# aligned_words), model/src/zonos3/tts/edit_runtime.py (EditRuntime.edit: the order of the steps),
+# model/src/zonos3/tts/textmatch.py (normalize, tokens; normalize after z-speech-alignment, MIT, Copyright (c) 2026
+# Sofian Mejjoute) and model/src/zonos3/tts/align_text.py (split_cjk, text_units, align_tokens).
 # Modified: ported onto this pack's layers.
 """ZONOS3-Mini's speech editing: regions of recorded speech regenerated so the speech says a new text, every other
 codec frame kept exactly (Zyphra's edit runtime, served by the speech-edit LoRA on the release model).
@@ -21,15 +21,21 @@ stretch of the target text. The fills are spliced into the clip's frames, which 
 
 Text tokens (tokens): upper-cased, every letter or digit of any script and ' kept, everything else a word break; a run
 of Han or kana cut into words by ICU's word break (pyicu, an optional dependency read only for such text). A
-pronunciation group of the target is one token."""
+pronunciation group of the target is one token.
+
+The original's words, when they are timed by FuseAlign (as Zyphra's runtime times them): the words of its text the
+aligner places (align_tokens: whitespace words; in Chinese and Japanese ICU's words of each Han / kana run and each run
+of other letters, punctuation attached), and FuseAlign's words as the edit reads them (aligned_words)."""
 import difflib
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 
 import torch
 
 from ...libs.optional import missing_package
+from ...libs.script import primary_language
 from .text import CODEBOOK_SIZE, CODEBOOKS, EDIT_MARKERS, EOA, PAD, PHONEME_CLOSE, PHONEME_OPEN, SPAN_END, TEXT_PAD, \
     delay, undelay
 
@@ -85,6 +91,86 @@ def split_cjk(word: str) -> list[str]:
 def tokens(text: str) -> list[str]:
     """The edit tokens of a text."""
     return [token for word in normalize(text).split() for token in split_cjk(word)]
+
+
+UNSPACED = ("ja", "zh", "yue")  # Zyphra's language registry: written without spaces between words
+_TOKEN = re.compile(r"\S+")
+
+
+def _wordy(ch: str) -> bool:
+    return unicodedata.category(ch)[0] in "LN" or ch == "'"
+
+
+def text_units(text: str, unspaced: bool) -> list[dict]:
+    """The word units {text, start, end} (character offsets) of `text`, punctuation attached to the unit before it (or,
+    before any, to the first): of an `unspaced` text one per ICU word of each Han / kana run and per run of other
+    letters or digits, of any other text its whitespace words that hold a letter or a digit."""
+    spans: list[list[int]] = []
+    lead: int | None = None  # where the characters before the first unit start
+
+    def attach(start: int, end: int) -> None:
+        nonlocal lead
+        if spans:
+            spans[-1][1] = end
+        elif lead is None:
+            lead = start
+
+    if unspaced:
+        in_run, starts, inside = set(), set(), set()  # offsets in a run, first and every character of its ICU words
+        for match in _CJK_RUN.finditer(text):
+            in_run.update(range(match.start(), match.end()))
+            for a, b in _cjk_words(match.group()):
+                starts.add(match.start() + a)
+                inside.update(range(match.start() + a, match.start() + b))
+        run_end = -1  # the end of the open run of other letters or digits
+        for i, ch in enumerate(text):
+            if ch.isspace():
+                continue
+            if i in in_run:
+                run_end = -1
+                if i in starts:
+                    spans.append([i, i + 1])
+                elif i in inside:
+                    spans[-1][1] = i + 1
+                else:
+                    attach(i, i + 1)
+            elif _wordy(ch):
+                if run_end == i:
+                    spans[-1][1] = i + 1
+                else:
+                    spans.append([i, i + 1])
+                run_end = i + 1
+            else:
+                attach(i, i + 1)
+    else:
+        for match in _TOKEN.finditer(text):
+            if any(_wordy(c) for c in match.group()):
+                spans.append([match.start(), match.end()])
+            else:
+                attach(match.start(), match.end())
+    if spans and lead is not None:
+        spans[0][0] = lead
+    return [{"text": text[a:b], "start": a, "end": b} for a, b in spans]
+
+
+def align_tokens(text: str, lang: str) -> list[str]:
+    """The words of `text` (in the language code `lang`) FuseAlign places: in Chinese, Japanese and Cantonese the
+    units of text_units with the whitespace inside a unit removed (FuseAlign learnt their text cut into words), in
+    every other language the whitespace words."""
+    if primary_language(lang) in UNSPACED:
+        return [token for token in ("".join(u["text"].split()) for u in text_units(text, True)) if token]
+    return text.split()
+
+
+def aligned_words(words: list[dict]) -> list[dict]:
+    """FuseAlign's words ({word, start, end, ...}, one per align_tokens token) as the edit reads them, {word, start,
+    end}: a word without edit tokens (punctuation alone) dropped, an unplaced word kept at FuseAlign's fallback times,
+    an overlap with the word before (FuseAlign repairs no order) split at its midpoint."""
+    out = [{"word": w["word"], "start": float(w["start"]), "end": float(w["end"])} for w in words if tokens(w["word"])]
+    for previous, word in zip(out, out[1:]):
+        if word["start"] < previous["end"]:
+            previous["end"] = word["start"] = (previous["end"] + word["start"]) / 2
+    return out
 
 
 def is_group(token: str) -> bool:

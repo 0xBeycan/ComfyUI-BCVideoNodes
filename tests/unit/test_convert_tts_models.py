@@ -7,8 +7,8 @@ emotion matrices named) and a wrong transpose or cast caught, ZONOS3-Mini's text
 export and steering bundle written by the pack's own writers (and a file that is not theirs caught), the sources
 (GitHub trees, folders, offline), an int8 ConvRot file checked through ComfyUI core (and each way of breaking it
 caught), the recipes' layer regexes on the released key names, the Turkish Qwen3-TTS, ZONOS3-Mini and IndexTTS-2.5
-files where their engines read them, the release check, the README edits of the adding and the deleting commit, the
-manifest and the token. No network.
+files where their engines read them and FuseAlign's where its aligner reads it, the release check, the README edits of
+the adding and the deleting commit, the manifest and the token. No network.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/test_convert_tts_models.py
 """
@@ -35,6 +35,7 @@ from qwen3_tts_fakes import qwen3
 
 indextts2 = Names("indextts2_files", {"engine": Ref("models.indextts2.engine"),
                                       "qwen_emotion": Ref("models.indextts2.qwen_emotion")})
+fusealign = Names("fusealign_files", {"aligner": Ref("models.fusealign.aligner")})
 zonos3 = Names("zonos3_files", {"engine": Ref("models.zonos3.engine"), "laci": Ref("models.zonos3.laci"),
                                 "short_text": Ref("models.zonos3.short_text"), "adapter": Ref("models.zonos3.adapter"),
                                 "steering": Ref("models.zonos3.steering")})
@@ -683,6 +684,13 @@ def test_the_zonos3_runtime_files_are_where_its_engine_reads_them():
     steering = zonos3.steering
     assert {name for name, _ in convert.STEERING_EXTRA} == {steering.PERSONA_SET, *steering.EMOTION_SETS.values(),
                                                             "accent_directions"}
+
+
+def test_the_fusealign_file_is_where_its_aligner_reads_it():
+    aligner = fusealign.aligner
+    target = f"{aligner.FOLDER}/{aligner.REPO.rsplit('/', 1)[-1]}/{aligner.FILE}"
+    (entry,) = [entry for entry in convert.ENTRIES if entry.target == target]
+    assert isinstance(entry, convert.Copy) and (entry.repo, entry.source) == (aligner.REPO, aligner.FILE)
 
 
 def test_the_emotion_matrices_are_written_named_with_emo_num_beside(tmp_path):

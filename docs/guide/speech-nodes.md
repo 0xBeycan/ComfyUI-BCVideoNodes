@@ -726,12 +726,24 @@ Without the view, `target_text` takes a line's whole new text, one per line,
 take).
 
 - The words: Speech QA's `metrics` when `words` is connected; else the node
-  times them itself, once per speech, with the pack's ASR engines as Speech
-  QA picks them (Qwen3-ASR with its aligner, Whisper large-v3 for the
-  languages that aligner does not time, Breeze-ASR-25 for zh-TW), downloaded
-  into `models/asr` on first use. A line no engine times has no chips (time
-  spans then). A picked edit remembers the words it was picked on: if the
-  speech's words change, it raises and asks to pick again.
+  times them itself, once per speech. A line with a text, in a language
+  ZONOS3-Mini speaks (the voice's `language`, else the line's own), is timed
+  on that text by FuseAlign v2, Zyphra's forced aligner (each word's start
+  and end on a 1 ms grid; downloaded into `models/asr` on first use), as
+  Zyphra's edit runtime times an edit: its chips are the script's words as
+  written, punctuation attached. Its words are the whitespace words; in
+  Chinese and Japanese, ICU's words of each run of Han or kana (an optional
+  install, [below](#installing-the-text-normalisers)). A line over 30 s, or
+  whose text is over 1022 UTF-8 bytes, is timed in chunks routed by the
+  words the ASR hears in it and Silero VAD's speech regions (`silero-vad`,
+  an optional install: [Audio Mix and QA](audio-mix-and-qa.md)). The other
+  lines (no text, as Speech Segments' lines, or another language) are timed
+  by the pack's ASR engines as Speech QA picks them (Qwen3-ASR with its
+  aligner, Whisper large-v3 for the languages that aligner does not time,
+  Breeze-ASR-25 for zh-TW), their words the words heard. A line neither
+  times has no chips (time spans then). A picked edit remembers the words it
+  was picked on: if the speech's words change, it raises and asks to pick
+  again.
 - Each edited line is one clip (its span of the speech, channels averaged),
   encoded by Zyphra's ZAC-1 encoder (4.8 GB, downloaded on first use; at most
   150 s), in the voice's `language` or else the line's own. A region is the
@@ -755,8 +767,9 @@ take).
   speech rebuilt as Step-Audio-EditX Edit rebuilds it (what precedes, every
   pause and the other lines kept sample for sample; the later lines move by
   the change in length). The edited line's `text` is its new text.
-- Chinese and Japanese edits cut their words with ICU (an optional install,
-  [below](#installing-the-text-normalisers)).
+- Chinese and Japanese lines cut their words with ICU (an optional install,
+  [below](#installing-the-text-normalisers)), for FuseAlign's words and for
+  the edit's.
 
 ## Speech Preview, Save Speech and Load Speech
 
@@ -820,7 +833,7 @@ that line with its install command.
 | IndexTTS-2.5, Chinese and English lines | `pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1` |
 | IndexTTS-2.5, Japanese lines | `pip install --no-deps fugashi==1.5.2 unidic-lite==1.0.8` |
 | IndexTTS-2.5, Spanish lines (optional: without it they are read as written, logged once) | `pip install nemo_text_processing==1.2.0` |
-| ZONOS3-Mini Speech Edit, Chinese and Japanese edits | `pip install pyicu-wheels==2.15.2` |
+| ZONOS3-Mini Speech Edit, Chinese and Japanese lines | `pip install pyicu-wheels==2.15.2` |
 | VoxCPM2 with `normalize` on | `pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1 inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0` |
 
 Qwen3-TTS needs none of them. IndexTTS-2.5 runs wetext on every platform

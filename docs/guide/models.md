@@ -39,6 +39,7 @@ models are not downloaded: you load them with core's loader nodes ([Models you l
 | Qwen3-ForcedAligner-0.6B | safetensors | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ForcedAligner-0.6B-hf/` (`Qwen/Qwen3-ForcedAligner-0.6B-hf`) | `ComfyUI/models/asr/Qwen3-ForcedAligner-0.6B-hf/` | as released | Apache-2.0 |
 | Whisper large-v3 | `model.safetensors` and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/whisper-large-v3/` (`openai/whisper-large-v3`) | `ComfyUI/models/asr/whisper-large-v3/` | as released | Apache-2.0 (model card) |
 | Breeze-ASR-25 | `model.safetensors` and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Breeze-ASR-25/` (`MediaTek-Research/Breeze-ASR-25`) | `ComfyUI/models/asr/Breeze-ASR-25/` | as released | Apache-2.0 |
+| FuseAlign v2 (ZONOS3-Mini Speech Edit's word timer) | `fusealign-multilingual-v2.safetensors`: FuseAlign and Dia's text encoder | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/zyphra-fusealign-v2/` (`Zyphra/zyphra-fusealign-v2`) | `ComfyUI/models/asr/zyphra-fusealign-v2/` | as released: FuseAlign fp32, the text encoder bf16; on CUDA under bf16 autocast, the layers it casts held in bf16 (the word heads fp32); fp32 elsewhere | Apache-2.0 (Zyphra); its text encoder from `nari-labs/Dia-1.6B-0626`, Apache-2.0 |
 | ContentVec (RVC's `hubert_base`) | `config.json`, `preprocessor_config.json`, `model.safetensors` (a transformers HuBERT: `pytorch_model.bin`'s tensors) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/hubert_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/hubert_base/` | as released | MIT card*; ContentVec MIT |
 | RMVPE (the pitch) | `rmvpe.safetensors` (`rmvpe.pt`'s tensors) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/` | as released | MIT card*; training data includes M4Singer-derived audio (CC BY-NC-SA 4.0) |
 | RVC pretrained_v2 (RVC Train) | `f0G<rate>.safetensors`, `f0D<rate>.safetensors` at 32k, 40k or 48k (the `.pth` files' weights) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/pretrained_v2/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/pretrained_v2/` | as released | MIT card*; trained on VCTK (CC-BY-4.0) |
@@ -73,7 +74,8 @@ Which node fetches which:
   encoder for `speaker_mode` `reference` on a clone and for ZONOS3-Mini Speech Edit, which also
   fetches the speech-edit LoRA. IndexTTS-2.5's matrices for the `vector` and `text` emotions,
   QwenEmotion for `text`.
-- ZONOS3-Mini Speech Edit without `words`: the ASR engines that time its lines' words (below).
+- ZONOS3-Mini Speech Edit without `words`: FuseAlign v2 for its lines with a text in a language ZONOS3-Mini
+  speaks, the ASR engines that time its other lines' words (below), and those of a line over 30 s, which route it.
 - Step-Audio-EditX and its tokenizer: Step-Audio-EditX Edit with `model_dir` or `tokenizer_dir`
   empty, once its checkout and venv are found (the checkout and the venv are set up by hand:
   [Speech nodes](speech-nodes.md#the-worker)); a folder typed there is used as it is.
