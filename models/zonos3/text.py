@@ -89,7 +89,7 @@ def collapse_line_breaks(text: str) -> str:
 @functools.cache
 def _normalizer():
     try:
-        import zyphra_textnorm  # ty: ignore[import-not-found]  optional: belongs in pyproject's allowed-unresolved-imports
+        import zyphra_textnorm
     except ImportError as error:
         raise missing_package("zyphra-textnorm (ZONOS3-Mini's text normalisation: numbers, dates, currencies and "
                               "units written out, as the model was trained)", INSTALL, error) from error

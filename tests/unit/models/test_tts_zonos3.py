@@ -1054,8 +1054,7 @@ def fake(monkeypatch, tmp_path):
 
 
 VOICE_SETTINGS = dict(language="per line — each line's own language", speaking_rate=0.0, cfg_scale=1.5,
-                      temperature=0.75, top_k=80, top_p=0.69, repetition_penalty=2.4, chars_per_second=2.0,
-                      precision="BF16", seed=3)
+                      temperature=0.75, top_k=80, top_p=0.69, repetition_penalty=2.4, chars_per_second=2.0, seed=3)
 CLIP_RATE = 24000
 LINE = "w7 w12 w3"
 
@@ -1194,7 +1193,6 @@ def test_a_line_that_reaches_its_cap_or_the_caches_end_raises(fake, monkeypatch)
 
 
 @pytest.mark.parametrize("changes, reference, match", [
-    ({"precision": "INT8 ConvRot"}, True, "BF16 only"),
     ({"speaker": "Cillian — English, Irish, male"}, True, "one of the two"),
     ({}, False, "one of the two"),
     ({"language": "xx — Nowhere"}, True, "unknown ZONOS3-Mini language"),

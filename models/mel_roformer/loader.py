@@ -32,17 +32,16 @@ def unload():
 
 
 def _build(path):
-    """(model, patcher) of the Mel-Band-RoFormer safetensors file `path`, in eval mode."""
-    if not path.endswith(".safetensors"):
-        raise ValueError(f"{path}: expected a .safetensors file; Mel-Band-RoFormer loads {KIM_FILE}")
-    import comfy.utils
+    """(model, patcher) of the Mel-Band-RoFormer safetensors file `path` (the TTS core's reader, which refuses any
+    other file), in eval mode."""
     from comfy import model_management as mm
     from comfy.model_patcher import ModelPatcher
 
+    from ..common.tts import weights
     from .net import MelBandRoformer
 
     model = MelBandRoformer(**KIM_CONFIG)
-    model.load_state_dict(comfy.utils.load_torch_file(path, safe_load=True), strict=True)
+    model.load_state_dict(weights.read(path)[0], strict=True)
     model.eval()
     return model, ModelPatcher(model, load_device=mm.get_torch_device(), offload_device=mm.unet_offload_device())
 

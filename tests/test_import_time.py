@@ -53,10 +53,12 @@ HEAVY = [
     "comfy", "comfy_extras", "tqdm", "onnx", "nodes",
     # the optional audio engines: VAD, loudness (imported inside the functions that run them)
     "silero_vad", "pyloudnorm",
-    # the optional TTS engines (models/{qwen3_tts,voxcpm2}) and their libraries
-    "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm", "onnxruntime",
-    # the voice nodes' optional engines (RVC retrieval, pitch, separation, index clustering)
-    "faiss", "pyworld", "parselmouth", "demucs", "sklearn",
+    # the TTS engines' libraries (models/{qwen3_tts,voxcpm2,zonos3,indextts2}): the reference resampler, IndexTTS-2.5's
+    # tokenizer, the tokenizers and the optional text normalisers
+    "soxr", "tiktoken", "tokenizers", "wetext", "inflect", "nemo_text_processing", "fugashi", "zyphra_textnorm",
+    "librosa", "soundfile",
+    # the voice nodes' optional engine (RVC retrieval)
+    "faiss",
     # Step-Audio-EditX's, never imported in ComfyUI's process: it runs in a worker of its own venv
     "vllm",
 ]
@@ -70,7 +72,8 @@ NODE_KEYS = [
     "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA",
     "BCVFrameInterpolate", "BCVFrameResample",
     "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
-    "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVSpeechRouter",
+    "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVZonos3Clone", "BCVZonos3Voice", "BCVIndexTTSClone",
+    "BCVSpeechRouter",
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateAudio",
     "BCVStepAudioEdit",
     "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech",
@@ -201,10 +204,43 @@ CHECK3_MODULES = [
     "pipelines.frame_resample",
     "libs.script",
     "models.common.engine",
+    "models.common.tts",
+    "models.common.tts.weights",
+    "models.common.tts.kv_cache",
+    "models.common.tts.sampling",
+    "models.common.tts.blocks",
+    "models.common.tts.decode",
+    "models.common.tts.codec",
+    "models.common.tts.flow",
     "models.qwen3_tts",
     "models.qwen3_tts.engine",
+    "models.qwen3_tts.talker",
+    "models.qwen3_tts.speaker",
+    "models.qwen3_tts.codec",
+    "models.qwen3_tts.text",
     "models.voxcpm2",
     "models.voxcpm2.engine",
+    "models.voxcpm2.lm",
+    "models.voxcpm2.locdit",
+    "models.voxcpm2.audiovae",
+    "models.voxcpm2.text",
+    "models.voxcpm2.normalize",
+    "models.zonos3",
+    "models.zonos3.engine",
+    "models.zonos3.lm",
+    "models.zonos3.gdn",
+    "models.zonos3.zac",
+    "models.zonos3.mect",
+    "models.zonos3.text",
+    "models.indextts2",
+    "models.indextts2.engine",
+    "models.indextts2.gpt",
+    "models.indextts2.emotion",
+    "models.indextts2.campplus",
+    "models.indextts2.codec",
+    "models.indextts2.s2m",
+    "models.indextts2.bigvgan",
+    "models.indextts2.text",
     "pipelines.tts",
     "pipelines.speech_router",
     "libs.server",
@@ -228,6 +264,8 @@ CHECK3_MODULES = [
     "models.mel_roformer.loader",
     "models.demucs",
     "models.demucs.loader",
+    "models.demucs.net",
+    "models.demucs.apply",
     "pipelines.rvc",
     "pipelines.rvc_train",
     "pipelines.golden_pack",
@@ -263,9 +301,9 @@ ALLOWED = {
 # test-scripts the guard and the three SAM 3.1 Multiplex helpers, scripts/convert_models.py
 # libs.bbox, the offline draw-rule evaluation the draw rule; the AV contract (types, timing, audio
 # helpers: core's resampler is imported inside the function), the QA's error rates and the script parser are
-# ComfyUI-free; so are the voice types, the mel banks and the vendored voice networks (an offline
-# conversion script can build them); the Step-Audio-EditX worker runs under another Python, without
-# ComfyUI.
+# ComfyUI-free; so are the voice types, the mel banks, the vendored voice and separation networks (an
+# offline conversion script can build them) and the TTS core (the engines pass ComfyUI's layer operations
+# in); the Step-Audio-EditX worker runs under another Python, without ComfyUI.
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -293,6 +331,16 @@ CHECK4_MODULES = [
     "models.rvc.convert",
     "models.rvc.training",
     "models.mel_roformer.net",
+    "models.demucs.net",
+    "models.demucs.apply",
+    "models.common.tts",
+    "models.common.tts.weights",
+    "models.common.tts.kv_cache",
+    "models.common.tts.sampling",
+    "models.common.tts.blocks",
+    "models.common.tts.decode",
+    "models.common.tts.codec",
+    "models.common.tts.flow",
     "models.step_audio_editx.worker",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")

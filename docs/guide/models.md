@@ -21,19 +21,26 @@ models are not downloaded: you load them with core's loader nodes ([Models you l
 | FlashVSR+ prompt embedding | `flashvsr_plus_prompt_context_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/flashvsr_plus/` | `ComfyUI/models/diffusion_models/flashvsr_plus/` | bf16 | Apache-2.0 (OpenImagingLab) |
 | FlashVSR+ TCDecoder | `flashvsr_plus_tcdecoder.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | fp32 (runs in bf16) | Apache-2.0 (OpenImagingLab) |
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | bf16 | Apache-2.0 (Wan-AI) |
-| Qwen3-TTS | the model, its tokenizer and `speech_tokenizer/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` (`Qwen/Qwen3-TTS-12Hz-<model>`) | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | as released | Apache-2.0 |
-| VoxCPM2 | `model.safetensors`, `audiovae.pth`, config and tokenizer | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/voxcpm2/openbmb--VoxCPM2/` (`openbmb/VoxCPM2`) | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | as released | Apache-2.0 |
+| Qwen3-TTS | `model.safetensors` or `model_int8_convrot.safetensors` (the `precision`), `config.json`, `generation_config.json`, the tokenizer files and `speech_tokenizer/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` (`Qwen/Qwen3-TTS-12Hz-<model>`) | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | bf16 as released, or int8 ConvRot (the talker's and code predictor's 231 block linears) computing in bf16 | Apache-2.0 |
+| Qwen3-TTS 0.6B-Turkish | `model.safetensors` (its two float32 shards joined, cast to bf16) or `model_int8_convrot.safetensors` (from it), the other files as released | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/` (`erkamk/qwen3-0.6b-tr`) | `ComfyUI/models/tts/qwen3_tts/erkamk--qwen3-0.6b-tr/` | bf16 (the precision the official runtime computes in), or int8 ConvRot (231 block linears) computing in bf16 | Apache-2.0; trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging Face, 2026, serdarcaglar/kiraat |
+| VoxCPM2 | `model.safetensors` or `model_int8_convrot.safetensors` (the `precision`), `audiovae.safetensors` (the released `audiovae.pth`'s tensors), `config.json`, `tokenizer.json` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/voxcpm2/openbmb--VoxCPM2/` (`openbmb/VoxCPM2`) | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | bf16 as released, or int8 ConvRot (the block linears of the base LM, residual LM, LocEnc and LocDiT, 420) computing in bf16; the AudioVAE fp32 | Apache-2.0 |
+| ZONOS3-Mini | `model.safetensors`: the LM, the MECT speaker encoder and the keep2_plain decoder | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/zonos3/Zyphra--ZONOS3-Mini-hf/` (`Zyphra/ZONOS3-Mini-hf`) | `ComfyUI/models/tts/zonos3/Zyphra--ZONOS3-Mini-hf/` | as released: the LM bf16, the encoder and decoder fp32 | Apache-2.0 (Zyphra) |
+| ZONOS3-Mini tokenizer and voices | `lm/zonos3_mini/tokenizer/superbpe8192.json`; ZONOS3-Mini Voice: `voices/<name>.safetensors` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/zonos3/Zyphra--ZONOS3-Mini/` (`Zyphra/ZONOS3-Mini`) | `ComfyUI/models/tts/zonos3/Zyphra--ZONOS3-Mini/` | as released | Apache-2.0 (Zyphra) |
+| IndexTTS-2.5 | `gpt.safetensors` or `gpt_int8_convrot.safetensors` (the `precision`; from `gpt.pth`), `codec.safetensors`, `s2mel.safetensors`, `wav2vec2bert_stats.safetensors` (from the released pickles), `multilingual_zh_ja_yue_char_del.tiktoken` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/indextts2/IndexTeam--IndexTTS-2.5/` (`IndexTeam/IndexTTS-2.5`) | `ComfyUI/models/tts/indextts2/IndexTeam--IndexTTS-2.5/` | the GPT computing in bf16 on a GPU that has it (else fp32), or its block linears int8 ConvRot; the rest fp32 | bilibili Model Use License Agreement (with its download) |
+| w2v-BERT 2.0 (IndexTTS-2.5) | `model.safetensors`, `config.json`, `preprocessor_config.json` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/indextts2/facebook--w2v-bert-2.0/` (`facebook/w2v-bert-2.0`) | `ComfyUI/models/tts/indextts2/facebook--w2v-bert-2.0/` | as released | MIT |
+| CAMPPlus (IndexTTS-2.5) | `campplus_cn_common.safetensors` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/indextts2/funasr--campplus/` (`funasr/campplus`) | `ComfyUI/models/tts/indextts2/funasr--campplus/` | computing in fp32 | Apache-2.0 |
+| BigVGAN v2 22 kHz (IndexTTS-2.5) | `bigvgan_generator.safetensors` (the checkpoint's generator), `config.json` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` (`nvidia/bigvgan_v2_22khz_80band_256x`) | `ComfyUI/models/tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` | computing in fp32 | MIT |
 | Step-Audio-EditX | the model, its tokenizer and `CosyVoice-300M-25Hz/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` (`stepfun-ai/Step-Audio-EditX`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | as released | none stated for the weights |
 | Step-Audio-Tokenizer | `linguistic_tokenizer.npy`, `speech_tokenizer_v1.onnx` and its Paraformer ASR model | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` (`stepfun-ai/Step-Audio-Tokenizer`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | as released | Apache-2.0 (model card) |
 | Qwen3-ASR-1.7B | safetensors, transformers' native Qwen3-ASR | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ASR-1.7B-hf/` (`Qwen/Qwen3-ASR-1.7B-hf`) | `ComfyUI/models/asr/Qwen3-ASR-1.7B-hf/` | as released | Apache-2.0 |
 | Qwen3-ForcedAligner-0.6B | safetensors | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ForcedAligner-0.6B-hf/` (`Qwen/Qwen3-ForcedAligner-0.6B-hf`) | `ComfyUI/models/asr/Qwen3-ForcedAligner-0.6B-hf/` | as released | Apache-2.0 |
 | Whisper large-v3 | `model.safetensors` and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/whisper-large-v3/` (`openai/whisper-large-v3`) | `ComfyUI/models/asr/whisper-large-v3/` | as released | Apache-2.0 (model card) |
 | Breeze-ASR-25 | `model.safetensors` and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Breeze-ASR-25/` (`MediaTek-Research/Breeze-ASR-25`) | `ComfyUI/models/asr/Breeze-ASR-25/` | as released | Apache-2.0 |
-| ContentVec (RVC's `hubert_base`) | `config.json`, `preprocessor_config.json`, `pytorch_model.bin` (a transformers HuBERT) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/hubert_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/hubert_base/` | as released | MIT card*; ContentVec MIT |
-| RMVPE (the `rmvpe` f0 method) | `rmvpe.pt` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/` | as released | MIT card*; training data includes M4Singer-derived audio (CC BY-NC-SA 4.0) |
-| RVC pretrained_v2 (RVC Train) | `f0G<rate>.pth`, `f0D<rate>.pth` at 32k, 40k or 48k | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/pretrained_v2/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/pretrained_v2/` | as released | MIT card*; trained on VCTK (CC-BY-4.0) |
-| Mel-Band-RoFormer (Kim's vocal model) | `MelBandRoformer.ckpt` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/` (`KimberleyJSN/melbandroformer`) | `ComfyUI/models/separation/` | as released | MIT |
-| htdemucs_ft | `htdemucs_ft.yaml` and the four `.th` files it names | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/htdemucs_ft/` (demucs' `remote/`, adefossez/demucs) | `ComfyUI/models/separation/htdemucs_ft/` | as released | none stated for the weights (demucs' code is MIT) |
+| ContentVec (RVC's `hubert_base`) | `config.json`, `preprocessor_config.json`, `model.safetensors` (a transformers HuBERT: `pytorch_model.bin`'s tensors) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/hubert_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/hubert_base/` | as released | MIT card*; ContentVec MIT |
+| RMVPE (the pitch) | `rmvpe.safetensors` (`rmvpe.pt`'s tensors) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/` | as released | MIT card*; training data includes M4Singer-derived audio (CC BY-NC-SA 4.0) |
+| RVC pretrained_v2 (RVC Train) | `f0G<rate>.safetensors`, `f0D<rate>.safetensors` at 32k, 40k or 48k (the `.pth` files' weights) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/pretrained_v2/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/pretrained_v2/` | as released | MIT card*; trained on VCTK (CC-BY-4.0) |
+| Mel-Band-RoFormer (Kim's vocal model) | `MelBandRoformer.safetensors` (`MelBandRoformer.ckpt`'s state dict) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/` (`KimberleyJSN/melbandroformer`) | `ComfyUI/models/separation/` | as released | MIT |
+| htdemucs_ft (its vocals model) | `04573f0d.safetensors` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/htdemucs_ft/` (`adefossez/HTDemucs-ft`, the author's safetensors) | `ComfyUI/models/separation/htdemucs_ft/` | as released | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
 
 `<size>` is `5b`, `1b`, `0.8b` or `0.4b` and `<precision>` `int8_convrot` or `bf16`: one file per
 Sapiens2 choice of Pose Detection's `pose_model` ("Sapiens2 1b int8 convrot" is
@@ -54,17 +61,20 @@ Which node fetches which:
 - Kandinsky 6.0 VSR 2.0: Kandinsky Video Upscale, the SR DiT and the KVAE when its `model` and
   `vae` are the default files, and the latent upscaler of the scale (x2 for `2x` and `2.25x`, x4
   for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
-- The TTS engines' weights: the voice nodes of that engine, the first time one needs them (the
-  files of the chosen model only, and only those not there yet); the repositories and files are
-  in [Speech nodes](speech-nodes.md#models).
+- The TTS engines' weights: the voice and design nodes of that engine, the first time one needs
+  them (the files of the chosen model and precision only, and only those not there yet; ZONOS3-Mini
+  Voice the chosen voice's file; IndexTTS-2.5 Clone its four repositories' files).
 - Step-Audio-EditX and its tokenizer: Step-Audio-EditX Edit with `model_dir` or `tokenizer_dir`
   empty, once its checkout and venv are found (the checkout and the venv are set up by hand:
   [Speech nodes](speech-nodes.md#the-worker)); a folder typed there is used as it is.
 - The ASR engines: Speech QA, when its engine first runs (Qwen3-ForcedAligner with
   `word_timestamps`); only the files the engine reads.
-- ContentVec and RMVPE: RVC Convert and RVC Dataset Prep (RMVPE with the `rmvpe` f0 method); the
+- ContentVec and RMVPE: RVC Convert (RMVPE for a pitch-guided voice) and RVC Dataset Prep; the
   pretrained_v2 pair: RVC Train, at the dataset's rate.
 - Mel-Band-RoFormer and htdemucs_ft: Separate Audio, the `separator` picked.
+
+Every file the TTS engines, RVC and the separators load is safetensors; they refuse any other file
+(a voice of your own may also be a `.pth`, [below](#voice-models-of-your-own)).
 
 A file already in a folder ComfyUI lists for its model folder (`extra_model_paths.yaml` included)
 is used as it is; only a missing one is downloaded, with a progress bar on the node and console
@@ -86,6 +96,10 @@ How the files are made:
   made with convert_to_quant, from the fp32 file for 0.4b and 5b and from the bf16 file for 0.8b
   and 1b; the script's `--print-quant` prints the command a size's file was made with.
 - SAM 3.1 Multiplex: `Comfy-Org/sam3.1`'s file, unchanged.
+- The speech, voice and separation files of beycanai/tts-models: `scripts/tts_models_job.sh` runs
+  `scripts/convert_tts_models.py` (each pickle's tensors written as safetensors, unchanged and checked
+  against the source; the sharded fine-tune joined; the int8 ConvRot language models made with
+  convert_to_quant) and `scripts/upload_tts_models.py`; the other files are copies of their sources.
 - Kandinsky 6.0 VSR 2.0: from kandinskylab's Diffusers bundle
   `Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers`. The KVAE file holds the bundle's KVAE in bf16;
   each latent upscaler file holds one scale's entry of the bundle's upscaler bank, its tensors
@@ -119,9 +133,10 @@ on the host, the download starts over. A file aria2 cannot fetch is downloaded o
 
 ## Voice models of your own
 
-RVC's voices are yours: put each voice model (`.pth`) and its index (`.index`) into
-`ComfyUI/models/rvc/` (subfolders allowed); RVC Train writes `models/rvc/<name>/`. Their licence is
-the voice's.
+RVC's voices are yours: put each voice model (`.safetensors`, or `.pth`: read with
+`torch.load(weights_only=True)`, so no code in it runs) and its index (`.index`) into
+`ComfyUI/models/rvc/` (subfolders allowed); RVC Train writes `models/rvc/<name>/` (`.safetensors`).
+Their licence is the voice's.
 
 \* The weights of lj1995/VoiceConversionWebUI carry a `LICENSE.txt` that adds, above the MIT text, a
 research-use and full-responsibility clause ("本软件仅供研究使用..."); the GitHub code's LICENSE is

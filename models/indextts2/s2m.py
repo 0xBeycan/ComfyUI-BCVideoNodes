@@ -6,6 +6,8 @@
 # (IndexTTS2.infer_generator). seed-vc is GPL-3.0; within it, gpt_fast is Meta's (BSD-3-Clause), InterpolateRegulator
 # FunAudioLLM/CosyVoice's (Apache-2.0), WN VITS' (MIT) and SConv1d facebookresearch/encodec's (MIT).
 # Modified: ported onto this pack's layers.
+# This file is licensed under the GNU General Public License v3.0 (models/indextts2/LICENSE-GPL-3.0), seed-vc's
+# licence, not the pack's MIT; NOTICE names it and the licences of the parts above.
 """IndexTTS-2.5's S2M stage: semantic features -> the 22.05 kHz 80-band mel BigVGAN voices.
 
 - The length regulator stretches the codec's 50 Hz features to the mel's 86.13 Hz frames (x1.72, nearest) and

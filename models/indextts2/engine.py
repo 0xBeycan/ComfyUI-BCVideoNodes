@@ -58,9 +58,10 @@ import numpy as np
 import torch
 
 from ...libs import log
-from ...libs.optional import missing_package
+from ...libs.audio import soxr_resample
 from ...libs.script import language_labels, primary_language
 from ..common import engine
+from ..common.operations import speech_operations
 from ..common.tts import sampling, weights
 from . import bigvgan, campplus, codec, emotion, gpt, qwen_emotion, s2m, text
 
@@ -97,8 +98,6 @@ DEFAULTS = {"emotion_text": "", "emotion_random": False, "duration_factor": 1.0,
             "length_penalty": 0.0, "text_normalization": True, "glossary": "",
             **dict.fromkeys(emotion.EMOTIONS, 0.0)}
 CLASSIFIER = "IndexTTS-2.5 QwenEmotion"
-# the reference's resampler: librosa.load's default (soxr_hq), from librosa's own backend
-RESAMPLE_INSTALL = "pip install --no-deps soxr==1.2.0"
 PER_LINE = "per line — each line's own language"
 LANGUAGE_LABELS = language_labels(text.LANGUAGES)
 
@@ -128,19 +127,6 @@ def compute_dtype(device):
     return torch.bfloat16 if device.type == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
 
 
-def _operations(state, dtype, device):
-    """The layers ComfyUI picks for the GPT file `state` computing in `dtype`: its mixed-precision ones for an int8
-    ConvRot file (.comfy_quant tensors), else the plain ones."""
-    import types
-
-    import comfy.ops
-    import comfy.utils
-
-    quant = comfy.utils.detect_layer_quantization(state, "")
-    return comfy.ops.pick_operations(comfy.utils.weight_dtype(state), dtype, load_device=device, disable_fast_fp8=True,
-                                     model_config=types.SimpleNamespace(quant_config=quant) if quant else None)
-
-
 def _json(folder, name):
     with open(os.path.join(folder, name), encoding="utf-8") as f:
         return json.load(f)
@@ -164,7 +150,7 @@ def _build(load):
     # upstream's gpt.bfloat16(): every floating tensor in the compute dtype (an int8 layer's row scales stay float32)
     state = {key: tensor.to(dtype) if tensor.is_floating_point() and not key.endswith(".weight_scale") else tensor
              for key, tensor in state.items() if not key.startswith(UNUSED)}
-    ops = _operations(state, dtype, device)
+    ops = speech_operations(state, dtype, device)
     model = weights.build(lambda: gpt.GPT(config, ops, dtype=dtype), state,
                           drop=lambda key: key.startswith(emotion.PREFIXES)).eval()
     w2v_config = _json(w2v, "config.json")
@@ -265,25 +251,11 @@ def max_codes(line, chars_per_second, ceiling=gpt.MAX_CODES):
     return min(math.ceil(max(len(line) / chars_per_second, MIN_LINE_SECONDS) * CODE_RATE), ceiling)
 
 
-def resample(samples, rate, target):
-    """The float32 `samples` at `target` Hz as librosa.load reads a file (librosa 0.11's resample: soxr at its HQ
-    quality, then fix_length to ceil(len * target / rate), zero-padded or cut); as they are at the same rate."""
-    if rate == target:
-        return samples
-    try:
-        import soxr
-    except ImportError as error:
-        raise missing_package("soxr (IndexTTS-2.5's reference resampler)", RESAMPLE_INSTALL, error) from error
-    size = math.ceil(len(samples) * (float(target) / rate))
-    out = soxr.resample(samples, rate, target, quality="HQ")[:size]
-    return np.asarray(np.pad(out, (0, size - len(out))), dtype=samples.dtype)
-
-
 def clip(audio, rate, what):
-    """The first CLIP_SECONDS of the AUDIO `audio` at `rate` as infer_v2_5.py's _load_and_cut_audio reads its file:
-    a 1-D float32 tensor."""
+    """The first CLIP_SECONDS of the AUDIO `audio` at `rate` as infer_v2_5.py's _load_and_cut_audio reads its file
+    (librosa.load: libs/audio.soxr_resample): a 1-D float32 tensor."""
     samples, native = engine.mono_samples(audio, what)
-    return torch.from_numpy(np.ascontiguousarray(resample(samples, native, rate)[:CLIP_SECONDS * rate]))
+    return torch.from_numpy(np.ascontiguousarray(soxr_resample(samples, native, rate)[:CLIP_SECONDS * rate]))
 
 
 def voice_prompt(runtime, device, reference, emotion_audio, alpha):

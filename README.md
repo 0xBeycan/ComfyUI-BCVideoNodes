@@ -32,18 +32,19 @@ LoRAs) you load yourself with core's loader nodes, from
 [Models](docs/guide/models.md) lists every file, where it comes from, where it goes and which node
 needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
 
-The only runtime dependency beyond ComfyUI is `opencv-python`, used by the preprocess and guard
-nodes; torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes'
-decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
+The runtime dependencies beyond ComfyUI are `opencv-python` (the preprocess and guard nodes),
+`soxr` (the TTS engines' reference resampler) and `tiktoken` (IndexTTS-2.5's tokenizer); torch,
+numpy, scipy, safetensors, tqdm, Pillow, aiohttp and PyAV (`av`, the video nodes' decoder and
+encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `sage` also needs
 SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/guide/video-upscale.md)
 says where to get it). With [aria2](https://aria2.github.io) installed (optional), the models
 download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). The previews are plain JavaScript in
-`web/js/`, which ComfyUI serves; nothing to build. The TTS engines of the speech nodes are optional
-and installed one by one ([Installing the engines](docs/guide/speech-nodes.md#installing-the-engines));
-the pack imports none of them until a voice node runs. The voice conversion and separation
-nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
-`pyworld`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
-[Voice conversion and separation](docs/guide/voice.md)).
+`web/js/`, which ComfyUI serves; nothing to build. The four TTS engines of the speech nodes
+(Qwen3-TTS, VoxCPM2, ZONOS3-Mini, IndexTTS-2.5) are the pack's own code; their text normalisers are
+optional installs, imported only when a line needs them
+([Installing the text normalisers](docs/guide/speech-nodes.md#installing-the-text-normalisers)).
+RVC's retrieval index needs `faiss-cpu` (optional, imported only by the nodes that use an index:
+`pip install .[voice]`, see [Voice conversion and separation](docs/guide/voice.md)).
 
 ## Documentation
 
@@ -66,9 +67,9 @@ nodes' engines are optional too, each imported only by the node that needs it (`
   the color anchor.
 - [Audio Mix, Speech Segments and Speech QA](docs/guide/audio-mix-and-qa.md): the final mix, the speech
   segments of a recording, and the ASR check of each line.
-- [Speech nodes](docs/guide/speech-nodes.md): speech from a script with designed, cloned and custom
-  voices, installing the TTS engines, the edit pass before the speech is locked, and a speech kept
-  as one FLAC file with its lines.
+- [Speech nodes](docs/guide/speech-nodes.md): speech from a script with designed, cloned, released
+  and custom voices of four TTS engines, their optional text normalisers, the edit pass before the
+  speech is locked, and a speech kept as one FLAC file with its lines.
 - [Voice conversion and separation](docs/guide/voice.md): RVC voice conversion and training, and the
   vocals and background stems of a recording.
 - [Models](docs/guide/models.md): what is downloaded, from where, into which folder and by which node,
@@ -117,10 +118,50 @@ Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
 - `models/yolo/wrapper.py`
 - `models/vitpose/decode.py`
 
-The TTS engines are not shipped: each is installed separately under its own
-licence (qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT). Neither is
-Step-Audio-EditX: the user clones its code (Apache-2.0), which runs in its own
-venv; `models/step_audio_editx/worker.py` is this package's own code.
+The TTS engines are ported from their upstreams onto the pack's TTS core
+(`models/common/tts/`); each ported file names its source files, commit and
+licence in a header comment (NOTICE names the licences other than MIT).
+Apache-2.0, with a copy of the licence beside the files (`LICENSE-APACHE`):
+
+- from QwenLM/Qwen3-TTS (0.1.1): `models/qwen3_tts/talker.py`, `speaker.py`,
+  `codec.py` and `text.py` (with transformers' Qwen2Tokenizer), and
+  `models/common/tts/blocks.py`;
+- from OpenBMB/VoxCPM (2.0.3): `models/voxcpm2/audiovae.py`, `lm.py`,
+  `locdit.py`, `text.py` and `normalize.py` (with helpers of
+  FunAudioLLM/CosyVoice), and `models/common/tts/blocks.py`;
+- transformers' chunked gated delta rule: `models/zonos3/gdn.py`;
+- AntSpeaker's MECT-B2 speaker encoder (Ant Group), as Zyphra re-implemented
+  it: `models/zonos3/mect.py`;
+- in IndexTTS-2.5's code, 3D-Speaker's CAMPPlus (`models/indextts2/campplus.py`),
+  WeNet's conformer (`emotion.py`), Xiaomi's NeMo text-normalisation wrapper
+  (`text.py`) and transformers 4.52.1's GPT-2 and beam-sampling code (`gpt.py`).
+
+MIT:
+
+- from Zyphra/ZONOS3-Mini and ZONOS3-Mini-hf (`models/zonos3/LICENSE`,
+  Copyright (c) 2026 Zyphra, Inc.): `models/zonos3/*.py`;
+- the logic of andimarafioti/faster-qwen3-tts (0.5.3: the static caches and the
+  graph-captured steps): `models/qwen3_tts/talker.py`;
+- the HTDemucs network vendored from facebookresearch/demucs
+  (`models/demucs/LICENSE`, Copyright (c) Meta Platforms, Inc. and affiliates),
+  keeping that copyright as its header: `models/demucs/net.py` and `apply.py`;
+- in IndexTTS-2.5's code, Amphion's codec and Vocos backbone
+  (`models/indextts2/codec.py`), NVIDIA's BigVGAN v2 (`bigvgan.py`, on ComfyUI
+  core's layers), lucidrains/naturalspeech2-pytorch's perceiver (`emotion.py`)
+  and openai/whisper's tokenizer tables (`text.py`).
+
+IndexTTS-2.5's code (index-tts/index-tts, d9e41aa), which `models/indextts2/`
+ports, is under the bilibili Model Use License Agreement
+(`models/indextts2/LICENSE`), its third-party parts above under their own
+licences. `models/indextts2/s2m.py` ports Plachtaa/seed-vc's S2M modules and is
+GPL-3.0, as seed-vc is (`models/indextts2/LICENSE-GPL-3.0`; marked in its
+header; within it gpt_fast is BSD-3-Clause, CosyVoice's length regulator
+Apache-2.0, VITS' WaveNet and encodec's SConv1d MIT); the rest of the pack stays
+MIT. ComfyUI itself is GPL-3.0.
+
+Step-Audio-EditX is not shipped: the user clones its code (Apache-2.0), which
+runs in its own venv; `models/step_audio_editx/worker.py` is this package's own
+code.
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
 (`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
 its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
@@ -144,12 +185,18 @@ The model weights keep their own licences:
 | Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
+| Qwen3-TTS 0.6B-Turkish | `erkamk/qwen3-0.6b-tr` | Apache-2.0; trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging Face, 2026, serdarcaglar/kiraat |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
+| ZONOS3-Mini | `Zyphra/ZONOS3-Mini`, `Zyphra/ZONOS3-Mini-hf` | Apache-2.0 |
+| IndexTTS-2.5 | `IndexTeam/IndexTTS-2.5` | bilibili Model Use License Agreement (`models/indextts2/LICENSE`) |
+| w2v-BERT 2.0 (IndexTTS-2.5) | `facebook/w2v-bert-2.0` | MIT |
+| CAMPPlus (IndexTTS-2.5) | `funasr/campplus` | Apache-2.0 |
+| BigVGAN v2 22 kHz (IndexTTS-2.5) | `nvidia/bigvgan_v2_22khz_80band_256x` | MIT |
 | RVC pretrained_v2 (RVC Train) | `f0G*.safetensors`, `f0D*.safetensors` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
 | ContentVec (RVC's hubert_base) | `hubert_base/model.safetensors` | MIT card (lj1995)*; ContentVec MIT |
 | RMVPE | `rmvpe.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
-| Mel-Band-RoFormer (Kim) | `MelBandRoformer.ckpt` | MIT |
-| htdemucs_ft | `htdemucs_ft/*.th` | none stated for the weights (demucs' code is MIT) |
+| Mel-Band-RoFormer (Kim) | `MelBandRoformer.safetensors` | MIT |
+| htdemucs_ft (its vocals model) | `htdemucs_ft/04573f0d.safetensors` | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | none stated for the weights (the model card names none; its README's "License Agreement" covers the code, Apache-2.0) |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
 | FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |
@@ -176,7 +223,7 @@ The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose
 `LICENSE.md` carries it.
 
-The voice conversion and separation weights are downloaded from `beycanai/tts-models`, copies of
-their sources ([Models](docs/guide/models.md#downloaded-on-first-use)). *The lj1995/VoiceConversionWebUI repository's
+The speech, voice conversion and separation weights are downloaded from `beycanai/tts-models`,
+copies of their sources (the pickles as safetensors, their tensors unchanged) ([Models](docs/guide/models.md#downloaded-on-first-use)). *The lj1995/VoiceConversionWebUI repository's
 `LICENSE.txt` adds a research-use and full-responsibility clause above its MIT text; the
 RVC code's own LICENSE on GitHub is plain MIT.

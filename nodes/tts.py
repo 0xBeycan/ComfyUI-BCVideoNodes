@@ -1,8 +1,8 @@
 """The speech nodes: Script Parse (text -> BCV_SCRIPT), the voice nodes (-> BCV_TTS_VOICE: Qwen3-TTS Clone
-and Custom Voice, VoxCPM2 Clone), the design nodes (a voice described in words -> one
-sample AUDIO, the reference a clone node takes: Qwen3-TTS and VoxCPM2 Voice Design), and the Speech Router
-(script + voices -> BCV_SPEECH and its AUDIO). The engines are optional libraries, imported only when a
-voice or design node runs (models/<engine>/engine.py)."""
+and Custom Voice, VoxCPM2 Clone, ZONOS3-Mini Clone and Voice, IndexTTS-2.5 Clone), the design nodes (a voice
+described in words -> one sample AUDIO, the reference a clone node takes: Qwen3-TTS and VoxCPM2 Voice Design),
+and the Speech Router (script + voices -> BCV_SPEECH and its AUDIO). The engines (models/<engine>/engine.py) are
+imported only when a voice or design node runs."""
 
 from ..libs.av_types import SCRIPT_TYPE, SPEECH_TYPE
 from ..libs.script import VOICE_TYPE
@@ -11,6 +11,8 @@ from .common import AUDIO, _config
 # the speech nodes' text widgets that hold sentences
 _MULTILINE = ("reference_text", "instruct", "control", "sample_text")
 _REFERENCE = ("AUDIO", {"tooltip": "The voice to clone: one clip of the speaker, alone, at 16 kHz or more."})
+_EMOTION = ("AUDIO", {"tooltip": "Optional: a clip whose emotion the voice takes (emotion_alpha sets how far); not "
+                                 "connected: the reference's own emotion."})
 
 
 class BCVScriptParse:
@@ -74,7 +76,7 @@ class _SpeechNode:
 
 class _VoiceNode(_SpeechNode):
     """A voice node: its widgets and its reference_audio, as REFERENCE says: "required" (a clone node: the
-    first input, and its reference_text an optional widget) or None (no reference)."""
+    first input, and its reference_text, when its engine reads one, an optional widget) or None (no reference)."""
 
     REFERENCE = "required"
     RETURN_TYPES = (VOICE_TYPE,)
@@ -85,8 +87,10 @@ class _VoiceNode(_SpeechNode):
     def INPUT_TYPES(cls):
         widgets = cls._widgets()
         if cls.REFERENCE == "required":
-            optional = {"reference_text": widgets.pop("reference_text")}
-            return {"required": {"reference_audio": _REFERENCE, **widgets}, "optional": optional}
+            inputs = {"required": {"reference_audio": _REFERENCE, **widgets}}
+            if "reference_text" in widgets:
+                inputs["optional"] = {"reference_text": inputs["required"].pop("reference_text")}
+            return inputs
         return {"required": widgets}
 
     def voice(self, reference_audio=None, **values):
@@ -124,9 +128,10 @@ class BCVQwen3TTSVoiceDesign(_DesignNode):
 
 class BCVQwen3TTSClone(_VoiceNode):
     KIND = "qwen3_tts_clone"
-    DESCRIPTION = ("A Qwen3-TTS voice (10 languages, no Turkish) cloned by a Base model from reference_audio: in "
-                   "context with its exact words (reference_text), or from the speaker embedding alone. The clone "
-                   "prompt is computed once here. Feed it to the Speech Router.")
+    DESCRIPTION = ("A Qwen3-TTS voice (10 languages; Turkish through the 0.6B-Turkish model, which speaks Turkish "
+                   "alone) cloned by a Base model from reference_audio: in context with its exact words "
+                   "(reference_text), or from the speaker embedding alone. The clone prompt is computed once here. "
+                   "Feed it to the Speech Router.")
 
 
 class BCVQwen3TTSCustomVoice(_VoiceNode):
@@ -150,6 +155,37 @@ class BCVVoxCPM2Clone(_VoiceNode):
                    "timbre, steered by control, or an ultimate clone continuing from it and its exact words "
                    "(reference_text). It reads each line's language from its text (no language setting). The reference "
                    "is encoded once here. Feed it to the Speech Router.")
+
+
+class BCVZonos3Clone(_VoiceNode):
+    KIND = "zonos3_clone"
+    DESCRIPTION = ("A ZONOS3-Mini voice (Zyphra; 43 languages, 44.1 kHz) cloned from reference_audio's speaker "
+                   "embedding (not the raw clip), computed once here. The language picks each line's text "
+                   "normalisation. Feed it to the Speech Router.")
+
+
+class BCVZonos3Voice(_VoiceNode):
+    KIND = "zonos3_voice"
+    REFERENCE = None
+    DESCRIPTION = ("One of Zyphra's 27 released ZONOS3-Mini voices (43 languages, 44.1 kHz), from its precomputed "
+                   "codes. The language picks each line's text normalisation. Feed it to the Speech Router.")
+
+
+class BCVIndexTTSClone(_VoiceNode):
+    KIND = "indextts2_clone"
+    DESCRIPTION = ("An IndexTTS-2.5 voice (bilibili IndexTeam, under the bilibili Model Use License Agreement; zh, "
+                   "en, ja, es, ar; 22.05 kHz) cloned from reference_audio, its emotion from emotion_audio when "
+                   "connected (by emotion_alpha), else the reference's own. The voice's prompt is computed once "
+                   "here. Feed it to the Speech Router.")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"reference_audio": _REFERENCE, **cls._widgets()}, "optional": {"emotion_audio": _EMOTION}}
+
+    def voice(self, reference_audio=None, emotion_audio=None, **values):
+        from ..pipelines.tts import make_voice
+
+        return (make_voice(self.KIND, self._built(values), reference_audio, emotion_audio=emotion_audio),)
 
 
 class BCVSpeechRouter:

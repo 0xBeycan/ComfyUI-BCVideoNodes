@@ -22,17 +22,16 @@ The two LMs' KV caches (8192 positions each, about 300 MB in bfloat16) are outsi
 ComfyUI evicts the model and allocated again when it loads it back. On CUDA the one-position step of both LMs runs as
 a CUDA graph (decode.GraphedStep), captured again after an eviction; elsewhere it runs eager, with the same output."""
 import json
-import math
 import os
 from typing import NamedTuple
 
-import numpy as np
 import torch
 
 from ...libs import log
-from ...libs.optional import missing_package
+from ...libs.audio import soxr_resample
 from ...libs.script import join_style
 from ..common import engine
+from ..common.operations import speech_operations
 from ..common.tts import weights
 from . import lm
 from .audiovae import AudioVAE
@@ -46,8 +45,6 @@ INT8, BF16 = "INT8 ConvRot", "BF16"
 MODEL_FILES = {INT8: "model_int8_convrot.safetensors", BF16: "model.safetensors"}
 PRECISIONS = tuple(MODEL_FILES)
 FILES = ("config.json", "tokenizer.json", "audiovae.safetensors")
-# the reference's resampler: librosa.load's default (soxr_hq), from librosa's own backend
-RESAMPLE_INSTALL = "pip install --no-deps soxr==1.2.0"
 DESIGN, CONTROLLED_CLONE, ULTIMATE_CLONE = "design", "controlled_clone", "ultimate_clone"
 MODES = (DESIGN, CONTROLLED_CLONE, ULTIMATE_CLONE)
 # the modes VoxCPM2 Clone picks from (design is VoxCPM2 Voice Design's)
@@ -72,19 +69,6 @@ def _label(load):
     return f"VoxCPM2 ({load['precision']})"
 
 
-def _operations(state, dtype, device):
-    """The layers ComfyUI picks for the model file `state` computing in `dtype`: its mixed-precision ones for an int8
-    ConvRot file (.comfy_quant tensors), else the plain ones, casting when the weights are in another dtype."""
-    import types
-
-    import comfy.ops
-    import comfy.utils
-
-    quant = comfy.utils.detect_layer_quantization(state, "")
-    return comfy.ops.pick_operations(comfy.utils.weight_dtype(state), dtype, load_device=device, disable_fast_fp8=True,
-                                     model_config=types.SimpleNamespace(quant_config=quant) if quant else None)
-
-
 def _build(load):
     model_file = MODEL_FILES[load["precision"]]
     folder = engine.fetch(ENGINE, REPO, (*FILES, model_file))
@@ -93,7 +77,7 @@ def _build(load):
     device = engine.make_room(engine.files_bytes(folder, (model_file, "audiovae.safetensors")))
     dtype = torch.float32 if device.type == "mps" else getattr(torch, config.get("dtype", "bfloat16"))
     state, _ = weights.read(os.path.join(folder, model_file))
-    operations = _operations(state, dtype, device)
+    operations = speech_operations(state, dtype, device)
     model = weights.build(lambda: lm.VoxCPM2(config, operations, dtype=dtype), state, rename=lm.rename).eval()
     vae_state, _ = weights.read(os.path.join(folder, "audiovae.safetensors"))
     vae = weights.build(lambda: AudioVAE(config.get("audio_vae_config")), vae_state).eval()
@@ -108,21 +92,6 @@ def _model(load):
     runtime = loaded.load()
     runtime.speaker.restore()
     return loaded, runtime
-
-
-def resample(samples, rate, target):
-    """The float32 `samples` at `target` Hz as librosa.load reads the file voxcpm encodes (librosa 0.11's resample:
-    soxr at its HQ quality, then fix_length to ceil(len * target / rate), zero-padded or cut); as they are at the same
-    rate."""
-    if rate == target:
-        return samples
-    try:
-        import soxr
-    except ImportError as error:
-        raise missing_package("soxr (VoxCPM2's reference resampler)", RESAMPLE_INSTALL, error) from error
-    size = math.ceil(len(samples) * (float(target) / rate))
-    out = soxr.resample(samples, rate, target, quality="HQ")[:size]
-    return np.asarray(np.pad(out, (0, size - len(out))), dtype=samples.dtype)
 
 
 def audio(vae, context, patches):
@@ -168,7 +137,7 @@ class VoxCPM2Engine:
         if mode != DESIGN:
             samples, rate = engine.mono_samples(reference)
             vae, size = runtime.vae, runtime.speaker.model.patch_size
-            clip = torch.from_numpy(resample(samples, rate, vae.sample_rate)).to(loaded.device)
+            clip = torch.from_numpy(soxr_resample(samples, rate, vae.sample_rate)).to(loaded.device)
             with torch.inference_mode():
                 if mode == CONTROLLED_CLONE or settings["ultimate_reference"]:
                     patches["reference"] = vae.patches(clip, size).cpu()

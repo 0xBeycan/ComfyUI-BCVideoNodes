@@ -26,6 +26,9 @@ ONE_RUN = "read for one run, held by nobody"
 ALLOWED: dict[str, str] = {
     # RVC Train's pretrained bases and its own checkpoints, read into the networks it trains
     "pipelines/rvc_train.py": ONE_RUN,
+    # the TTS core's safetensors reader: it holds nothing; the speech engines' cache (models/common/engine.py, which
+    # the full clear empties) keeps what they build from what it reads, and the separators' through the center
+    "models/common/tts/weights.py": ONE_RUN,
 }
 
 

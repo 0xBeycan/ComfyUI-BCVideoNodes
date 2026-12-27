@@ -19,7 +19,7 @@ voice = Names("voice", {
     **refs("models.rvc.slicer", "get_rms", "Slicer"),
     **refs("models.rvc.convert", "SAMPLE_RATE", "WINDOW", "X_PAD", "X_MAX", "X_CENTER", "split_points", "output_bounds",
            "fill_unvoiced", "coarse_f0", "retrieve", "protect_blend", "change_rms", "convert", "pitch_track",
-           "F0_METHODS", "UNVOICED", "INTERPOLATE", "ZERO"),
+           "UNVOICED", "INTERPOLATE", "ZERO"),
     **seams("models.rvc.convert", "pitch_hz"),
     **refs("models.rvc.loader", "Voice", "read_voice", "voice_metadata", "build_synthesizer", "unload",
            "VOICE_FOLDER", "BASE_FOLDER"),
@@ -123,5 +123,5 @@ def fake_voice(rate=40000, f0=False, version="v2", speakers=1, index=None, vecto
                                  dtype=torch.float32)
 
 
-SETTINGS = {"pitch_shift": 0, "f0_method": "rmvpe", "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 1.0,
+SETTINGS = {"pitch_shift": 0, "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 1.0,
             "speaker_id": 0, "unvoiced_f0": "interpolate", "seed": 0}

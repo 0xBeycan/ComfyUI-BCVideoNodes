@@ -115,5 +115,5 @@ def test_kim_config_is_zfturbos_yaml():
 
 @pytest.mark.parametrize("name", ["MelBandRoformer.ckpt", "MelBandRoformer.pth"])
 def test_the_loader_refuses_a_file_that_is_not_safetensors(tmp_path, name):
-    with pytest.raises(ValueError, match=f"{name}: expected a .safetensors file"):
+    with pytest.raises(ValueError, match=f"{name} is not a safetensors file"):
         roformer.build(str(tmp_path / name))
