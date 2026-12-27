@@ -6,8 +6,8 @@ lists the rest. Quotes are verbatim from the licence or model card named. Model 
 distributed with the pack: each user downloads them under their own licence.
 
 
-RMVPE (models/rvc/rmvpe.py, the rmvpe f0 method of the RVC nodes)
------------------------------------------------------------------
+RMVPE (models/rvc/rmvpe.py, the RVC nodes' pitch)
+-------------------------------------------------
 
 models/rvc/rmvpe.py is vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (MIT,
 models/rvc/LICENSE), which took RMVPE's network (src/deepunet.py, src/seq.py), its log-mel input
@@ -28,3 +28,91 @@ its weights, and models/step_audio_editx/worker.py (the pack's own code) runs th
   names none, and its README's "License Agreement" is the sentence above, about the code.
   Step-Audio-Tokenizer (https://huggingface.co/stepfun-ai/Step-Audio-Tokenizer), which it runs with, is
   apache-2.0 on its model card.
+
+
+The TTS core and engines: code ported under Apache-2.0
+------------------------------------------------------
+
+The speech engines are ported onto the pack's TTS core; each file names its sources and their licences in its header,
+and the Apache License, Version 2.0 is beside them (LICENSE-APACHE in models/common/tts, models/qwen3_tts,
+models/voxcpm2, models/zonos3 and models/indextts2).
+
+- QwenLM/Qwen3-TTS 0.1.1 (https://github.com/QwenLM/Qwen3-TTS): models/qwen3_tts/talker.py, speaker.py, codec.py,
+  text.py, and models/common/tts/blocks.py.
+- OpenBMB/VoxCPM 2.0.3 (https://github.com/OpenBMB/VoxCPM): models/voxcpm2/audiovae.py, lm.py, locdit.py, text.py,
+  normalize.py (which also carries helpers of FunAudioLLM/CosyVoice's cosyvoice/utils/frontend_utils.py, Apache-2.0),
+  and models/common/tts/blocks.py.
+- huggingface/transformers (https://github.com/huggingface/transformers): the chunked gated delta rule in
+  models/zonos3/gdn.py; Qwen2Tokenizer in models/qwen3_tts/text.py; GPT-2 and 4.52.1's beam-sampling loop in
+  models/indextts2/gpt.py.
+- AntSpeaker's MECT-B2 speaker encoder ("Copyright (c) 2026 Ant Group Co., Ltd."), as Zyphra/ZONOS3-Mini-hf
+  re-implements it: models/zonos3/mect.py.
+- In IndexTTS-2.5's code: 3D-Speaker's CAMPPlus (models/indextts2/campplus.py), WeNet's conformer
+  (models/indextts2/emotion.py) and Xiaomi's NeMo text-normalisation wrapper (models/indextts2/text.py).
+
+The ZONOS3-Mini port's MIT notice (Zyphra) is models/zonos3/LICENSE; the README's Licences section lists the other MIT
+sources.
+
+
+IndexTTS-2.5 (models/indextts2/, the IndexTTS-2.5 Clone node)
+-------------------------------------------------------------
+
+models/indextts2/ ports index-tts/index-tts (https://github.com/index-tts/index-tts, d9e41aa). Its code and weights are
+"the Model" of the bilibili Model Use License Agreement, a copy of which is models/indextts2/LICENSE: "the artificial-
+intelligence model named “bilibili indextts2”, including but not limited to model weights and final code, in each case
+only to the extent that such components are published by us at https://github.com/index-tts/index-tts." The port is a
+Derivative Work under it. As its section 4.1 a) requires:
+
+  Any modifications made to the original model in this Derivative Work are not endorsed, warranted, or guaranteed by
+  the original right-holder of the original model, and the original right-holder disclaims all liability related to
+  this Derivative Work.
+
+The agreement binds whoever uses the node or its weights; among its terms:
+
+- 2.2: "If You intend to Use, or have already Used, the Model or any Derivative Work, and either (i) your or any of your
+  Affiliates’ products or services had more than 100 million monthly active users in the immediately preceding
+  calendar month, or (ii) your or any of your Affiliates’ annual revenue in the immediately preceding calendar year
+  exceeded RMB 1 billion, You must request a separated license from us, which We may grant to You in our sole
+  discretion."
+- 3.4 c): "You may not Use the bilibili indextts2 or any Derivative Work to improve any AI model, except for the bilibili
+  indextts2 itself, its Derivative Works，or non-commercial AI models."
+
+Third-party code in it, under its own licence: CAMPPlus (3D-Speaker, Apache-2.0), the conformer (WeNet, Apache-2.0),
+the NeMo text-normalisation wrapper (Xiaomi, Apache-2.0), GPT-2 and its generation loop (transformers, Apache-2.0), the
+semantic codec and its Vocos backbone (Amphion, MIT), the perceiver (lucidrains/naturalspeech2-pytorch, MIT), the
+tokenizer tables (openai/whisper, MIT) and BigVGAN v2 (NVIDIA, MIT); the S2M stage below. The other model files the node
+downloads: w2v-BERT 2.0 (facebook/w2v-bert-2.0, MIT), CAMPPlus (funasr/campplus, Apache-2.0), BigVGAN v2
+(nvidia/bigvgan_v2_22khz_80band_256x, MIT).
+
+
+models/indextts2/s2m.py: GPL-3.0
+--------------------------------
+
+models/indextts2/s2m.py ports Plachtaa/seed-vc's S2M modules (https://github.com/Plachtaa/seed-vc: the diffusion
+transformer, the flow-matching solve, the length regulator, WaveNet, SConv1d and gpt_fast's transformer), as index-tts
+carries them. seed-vc is GPL-3.0, so this file is licensed under the GNU General Public License v3.0
+(models/indextts2/LICENSE-GPL-3.0), as its header says; the rest of the pack stays MIT. Within seed-vc, the length
+regulator is FunAudioLLM/CosyVoice's (Apache-2.0), WaveNet VITS' (MIT), SConv1d facebookresearch/encodec's (MIT), and
+gpt_fast pytorch-labs/gpt-fast's, under this licence:
+
+  Copyright 2023 Meta
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+  following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+  disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+  following disclaimer in the documentation and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
+  products derived from this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES,
+  INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+  WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

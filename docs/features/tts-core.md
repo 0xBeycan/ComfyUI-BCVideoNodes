@@ -4,7 +4,9 @@
 
 ## Status
 
-Approved
+In progress: every unit is built and integrated (code, unit tests, docs, the models job's entries); what only a GPU
+can show is open: the acceptance criteria measured on the pod (parity and quality against alpha in bf16 and int8
+ConvRot, the CUDA graphs under ComfyUI's allocator, the ZONOS3-Mini decoder head) and the files' upload.
 
 ## Problem
 
@@ -100,8 +102,10 @@ Core modules (`models/common/tts/`):
     residual_scale)`, `Rope(kind, head_dim, theta, capacity, **params).at(pos)` (default, longrope,
     interleaved MRoPE).
   - `Decoder(config, operations).forward(embeds, pos, cache=None, mask=None) -> hidden`: RMSNorm, GQA
-    attention (SDPA), SwiGLU, built with `comfy.ops` operations so ComfyUI casts, offloads and reads int8
-    ConvRot.
+    attention (SDPA), SwiGLU; its Linear layers from the `comfy.ops` operations passed in, so ComfyUI casts,
+    offloads and reads int8 ConvRot. Its `RMSNorm` is the core's own (normalised in float32, rounded to the
+    input's dtype, then the weight in that dtype): bit-exact with every upstream, so no engine needs a norm
+    option.
 - `codec.py`: `decode_windowed(decode, frames, window, left_context, samples_per_frame, right_context=0)
   -> wave`; `decode` returns exactly `frames * samples_per_frame` samples (ZAC's centred iSTFT needs one
   frame of right context).
@@ -110,6 +114,12 @@ Core modules (`models/common/tts/`):
   `cfg = 1 + rate`.
 - `libs/mel.py`: `hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor)`,
   `kaldi_fbank(wave, rate, n_mels=80, ...)`.
+- Shared by the engines outside the core: `models/common/operations.speech_operations(state, dtype, device)`, the
+  layer operations of a model file computing in `dtype` (core's mixed-precision ones for an int8 ConvRot file), the
+  one place the engines reach `comfy.ops` for them; `libs/audio.soxr_resample(samples, rate, sample_rate)`, a
+  reference resampled as librosa.load reads it (soxr HQ, fixed to librosa's length), as Qwen3-TTS, VoxCPM2 and
+  IndexTTS-2.5's 22.05 kHz clip upstream read theirs; ZONOS3-Mini's MECT input and IndexTTS-2.5's 16 kHz features go
+  through core's resampler, as their upstreams' torchaudio.
 
 Which engine uses which part:
 
@@ -124,8 +134,26 @@ Which engine uses which part:
 - RVC: weights, hifigan_mel. Separation: weights.
 
 Seeding: `speak(..., seed)` draws every random number of a line (sampling, CFM noise) from one
-`torch.Generator` made for that line, not from the global seed. A seed gives different audio than today
-(pre-release: accepted).
+`torch.Generator` seeded for that line, not from the global seed. Qwen3-TTS draws inside its captured code-predictor
+graph, so its `talker.Runner` keeps one generator at a fixed address and reseeds it per line; the others make one per
+line. A seed gives different audio than today (pre-release: accepted).
+
+As built, where an engine departs from the core's defaults (each tested against its upstream on tiny weights;
+the pod measures the rest):
+
+- Qwen3-TTS: an in-context clone's reference codes come from transformers' MimiModel; the released
+  `speech_tokenizer/model.safetensors` names its encoder as Transformers 4's MimiModel did, renamed on load onto
+  Transformers 5's (`encoder.encoder.layers.*` -> `encoder.encoder_seanet.layers.*`, `encoder.quantizer.*` ->
+  `quantizer.*`). The talker masks the end of speech below qwen_tts's minimum itself; `generate` returns `capped`
+  and the adapter raises its cap message. The 0.6B-Turkish fine-tune runs only its card's way (`FINE_TUNES`).
+- VoxCPM2: `min_frames` is `min_len + 1`; `retry_badcase` is the adapter's loop around `generate`.
+- ZONOS3-Mini: Zyphra's own sampler (its top-p boundary, narrower vocabulary prefix and greedy fallback differ from
+  `pick` at the edges) with the core's `cfg`; the speaker-CFG twin runs as a second batch row with its own KV cache,
+  `lead` positions behind, one forward a step; BF16 only; the ZAC decode with `right_context=1`.
+- IndexTTS-2.5: beam sampling in its adapter on the core's `penalize` (on log-probabilities) and `warp(keep=2)`,
+  the cache's `reorder` per step and its `length` set after a graphed step before `reorder`.
+- Separation: htdemucs_ft's network vendored (`models/demucs/`), its vocals model alone, its shift seeded;
+  Mel-Band-RoFormer read through `weights.read`.
 
 Model files (beycanai/tts-models; names fixed here, so the work units code against them before upload):
 
@@ -168,7 +196,8 @@ New, ZONOS3-Mini (Zyphra; weights Apache-2.0, code MIT), 43 languages, 44.1 kHz:
 - `BCVZonos3Clone` — ZONOS3-Mini Clone. In: `reference_audio` (AUDIO; speaker embedding, not the raw clip).
   Widgets: `language` (`per line` / one of 43; drives text normalisation), `speaking_rate`, `cfg_scale` 1.5,
   `temperature` 0.75, `top_k` 80, `top_p` 0.69, `repetition_penalty` 2.4, `chars_per_second` (the cap),
-  `precision`, `seed`. Out: `voice`.
+  `seed`. Out: `voice`. No `precision`: the model runs in BF16 alone (most of its weights are 3-D MoE expert
+  tensors, which int8 ConvRot does not hold; the maintainer agreed), and a select of one choice is no widget.
 - `BCVZonos3Voice` — ZONOS3-Mini Voice: one of Zyphra's released voices (`speaker`), the same widgets
   without `reference_audio`. Out: `voice`.
 - Decoder: one default (`keep2_plain` or `full_mr`, chosen by measurement), no widget.
@@ -203,7 +232,7 @@ Failure modes:
 
 ## Acceptance criteria
 
-- [ ] The upstream packages listed under Problem are gone from the pack's install lines, imports and
+- [x] The upstream packages listed under Problem are gone from the pack's install lines, imports and
       `pyproject.toml`; `transformers` stays (ASR, RVC HuBERT).
 - [ ] Every model file the speech nodes load is safetensors; `weights.read` refuses anything else.
 - [ ] Converted files hold bit-identical tensors to their sources (ai-gauge tensor bytes).
@@ -213,5 +242,5 @@ Failure modes:
 - [ ] ZONOS3-Mini and IndexTTS-2.5 voice nodes produce speech in their languages; their nodes are
       documented in `docs/guide/speech-nodes.md`.
 - [ ] Separate Audio vocals bit-identical to today with one htdemucs_ft model (else all four stay).
-- [ ] RVC Train writes safetensors; RVC Convert reads `.safetensors` and `.pth` voices.
-- [ ] Unit tests for every core module on tiny random-weight models; no download, no GPU in unit tests.
+- [x] RVC Train writes safetensors; RVC Convert reads `.safetensors` and `.pth` voices.
+- [x] Unit tests for every core module on tiny random-weight models; no download, no GPU in unit tests.
