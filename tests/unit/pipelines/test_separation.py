@@ -1,8 +1,9 @@
 """pipelines/separation.py: the chunked overlap-add (ZFTurbo's demix, its batch fade bug fixed) and the
 stems' contract (rate, channels and exact length kept; vocals + background = input). The separators
-themselves are fakes here; tests/unit/models/test_mel_roformer.py checks the network."""
-import sys
+themselves are fakes here (htdemucs_ft's vocals model scripted under demucs' real apply);
+tests/unit/models/test_mel_roformer.py and test_htdemucs.py check the networks."""
 import types
+from fractions import Fraction
 
 import pytest
 
@@ -80,54 +81,65 @@ def test_separation_guards(half_separator):
         voice.separate_audio(voice.audio_dict(torch.zeros(1, 1, 100), 44100), "spleeter", 2)
 
 
+class ScriptedDemucs(torch.nn.Module):
+    """An HTDemucs as demucs' apply runs it (its rate, segment and sources), every source `fn` of its input."""
+
+    samplerate, segment, sources = 44100, Fraction(1, 10), ["drums", "bass", "other", "vocals"]
+
+    def __init__(self):
+        super().__init__()
+        self.fn = lambda x: x
+
+    def forward(self, x):
+        return self.fn(x)[:, None].expand(-1, len(self.sources), -1, -1)
+
+
 @pytest.fixture
-def identity_demucs(monkeypatch):
-    """htdemucs_ft as _htdemucs runs it: a loaded model whose apply_model hands every source the input
-    it gets (recorded), on the CPU, ComfyUI's loading a no-op."""
+def scripted_demucs(monkeypatch):
+    """htdemucs_ft as _htdemucs loads it for the vocals, its vocals model scripted (`fn`), on the CPU, ComfyUI's
+    loading a no-op; records the stems asked for."""
     import comfy.model_management as mm
 
-    seen = []
+    model, asked = ScriptedDemucs(), []
 
-    def apply_model(model, mix, device, shifts, split, overlap, progress):
-        seen.append(mix.clone())
-        return mix[:, None].expand(-1, len(model.sources), -1, -1).clone()
+    def load(stem):
+        asked.append(stem)
+        return [None, None, None, model], [types.SimpleNamespace(load_device=torch.device("cpu"))]
 
-    model = types.SimpleNamespace(sources=["drums", "bass", "other", "vocals"])
-    patcher = types.SimpleNamespace(load_device=torch.device("cpu"))
-    monkeypatch.setattr(voice, "load_htdemucs_ft", lambda: (model, patcher))
-    monkeypatch.setitem(sys.modules, "demucs.apply", types.SimpleNamespace(apply_model=apply_model))
+    monkeypatch.setattr(voice, "load_htdemucs_ft", load)
     monkeypatch.setattr(mm, "load_models_gpu", lambda patchers, force_full_load=False: None)
-    return seen
+    return model, asked
 
 
-def test_htdemucs_normalises_as_demucs(identity_demucs):
-    # demucs/api.py: (wav - ref.mean()) / (ref.std() + 1e-8) in, * (std + 1e-8) + mean out, ref the mono mix
+def test_htdemucs_normalises_as_demucs(scripted_demucs):
+    # demucs/api.py: (wav - mean) / std in, * std + mean out, mean and std + 1e-8 of the mono mix: a model giving
+    # 2 x + 1 gives 2 (mix - mean) + std + mean
+    model, asked = scripted_demucs
+    model.fn = lambda x: 2 * x + 1
     mix = torch.randn(2, 44100) * 0.3 + 0.01
     vocals = voice._htdemucs(mix)
     ref = mix.mean(0)
-    torch.testing.assert_close(identity_demucs[0][0], (mix - ref.mean()) / (ref.std() + 1e-8))
-    torch.testing.assert_close(vocals, mix)
+    torch.testing.assert_close(vocals, 2 * mix - ref.mean() + (ref.std() + 1e-8))
+    assert asked == ["vocals"]
 
 
-def test_htdemucs_keeps_a_silent_input_silent(identity_demucs):
+def test_htdemucs_keeps_a_silent_input_silent(scripted_demucs):
     # an empty soundtrack: std 0, no NaN stems
     vocals, background = voice.separate_audio(voice.audio_dict(torch.zeros(1, 2, 44100), 44100), "htdemucs_ft", 2)
     assert torch.equal(vocals["waveform"], torch.zeros(1, 2, 44100))
     assert torch.equal(background["waveform"], torch.zeros(1, 2, 44100))
 
 
-@pytest.mark.parametrize("load, first", [
-    ("load_kim", "separation/MelBandRoformer.safetensors"),
-    ("load_htdemucs_ft", "separation/htdemucs_ft/htdemucs_ft.yaml"),
+@pytest.mark.parametrize("load, args, first", [
+    ("load_kim", (), "separation/MelBandRoformer.safetensors"),
+    # the vocals model's file alone
+    ("load_htdemucs_ft", ("vocals",), "separation/htdemucs_ft/04573f0d.safetensors"),
 ])
-def test_a_missing_separator_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):
+def test_a_missing_separator_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, args, first):
     import folder_paths
 
     monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
     monkeypatch.setattr(folder_paths, "folder_names_and_paths", {})
-    # the demucs package is imported first; its loader is never reached here
-    monkeypatch.setitem(sys.modules, "demucs", types.ModuleType("demucs"))
-    monkeypatch.setitem(sys.modules, "demucs.pretrained", types.SimpleNamespace(get_model=None))
     fetched = []
 
     def download(url, path):
@@ -136,6 +148,6 @@ def test_a_missing_separator_is_downloaded_from_the_mirror(monkeypatch, tmp_path
 
     monkeypatch.setattr(voice, "download", download)
     with pytest.raises(RuntimeError, match="offline"):
-        getattr(voice, load)()
+        getattr(voice, load)(*args)
     # beycanai/tts-models' separation/, into ComfyUI's models/separation
     assert fetched == [(f"https://huggingface.co/beycanai/tts-models/resolve/main/{first}", str(tmp_path / first))]
