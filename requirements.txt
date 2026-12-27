@@ -1,1 +1,3 @@
 opencv-python
+soxr==1.2.0
+tiktoken==0.14.0

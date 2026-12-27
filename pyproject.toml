@@ -12,13 +12,15 @@ requires-python = ">=3.11"
 # torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and av (PyAV) come from the ComfyUI
 # runtime (its own requirements.txt); pinning them here would risk conflicting with ComfyUI's versions.
 # The models are native torch modules loaded from safetensors: onnx is not needed at runtime.
-dependencies = ["opencv-python"]
+# soxr: the TTS engines' reference resampler (librosa.load's, as their upstreams read a reference); tiktoken:
+# IndexTTS-2.5's tokenizer. Neither is in ComfyUI's environment, so they are pinned.
+dependencies = ["opencv-python", "soxr==1.2.0", "tiktoken==0.14.0"]
 
 [project.optional-dependencies]
 # offline model conversion and upload (scripts/), and the tests
 dev = ["pytest==9.2.0", "pytest-testmon==2.4.1", "onnx==1.23.2", "huggingface_hub", "transformers>=5.16"]
-# the voice nodes' optional engines, each imported only by the node that needs it (docs/guide/voice.md)
-voice = ["faiss-cpu", "pyworld", "praat-parselmouth", "demucs", "scikit-learn"]
+# the voice nodes' optional engine, imported only by the node that needs it (docs/guide/voice.md)
+voice = ["faiss-cpu"]
 
 [project.urls]
 Homepage = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
@@ -52,11 +54,12 @@ root = [".."]
 [tool.ty.analysis]
 allowed-unresolved-imports = [
     "sageattention", "triton",
-    # the speech nodes' engines (docs/guide/speech-nodes.md, Installing the engines; docs/guide/audio-mix-and-qa.md)
-    "qwen_tts.**", "faster_qwen3_tts", "voxcpm.**", "soundfile",
+    # the TTS engines' optional text normalisers (docs/guide/speech-nodes.md, Installing the text normalisers)
+    "wetext", "inflect", "nemo_text_processing.**", "fugashi", "zyphra_textnorm",
+    # Speech QA's and Audio Mix's (docs/guide/audio-mix-and-qa.md)
     "silero_vad", "pyloudnorm",
-    # the voice conversion and separation nodes' engines (the `voice` extra above)
-    "faiss", "pyworld", "parselmouth", "demucs.**", "sklearn.**",
+    # RVC's retrieval index (the `voice` extra above)
+    "faiss",
 ]
 
 # A `ty: ignore` that suppresses nothing fails the gate.
