@@ -1,9 +1,10 @@
 """The TTS core's Llama-family decoder (models/common/tts/blocks.py): `Decoder` against transformers' own Qwen3Model
-(qk-norm) and LlamaModel on random weights, full sequence and step by step with the KV cache (int and tensor
-positions), in float32 and bfloat16; the residual scale and bidirectional attention against LlamaModel; a padding
-mask; ComfyUI's manual-cast operations; the parameter names and shapes against the released checkpoints' headers;
-the RoPE kinds against transformers' rotary embeddings (default, Qwen3-VL's interleaved MRoPE) and MiniCPM4's
-longrope against a hand-computed case.
+(qk-norm) and LlamaModel on random weights with their SDPA attention, bit for bit in float32 and bfloat16 for the full
+sequence, step by step with the KV cache (int and tensor positions) bit for bit in bfloat16; `RMSNorm` bit for bit
+against each upstream's; the residual scale and bidirectional attention against LlamaModel; a padding mask; ComfyUI's
+manual-cast operations; the parameter names and shapes against the released checkpoints' headers; the RoPE kinds
+against transformers' rotary embeddings (default, Qwen3-VL's interleaved MRoPE) and MiniCPM4's longrope against a
+hand-computed case, and the tables each upstream rotates with.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_core_blocks.py
 """
@@ -13,14 +14,22 @@ import comfy.ops
 import pytest
 import torch
 
-from names import Names, refs
+from names import Names, refs, seams
 
-tts_core = Names("tts_core", {**refs("models.common.tts.blocks", "Decoder", "LlamaConfig", "Rope", "rotate"),
+tts_core = Names("tts_core", {**refs("models.common.tts.blocks", "Decoder", "LlamaConfig", "RMSNorm", "Rope"),
+                              **seams("models.common.tts.blocks", "rotate"),
                               **refs("models.common.tts.kv_cache", "KVCache")})
 
 OPS = comfy.ops.disable_weight_init
 HIDDEN, LAYERS, HEADS, KV_HEADS, HEAD_DIM, FFN, EPS, THETA, CAPACITY = 48, 2, 4, 2, 16, 80, 1e-6, 10000.0, 32
 BATCH, TOKENS = 2, 9
+DTYPES = [torch.float32, torch.bfloat16]
+SEGMENTS = ((0, 3), (3, 6), (6, 7), (7, 8), (8, 9))  # a prompt, a chunk after it, then single steps
+# SDPA's own rounding where a call differs from transformers' in shape or form, not in math (float32 only, a few ulps;
+# none in bfloat16): an int position attends with enable_gqa under a mask and packs one query's heads without a mask
+# (transformers: repeat_kv, enable_gqa); a tensor position attends to the whole capacity under a mask, the fixed shape
+# a CUDA graph needs
+STEP_ATOL = {torch.float32: 1e-6, torch.bfloat16: 0.0}
 
 
 def randomize(module, seed):
@@ -32,8 +41,10 @@ def randomize(module, seed):
     return module
 
 
-def hf_model(kind, seed=0):
-    """transformers' Qwen3Model (qk-norm) or LlamaModel at the test's shape, random weights, eager attention."""
+def hf_model(kind, seed=0, dtype=torch.float32):
+    """transformers' Qwen3Model (qk-norm) or LlamaModel at the test's shape, random weights, SDPA attention (its
+    default), made in `dtype` as from_pretrained(dtype=...) makes it: under that default dtype, so the weights are in
+    `dtype` and the rotary inv_freq, computed in float32 by name, stays float32 (`.to(dtype)` would round it)."""
     from transformers import LlamaConfig, LlamaModel, Qwen3Config, Qwen3Model
 
     def shaped(config_class):
@@ -42,8 +53,13 @@ def hf_model(kind, seed=0):
                             rms_norm_eps=EPS, max_position_embeddings=CAPACITY,
                             rope_parameters={"rope_type": "default", "rope_theta": THETA})
 
-    model = Qwen3Model(shaped(Qwen3Config)) if kind == "qwen3" else LlamaModel(shaped(LlamaConfig))
-    model.config._attn_implementation = "eager"
+    default = torch.get_default_dtype()
+    torch.set_default_dtype(dtype)
+    try:
+        model = Qwen3Model(shaped(Qwen3Config)) if kind == "qwen3" else LlamaModel(shaped(LlamaConfig))
+    finally:
+        torch.set_default_dtype(default)
+    model.config._attn_implementation = "sdpa"
     return randomize(model.eval(), seed)
 
 
@@ -64,42 +80,46 @@ def embeds(seed=1, dtype=torch.float32):
     return torch.randn(BATCH, TOKENS, HIDDEN, generator=torch.Generator().manual_seed(seed)).to(dtype)
 
 
-def stepped(decoder, x, graphed, segments=((0, 3), (3, 6), (6, 7), (7, 8), (8, 9))):
-    """The decoder over x a segment at a time with a KV cache: a prompt, a chunk after it, then single steps."""
+def stepped(decoder, x, graphed):
+    """The decoder over x a segment at a time with a KV cache."""
     cache = tts_core.KVCache(LAYERS, x.shape[0], KV_HEADS, HEAD_DIM, CAPACITY, "cpu", x.dtype)
-    return torch.cat([decoder(x[:, a:b], torch.tensor(a) if graphed else a, cache) for a, b in segments], dim=1)
+    return torch.cat([decoder(x[:, a:b], torch.tensor(a) if graphed else a, cache) for a, b in SEGMENTS], dim=1)
 
 
 # --- against transformers ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize("kind", ["qwen3", "llama"])
-def test_the_full_sequence_matches_transformers(kind):
-    model = hf_model(kind)
-    x = embeds()
+def test_the_full_sequence_is_transformers_bit_for_bit(kind, dtype):
+    model = hf_model(kind, dtype=dtype)
+    x = embeds(dtype=dtype)
     with torch.no_grad():
-        torch.testing.assert_close(decoder_of(model)(x, 0), model(inputs_embeds=x).last_hidden_state,
-                                   rtol=1e-5, atol=1e-5)
+        assert torch.equal(decoder_of(model, dtype=dtype)(x, 0), model(inputs_embeds=x).last_hidden_state)
 
 
-@pytest.mark.parametrize("graphed", [False, True])
+@pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize("kind", ["qwen3", "llama"])
-def test_step_by_step_with_the_cache_matches_transformers(kind, graphed):
-    model = hf_model(kind)
-    x = embeds()
+def test_step_by_step_with_an_int_position_is_transformers_dynamic_cache(kind, dtype):
+    from transformers import DynamicCache
+
+    model = hf_model(kind, dtype=dtype)
+    x = embeds(dtype=dtype)
     with torch.no_grad():
-        torch.testing.assert_close(stepped(decoder_of(model), x, graphed), model(inputs_embeds=x).last_hidden_state,
-                                   rtol=1e-5, atol=1e-5)
+        cache = DynamicCache(config=model.config)
+        expected = torch.cat([model(inputs_embeds=x[:, a:b], cache=cache, use_cache=True).last_hidden_state
+                              for a, b in SEGMENTS], dim=1)
+        torch.testing.assert_close(stepped(decoder_of(model, dtype=dtype), x, graphed=False), expected,
+                                   rtol=0, atol=STEP_ATOL[dtype])
 
 
+@pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize("kind", ["qwen3", "llama"])
-def test_bfloat16_matches_transformers_in_bfloat16(kind):
-    model = hf_model(kind).to(torch.bfloat16)
-    decoder = decoder_of(model, dtype=torch.bfloat16)
-    x = embeds(dtype=torch.bfloat16)
+def test_step_by_step_with_a_tensor_position_is_transformers_full_sequence(kind, dtype):
+    model = hf_model(kind, dtype=dtype)
+    x = embeds(dtype=dtype)
     with torch.no_grad():
-        expected = model(inputs_embeds=x).last_hidden_state
-        torch.testing.assert_close(decoder(x, 0), expected, rtol=2e-2, atol=2e-2)
-        torch.testing.assert_close(stepped(decoder, x, graphed=True), expected, rtol=2e-2, atol=2e-2)
+        torch.testing.assert_close(stepped(decoder_of(model, dtype=dtype), x, graphed=True),
+                                   model(inputs_embeds=x).last_hidden_state, rtol=0, atol=STEP_ATOL[dtype])
 
 
 def test_the_residual_scale_matches_llama_with_its_block_outputs_scaled():
@@ -122,7 +142,7 @@ def test_bidirectional_attention_matches_llama_with_every_key_visible():
     everything = torch.ones(BATCH, 1, TOKENS, TOKENS, dtype=torch.bool)
     with torch.no_grad():
         expected = model(inputs_embeds=x, attention_mask=everything).last_hidden_state
-        torch.testing.assert_close(decoder_of(model, causal=False)(x, 0), expected, rtol=1e-5, atol=1e-5)
+        assert torch.equal(decoder_of(model, causal=False)(x, 0), expected)
         assert not torch.allclose(decoder_of(model)(x, 0), expected, atol=1e-3)
 
 
@@ -143,9 +163,9 @@ def test_a_padding_mask_matches_transformers_on_the_real_tokens(graphed):
         for a, b in ((0, 4), (4, 5), (5, 9)):
             visible = keys[:, None, None, :] if graphed else keys[:, None, None, :b]
             parts.append(decoder(x[:, a:b], torch.tensor(a) if graphed else a, cache, mask=visible))
-    for got in (full, torch.cat(parts, dim=1)):
-        torch.testing.assert_close(got[0], expected[0], rtol=1e-5, atol=1e-5)
-        torch.testing.assert_close(got[1, 3:], expected[1, 3:], rtol=1e-5, atol=1e-5)
+    for got, atol in ((full, 0.0), (torch.cat(parts, dim=1), STEP_ATOL[torch.float32])):
+        torch.testing.assert_close(got[0], expected[0], rtol=0, atol=atol)
+        torch.testing.assert_close(got[1, 3:], expected[1, 3:], rtol=0, atol=atol)
 
 
 def test_comfy_manual_cast_computes_with_the_weights_cast_to_the_input():
@@ -156,6 +176,46 @@ def test_comfy_manual_cast_computes_with_the_weights_cast_to_the_input():
     x = embeds()
     with torch.no_grad():
         torch.testing.assert_close(cast(x, 0), decoder_of(model)(x, 0), rtol=0, atol=0)
+
+
+# --- RMSNorm: each upstream's rounding ---------------------------------------------------------------
+
+def minicpm4_rms_layernorm(hidden, weight, eps):
+    """voxcpm 2.0.3, src/voxcpm/modules/minicpm4/model.py, rms_layernorm (VoxCPM2's base LM, residual LM, local
+    encoder and DiT): bf16 x times a float32 rsqrt promotes to float32."""
+    old_dtype = hidden.dtype
+    variance = hidden.to(torch.float32).pow(2).mean(dim=-1, keepdim=True)
+    hidden = (hidden * torch.rsqrt(variance + eps)).to(old_dtype)
+    return hidden * weight
+
+
+def qwen3_tts_rms_norm(hidden_states, weight, eps):
+    """qwen-tts 0.1.1, qwen_tts/core/models/modeling_qwen3_tts.py, Qwen3TTSRMSNorm.forward (the talker and the code
+    predictor)."""
+    input_dtype = hidden_states.dtype
+    hidden_states = hidden_states.to(torch.float32)
+    variance = hidden_states.pow(2).mean(-1, keepdim=True)
+    hidden_states = hidden_states * torch.rsqrt(variance + eps)
+    return weight * hidden_states.to(input_dtype)
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("size, eps", [(128, 1e-6), (2048, 1e-5)])  # Qwen3-TTS' q/k norm, VoxCPM2's LM width
+def test_rmsnorm_is_each_upstreams_bit_for_bit(size, eps, dtype):
+    """transformers' Qwen3RMSNorm and LlamaRMSNorm run as they are; MiniCPM4's and qwen-tts' written out. (torch's
+    fused rms_norm, comfy.ops' RMSNorm, is one ulp off on about a quarter of these bfloat16 values.)"""
+    from transformers.models.llama.modeling_llama import LlamaRMSNorm
+    from transformers.models.qwen3.modeling_qwen3 import Qwen3RMSNorm
+
+    x = (torch.randn(4, 9, size, generator=torch.Generator().manual_seed(size)) * 3).to(dtype)
+    norm = randomize(tts_core.RMSNorm(size, eps, dtype=dtype), 0)
+    with torch.no_grad():
+        got = norm(x)
+        for reference in (Qwen3RMSNorm(size, eps=eps), LlamaRMSNorm(size, eps=eps)):
+            reference.to(dtype).weight.copy_(norm.weight)
+            assert torch.equal(got, reference(x))
+        assert torch.equal(got, minicpm4_rms_layernorm(x, norm.weight, eps))
+        assert torch.equal(got, qwen3_tts_rms_norm(x, norm.weight, eps))
 
 
 # --- every RoPE kind and none: the cache equals the full sequence ------------------------------------
@@ -174,6 +234,31 @@ def test_step_by_step_with_the_cache_equals_the_full_sequence(rope, graphed):
     x = embeds()
     with torch.no_grad():
         torch.testing.assert_close(stepped(decoder, x, graphed), decoder(x, 0), rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("kind, params", [("default", {}), ("longrope", LONGROPE)])
+def test_bfloat16_rotates_with_the_tables_each_upstream_rotates_with(monkeypatch, kind, params):
+    """transformers casts its float32 tables to the hidden states' dtype and rotates in it; MiniCPM4 rotates in
+    float32 (apply_rotary_pos_emb) with its cached tables, buffers that VoxCPM2's model.to(bfloat16) has rounded to
+    bfloat16 (voxcpm 2.0.3, src/voxcpm/model/voxcpm2.py, VoxCPM2Model.from_local; MiniCPMLongRoPE)."""
+    rope = tts_core.Rope(kind, HEAD_DIM, THETA, CAPACITY, **params)
+    seen, rotate = [], tts_core.rotate
+
+    def spy(x, cos, sin):
+        seen.append((cos, sin))
+        return rotate(x, cos, sin)
+
+    monkeypatch.setattr(tts_core, "rotate", spy)
+    decoder = randomize(tts_core.Decoder(config(rope=rope), OPS, dtype=torch.bfloat16), 3).eval()
+    with torch.no_grad():
+        decoder(embeds(dtype=torch.bfloat16), 0)
+    cos, sin = (table.bfloat16() for table in rope.at(torch.arange(TOKENS)))
+    if kind == "longrope":
+        cos, sin = cos.float(), sin.float()
+    assert len(seen) == 2 * LAYERS  # queries and keys of each layer
+    for got_cos, got_sin in seen:
+        assert (got_cos.dtype, got_sin.dtype) == (cos.dtype, sin.dtype)
+        assert torch.equal(got_cos, cos) and torch.equal(got_sin, sin)
 
 
 # --- the released checkpoints' names -----------------------------------------------------------------
