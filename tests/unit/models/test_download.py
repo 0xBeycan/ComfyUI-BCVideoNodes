@@ -287,6 +287,35 @@ def test_a_missing_file_of_any_model_folder_lands_in_that_folder(comfy_folders, 
     assert fetched == [("https://x/lu", str(models / "latent_upscale_models" / "lu.safetensors"))]
 
 
+def test_model_path_finds_a_file_in_any_path_of_its_folder_and_fetches_a_missing_one(comfy_folders, monkeypatch):
+    """A file in a path mapped to the folder name is used where it is; a missing one is fetched from its
+    URL into models/<folder>, which is created and registered."""
+    fetched = []
+    mapped = comfy_folders / "mapped"
+    mapped.mkdir()
+    (mapped / "have.safetensors").write_bytes(b"")
+    monkeypatch.setitem(dl.folder_paths.folder_names_and_paths, "things", ([str(mapped)], set()))
+    monkeypatch.setattr(dl, "download", lambda url, path: fetched.append((url, path)))
+    assert dl.model_path("things", "have.safetensors", "https://x/have") == str(mapped / "have.safetensors")
+    path = comfy_folders / "models" / "things" / "new.safetensors"
+    assert dl.model_path("things", "new.safetensors", "https://x/new") == str(path)
+    assert fetched == [("https://x/new", str(path))]
+    assert path.parent.is_dir()
+    assert dl.folder_paths.get_folder_paths("things") == [str(mapped), str(comfy_folders / "models" / "things")]
+
+
+@pytest.mark.parametrize("name", ["../x.safetensors", "/etc/x.safetensors", "a/../../x.safetensors", ".."])
+def test_a_name_that_leads_out_of_its_model_folder_is_refused(comfy_folders, monkeypatch, name):
+    # a loader widget's value over a link or in an API prompt reaches model_path unchecked: refused before any
+    # lookup or download; a name that stays inside the folder is looked up and fetched as before
+    fetched = []
+    monkeypatch.setattr(dl, "download", lambda url, path: fetched.append(url))
+    with pytest.raises(ValueError, match=r"leads out of ComfyUI's models/things folder"):
+        dl.model_path("things", name, "https://huggingface.co/x")
+    dl.model_path("things", "sub/../y.safetensors", "https://x/y")
+    assert fetched == ["https://x/y"]
+
+
 def test_progress_log_steps_at_most_every_5_seconds_then_the_end_once(monkeypatch, caplog):
     """ProgressLog: no 0% line; a new 10% step logs once 5 s have passed since the previous line or the start; the end
     (downloaded == total) logs the size and the time once."""

@@ -34,10 +34,15 @@ import { api } from "../../../scripts/api.js";
 // smaller, up to MAX_ZOOM times 1:1 or fit, the larger. Each widget draws its picture for both
 // (frameSize, drawPicture, drawLoupe), so the Video Comparer's split and Load Video's crop look the
 // same there as in the node. Nothing of either is saved: both are views of the clip the node
-// already plays.
+// already plays. A clip without a picture (a speech file: frameSize 0) gets neither button.
 export const TOP_H = 22;
 export const BAR_H = 22;
 const KNOB_R = 5;
+// A seek in a file without a picture (a speech FLAC) stops this many seconds short of its end:
+// Chromium never lands a seek into a FLAC file's last frame once it has read up to the end before
+// (the <video> stays seeking at HAVE_METADATA for good, and every later seek waits behind it), and
+// FFmpeg's FLAC frames last at most about 105 ms.
+const AUDIO_END_GAP = 0.11;
 const TAG_FONT = "bold 12px sans-serif";
 // the loupe and fullscreen buttons at the right of the top row
 const BUTTON_W = 26;
@@ -247,6 +252,8 @@ export class Player {
         this.scrub = null; // while a press that began on the seek bar is held: that bar's seek(x)
         this.target = null; // the newest seek target, waiting for the seek in flight to land
         this.resume = false; // the clip was playing at the press on the seek bar: it plays on after the scrub
+        this.until = null; // while playSpan plays a span: the time it pauses at
+        this.audioOnly = false; // the clips have no picture by design (speech files: speech_view.ts)
     }
     dirty() {
         this.redraw();
@@ -272,9 +279,10 @@ export class Player {
         });
         // A source with no picture fails as an error does: in a file with sound and a video codec the browser cannot
         // decode (HEVC in Chromium), the browser plays the sound, reports a 0 x 0 video and never an error. Its
-        // element is released (no top row, no sound); the url stays, so the same file is not loaded again.
+        // element is released (no top row, no sound); the url stays, so the same file is not loaded again. A player
+        // of sound alone (audioOnly: the speech files) has no picture to fail.
         v.addEventListener("loadedmetadata", () => {
-            if (v.videoWidth || v !== this.el)
+            if (v.videoWidth || this.audioOnly || v !== this.el)
                 return;
             release(v);
             this.el = null;
@@ -547,6 +555,8 @@ export class Player {
         const v = this.clip();
         if (!v)
             return;
+        this.until = null;
+        v.loop = true;
         v.muted = this.muted;
         // A play cut short by a pause or a new source (AbortError) is no error, nor one of a source the browser cannot
         // play (NotSupportedError), which the element's error event reports in the node.
@@ -554,14 +564,28 @@ export class Player {
             if (!(e instanceof DOMException && (e.name === "AbortError" || e.name === "NotSupportedError")))
                 console.error("[BCVideoNodes] player:", e);
         });
-        // Repaint on every frame while it plays.
+        // Repaint on every frame while it plays; a span pauses at its end.
         const step = () => {
+            if (this.until != null && !v.seeking && this.target == null && v.currentTime >= this.until)
+                this.stop();
             this.dirty();
             this.raf = v.paused || v !== this.el ? null : requestAnimationFrame(step);
         };
         if (this.raf)
             cancelAnimationFrame(this.raf);
         this.raf = requestAnimationFrame(step);
+    }
+    // Plays [start, end] seconds once (a speech line): seeks to start and pauses at end, or at the
+    // clip's end, without looping. The next play() plays on as usual.
+    playSpan(start, end) {
+        const v = this.clip();
+        if (!v)
+            return;
+        this.resume = false;
+        this.seek(start);
+        this.play();
+        this.until = end;
+        v.loop = false;
     }
     stop() {
         this.el?.pause();
@@ -576,7 +600,7 @@ export class Player {
         const v = this.clip();
         if (!v)
             return;
-        t = Math.max(0, t);
+        t = Math.max(0, v.videoWidth ? t : Math.min(t, v.duration - AUDIO_END_GAP));
         if (v.seeking)
             this.target = t;
         else if (t !== v.currentTime) {
@@ -755,10 +779,13 @@ export class PlayerWidget {
             this.surface = ctx.canvas;
             this.sync?.();
             this.player.update();
-            const views = {
-                loupe: { on: this.magnify, toggle: () => this.toggleLoupe() },
-                fullscreen: () => openViewer(this),
-            };
+            // the loupe and the viewer show the picture: a clip without one (a speech file) gets neither
+            const views = this.frameSize()[0]
+                ? {
+                    loupe: { on: this.magnify, toggle: () => this.toggleLoupe() },
+                    fullscreen: () => openViewer(this),
+                }
+                : {};
             this.player.drawTopRow(ctx, top, width, { ...this.controls?.(), ...views });
             const box = this.box(top, width, bottom);
             this.shown = box;

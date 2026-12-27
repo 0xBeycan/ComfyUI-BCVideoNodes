@@ -1,5 +1,5 @@
 """The AV Clock node: its widgets and their defaults, the clock it outputs in both retime chains,
-the out_fps output Save Video's fps takes, and its category.
+the out_fps output Save Video's fps takes, and the AV categories.
 """
 import pytest
 
@@ -49,3 +49,4 @@ def test_a_wrong_clock_raises():
 
 def test_the_categories():
     assert av.BCVAVClock.CATEGORY == av.VIDEO == "BCVideoNodes/Video"
+    assert av.AUDIO == "BCVideoNodes/Audio"

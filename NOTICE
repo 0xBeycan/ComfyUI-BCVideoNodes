@@ -1,0 +1,30 @@
+ComfyUI-BCVideoNodes: notices
+
+The pack's own code is MIT (LICENSE). This file names the third-party code the pack contains under
+other licences and the licence conditions of the models its nodes run; the README's Licences section
+lists the rest. Quotes are verbatim from the licence or model card named. Model weights are not
+distributed with the pack: each user downloads them under their own licence.
+
+
+RMVPE (models/rvc/rmvpe.py, the rmvpe f0 method of the RVC nodes)
+-----------------------------------------------------------------
+
+models/rvc/rmvpe.py is vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (MIT,
+models/rvc/LICENSE), which took RMVPE's network (src/deepunet.py, src/seq.py), its log-mel input
+(src/spec.py) and its salience decoding with the cents mapping (src/utils.py) from Dream-High/RMVPE
+(https://github.com/Dream-High/RMVPE), licensed under the Apache License, Version 2.0
+(models/rvc/LICENSE-rmvpe). The file names the source and what was changed in its header.
+
+
+Step-Audio-EditX (the Step-Audio-EditX Edit node)
+-------------------------------------------------
+
+No Step-Audio-EditX code or weights are in the pack: the user clones stepfun-ai/Step-Audio-EditX and
+its weights, and models/step_audio_editx/worker.py (the pack's own code) runs them in their own venv.
+
+- The code (https://github.com/stepfun-ai/Step-Audio-EditX, README, "License Agreement"): "The code in
+  this open-source repository is licensed under the Apache 2.0 License."
+- The weights (https://huggingface.co/stepfun-ai/Step-Audio-EditX): no licence stated. The model card
+  names none, and its README's "License Agreement" is the sentence above, about the code.
+  Step-Audio-Tokenizer (https://huggingface.co/stepfun-ai/Step-Audio-Tokenizer), which it runs with, is
+  apache-2.0 on its model card.

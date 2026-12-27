@@ -14,6 +14,12 @@ from ..libs.server import prompt_server
 
 PREPROCESS = "BCVideoNodes"
 VIDEO = "BCVideoNodes/Video"
+# the audio nodes' category (script, speech, voice, mix)
+AUDIO = "BCVideoNodes/Audio"
+
+# where a speech input's speech comes from, after what the node does with it ({what}): the speech inputs' tooltip
+SPEECH_SOURCES = ("{what}: from Speech Router, or an outside recording through Load Audio -> (Separate Audio's vocals) "
+                  "-> Speech Segments -> speech.")
 
 
 def _input_files(kind):

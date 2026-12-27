@@ -1,9 +1,10 @@
 # ComfyUI-BCVideoNodes
 
-Video nodes for ComfyUI: load, prepare, generate, check and save videos of any length. The
-preprocess is built from small nodes that work in any video pipeline, and the samplers chain
-fixed-size chunks into a video of the frame count you set. Every node is built to be fast and
-light on RAM and VRAM. What each node does is in the docs listed below.
+Video and audio nodes for ComfyUI: load, prepare, generate, check and save videos of any length,
+with their speech, voice and sound. The preprocess is built from small nodes that work in any
+video pipeline, and the samplers chain fixed-size chunks into a video of the frame count you set.
+Every node is built to be fast and light on RAM and VRAM. What each node does is in the docs
+listed below.
 
 For image work, see the sibling pack [ComfyUI-BCNodes](https://github.com/0xBeycan/ComfyUI-BCNodes).
 
@@ -22,7 +23,9 @@ Needs ComfyUI 0.47.0 or later on Python 3.11 or later.
 The samplers run core's `WanAnimateToVideo`, `WanAnimate2ToVideo` and `WanSCAILToVideo`, and the
 SAM nodes core's SAM 3.1 Multiplex tracker.
 
-The preprocess nodes, Kandinsky Video Upscale and FlashVSR+ Upscale download their models on first use. The
+Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
+repositories (each a copy of its source): the preprocess, Kandinsky Video Upscale, FlashVSR+ Upscale, speech, ASR, voice
+conversion and separation models. The
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
 LoRAs) you load yourself with core's loader nodes, from
 [beycanai/video-models](https://huggingface.co/beycanai/video-models).
@@ -35,7 +38,12 @@ decoder and encoder) come with ComfyUI. Kandinsky Video Upscale's `attention` `s
 SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](docs/guide/video-upscale.md)
 says where to get it). With [aria2](https://aria2.github.io) installed (optional), the models
 download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). The previews are plain JavaScript in
-`web/js/`, which ComfyUI serves; nothing to build.
+`web/js/`, which ComfyUI serves; nothing to build. The TTS engines of the speech nodes are optional
+and installed one by one ([Installing the engines](docs/guide/speech-nodes.md#installing-the-engines));
+the pack imports none of them until a voice node runs. The voice conversion and separation
+nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
+`pyworld`, `praat-parselmouth`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
+[Voice conversion and separation](docs/guide/voice.md)).
 
 ## Documentation
 
@@ -56,6 +64,13 @@ download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). Th
 - [Long video samplers](docs/guide/long-video-samplers.md): the three samplers, their wiring and
   defaults, the Dynamic Sigmas schedule, frames_per_chunk by VRAM, the length math, tail padding and
   the color anchor.
+- [Audio Mix, Speech Segments and Speech QA](docs/guide/audio-mix-and-qa.md): the final mix, the speech
+  segments of a recording, and the ASR check of each line.
+- [Speech nodes](docs/guide/speech-nodes.md): speech from a script with designed, cloned and custom
+  voices, installing the TTS engines, the edit pass before the speech is locked, and a speech kept
+  as one FLAC file with its lines.
+- [Voice conversion and separation](docs/guide/voice.md): RVC voice conversion and training, and the
+  vocals and background stems of a recording.
 - [Models](docs/guide/models.md): what is downloaded, from where, into which folder and by which node,
   and the models you load yourself.
 - [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is
@@ -102,6 +117,22 @@ Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
 - `models/yolo/wrapper.py`
 - `models/vitpose/decode.py`
 
+`models/breezyvoice/frontend.py` ports logic of mtkresearch/BreezyVoice's
+`single_inference.py`, Apache-2.0, with its header and `models/breezyvoice/LICENSE`.
+The TTS engines are not shipped: each is installed separately under its own
+licence (qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT, BreezyVoice
+Apache-2.0). Neither is
+Step-Audio-EditX: the user clones its code (Apache-2.0), which runs in its own
+venv; `models/step_audio_editx/worker.py` is this package's own code.
+The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
+(`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
+its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
+RVC took RMVPE's network, log-mel input and salience decoding from Dream-High/RMVPE, Apache-2.0:
+`models/rvc/rmvpe.py` names it in its header too, with `models/rvc/LICENSE-rmvpe`.
+The Mel-Band-RoFormer vendored from ZFTurbo/Music-Source-Separation-Training is MIT
+(`models/mel_roformer/LICENSE`, Copyright (c) 2024 Roman Solovyev (ZFTurbo)):
+`models/mel_roformer/net.py`.
+
 The model weights keep their own licences:
 
 | Model | File | Licence |
@@ -111,8 +142,25 @@ The model weights keep their own licences:
 | SAM 3.1 | `sam3.1_multiplex_fp16.safetensors` | Meta's SAM License |
 | Sapiens2 pose | `sapiens2_pose_*.safetensors` | Sapiens2 License (Meta) |
 | Kandinsky 6.0 VSR 2.0 | `kandinsky6_vsr_*.safetensors` | MIT (kandinskylab) |
+| Silero VAD | inside the `silero-vad` package | MIT |
+| Qwen3-ASR-1.7B, Qwen3-ForcedAligner-0.6B | `Qwen/Qwen3-ASR-1.7B-hf`, `Qwen/Qwen3-ForcedAligner-0.6B-hf` | Apache-2.0 |
+| Whisper large-v3 | `openai/whisper-large-v3` | Apache-2.0 (model card) |
+| Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
+| Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
+| VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
+| BreezyVoice | `MediaTek-Research/BreezyVoice` | Apache-2.0 |
+| RVC pretrained_v2 (RVC Train) | `f0G*.pth`, `f0D*.pth` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
+| ContentVec (RVC's hubert_base) | `hubert_base/pytorch_model.bin` | MIT card (lj1995)*; ContentVec MIT |
+| RMVPE | `rmvpe.pt` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
+| Mel-Band-RoFormer (Kim) | `MelBandRoformer.ckpt` | MIT |
+| htdemucs_ft | `htdemucs_ft/*.th` | none stated for the weights (demucs' code is MIT) |
+| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | none stated for the weights (the model card names none; its README's "License Agreement" covers the code, Apache-2.0) |
+| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
 | FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | Apache-2.0 (Wan-AI) |
+
+The optional audio engines are the user's installs, not part of this package:
+silero-vad and pyloudnorm are MIT.
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted
@@ -131,3 +179,9 @@ carries in `licenses/sam3.1_LICENSE`.
 The Sapiens2 pose weights are Meta's, under the Sapiens2 License; the
 converted files are fetched from `beycanai/sapiens2-convrot`, whose
 `LICENSE.md` carries it.
+
+The voice conversion and separation weights are downloaded from `beycanai/tts-models`, copies of
+their sources ([Models](docs/guide/models.md#downloaded-on-first-use)). *The lj1995/VoiceConversionWebUI repository's
+`LICENSE.txt` adds a research-use and full-responsibility clause above its MIT text; the
+RVC code's own LICENSE on GitHub is plain MIT. `pm` pitch uses praat-parselmouth
+(GPL-3.0), an optional package.

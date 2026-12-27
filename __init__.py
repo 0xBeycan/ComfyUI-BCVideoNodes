@@ -11,7 +11,14 @@ from .nodes.video_output import BCVPreviewVideo, BCVSaveVideo, BCVVideoComparer
 from .nodes.flashvsr_plus import BCVFlashVSRPlusOptions, BCVFlashVSRPlusUpscale
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
+from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
+from .nodes.tts import (BCVBreezyVoiceVoice, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign,
+                        BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign)
+from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
+                          BCVSeparateAudio)
+from .nodes.speech_edit import BCVStepAudioEdit
+from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
 from .nodes.sigmas import BCVDynamicSigmas
 from .nodes.color_match import BCVColorMatch
 from .nodes.unused_outputs import register_link_stamp
@@ -42,8 +49,29 @@ NODE_CLASS_MAPPINGS = {
     "BCVPreviewVideo": BCVPreviewVideo,
     "BCVKandinskyVideoUpscale": BCVKandinskyVideoUpscale,
     "BCVAVClock": BCVAVClock,
+    "BCVAudioMix": BCVAudioMix,
+    "BCVSpeechSegments": BCVSpeechSegments,
+    "BCVSpeechQA": BCVSpeechQA,
     "BCVFrameInterpolate": BCVFrameInterpolate,
     "BCVFrameResample": BCVFrameResample,
+    "BCVScriptParse": BCVScriptParse,
+    "BCVQwen3TTSVoiceDesign": BCVQwen3TTSVoiceDesign,
+    "BCVQwen3TTSClone": BCVQwen3TTSClone,
+    "BCVQwen3TTSCustomVoice": BCVQwen3TTSCustomVoice,
+    "BCVVoxCPM2VoiceDesign": BCVVoxCPM2VoiceDesign,
+    "BCVVoxCPM2Clone": BCVVoxCPM2Clone,
+    "BCVBreezyVoiceVoice": BCVBreezyVoiceVoice,
+    "BCVSpeechRouter": BCVSpeechRouter,
+    "BCVRVCLoader": BCVRVCLoader,
+    "BCVRVCConvert": BCVRVCConvert,
+    "BCVRVCGoldenPack": BCVRVCGoldenPack,
+    "BCVRVCDatasetPrep": BCVRVCDatasetPrep,
+    "BCVRVCTrain": BCVRVCTrain,
+    "BCVSeparateAudio": BCVSeparateAudio,
+    "BCVStepAudioEdit": BCVStepAudioEdit,
+    "BCVSpeechPreview": BCVSpeechPreview,
+    "BCVSaveSpeech": BCVSaveSpeech,
+    "BCVLoadSpeech": BCVLoadSpeech,
     "BCVDynamicSigmas": BCVDynamicSigmas,
     "BCVFlashVSRPlusUpscale": BCVFlashVSRPlusUpscale,
     "BCVFlashVSRPlusOptions": BCVFlashVSRPlusOptions,
@@ -75,8 +103,29 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVPreviewVideo": "Preview Video",
     "BCVKandinskyVideoUpscale": "Kandinsky Video Upscale",
     "BCVAVClock": "AV Clock",
+    "BCVAudioMix": "Audio Mix",
+    "BCVSpeechSegments": "Speech Segments",
+    "BCVSpeechQA": "Speech QA",
     "BCVFrameInterpolate": "Frame Interpolate",
     "BCVFrameResample": "Frame Resample",
+    "BCVScriptParse": "Script Parse",
+    "BCVQwen3TTSVoiceDesign": "Qwen3-TTS Voice Design",
+    "BCVQwen3TTSClone": "Qwen3-TTS Clone",
+    "BCVQwen3TTSCustomVoice": "Qwen3-TTS Custom Voice",
+    "BCVVoxCPM2VoiceDesign": "VoxCPM2 Voice Design",
+    "BCVVoxCPM2Clone": "VoxCPM2 Clone",
+    "BCVBreezyVoiceVoice": "BreezyVoice Voice",
+    "BCVSpeechRouter": "Speech Router",
+    "BCVRVCLoader": "RVC Loader",
+    "BCVRVCConvert": "RVC Convert",
+    "BCVRVCGoldenPack": "RVC Golden Pack",
+    "BCVRVCDatasetPrep": "RVC Dataset Prep",
+    "BCVRVCTrain": "RVC Train",
+    "BCVSeparateAudio": "Separate Audio",
+    "BCVStepAudioEdit": "Step-Audio-EditX Edit",
+    "BCVSpeechPreview": "Speech Preview",
+    "BCVSaveSpeech": "Save Speech",
+    "BCVLoadSpeech": "Load Speech",
     "BCVDynamicSigmas": "Dynamic Sigmas",
     "BCVFlashVSRPlusUpscale": "FlashVSR+ Upscale",
     "BCVFlashVSRPlusOptions": "FlashVSR+ Options",
@@ -91,8 +140,8 @@ register_full_clear_hook()
 # what Load Video will load, for its preview (nodes/video_input.py)
 register_plan_route()
 
-# the frontend: the video player of Save Video, Video Comparer, Preview Video and Load Video, and the output
-# groups of Get Video Info
+# the frontend: the video player of Save Video, Video Comparer, Preview Video and Load Video, the output
+# groups of Get Video Info; the speech view of Speech Preview, Save Speech and Load Speech
 WEB_DIRECTORY = "./web"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

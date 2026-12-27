@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-bcvideonodes"
 version = "2.7.0"
-description = "Video nodes for ComfyUI: load, prepare, generate, check and save videos of any length, from small nodes that work in any video pipeline. Every node is built to be fast and light on RAM and VRAM."
+description = "Video and audio nodes for ComfyUI: load, prepare, generate, check and save videos of any length, with their speech, voice and sound, from small nodes that work in any video pipeline. Every node is built to be fast and light on RAM and VRAM."
 authors = [{ name = "0xBeycan" }]
 license = { text = "MIT" }
 readme = "README.md"
@@ -17,6 +17,8 @@ dependencies = ["opencv-python"]
 [project.optional-dependencies]
 # offline model conversion and upload (scripts/), and the tests
 dev = ["pytest==9.2.0", "pytest-testmon==2.4.1", "onnx==1.23.2", "huggingface_hub", "transformers>=5.16"]
+# the voice nodes' optional engines, each imported only by the node that needs it (docs/guide/voice.md)
+voice = ["faiss-cpu", "pyworld", "praat-parselmouth", "demucs", "scikit-learn"]
 
 [project.urls]
 Homepage = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
@@ -45,9 +47,17 @@ ignore = ["E501", "E722", "E731", "E712", "E402", "E741"]
 [tool.ty.environment]
 root = [".."]
 
-# Optional packages, imported inside the function that uses them (README.md, Install).
+# Optional packages, imported inside the function that uses them (README.md, Install); `name.**` also covers the
+# package's submodules.
 [tool.ty.analysis]
-allowed-unresolved-imports = ["sageattention", "triton"]
+allowed-unresolved-imports = [
+    "sageattention", "triton",
+    # the speech nodes' engines (docs/guide/speech-nodes.md, Installing the engines; docs/guide/audio-mix-and-qa.md)
+    "cosyvoice.**", "onnxruntime", "hyperpyyaml", "g2pw", "qwen_tts.**", "faster_qwen3_tts", "voxcpm.**", "soundfile",
+    "silero_vad", "pyloudnorm",
+    # the voice conversion and separation nodes' engines (the `voice` extra above)
+    "faiss", "pyworld", "parselmouth", "demucs.**", "sklearn.**",
+]
 
 # A `ty: ignore` that suppresses nothing fails the gate.
 [tool.ty.rules]
@@ -64,11 +74,16 @@ testpaths = ["tests"]
 # the server process) run with -o addopts=.
 addopts = ["--testmon"]
 cache_dir = "tests/results/pytest-cache"
-# A warning fails the test that raised it. The one kept is ComfyUI core's own call of a function Python 3.14
-# deprecates (comfy_api/internal/__init__.py), which the pack cannot change.
+# A warning fails the test that raised it. The ones kept: ComfyUI core's own call of a function Python 3.14
+# deprecates (comfy_api/internal/__init__.py), which the pack cannot change, and a deprecated call with no one-to-one
+# replacement, its reason beside it.
 filterwarnings = [
     "error",
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:comfy_api.internal",
+    # The vendored RVC code (models/rvc/modules.py), the pack's only caller, keeps torch.nn.utils.weight_norm, which
+    # torch deprecates with no one-to-one replacement: its weight_g / weight_v parameters are the keys of every RVC
+    # voice file, RVC Train's too; the parametrizations one names them otherwise. torch warns from its own module.
+    'ignore:`torch.nn.utils.weight_norm` is deprecated:FutureWarning:torch\.nn\.utils\.weight_norm',
 ]
 
 # ComfyUI Registry metadata (https://docs.comfy.org/registry/overview).

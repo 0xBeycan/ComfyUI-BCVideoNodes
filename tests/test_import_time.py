@@ -51,6 +51,15 @@ HEAVY = [
     "yaml", "postfx", "caption_audit",
     # ComfyUI (a bare `nodes` is its nodes.py), its progress bar, onnx
     "comfy", "comfy_extras", "tqdm", "onnx", "nodes",
+    # the optional audio engines: VAD, loudness (imported inside the functions that run them)
+    "silero_vad", "pyloudnorm",
+    # the optional TTS engines (models/{qwen3_tts,voxcpm2,breezyvoice}) and their libraries
+    "librosa", "soundfile", "qwen_tts", "faster_qwen3_tts", "voxcpm",
+    "cosyvoice", "matcha", "hyperpyyaml", "g2pw", "whisper", "onnxruntime",
+    # the voice nodes' optional engines (RVC retrieval, pitch, separation, index clustering)
+    "faiss", "pyworld", "parselmouth", "demucs", "sklearn",
+    # Step-Audio-EditX's, never imported in ComfyUI's process: it runs in a worker of its own venv
+    "vllm",
 ]
 NODE_KEYS = [
     "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVPoseDetection", "BCVPoseConfig",
@@ -59,8 +68,15 @@ NODE_KEYS = [
     "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard",
     "BCVLoadVideo", "BCVGetVideoInfo", "BCVLoadReferenceImage", "BCVConformVideo",
     "BCVSaveVideo", "BCVVideoComparer", "BCVPreviewVideo", "BCVKandinskyVideoUpscale", "BCVAVClock",
-    "BCVFrameInterpolate", "BCVFrameResample", "BCVDynamicSigmas", "BCVFlashVSRPlusUpscale", "BCVFlashVSRPlusOptions",
-    "BCVColorMatch",
+    "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA",
+    "BCVFrameInterpolate", "BCVFrameResample",
+    "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
+    "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVBreezyVoiceVoice", "BCVSpeechRouter",
+    "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateAudio",
+    "BCVStepAudioEdit",
+    "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech",
+    "BCVDynamicSigmas",
+    "BCVFlashVSRPlusUpscale", "BCVFlashVSRPlusOptions", "BCVColorMatch",
 ]
 # check 3: every module under libs/, pipelines/ and models/
 CHECK3_MODULES = [
@@ -173,8 +189,59 @@ CHECK3_MODULES = [
     "models.kandinsky6_vsr.latent_upscaler.model",
     "libs.av_types",
     "libs.av_timing",
+    "libs.audio",
+    "libs.error_rate",
+    "pipelines.mix",
+    "pipelines.speech_qa",
+    "models.common.vad",
+    "models.asr",
+    "models.asr.engine",
+    "models.asr.qwen3_asr",
+    "models.asr.whisper",
+    "models.asr.loader",
     "pipelines.frame_resample",
+    "libs.script",
+    "models.common.engine",
+    "models.qwen3_tts",
+    "models.qwen3_tts.engine",
+    "models.voxcpm2",
+    "models.voxcpm2.engine",
+    "models.breezyvoice",
+    "models.breezyvoice.engine",
+    "models.breezyvoice.frontend",
+    "pipelines.tts",
+    "pipelines.speech_router",
     "libs.server",
+    "libs.mel",
+    "libs.optional",
+    "libs.voice_types",
+    "models.common.folders",
+    "models.rvc",
+    "models.rvc.commons",
+    "models.rvc.modules",
+    "models.rvc.attentions",
+    "models.rvc.synthesizer",
+    "models.rvc.rmvpe",
+    "models.rvc.hubert",
+    "models.rvc.slicer",
+    "models.rvc.convert",
+    "models.rvc.loader",
+    "models.rvc.training",
+    "models.mel_roformer",
+    "models.mel_roformer.net",
+    "models.mel_roformer.loader",
+    "models.demucs",
+    "models.demucs.loader",
+    "pipelines.rvc",
+    "pipelines.rvc_train",
+    "pipelines.golden_pack",
+    "pipelines.separation",
+    "models.step_audio_editx",
+    "models.step_audio_editx.worker",
+    "models.step_audio_editx.session",
+    "models.step_audio_editx.engine",
+    "pipelines.speech_edit",
+    "pipelines.speech_io",
     "models.common.operations",
     "pipelines.flashvsr_plus",
     "models.flashvsr_plus",
@@ -198,7 +265,11 @@ ALLOWED = {
 }
 # check 4: the modules that import without ComfyUI. scripts/ needs the first six,
 # test-scripts the guard and the three SAM 3.1 Multiplex helpers, scripts/convert_models.py
-# libs.bbox, the offline draw-rule evaluation the draw rule.
+# libs.bbox, the offline draw-rule evaluation the draw rule; the AV contract (types, timing, audio
+# helpers: core's resampler is imported inside the function), the QA's error rates and the script parser are
+# ComfyUI-free; so are the voice types, the mel banks and the vendored voice networks (an offline
+# conversion script can build them); the Step-Audio-EditX worker runs under another Python, without
+# ComfyUI.
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -213,6 +284,20 @@ CHECK4_MODULES = [
     "libs.chunking",
     "libs.bbox",
     "libs.draw_rules",
+    "libs.av_types",
+    "libs.av_timing",
+    "libs.audio",
+    "libs.error_rate",
+    "libs.script",
+    "libs.mel",
+    "libs.optional",
+    "libs.voice_types",
+    "models.rvc.synthesizer",
+    "models.rvc.rmvpe",
+    "models.rvc.convert",
+    "models.rvc.training",
+    "models.mel_roformer.net",
+    "models.step_audio_editx.worker",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")
 

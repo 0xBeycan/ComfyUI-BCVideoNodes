@@ -1,8 +1,9 @@
 # Models
 
-The preprocess nodes, Kandinsky Video Upscale and FlashVSR+ Upscale download their models on first use. The
-samplers' models are not downloaded: you load them with core's loader nodes
-([Models you load yourself](#models-you-load-yourself)).
+Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
+repositories (each a copy of its source, named in the table): the preprocess models, Kandinsky Video
+Upscale's, FlashVSR+ Upscale's, and the speech, ASR, voice-conversion and separation models. The samplers'
+models are not downloaded: you load them with core's loader nodes ([Models you load yourself](#models-you-load-yourself)).
 
 ## Downloaded on first use
 
@@ -20,3 +21,133 @@ samplers' models are not downloaded: you load them with core's loader nodes
 | FlashVSR+ prompt embedding | `flashvsr_plus_prompt_context_bf16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/flashvsr_plus/` | `ComfyUI/models/diffusion_models/` | bf16 | Apache-2.0 (OpenImagingLab) |
 | FlashVSR+ TCDecoder | `flashvsr_plus_tcdecoder.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | fp32 (runs in bf16) | Apache-2.0 (OpenImagingLab) |
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | bf16 | Apache-2.0 (Wan-AI) |
+| Qwen3-TTS | the model, its tokenizer and `speech_tokenizer/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` (`Qwen/Qwen3-TTS-12Hz-<model>`) | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | as released | Apache-2.0 |
+| VoxCPM2 | `model.safetensors`, `audiovae.pth`, config and tokenizer | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/voxcpm2/openbmb--VoxCPM2/` (`openbmb/VoxCPM2`) | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | as released | Apache-2.0 |
+| BreezyVoice | `cosyvoice.yaml`, `llm.pt`, `flow.pt`, `hift.pt`, `campplus.onnx`, `speech_tokenizer_v1.onnx`, `spk2info.pt` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` (`MediaTek-Research/BreezyVoice`, under its earlier name) | `ComfyUI/models/tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` (a folder an earlier version of the pack downloaded, `MediaTek-Research--BreezyVoice/`, is read where it is) | as released | Apache-2.0 |
+| G2PW, BreezyVoice's `bopomofo` rare | `g2pw.onnx` (635 MB), its config and character lists | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/G2PWModel/` (the g2pw package's own download URL is gone) | `ComfyUI/models/tts/breezyvoice/G2PWModel/` | as released | Apache-2.0 (the g2pw package) |
+| G2PW's BERT tokenizer (`bert-base-chinese`) | its tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/breezyvoice/bert-base-chinese/` | `ComfyUI/models/tts/breezyvoice/bert-base-chinese/` | as released | Apache-2.0 |
+| Step-Audio-EditX | the model, its tokenizer and `CosyVoice-300M-25Hz/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` (`stepfun-ai/Step-Audio-EditX`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | as released | none stated for the weights |
+| Step-Audio-Tokenizer | `linguistic_tokenizer.npy`, `speech_tokenizer_v1.onnx` and its Paraformer ASR model | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` (`stepfun-ai/Step-Audio-Tokenizer`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | as released | Apache-2.0 (model card) |
+| Qwen3-ASR-1.7B | safetensors, transformers' native Qwen3-ASR | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ASR-1.7B-hf/` (`Qwen/Qwen3-ASR-1.7B-hf`) | `ComfyUI/models/asr/Qwen3-ASR-1.7B-hf/` | as released | Apache-2.0 |
+| Qwen3-ForcedAligner-0.6B | safetensors | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ForcedAligner-0.6B-hf/` (`Qwen/Qwen3-ForcedAligner-0.6B-hf`) | `ComfyUI/models/asr/Qwen3-ForcedAligner-0.6B-hf/` | as released | Apache-2.0 |
+| Whisper large-v3 | `model.safetensors` and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/whisper-large-v3/` (`openai/whisper-large-v3`) | `ComfyUI/models/asr/whisper-large-v3/` | as released | Apache-2.0 (model card) |
+| Breeze-ASR-25 | `model.safetensors` and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Breeze-ASR-25/` (`MediaTek-Research/Breeze-ASR-25`) | `ComfyUI/models/asr/Breeze-ASR-25/` | as released | Apache-2.0 |
+| ContentVec (RVC's `hubert_base`) | `config.json`, `preprocessor_config.json`, `pytorch_model.bin` (a transformers HuBERT) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/hubert_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/hubert_base/` | as released | MIT card*; ContentVec MIT |
+| RMVPE (the `rmvpe` f0 method) | `rmvpe.pt` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/` | as released | MIT card*; training data includes M4Singer-derived audio (CC BY-NC-SA 4.0) |
+| RVC pretrained_v2 (RVC Train) | `f0G<rate>.pth`, `f0D<rate>.pth` at 32k, 40k or 48k | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/pretrained_v2/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/pretrained_v2/` | as released | MIT card*; trained on VCTK (CC-BY-4.0) |
+| Mel-Band-RoFormer (Kim's vocal model) | `MelBandRoformer.ckpt` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/` (`KimberleyJSN/melbandroformer`) | `ComfyUI/models/separation/` | as released | MIT |
+| htdemucs_ft | `htdemucs_ft.yaml` and the four `.th` files it names | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/htdemucs_ft/` (demucs' `remote/`, adefossez/demucs) | `ComfyUI/models/separation/htdemucs_ft/` | as released | none stated for the weights (demucs' code is MIT) |
+
+`<size>` is `5b`, `1b`, `0.8b` or `0.4b` and `<precision>` `int8_convrot` or `bf16`: one file per
+Sapiens2 choice of Pose Detection's `pose_model` ("Sapiens2 1b int8 convrot" is
+`sapiens2_pose_1b_int8_convrot.safetensors`).
+
+Which node fetches which:
+
+- YOLOv10x: Pose Detection without `bboxes` (with every `pose_model`); WanAnimate Preprocess,
+  always (it has no `bboxes` input); SCAIL-2 Preprocess in `box_keypoint` and `prompt_pose` mode,
+  and in every mode with `face_crop` on (it finds the face on `reference_source`).
+- ViTPose-H: Pose Detection, with `bboxes` connected too and with every `pose_model` (a Sapiens2
+  `pose_model` takes the 68 face keypoints from ViTPose-H); WanAnimate Preprocess; SCAIL-2
+  Preprocess wherever it runs the pose (the modes and `face_crop` above).
+- Sapiens2 pose: the file of the chosen Sapiens2 `pose_model` only, in the same runs.
+- SAM 3.1 Multiplex: SAM 3.1 Multiplex Video Track; SCAIL-2 Preprocess, always; WanAnimate
+  Preprocess unless none of `mask`, `final_mask` and `bg_images` is connected; Mask Guard and
+  WanAnimate Preprocess Guard with `reference_image` connected (the reference check).
+- Kandinsky 6.0 VSR 2.0: Kandinsky Video Upscale, the SR DiT and the KVAE when its `model` and
+  `vae` are the default files, and the latent upscaler of the scale (x2 for `2x` and `2.25x`, x4
+  for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
+- The TTS engines' weights: the voice nodes of that engine, the first time one needs them (the
+  files of the chosen model only, and only those not there yet); the repositories and files are
+  in [Speech nodes](speech-nodes.md#models). G2PW and its BERT tokenizer: BreezyVoice's `bopomofo`
+  rare.
+- Step-Audio-EditX and its tokenizer: Step-Audio-EditX Edit with `model_dir` or `tokenizer_dir`
+  empty, once its checkout and venv are found (the checkout and the venv are set up by hand:
+  [Speech nodes](speech-nodes.md#the-worker)); a folder typed there is used as it is.
+- The ASR engines: Speech QA, when its engine first runs (Qwen3-ForcedAligner with
+  `word_timestamps`); only the files the engine reads.
+- ContentVec and RMVPE: RVC Convert and RVC Dataset Prep (RMVPE with the `rmvpe` f0 method); the
+  pretrained_v2 pair: RVC Train, at the dataset's rate.
+- Mel-Band-RoFormer and htdemucs_ft: Separate Audio, the `separator` picked.
+
+A file already in a folder ComfyUI lists for its model folder (`extra_model_paths.yaml` included)
+is used as it is; only a missing one is downloaded, with a progress bar on the node and console
+lines: the start (`downloading <file> from <url>`), a new 10% step at most every 5 seconds (none for
+a file that comes in a few seconds) and the end with the size and the time. A model that is a folder
+(the speech and ASR engines', ContentVec, htdemucs_ft) is used where a folder holds all
+of its files, without network; otherwise only its missing files are downloaded. Each model is built
+once per process and kept between runs; ComfyUI's model management moves its weights between devices,
+and ComfyUI-BCNodes' full clear drops it (the next run builds it again). The detector and the pose
+models are native torch modules stored as safetensors; `onnx` is not needed at runtime. Silero VAD
+(Speech Segments) is inside the `silero-vad` package; nothing is downloaded for it.
+
+How the files are made:
+
+- YOLOv10x and ViTPose-H: `scripts/convert_models.py` converts the upstream ONNX exports into these
+  files, and `scripts/upload_models.py` uploads them to `detection/`.
+- Sapiens2 pose: `scripts/convert_sapiens2.py` writes the bf16 file (with `--dtype fp32` an fp32
+  one) from the transformers checkpoint `facebook/sapiens2-pose-<size>`. The int8 ConvRot file is
+  made with convert_to_quant, from the fp32 file for 0.4b and 5b and from the bf16 file for 0.8b
+  and 1b; the script's `--print-quant` prints the command a size's file was made with.
+- SAM 3.1 Multiplex: `Comfy-Org/sam3.1`'s file, unchanged.
+- Kandinsky 6.0 VSR 2.0: from kandinskylab's Diffusers bundle
+  `Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers`. The KVAE file holds the bundle's KVAE in bf16;
+  each latent upscaler file holds one scale's entry of the bundle's upscaler bank, its tensors
+  unchanged (the x2 file, 1.53 GB, only the tensors the x2 forward reads; an older x2 file that also
+  holds the bank entry's x4 path still loads, the node leaves those tensors out); the
+  SR DiT's 192 block linears are int8 ConvRot, the rest as in the bundle. Each file carries the
+  bundle's config of its component in its metadata (the DiT also the scheduler's), which the node
+  reads its architecture and sampling settings from.
+
+## Faster downloads with aria2
+
+Where [aria2](https://aria2.github.io) is installed (`aria2c` on the `PATH`: `apt install aria2`,
+`brew install aria2`), a file of 40 MB or more is downloaded by it, over up to 8 connections.
+Without it, and for a smaller file, the download is over one connection.
+
+## When a download fails
+
+Every download (each file of a folder too) streams into
+`<file>.part` next to the target and is renamed to the file only when it is complete, so a cut
+download never leaves a truncated model behind. A dropped connection is resumed from the bytes on
+disk with an HTTP Range request, up to 5 attempts 2 s apart; a server that ignores the range sends
+the whole file again. An HTTP 4xx answer other than 408, 416 and 429 (a wrong URL, a refused
+request) stops at once; a 416 removes the `.part` file (it is not a start of this file) before the
+next attempt. When no attempt succeeds the node stops with an error that names the URL, the folder
+and the file name to download it by hand into, and where what it fetched so far is kept; running
+again continues from there.
+
+aria2 fills a file in pieces, kept in `<file>.part.pieces-<id>` until it is whole: only aria2 goes on
+from them (ComfyUI-BCNodes' too, for a model both packs use), so without it, or when the file changed
+on the host, the download starts over. A file aria2 cannot fetch is downloaded over one connection.
+
+## Voice models of your own
+
+RVC's voices are yours: put each voice model (`.pth`) and its index (`.index`) into
+`ComfyUI/models/rvc/` (subfolders allowed); RVC Train writes `models/rvc/<name>/`. Their licence is
+the voice's.
+
+\* The weights of lj1995/VoiceConversionWebUI carry a `LICENSE.txt` that adds, above the MIT text, a
+research-use and full-responsibility clause ("本软件仅供研究使用..."); the GitHub code's LICENSE is
+plain MIT.
+
+## Models you load yourself
+
+The three samplers take their models as inputs, and the pack downloads none of them. Load them
+with core's loader nodes; [beycanai/video-models](https://huggingface.co/beycanai/video-models)
+holds the files:
+
+| Sampler input | Core node | ComfyUI folder | File in beycanai/video-models |
+|---------------|-----------|----------------|-------------------------------|
+| `model` | Load Diffusion Model | `models/diffusion_models/` | Wan Animate Long Video Sampler: `diffusion_models/wan_2.2/animate/wan2.2_animate_14B_int8_convrot.safetensors`; Wan Animate 2 Long Video Sampler: `diffusion_models/wan_2.2/animate/wan2.2_animate_2_distill_int8_convrot.safetensors`; SCAIL-2 Long Video Sampler: `diffusion_models/wan2.1_14B_SCAIL_2_int8_convrot.safetensors` |
+| LoRAs on `model` | Load LoRA | `models/loras/` | the lightx2v distill LoRA `loras/wan_2.1/lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors`; for SCAIL-2 also `loras/wan_2.1/wan2.1_SCAIL_2_DPO_lora_bf16.safetensors` and `loras/wan_2.1/wan2.1_SCAIL_2_relight_lora_bf16.safetensors` |
+| `positive`, `negative` | Load CLIP (type `wan`), then CLIP Text Encode (Prompt) | `models/text_encoders/` | `text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors` |
+| `vae` | Load VAE | `models/vae/` | `vae/wan_2.1_vae.safetensors` |
+| `clip_vision` | Load CLIP Vision | `models/clip_vision/` | `clip_vision/clip_vision_h.safetensors` |
+
+Which LoRAs each sampler takes, at which strength and with which settings:
+[Long video samplers](long-video-samplers.md).
+
+Frame Interpolate and Frame Resample take the frame interpolation model from
+`ComfyUI/models/frame_interpolation/` (e.g. Comfy-Org's `rife_v4.25.safetensors`), loaded by
+core's Load Frame Interpolation Model.
