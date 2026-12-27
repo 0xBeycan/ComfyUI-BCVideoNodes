@@ -64,8 +64,8 @@ Core modules (`models/common/tts/`):
     `comfy.utils.load_torch_file(safe_load=True, return_metadata=True)`.
   - `config(metadata, key="config") -> dict`: a JSON config stored in the header.
   - `build(factory, state, *, rename=None, drop=None, strict=True) -> nn.Module`: built on `meta`,
-    loaded with `load_state_dict(assign=True)` (no second copy in RAM); `rename` / `drop` map released
-    key names onto core modules.
+    loaded with `load_state_dict(assign=True)` (no second copy in RAM); `rename(key) -> name` and
+    `drop(key) -> bool` are callables on the released key names.
 - `kv_cache.py`
   - `KVCache(layers, batch, kv_heads, head_dim, capacity, device, dtype)`: per-layer K/V preallocated at
     fixed addresses (graph-safe); `layer` is a slot index (ZONOS3 maps its two attention layers to 0, 1);
@@ -75,8 +75,10 @@ Core modules (`models/common/tts/`):
 - `sampling.py`
   - `Sampling(temperature, top_k, top_p, min_p=0, repetition_penalty=1, penalty_window=0,
     do_sample=True)`.
-  - `pick(logits, sampling, generator, allowed=None) -> ids` on `[..., V]` (one row per head for
-    parallel codebooks), in HF order: mask, penalty, temperature, top-k, top-p, min-p, multinomial.
+  - `pick(logits, sampling, generator, allowed=None, history=None) -> ids` on `[..., V]` (one row per head
+    for parallel codebooks), in transformers' order: penalty, mask, temperature, top-k, top-p, min-p,
+    multinomial; `warp(logits, sampling, keep=1)` (temperature to min-p; `keep` is `min_tokens_to_keep`,
+    2 for IndexTTS's beam sampling).
   - `penalize(logits, history, penalty, window)`, `cfg(cond, uncond, scale)`.
 - `decode.py`
   - `StepModel` protocol: `prefill(embeds) -> hidden`, `step(embeds, pos) -> hidden`,
