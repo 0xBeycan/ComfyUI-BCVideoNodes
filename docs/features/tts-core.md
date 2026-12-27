@@ -68,7 +68,8 @@ Core modules (`models/common/tts/`):
     key names onto core modules.
 - `kv_cache.py`
   - `KVCache(layers, batch, kv_heads, head_dim, capacity, device, dtype)`: per-layer K/V preallocated at
-    fixed addresses (graph-safe).
+    fixed addresses (graph-safe); `layer` is a slot index (ZONOS3 maps its two attention layers to 0, 1);
+    with a tensor `pos` (graph mode) `.length` is the caller's to set.
   - `.update(layer, k, v, pos) -> (k, v)`, `.length`, `.reset()`, `.free()` (on ComfyUI eviction),
     `.restore()`, `.nbytes()`, `.reorder(index)` (beams).
 - `sampling.py`
@@ -80,10 +81,18 @@ Core modules (`models/common/tts/`):
 - `decode.py`
   - `StepModel` protocol: `prefill(embeds) -> hidden`, `step(embeds, pos) -> hidden`,
     `frame(hidden, i) -> Frame(codes, next_embeds, stop)`.
-  - `generate(model, prompt, Limits(max_frames, min_frames), graphed) -> Generated(frames, capped)`:
-    the loop on embeddings, ComfyUI interrupt and progress; a line that reaches `max_frames` raises.
-  - `GraphedStep(step, example)` with `.valid()`: the one-position step captured as a CUDA graph, captured
-    again when ComfyUI has moved a weight it holds; eager off CUDA.
+  - `step(embeds, pos)`: `pos` is a long tensor `[1]` on the prompt's device, never read on the host, so a
+    graph replay advances it; the step returns one tensor. `Frame.codes` may be None (a frame that only ends
+    the line).
+  - `generate(model, prompt, Limits(max_frames, min_frames=0), graphed) -> Generated(frames, capped)`:
+    the loop on embeddings, ComfyUI interrupt and progress; a stop before `min_frames` is ignored; `capped`
+    is True when `max_frames` frames were made without a stop. The adapter raises its own cap message
+    (Qwen3) or retries (VoxCPM2 `retry_badcase`).
+  - `GraphedStep(step, example, weights, warm_up=None, capture=None)` with `.valid()` and `.reset()`: the
+    one-position step captured as a CUDA graph; `weights` is the module whose parameter addresses `valid()`
+    compares, so it is captured again when ComfyUI has moved a weight; `reset()` wherever a cache the graph
+    holds is freed; eager off CUDA or when capture fails (logged once). `ASYNC_ALLOCATOR_GRAPHS` decides
+    capture under cudaMallocAsync (the pod test sets it).
 - `blocks.py`
   - `LlamaConfig(hidden, layers, heads, kv_heads, head_dim, ffn, eps, qk_norm, rope, causal,
     residual_scale)`, `Rope(kind, head_dim, theta, capacity, **params).at(pos)` (default, longrope,
@@ -91,8 +100,12 @@ Core modules (`models/common/tts/`):
   - `Decoder(config, operations).forward(embeds, pos, cache=None, mask=None) -> hidden`: RMSNorm, GQA
     attention (SDPA), SwiGLU, built with `comfy.ops` operations so ComfyUI casts, offloads and reads int8
     ConvRot.
-- `codec.py`: `decode_windowed(decode, frames, window, left_context, samples_per_frame) -> wave`.
-- `flow.py`: `euler(estimator, x, t_span, cond, cfg=1.0, uncond=None) -> x`.
+- `codec.py`: `decode_windowed(decode, frames, window, left_context, samples_per_frame, right_context=0)
+  -> wave`; `decode` returns exactly `frames * samples_per_frame` samples (ZAC's centred iSTFT needs one
+  frame of right context).
+- `flow.py`: `euler(estimator, x, t_span, cond, cfg=1.0, uncond=None, zero_star=False) -> x`; `cond` /
+  `uncond` are tuples, `estimator(x, t, *cond)`; `zero_star` is VoxCPM2's CFG-Zero*; IndexTTS passes
+  `cfg = 1 + rate`.
 - `libs/mel.py`: `hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor)`,
   `kaldi_fbank(wave, rate, n_mels=80, ...)`.
 
