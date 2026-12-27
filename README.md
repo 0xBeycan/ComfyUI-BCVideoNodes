@@ -42,7 +42,7 @@ download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). Th
 and installed one by one ([Installing the engines](docs/guide/speech-nodes.md#installing-the-engines));
 the pack imports none of them until a voice node runs. The voice conversion and separation
 nodes' engines are optional too, each imported only by the node that needs it (`faiss-cpu`,
-`pyworld`, `praat-parselmouth`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
+`pyworld`, `demucs`, `scikit-learn`: `pip install .[voice]`, see
 [Voice conversion and separation](docs/guide/voice.md)).
 
 ## Documentation
@@ -179,5 +179,4 @@ converted files are fetched from `beycanai/sapiens2-convrot`, whose
 The voice conversion and separation weights are downloaded from `beycanai/tts-models`, copies of
 their sources ([Models](docs/guide/models.md#downloaded-on-first-use)). *The lj1995/VoiceConversionWebUI repository's
 `LICENSE.txt` adds a research-use and full-responsibility clause above its MIT text; the
-RVC code's own LICENSE on GitHub is plain MIT. `pm` pitch uses praat-parselmouth
-(GPL-3.0), an optional package.
+RVC code's own LICENSE on GitHub is plain MIT.

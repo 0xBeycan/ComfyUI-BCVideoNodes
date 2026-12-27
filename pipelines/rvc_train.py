@@ -10,7 +10,7 @@ train/train.py, train/train_index.py), in one process and one folder per experim
    then into `slice_seconds` pieces 0.3 s apart (every chunk's tail kept: upstream main writes only
    the last chunk's), each normalised to 0.9 x 0.75 of full scale plus a quarter of itself, written
    at the model rate and at 16 kHz (0_gt_wavs, 1_16k_wavs); no denoise;
-2. pitch per piece (2a_f0 coarse, 2b-f0nsf Hz), unvoiced frames filled or kept at 0 (a piece
+2. RMVPE pitch per piece (2a_f0 coarse, 2b-f0nsf Hz), unvoiced frames filled or kept at 0 (a piece
    without a voiced frame is dropped when filling, as upstream main does);
 3. ContentVec layer 12 features per piece (3_feature768);
 4. the file list (every piece in all four folders, plus two 3 s digital-silence entries, shuffled)
@@ -39,7 +39,7 @@ from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, mono, resample
 from ..libs.config_widgets import choice, number, widget
 from ..libs.optional import missing_package
-from ..models.rvc.convert import F0_METHODS, INTERPOLATE, UNVOICED, WINDOW, coarse_f0, fill_unvoiced
+from ..models.rvc.convert import INTERPOLATE, UNVOICED, WINDOW, coarse_f0, fill_unvoiced
 from ..models.rvc.training import CONFIGS, RATE_TAGS
 
 VERSION = "v2"
@@ -60,7 +60,6 @@ LATEST_G, LATEST_D = "G_latest.pth", "D_latest.pth"
 @dataclass
 class RVCDatasetConfig:
     sample_rate: str = choice("40k", tuple(CONFIGS), "The voice model's rate: 40k (the default, upstream's) or 32k / 48k. Train at or below the rate of the source audio: a 24 kHz TTS has nothing above 12 kHz for a 48k model to learn.")
-    f0_method: str = choice("rmvpe", F0_METHODS, "How the pitch of the training audio is measured: rmvpe (upstream's default) or pm (praat-parselmouth).")
     slice_seconds: float = number(3.7, 1.5, 10.0, 0.1, "The length of the training pieces, 0.3 s apart (upstream's 3.7; 3.0 on small GPUs).")
     unvoiced_f0: str = choice(INTERPOLATE, UNVOICED, "The pitch of unvoiced frames. interpolate: filled between the voiced ones, as RVC main (2026-07); a piece with no voiced frame is dropped. zero: left at 0, as RVC up to 2.2 and the pretrained_v2 base. Convert with the same setting.")
 
@@ -215,12 +214,12 @@ def write_pieces(folder, sources, sample_rate, seconds):
     return names
 
 
-def piece_pitch(audio16, method, unvoiced, rmvpe_model):
-    """(coarse, Hz) pitch of a 16 kHz piece (len // 160 frames), or None for a piece without a voiced
-    frame when unvoiced frames are filled."""
+def piece_pitch(audio16, unvoiced, rmvpe_model):
+    """(coarse, Hz) RMVPE pitch of a 16 kHz piece (len // 160 frames), or None for a piece without a
+    voiced frame when unvoiced frames are filled."""
     from ..models.rvc.convert import pitch_hz
 
-    f0 = pitch_hz(audio16.astype(np.float64), audio16.shape[0] // WINDOW, method, rmvpe_model)
+    f0 = pitch_hz(audio16.astype(np.float64), audio16.shape[0] // WINDOW, rmvpe_model)
     if unvoiced == INTERPOLATE:
         if not (f0 > 0).any():
             return None
@@ -286,17 +285,12 @@ def prepare_dataset(name, config, folder="", speech=None):
         raise ValueError("no usable piece: the sources are silent or clipped.")
 
     hubert, hubert_patcher = loader.load_hubert()
-    patchers = [hubert_patcher]
-    rmvpe_model = None
-    if config.f0_method == "rmvpe":
-        network, mel, rmvpe_patcher = loader.load_rmvpe()
-        patchers.append(rmvpe_patcher)
-    mm.load_models_gpu(patchers, force_full_load=True)
+    network, mel, rmvpe_patcher = loader.load_rmvpe()
+    mm.load_models_gpu([hubert_patcher, rmvpe_patcher], force_full_load=True)
     device = hubert_patcher.load_device
     dtype = next(hubert.parameters()).dtype
-    if config.f0_method == "rmvpe":
-        mel.to(device)
-        rmvpe_model = (network, mel, device, next(network.parameters()).dtype)
+    mel.to(device)
+    rmvpe_model = (network, mel, device, next(network.parameters()).dtype)
 
     bar = ProgressBar(len(names))
     kept, seconds = [], 0.0
@@ -304,7 +298,7 @@ def prepare_dataset(name, config, folder="", speech=None):
         for n in names:
             mm.throw_exception_if_processing_interrupted()
             audio16, _ = _read_wav(os.path.join(exp, DIRS[1], n + ".wav"))
-            pitch = piece_pitch(audio16, config.f0_method, config.unvoiced_f0, rmvpe_model)
+            pitch = piece_pitch(audio16, config.unvoiced_f0, rmvpe_model)
             feats = piece_features(hubert, audio16, device, dtype) if pitch is not None else None
             bar.update(1)
             if pitch is None or feats is None:
@@ -328,7 +322,7 @@ def prepare_dataset(name, config, folder="", speech=None):
         json.dump(CONFIGS[config.sample_rate], f, indent=2)
     log.info(f"RVC dataset {name}: {len(kept)} pieces, {seconds / 60:.1f} min, in {exp}")
     return {"name": safe_name(name), "folder": exp, "sample_rate": rate, "version": VERSION,
-            "f0_method": config.f0_method, "unvoiced_f0": config.unvoiced_f0, "slices": len(kept), "seconds": seconds}
+            "unvoiced_f0": config.unvoiced_f0, "slices": len(kept), "seconds": seconds}
 
 
 # --- index ---------------------------------------------------------------------------------------
