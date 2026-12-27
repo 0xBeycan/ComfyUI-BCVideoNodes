@@ -244,13 +244,34 @@ def test_the_wan_vae_piece_by_piece_gives_the_official_one_latent_at_a_time_deco
 
 # --- the loader ------------------------------------------------------------------------------------
 
-def test_the_files_come_from_the_video_models_repo_paths():
-    assert fvsr.DOWNLOADS[("diffusion_models", fvsr.DIT_FILES["turbo"])] == \
-        "diffusion_models/flashvsr_plus/flashvsr_plus_turbo_dit_int8_convrot.safetensors"
-    assert fvsr.DOWNLOADS[("diffusion_models", fvsr.LQ_FILES["base"])] == \
-        "diffusion_models/flashvsr_plus/flashvsr_plus_base_lq_proj_in_bf16.safetensors"
-    assert fvsr.DOWNLOADS[("vae", fvsr.TCDECODER_FILE)] == "vae/flashvsr_plus_tcdecoder.safetensors"
-    assert fvsr.DOWNLOADS[("vae", fvsr.WAN_VAE_FILE)] == "vae/wan_2.1_vae.safetensors"
+def test_each_file_lands_in_and_loads_from_its_path_in_the_video_models_repo(comfy_folders, monkeypatch):
+    """A missing file is downloaded from its path in beycanai/video-models into the same path under ComfyUI's models
+    folder (the DiT side in diffusion_models/flashvsr_plus/, never flat in diffusion_models/; the decoders in vae/),
+    and the next load finds it there without a download."""
+    from bcvideonodes.models.common import download
+
+    fetched = []
+
+    def fake_download(url, path):
+        fetched.append((url, path))
+        open(path, "wb").close()
+
+    monkeypatch.setattr(download, "download", fake_download)
+    files = [*((fvsr.DIT_FOLDER, name) for name in (*fvsr.DIT_FILES.values(), *fvsr.LQ_FILES.values(),
+                                                     fvsr.CONTEXT_FILE)),
+             (fvsr.VAE_FOLDER, fvsr.TCDECODER_FILE), (fvsr.VAE_FOLDER, fvsr.WAN_VAE_FILE)]
+    models = comfy_folders / "models"
+    paths = [fvsr.loader._path(folder, name) for folder, name in files]
+    expected = ["diffusion_models/flashvsr_plus/flashvsr_plus_turbo_dit_int8_convrot.safetensors",
+                "diffusion_models/flashvsr_plus/flashvsr_plus_base_dit_int8_convrot.safetensors",
+                "diffusion_models/flashvsr_plus/flashvsr_plus_turbo_lq_proj_in_bf16.safetensors",
+                "diffusion_models/flashvsr_plus/flashvsr_plus_base_lq_proj_in_bf16.safetensors",
+                "diffusion_models/flashvsr_plus/flashvsr_plus_prompt_context_bf16.safetensors",
+                "vae/flashvsr_plus_tcdecoder.safetensors", "vae/wan_2.1_vae.safetensors"]
+    base = "https://huggingface.co/beycanai/video-models/resolve/main/"
+    assert sorted(fetched) == sorted((base + path, str(models / path)) for path in expected)
+    assert sorted(paths) == sorted(str(models / path) for path in expected)
+    assert [fvsr.loader._path(folder, name) for folder, name in files] == paths and len(fetched) == len(expected)
 
 
 def test_unload_with_nothing_loaded_drops_nothing():

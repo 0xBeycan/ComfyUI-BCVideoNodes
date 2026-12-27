@@ -287,6 +287,23 @@ def test_a_missing_file_of_any_model_folder_lands_in_that_folder(comfy_folders, 
     assert fetched == [("https://x/lu", str(models / "latent_upscale_models" / "lu.safetensors"))]
 
 
+def test_a_file_in_a_subfolder_lands_in_that_subfolder_of_its_model_folder(comfy_folders, monkeypatch):
+    # model_file of a "/" name: fetched from the same path in the repo into that subfolder of models/<folder>, created
+    # (models/diffusion_models, not core's first diffusion_models path, models/unet); found there afterwards
+    fetched = []
+
+    def fake_download(url, path):
+        fetched.append((url, path))
+        open(path, "wb").close()
+
+    monkeypatch.setattr(dl, "download", fake_download)
+    path = comfy_folders / "models" / "diffusion_models" / "sub" / "x.safetensors"
+    assert dl.model_file("diffusion_models", "sub/x.safetensors", "beycanai/video-models") == str(path)
+    assert dl.model_file("diffusion_models", "sub/x.safetensors", "beycanai/video-models") == str(path)
+    assert fetched == [("https://huggingface.co/beycanai/video-models/resolve/main/diffusion_models/sub/x.safetensors",
+                        str(path))]
+
+
 def test_model_path_finds_a_file_in_any_path_of_its_folder_and_fetches_a_missing_one(comfy_folders, monkeypatch):
     """A file in a path mapped to the folder name is used where it is; a missing one is fetched from its
     URL into models/<folder>, which is created and registered."""

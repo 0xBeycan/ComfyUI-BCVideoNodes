@@ -17,18 +17,14 @@ from . import config
 
 REPO = "beycanai/video-models"
 DIT_FOLDER, VAE_FOLDER = "diffusion_models", "vae"
-# (folder, file) -> its path in REPO
-DIT_FILES = {mode: f"flashvsr_plus_{mode}_dit_int8_convrot.safetensors" for mode in config.MODES}
-LQ_FILES = {mode: f"flashvsr_plus_{mode}_lq_proj_in_bf16.safetensors" for mode in config.MODES}
-CONTEXT_FILE = "flashvsr_plus_prompt_context_bf16.safetensors"
+# each file's path in its model folder, the same in ComfyUI's models/ and in REPO (download.model_file): the DiT side in
+# diffusion_models/flashvsr_plus/, the decoders at the top of vae/
+DIT_DIR = "flashvsr_plus"
+DIT_FILES = {mode: f"{DIT_DIR}/flashvsr_plus_{mode}_dit_int8_convrot.safetensors" for mode in config.MODES}
+LQ_FILES = {mode: f"{DIT_DIR}/flashvsr_plus_{mode}_lq_proj_in_bf16.safetensors" for mode in config.MODES}
+CONTEXT_FILE = f"{DIT_DIR}/flashvsr_plus_prompt_context_bf16.safetensors"
 TCDECODER_FILE = "flashvsr_plus_tcdecoder.safetensors"
 WAN_VAE_FILE = "wan_2.1_vae.safetensors"
-DOWNLOADS = {
-    **{(DIT_FOLDER, name): f"{DIT_FOLDER}/flashvsr_plus/{name}" for name in (*DIT_FILES.values(), *LQ_FILES.values(),
-                                                                            CONTEXT_FILE)},
-    (VAE_FOLDER, TCDECODER_FILE): f"{VAE_FOLDER}/{TCDECODER_FILE}",
-    (VAE_FOLDER, WAN_VAE_FILE): f"{VAE_FOLDER}/{WAN_VAE_FILE}",
-}
 # the DiT's dtypes (the official runs bf16)
 DIT_DTYPES = [torch.bfloat16, torch.float32]
 CONTEXT_KEY = "context"
@@ -61,9 +57,9 @@ def unload():
 
 
 def _path(folder, name):
-    from ..common.download import model_path, repo_url
+    from ..common.download import model_file
 
-    return model_path(folder, name, repo_url(REPO) + DOWNLOADS[(folder, name)])
+    return model_file(folder, name, REPO)
 
 
 def _held(kind, path, build):
