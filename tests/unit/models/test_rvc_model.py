@@ -53,32 +53,24 @@ def test_fill_unvoiced():
 
 
 def test_pitch_track_unvoiced_modes(monkeypatch):
-    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: np.array([0, 100.0, 0, 200.0]))
+    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, rmvpe_model: np.array([0, 100.0, 0, 200.0]))
     audio = np.zeros(640)
-    coarse, hz = voice.pitch_track(audio, "pm", 12, voice.INTERPOLATE)
+    coarse, hz = voice.pitch_track(audio, 12, voice.INTERPOLATE, None)
     assert hz.tolist() == [200, 200, 300, 400]  # filled, then an octave up
-    coarse, hz = voice.pitch_track(audio, "pm", 0, voice.ZERO)
+    coarse, hz = voice.pitch_track(audio, 0, voice.ZERO, None)
     assert hz.tolist() == [0, 100, 0, 200] and coarse[0] == 1 and coarse[2] == 1
     with pytest.raises(ValueError, match="unvoiced_f0"):
-        voice.pitch_track(audio, "pm", 0, "hold")
+        voice.pitch_track(audio, 0, "hold", None)
 
 
-def test_missing_pitch_engine_says_what_to_install(monkeypatch):
-    import sys
+def test_the_pitch_is_rmvpes_alone():
+    # pm (praat-parselmouth: no Linux aarch64 wheel) and harvest (pyworld: no wheel for Python 3.14) are gone, and
+    # with them the f0_method widget of RVC Convert and RVC Dataset Prep (their configs' fields) and the dataset's key
+    import dataclasses
 
-    monkeypatch.setitem(sys.modules, "parselmouth", None)
-    from bcvideonodes.models.rvc import convert
-
-    with pytest.raises(ImportError, match="pip install praat-parselmouth"):
-        convert.pitch_hz(np.zeros(1600), 10, "pm")
-
-
-def test_the_f0_methods_are_rmvpe_and_pm():
-    # harvest (pyworld, no wheel for Python 3.14) is gone; rmvpe stays the default of both nodes
-    assert voice.F0_METHODS == ("rmvpe", "pm")
-    assert voice.RVCConvertConfig().f0_method == voice.RVCDatasetConfig().f0_method == "rmvpe"
-    with pytest.raises(ValueError, match="unknown f0 method 'harvest'; expected one of rmvpe, pm"):
-        voice.pitch_track(np.zeros(1600), "harvest", 0, voice.ZERO)
+    for config in (voice.RVCConvertConfig, voice.RVCDatasetConfig):
+        assert "f0_method" not in {f.name for f in dataclasses.fields(config)}, config
+    assert "f0_method" not in voice.RVCDataset.__annotations__
 
 
 def test_rmvpe_decodes_the_salience_peak():
@@ -112,8 +104,7 @@ def test_rmvpe_audio_reaches_the_device_as_float32(monkeypatch):
         return np.zeros(audio.shape[0] // 160 + 1)
 
     monkeypatch.setattr(voice, "infer_from_audio", infer)
-    f0 = voice.pitch_hz(np.zeros(1600, dtype=np.float64), 10, "rmvpe", ("network", "mel", torch.device("cpu"),
-                                                                       torch.float32))
+    f0 = voice.pitch_hz(np.zeros(1600, dtype=np.float64), 10, ("network", "mel", torch.device("cpu"), torch.float32))
     assert seen == [torch.float32] and f0.shape == (10,)
 
 
@@ -271,7 +262,7 @@ def test_tiny_input_is_silence():
 
 def test_pitch_guided_voice_gets_matching_pitch_frames(monkeypatch):
     seen = []
-    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: np.full(frames, 150.0))
+    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, rmvpe_model: np.full(frames, 150.0))
     v = fake_voice(f0=True)
     original = v.net.infer
 

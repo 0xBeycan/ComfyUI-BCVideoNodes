@@ -6,8 +6,9 @@ weights, the bag's weights per source.
 
 Changed from the original: one stem at a time, from the models whose weight for it is not 0 (apply_bag): a model of
 weight 0 adds nothing to the stem, so it is not run, while its random shifts are still drawn, so the models that run
-get the shifts they get in the whole bag and the stem is the whole bag's; the chunks run one after the other (no
-thread pool, progress bar or callback); the models stay where ComfyUI placed them.
+get the shifts they get in the whole bag and the stem is the whole bag's; the shifts come from a generator seeded by
+the caller, not from Python's global unseeded random, so the same mix gives the same stems every run; the chunks run
+one after the other (no thread pool, progress bar or callback); the models stay where ComfyUI placed them.
 Modified: ported onto this pack's layers."""
 import random
 
@@ -61,17 +62,19 @@ def apply_model(model, mix, offsets, overlap, device):
     return out / len(offsets)
 
 
-def apply_bag(models, weights, stem, mix, shifts, overlap, device):
+def apply_bag(models, weights, stem, mix, shifts, overlap, device, seed):
     """[B, C, samples]: the bag's estimate of `stem` for `mix` [B, C, samples]: the models' estimates of it, each
     weighted by its row of `weights` (one weight per source of the models, in their order), over the weights'
-    sum. `models`: the bag's models in order, None for one whose weight for `stem` is 0 (never run); each run draws
-    `shifts` random shifts of up to half a second, from Python's random as the original does."""
+    sum. `models`: the bag's models in order, None for one whose weight for `stem` is 0 (never run); every model in
+    turn, a skipped one too, draws `shifts` random shifts of up to half a second, from random.Random(seed) (the
+    original draws them from Python's global random, unseeded)."""
     first = next(model for model in models if model is not None)
     source = first.sources.index(stem)
     max_shift = int(0.5 * first.samplerate)
+    drawn = random.Random(seed)
     estimate, total = 0.0, 0.0
     for model, row in zip(models, weights, strict=True):
-        offsets = [random.randint(0, max_shift) for _ in range(shifts)]
+        offsets = [drawn.randint(0, max_shift) for _ in range(shifts)]
         total += row[source]
         if row[source]:
             estimate = estimate + apply_model(model, mix, offsets, overlap, device)[:, source] * row[source]

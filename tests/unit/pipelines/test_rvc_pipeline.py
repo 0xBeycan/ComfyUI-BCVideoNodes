@@ -103,15 +103,14 @@ def test_guards(fake_rvc):
         voice.convert_speech(MODEL, config, speech=outside)
 
 
-def test_rmvpe_loaded_only_for_pitch_guided_rmvpe(fake_rvc, monkeypatch):
+def test_rmvpe_loaded_only_for_a_pitch_guided_voice(fake_rvc, monkeypatch):
     speech = speech_of(48000, [(0.1, 0.5)], 1.0)
-    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="rmvpe"), speech=speech)
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(), speech=speech)
     assert fake_rvc.prepared == [False]  # the fake voice has no pitch
     fake_rvc.voice = fake_voice(f0=True)
-    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: torch.full((frames,), 120.0).numpy())
-    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="rmvpe"), speech=speech)
-    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="pm"), speech=speech)
-    assert fake_rvc.prepared == [False, True, False]
+    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, rmvpe_model: torch.full((frames,), 120.0).numpy())
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(), speech=speech)
+    assert fake_rvc.prepared == [False, True]
 
 
 def test_peak_guard():

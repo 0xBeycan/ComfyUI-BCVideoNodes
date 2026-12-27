@@ -2,6 +2,7 @@
 stems' contract (rate, channels and exact length kept; vocals + background = input). The separators
 themselves are fakes here (htdemucs_ft's vocals model scripted under demucs' real apply);
 tests/unit/models/test_mel_roformer.py and test_htdemucs.py check the networks."""
+import random
 import types
 from fractions import Fraction
 
@@ -121,6 +122,18 @@ def test_htdemucs_normalises_as_demucs(scripted_demucs):
     ref = mix.mean(0)
     torch.testing.assert_close(vocals, 2 * mix - ref.mean() + (ref.std() + 1e-8))
     assert asked == ["vocals"]
+
+
+def test_htdemucs_gives_the_same_vocals_every_run(scripted_demucs):
+    # demucs draws each model's shift from Python's unseeded random, so its stems change from run to run; here the
+    # shifts come from a fixed seed, whatever the global random state
+    model, _ = scripted_demucs
+    model.fn = lambda x: x * torch.linspace(0.5, 1.5, x.shape[-1])  # a gain across each chunk: the shift shows
+    mix = torch.randn(2, 44100, generator=torch.Generator().manual_seed(3)) * 0.3
+    random.seed(1)
+    first = voice._htdemucs(mix)
+    random.seed(2)
+    assert torch.equal(voice._htdemucs(mix), first)
 
 
 def test_htdemucs_keeps_a_silent_input_silent(scripted_demucs):

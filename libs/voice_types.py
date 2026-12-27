@@ -24,13 +24,12 @@ class RVCModel(TypedDict):
 
 class RVCDataset(TypedDict):
     """A prepared RVC training set: its experiment name and folder (sliced audio at the model rate and
-    at 16 kHz, pitch, features, the file list), the model rate, the feature version, the pitch method
-    and unvoiced mode it was made with, its slice count and its total seconds."""
+    at 16 kHz, RMVPE pitch, features, the file list), the model rate, the feature version, the
+    unvoiced mode it was made with, its slice count and its total seconds."""
     name: str
     folder: str
     sample_rate: int
     version: str
-    f0_method: str
     unvoiced_f0: str
     slices: int
     seconds: float

@@ -1,22 +1,23 @@
 """models/demucs: the vendored HTDemucs and demucs' apply on tiny random-weight models. The bag runs a stem from the
 models whose weight for it is not 0, and gets the numbers the whole bag gets (the original's bag sum written out
-here); the chunks and shifts hand every sample back where it was; the official files' arguments build the published
-layout; the loader builds from a safetensors file and its metadata, and refuses any other file. The network itself
-against the demucs package: outside this suite (the package is not installed here), reported with the change."""
+here), its shifts drawn from a seeded generator; the chunks and shifts hand every sample back where it was; the
+official files' arguments build the published layout; the loader builds from a safetensors file and its metadata,
+and refuses any other file. The network itself against the demucs package: outside this suite (the package is not
+installed here), reported with the change."""
 import json
 import random
 from fractions import Fraction
 
 import pytest
 
-from names import Names, Ref
+from names import Names, Ref, Seam
 
 torch = pytest.importorskip("torch")
 
 # rows for tests/voice_fakes.py's `voice` table
 demucs = Names("demucs", {
     "HTDemucs": Ref("models.demucs.net", "HTDemucs"),
-    "apply_model": Ref("models.demucs.apply", "apply_model"),
+    "apply_model": Seam(Ref("models.demucs.apply", "apply_model")),
     "apply_bag": Ref("models.demucs.apply", "apply_bag"),
     **{name: Ref("models.demucs.loader", name) for name in ("MODELS", "WEIGHTS", "SOURCES", "needed", "model_config")},
     "build": Ref("models.demucs.loader", "_build"),
@@ -75,10 +76,10 @@ DENSE = ((1.0, 0.5, 0.0, 1.0), (0.0, 0.5, 1.0, 1.0), (1.0, 0.0, 1.0, 0.25), (0.0
 def test_a_stem_from_its_models_alone_is_the_whole_bags(weights):
     models = [tiny(seed) for seed in range(4)]
     mix = torch.randn(1, 2, 2 * SEGMENT + 123, generator=torch.Generator().manual_seed(9)) * 0.3
-    # the original's bag (demucs/apply.py): every model run on its own random shift, drawn in turn, each source
-    # weighted, summed and divided by its weights' sum
-    random.seed(0)
-    outs = [demucs.apply_model(model, mix, [random.randint(0, 4000)], 0.25, CPU) for model in models]
+    # the original's bag (demucs/apply.py): every model run on its own random shift, drawn in turn (here from the
+    # seeded generator), each source weighted, summed and divided by its weights' sum
+    drawn = random.Random(7)
+    outs = [demucs.apply_model(model, mix, [drawn.randint(0, 4000)], 0.25, CPU) for model in models]
     estimates, totals = torch.zeros_like(outs[0]), [0.0] * 4
     for out, row in zip(outs, weights):
         for k, weight in enumerate(row):
@@ -88,9 +89,8 @@ def test_a_stem_from_its_models_alone_is_the_whole_bags(weights):
     for k in range(4):
         estimates[:, k] /= totals[k]
     for k, stem in enumerate(SOURCES):
-        random.seed(0)
         alone = [model if row[k] else None for model, row in zip(models, weights)]  # a None model is never run
-        assert torch.equal(demucs.apply_bag(alone, weights, stem, mix, 1, 0.25, CPU), estimates[:, k]), stem
+        assert torch.equal(demucs.apply_bag(alone, weights, stem, mix, 1, 0.25, CPU, 7), estimates[:, k]), stem
 
 
 class Identity(torch.nn.Module):
@@ -105,6 +105,29 @@ class Identity(torch.nn.Module):
     def forward(self, x):
         self.lengths.append(x.shape[-1])
         return x[:, None].expand(-1, len(self.sources), -1, -1)
+
+
+def test_the_shifts_come_from_the_seed_not_the_global_random(monkeypatch):
+    # demucs draws each model's shifts from Python's unseeded random, so its stems change from run to run; the bag
+    # draws them from random.Random(seed), every model in turn, a skipped one too: with two shifts each, the vocals
+    # model gets the 7th and 8th of the seed's draws, whatever the global random state
+    seen = []
+
+    def apply_model(model, mix, offsets, overlap, device):
+        seen.append(offsets)
+        return torch.zeros(1, len(SOURCES), 2, mix.shape[-1])
+
+    monkeypatch.setattr(demucs, "apply_model", apply_model)
+    models = [None, None, None, Identity()]  # Identity at 1000 Hz: shifts of up to 500 samples
+    mix = torch.zeros(1, 2, 100)
+    for global_seed in (1, 2):
+        random.seed(global_seed)
+        demucs.apply_bag(models, ONE_HOT, "vocals", mix, 2, 0.25, CPU, 0)
+    drawn = random.Random(0)
+    expected = [drawn.randint(0, 500) for _ in range(8)][6:]
+    assert seen == [expected, expected] and expected == [132, 494]
+    demucs.apply_bag(models, ONE_HOT, "vocals", mix, 2, 0.25, CPU, 1)
+    assert seen[-1] != expected  # another seed, other shifts
 
 
 @pytest.mark.parametrize("length", [100, 500, 1733])
