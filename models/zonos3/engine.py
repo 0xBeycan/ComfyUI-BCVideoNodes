@@ -16,6 +16,12 @@ raw-space controls need the speaker row), controls CFG, the loudness / fmax cond
 the output headroom and fade, a LoRA adapter (adapter.py: a user's converted `zonos-accent-lora`). Text markers
 (pronunciation groups, the start and pause markers) read Zyphra's release text rows, loaded the first time a line
 carries one. Speech editing (`edit`, edit.py): regions of recorded speech regenerated on the speech-edit LoRA.
+Zyphra's reading-position runtime, on the line's language's alignment heads (laci.py, read the first time a line of
+the language needs them; every language has them): `laci` (a line read back while it is generated, a skipped,
+hallucinated or cut part generated again; R14: without CFG), short texts (`short_text` "auto": a line of one or two
+words generated with a filler sentence and cut where the filler starts, short_text.py; R17: only without CFG or
+control spans) and control spans that follow the reading position (`control_span_follow` "reading", span_follow.py;
+R11).
 
 The files are beycanai/tts-models' copies, as released: Zyphra/ZONOS3-Mini-hf's model.safetensors (the LM in bf16,
 the MECT speaker encoder and the keep2_plain decoder in float32), Zyphra/ZONOS3-Mini's SuperBPE tokenizer and voices,
@@ -32,6 +38,7 @@ draw of a line comes from one torch.Generator seeded with its seed.
 The KV caches (CAPACITY positions per branch), the GDN state and the steering buffers are outside ComfyUI's view:
 freed when ComfyUI evicts the model, allocated again when it loads it back; on CUDA the one-row step runs as a CUDA
 graph (one per kind of line), captured again after an eviction; elsewhere it runs eager, with the same output."""
+import json
 import math
 import os
 from dataclasses import dataclass, field
@@ -43,7 +50,7 @@ from ...libs import log
 from ...libs.audio import resample_samples
 from ..common import engine
 from ..common.tts import sampling, weights
-from . import adapter, edit, line, lm, mect, steering, text, w2vbert, zac
+from . import adapter, edit, laci, line, lm, mect, probe, short_text, span_follow, steering, text, w2vbert, zac
 from . import encoder as zac_encoder
 
 ENGINE = "zonos3"
@@ -73,8 +80,11 @@ MIN_LINE_SECONDS = 2.0  # the shortest line the cap is derived for
 HEADROOM_DB, LIMIT_DBFS = 3.0, -1.0  # Zyphra's output stage (codec registry headroom_db, generation output_limit_dbfs)
 REPETITION_WINDOW = 96  # rows the repetition penalty counts back
 DECODE_CONTEXT_FRAMES = 30  # a reference prefix's tail decoded as left context (generation registry)
+SILENCE_MAX_FRAMES = 30  # the most silence rows a prompt may end with (generation registry)
 EDIT_MAX_SECONDS = 150.0  # the longest clip an edit encodes (generation registry edit_max_seconds)
 EMBEDDING, REFERENCE = "embedding", "reference"
+SHORT_TEXT_MODES = ("auto", "off")
+SPAN_FOLLOW_MODES = ("rate", "reading")
 PER_LINE = "per line — each line's own language"
 LANGUAGES = tuple(sorted(text.GRAMMARS))
 # the speaker widget's choices: "Cillian — English, Irish, male" -> "Cillian"
@@ -108,6 +118,11 @@ class Options:
     fade_out_ms: float = 0.0
     adapter: str | None = None  # a converted LoRA adapter file (adapter.py)
     adapter_strength: float = 1.0
+    laci: bool = False
+    short_text: str = "auto"  # SHORT_TEXT_MODES
+    control_span_follow: str = "rate"  # SPAN_FOLLOW_MODES
+    control_span_lead: float | None = None  # tokens; None: span_follow.FollowConfig's
+    control_span_lag: float | None = None
 
     @classmethod
     def of(cls, settings):
@@ -120,7 +135,7 @@ class Runtime(NamedTuple):
     decoder: zac.Decoder
     encoder: mect.SpeakerEncoder
     tokenizer: Any
-    assets: dict  # what is loaded on first use: "text_rows", "edit", "bundle"
+    assets: dict  # what is loaded on first use: "text_rows", "edit", "bundle", "laci_heads", "short_text"
 
 
 def _key(load):
@@ -188,6 +203,31 @@ def _bundle(runtime):
     return runtime.assets["bundle"]
 
 
+def _laci_heads(runtime, lang):
+    """The LACI alignment heads of the language `lang` (its head file), read the first time a line of it needs them."""
+    name = laci.heads_file(lang)
+    heads = runtime.assets.setdefault("laci_heads", {})
+    if name not in heads:
+        heads[name] = laci.LaciHeads.load(_main_file(name))
+    return heads[name]
+
+
+def _short_registry(runtime):
+    """Zyphra's short-text registry (the fillers, the silence classifier), read the first time a line may be short."""
+    if "short_text" not in runtime.assets:
+        with open(_main_file(short_text.REGISTRY), encoding="utf-8") as f:
+            runtime.assets["short_text"] = short_text.registry(json.load(f))
+    return runtime.assets["short_text"]
+
+
+def _log_laci(record, line_text):
+    """A LACI take's rollbacks and ignored failures (its record), in the log; nothing for a clean first take."""
+    if record["failures"]:
+        kinds = ", ".join(f["kind"] + (" (kept: no retry left)" if f["ignored"] else "") for f in record["failures"])
+        log.info(f"ZONOS3-Mini LACI on the line {line_text[:40]!r}: {record['attempts']} retake(s) ({kinds}); the "
+                 f"take ends by {record['end']}.")
+
+
 def _encoder_model():
     """The ZAC-1 encoder (encoder.py) under ComfyUI's model management, built the first time a clip is encoded."""
     import comfy.ops
@@ -253,16 +293,19 @@ def max_frames(line_text, chars_per_second):
     return math.ceil(max(len(line_text) / chars_per_second, MIN_LINE_SECONDS) * FRAME_RATE) + text.CODEBOOKS + 1
 
 
-def frames_to_decode(silence, rows):
+def frames_to_decode(silence, rows, eos_frame=None):
     """The codec frames [frames, 10] (int64) of a line: its delayed rows, the prompt's `silence` rows [S, 10] then the
     generated `rows` [N, 10], undelayed from the first silence frame up to the earliest EOA (frame i - j for an EOA at
-    generated row i, codebook j) or the last complete frame (zonos3/tts/stream.py's whole-take decode: its overlap of
-    4 frames covers the 3 silence rows). Raises when no frame comes after the silence."""
+    generated row i, codebook j), the take's `eos_frame` (a LACI take's end, in generated frames) or the last complete
+    frame (zonos3/tts/stream.py's whole-take decode: its overlap of 4 frames covers the 3 silence rows). Raises when
+    no frame comes after the silence."""
     buffer = torch.cat((silence.long(), rows.long()))
     end = len(buffer) - (text.CODEBOOKS - 1)
     hits = (rows == text.EOA).nonzero()
     if len(hits):
         end = min(end, len(silence) + int((hits[:, 0] - hits[:, 1]).min()))
+    if eos_frame is not None:
+        end = min(end, len(silence) + max(0, int(eos_frame)))
     if end <= len(silence):
         raise ValueError("ZONOS3-Mini ended the line before saying anything; speak it with another seed.")
     return text.undelay(buffer, 0, end)
@@ -340,6 +383,12 @@ class Zonos3Engine:
         mode = options.speaker_mode or (EMBEDDING if reference is not None else REFERENCE)
         if mode not in (EMBEDDING, REFERENCE):
             raise ValueError(f"speaker_mode is {EMBEDDING!r} or {REFERENCE!r}, not {mode!r}.")
+        if options.short_text not in SHORT_TEXT_MODES:
+            raise ValueError(f"short_text is 'auto' or 'off', not {options.short_text!r}.")
+        if options.control_span_follow not in SPAN_FOLLOW_MODES:
+            raise ValueError(f"control_span_follow is 'rate' or 'reading', not {options.control_span_follow!r}.")
+        if options.laci and (float(settings["cfg_scale"]) != 1.0 or float(options.controls_cfg_scale) != 1.0):
+            raise ValueError("LACI runs without CFG: set cfg_scale and controls_cfg_scale to 1, or turn laci off.")
         lang = language_code(settings["language"])
         load = {"precision": settings["precision"]}
         loaded, runtime = _model(load)
@@ -391,13 +440,33 @@ class Zonos3Engine:
         spoken = text.normalize(line_text, lang, options.text_normalization)
         if start and not spoken.startswith(text.START_MARKER):
             spoken = text.START_MARKER + spoken
+        short = None
+        unguided = float(p["cfg_scale"]) == 1.0 and float(options.controls_cfg_scale) == 1.0
+        if (options.short_text == "auto" and unguided and not options.control_spans
+                and short_text.may_be_short(spoken)):  # R17
+            short = short_text.prompt(spoken, lang, runtime.tokenizer, _text_rows(runtime), _short_registry(runtime))
+            if short is not None:
+                spoken = short[0]
         marked = start or text.PAUSE_MARKERS.search(spoken) or text.PHONEME_OPEN in spoken
         rows = _text_rows(runtime) if marked else None
         silence = options.silence_frames if options.silence_frames is not None else (0 if start else
                                                                                        text.SILENCE_ROWS)
+        if not 0 <= silence <= SILENCE_MAX_FRAMES:
+            raise ValueError(f"silence_frames is 0 to {SILENCE_MAX_FRAMES}, not {silence}.")
         embedding, codes = voice["prompt"]["embedding"], voice["prompt"]["codes"]
         embedding, controls = _resolve_steering(runtime, options, voice.get("controls") or {}, options.control_spans,
                                                 line_text, embedding)
+        follower = None
+        resolved = None if controls is None else controls.resolved
+        if (options.control_span_follow == "reading" and controls is not None and resolved is not None
+                and resolved.span_chars and resolved.schedule is not None):  # R11
+            default = span_follow.FollowConfig()
+            gate = span_follow.FollowConfig(
+                default.lead if options.control_span_lead is None else float(options.control_span_lead),
+                default.lag if options.control_span_lag is None else float(options.control_span_lag))
+            tokens = span_follow.span_token_ranges(line_text, spoken, resolved.span_chars, runtime.tokenizer, rows)
+            follower = span_follow.SpanFollower(tokens, resolved.schedule[:, 3:], gate)
+            controls = span_follow.FollowedControls(controls.sources, controls.resolved, controls.release, follower)
         laid = text.prompt(text.text_ids(runtime.tokenizer, spoken, rows), embedding is not None, codes, silence)
         cap = max_frames(line_text, p["chars_per_second"])
         room = speaker.capacity - len(laid.rows) + 1  # the rows the caches hold after the prompt (none after the last)
@@ -409,9 +478,26 @@ class Zonos3Engine:
                                     controls is not None and controls.active, embedding is not None)
         buckets = text.condition_ids(options.loudness, options.fmax, p["speaking_rate"] or None)
         plan = line.Plan(laid.rows, embedding, laid.lead, buckets, kind, scale, controls, cold=silence == 0)
+        settings = _sampling(p, options)
         with torch.inference_mode(), _Adapted(speaker.model, voice.get("adapter"), options.adapter_strength):
-            _, made = line.generate(speaker, plan, _sampling(p, options), seed, min(cap, room))
-            if made.capped:
+            if options.laci or short is not None:
+                cut = None if short is None else short_text.ShortCut(short[1], text.CODEBOOKS, _short_registry(runtime))
+                session = laci.LaciSession(  # rate_bucket: the speaking-rate condition's (the record's)
+                    _laci_heads(runtime, lang), laci.LaciConfig(), laid.rows[len(laid.rows) - silence:], seed,
+                    min(cap, room), text.CODEBOOKS, rate_bucket=buckets[2], follower=follower, short=cut)
+                made, eos_frame = line.generate_laci(speaker, plan, settings, session)
+                record = session.record()
+                generated, capped = made[:, :text.CODEBOOKS], record["end"] == "max_tokens"
+                _log_laci(record, line_text)
+            elif follower is None:
+                _, made = line.generate(speaker, plan, settings, seed, min(cap, room))
+                generated, capped, eos_frame = made.frames.cpu(), made.capped, None
+            else:
+                reading = probe.Probe(_laci_heads(runtime, lang).heads, *probe.locate_text_span(laid.rows))
+                _, made = line.generate(speaker, plan, settings, seed, min(cap, room), probe=reading,
+                                        observer=follower)
+                generated, capped, eos_frame = made.frames.cpu(), made.capped, None
+            if capped:
                 if room < cap:
                     raise ValueError(f"ZONOS3-Mini reached the end of its {speaker.capacity} positions (the prompt "
                                      f"included) on the line {line_text[:40]!r}, so its end may be cut; split the "
@@ -419,7 +505,7 @@ class Zonos3Engine:
                 raise ValueError(f"ZONOS3-Mini reached its {cap}-row cap ({cap / FRAME_RATE:.1f} s) on the line "
                                  f"{line_text[:40]!r}, so its end may be cut; lower chars_per_second (the slowest "
                                  "rate the voice speaks) to raise the cap.")
-            frames = frames_to_decode(laid.rows[len(laid.rows) - silence:, :text.CODEBOOKS], made.frames.cpu())
+            frames = frames_to_decode(laid.rows[len(laid.rows) - silence:, :text.CODEBOOKS], generated, eos_frame)
             context = None
             if options.decode_context and codes is not None:
                 k = max(0, min(int(options.decode_context_frames or DECODE_CONTEXT_FRAMES), len(codes)))

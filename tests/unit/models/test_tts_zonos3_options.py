@@ -175,6 +175,11 @@ def test_an_explicit_silence_count_wins_over_the_start_markers_default(fake):
     assert not plan.cold and bool((plan.rows[-2:, :N] != 4097).any())
 
 
+def test_a_silence_count_past_the_registrys_maximum_is_refused(fake):
+    with pytest.raises(ValueError, match="silence_frames is 0 to 30"):
+        speak(clone(silence_frames=31))
+
+
 def test_loudness_and_fmax_fill_their_condition_rows(fake):
     speak(clone(loudness=-20.0, fmax=16000.0))
     assert fake.plans[0][0].buckets == eo.condition_ids(-20.0, 16000.0, None)

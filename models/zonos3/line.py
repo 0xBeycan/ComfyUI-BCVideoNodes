@@ -1,6 +1,6 @@
 # Derived from Zyphra/ZONOS3-Mini (9d9dfaa, MIT): model/src/zonos3/tts/plan.py (request_rules: R6 the silence prefill,
 # R8 the decode context, R10 the controls, R12 CFG; build_prompt), model/src/zonos3/speaker_cfg.py (speaker_cfg_twin),
-# model/src/zonos3/reference/synth.py (slerp, generate_rows, steer_fn, decode_rows, fade_out) and
+# model/src/zonos3/reference/synth.py (slerp, generate_rows, steer_fn, decode_rows, fade_out, _laci) and
 # model/src/zonos3/tts/stream.py (StreamDecoder: the whole decode with its decode context).
 # Modified: ported onto this pack's layers.
 """One ZONOS3-Mini generation, from a planned prompt to its rows: what the engine runs for a line of speech and for
@@ -10,13 +10,16 @@ A Plan holds the prompt rows, the speaker row's embedding (raw-space controls al
 rows sit and their buckets, the CFG twin (speaker CFG: the prompt without its speaker prompt, conditions unknown, the
 hidden steering on both rows; controls CFG: the same prompt with its generated rows unsteered) and the line's hidden
 steering (steering.Controls). `generate` runs it on a Speaker through the core's loop, the stop id EOA (a line) or the
-span-end id on the grown head (an edit fill)."""
+span-end id on the grown head (an edit fill); `generate_laci` runs a line under LACI (laci.py), attempt by attempt."""
+import copy
 from dataclasses import dataclass
 
 import torch
 
 from ..common.tts import decode, sampling
 from . import lm, text
+from .laci import LaciSession
+from .probe import Probe, locate_text_span
 from .steering import Controls
 
 SPEAKER_CFG, CONTROLS_CFG = "speaker", "controls"
@@ -68,9 +71,11 @@ def cfg_kind(speaker_scale: float, controls_scale: float, has_speaker_prompt: bo
 
 
 def generate(speaker: lm.Speaker, plan: Plan, settings: sampling.Sampling, seed: int, max_frames: int, *,
-             stop: int = text.EOA, min_frames: int = 0, stop_boost=None) -> tuple[lm.Line, decode.Generated]:
+             stop: int = text.EOA, min_frames: int = 0, stop_boost=None, probe=None,
+             observer=None) -> tuple[lm.Line, decode.Generated]:
     """The rows of `plan` on `speaker` (at most max_frames), every draw from one generator seeded with `seed`: (the
-    Line, which holds the aligned stop frame, and the core's Generated)."""
+    Line, which holds the aligned stop frame, and the core's Generated). `probe` and `observer`: the line's alignment
+    probe and who reads it (a span_follow.SpanFollower; lm.Line)."""
     model = speaker.model
     rows = plan.rows.to(speaker.device, torch.long)
     prompt = model.embed(rows, plan.embedding, (plan.lead, plan.buckets))
@@ -84,8 +89,45 @@ def generate(speaker: lm.Speaker, plan: Plan, settings: sampling.Sampling, seed:
         steering = lm.Steering(plan.controls.sources, 2 if plan.cfg == SPEAKER_CFG else 1, plan.controls.delta)
     generator = torch.Generator(speaker.device).manual_seed(seed)
     line = lm.Line(speaker, twin, plan.scale, settings, generator, max_frames, stop=stop, min_frames=min_frames,
-                   cold=plan.cold, steering=steering, stop_boost=stop_boost)
+                   cold=plan.cold, steering=steering, stop_boost=stop_boost, probe=probe, observer=observer)
     return line, decode.generate(line, prompt, decode.Limits(max_frames), line.graphed())
+
+
+def generate_laci(speaker: lm.Speaker, plan: Plan, settings: sampling.Sampling,
+                  session: LaciSession) -> tuple[torch.Tensor, int | None]:
+    """The take of `plan` under LACI (synth._laci): attempts until `session` makes it final, the first from the whole
+    prompt (its last session.n_prefill rows the silence rows that open the session's stream) under session.seed, each
+    rollback's from the prompt without its silence rows plus the continuation's rows, prefilled again, under its seed
+    and budget, its kept rows counted by the repetition penalty and its steering frames after them. Returns the take's
+    generated rows [N, 11] int32 (the stream after the silence rows) and its end, session.eos_frame()."""
+    if plan.cfg is not None:
+        raise ValueError("LACI runs without a CFG twin: set cfg_scale and controls_cfg_scale to 1.")
+    model = speaker.model
+    rows = plan.rows.to(torch.int32)
+    head = rows[:len(rows) - session.n_prefill]
+    start, length = locate_text_span(rows)
+    seed, max_tokens, kept = session.seed, session.max_tokens, 0
+    while True:
+        probe = Probe(session.heads.heads, start, length, session.probe_mask())
+        steering = None
+        if plan.controls is not None and plan.controls.active:
+            controls = copy.copy(plan.controls)
+            controls.offset = kept  # the continuation's frames come after its kept rows
+            steering = lm.Steering(controls.sources, 1, controls.delta)
+        generator = torch.Generator(speaker.device).manual_seed(seed)
+        cold = not bool((rows[-1, :text.CODEBOOKS] != text.PAD).any())  # synth.generate_rows' has_audio_prefix
+        history = rows[len(rows) - kept:, :text.CODEBOOKS] if kept else None
+        line = lm.Line(speaker, None, 1.0, settings, generator, max_tokens, cold=cold, steering=steering,
+                       stop_boost=session.stop_boost, kept=history, probe=probe, observer=session,
+                       on_row=session.append)
+        prompt = model.embed(rows.to(speaker.device, torch.long), plan.embedding, (plan.lead, plan.buckets))
+        decode.generate(line, prompt, decode.Limits(max_tokens), None)
+        continuation = session.finish_attempt()
+        if continuation is None:
+            break
+        rows = torch.cat((head, continuation.rows))
+        seed, max_tokens, kept = continuation.seed, continuation.max_tokens, continuation.history_rows
+    return torch.stack(session.stream[session.n_prefill:]), session.eos_frame()
 
 
 def decode_frames(decoder, frames: torch.Tensor, window: int, context: torch.Tensor | None = None) -> torch.Tensor:

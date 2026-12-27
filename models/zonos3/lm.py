@@ -45,6 +45,7 @@ from ..common.tts import blocks, decode, sampling
 from ..common.tts.kv_cache import KVCache
 from .adapter import adapted
 from .gdn import GatedDeltaNet, GDNCache, from_reference
+from .probe import clip_window, probe_weight, readout
 from .text import CODEBOOK_SIZE, CODEBOOKS, EOA, PAD, SPAN_END, TEXT_PAD
 
 VOCAB = CODEBOOK_SIZE + 2  # a codebook's ids: the codes, EOA, PAD (the grown vocabulary adds SPAN_END after them)
@@ -135,16 +136,20 @@ class Attention(torch.nn.Module):
 
 
     def masked(self, q, k, v, causal, out, probe):
-        """Zyphra's ACI hard mask (reference lm.py _masked_heads): each masked head of this layer recomputed over all
-        keys with the text keys outside its window at -inf, in float32. q [heads, T, D], k and v [kv_heads, S, D],
-        out [T, heads, D]."""
+        """Zyphra's ACI hard mask (reference lm.py _masked_heads): each masked head of this layer recomputed over the
+        visible keys with the text keys outside its window (clipped to the text) at -inf, in float32. q [heads, T, D],
+        k and v [kv_heads, S, D], out [T, heads, D]. A probed line runs eager, so the visible length is read here: the
+        cache's capacity beyond it would change the products' summation order."""
+        visible = int(causal.sum(-1).max())
+        k, v, causal = k[:, :visible], v[:, :visible], causal[:, :visible]
         rep = self.heads // self.kv_heads
-        index = torch.arange(k.shape[1], device=q.device) - probe.text_start
+        index = torch.arange(visible, device=q.device) - probe.text_start
         in_text = (index >= 0) & (index < probe.text_len)
         out = out.clone()
-        for (layer, head), (lo, hi) in probe.windows.items():
+        for (layer, head), window in probe.windows.items():
             if layer != self.index:
                 continue
+            lo, hi = clip_window(window, probe.text_len)
             outside = in_text & ((index < lo) | (index > hi))
             logits = (q[head].float() @ k[head // rep].float().T) * self.head_dim ** -0.5
             weights = torch.softmax(logits.masked_fill(outside[None, :] | ~causal, float("-inf")), dim=-1)
@@ -527,14 +532,23 @@ class Speaker:
                                                dtype=self.dtype)
         return self.deltas[sources]
 
-    def step(self, embeds, pos, steer=None, grown=False):
+    def step(self, embeds, pos, steer=None, grown=False, probe=None):
         """One row of the B branches, embeds [B, 1, dim], the line at `pos` (a long tensor [1]) and its twin `lead`
         positions behind: their logits [B, 10, V]. `steer`: (sources, rows) of the line's steering, read from its
-        buffer. Graph-safe."""
+        buffer; `probe`: the line's alignment probe (probe.Probe). Graph-safe without a probe."""
         batch = embeds.shape[0]
         starts = [pos] if batch == 1 else [pos, pos - self.lead]
         steering = None if steer is None else (steer[0], self.delta(steer[0]), steer[1])
-        return self.model(embeds, starts, self.kv[:batch], self.gdn, slice(0, batch), steering, grown)
+        return self.model(embeds, starts, self.kv[:batch], self.gdn, slice(0, batch), steering, grown, probe)
+
+    def text_keys(self, layers, start: int, length: int):
+        """The line's keys of prompt rows start..start + length - 1 at the attention layers `layers` [L, length,
+        kv_heads, head_dim] (what the probe's readout reads)."""
+        buffer = self.kv[0].buffer
+        if buffer is None:
+            raise RuntimeError("the KV cache was freed (ComfyUI evicted its model): restore() it before a step")
+        slots = [self.model.slots[layer] for layer in layers]
+        return torch.stack([buffer[0, slot, 0, :, start:start + length].transpose(0, 1) for slot in slots])
 
     def graphed(self, batch: int, steer=None, grown=False):
         """The step of a kind of line as decode.GraphedStep, made once per kind."""
@@ -568,27 +582,44 @@ class Line:
     codebook j before row min_frames + j; `cold`: the prompt ends without audio (a start marker, no silence, an edit
     fill), so codebook j is PAD in the generated rows before row j (Zyphra's cold-start delay); `steering`: a Steering
     (its delta written for each generated row the next step reads); `stop_boost()`: LACI's bias on the stop id's
-    logit for the next row (0 for none). The line ends on the 10th row after the first row with the stop id (its
-    aligned frame in eos_frame)."""
+    logit for the next row (0 for none); `kept`: the codes [K, 10] of rows generated before this line's prompt ends (a
+    LACI continuation's kept rows), counted by the repetition penalty as rows of the line. The line ends on the 10th
+    row after the first row with the stop id (its aligned frame in eos_frame).
+
+    With a `probe` (probe.Probe: LACI, span follow) each step keeps the line's queries and runs the masked heads;
+    after each row is drawn, from the second on, the readout of the step that made its logits goes to
+    `observer.on_step(probe, i, pos, m)` (synth.generate_rows' order: before the row is handed on), every row to
+    `on_row(row, eos_frame)` (int32 [11] on the CPU), and the line ends at the row where the observer set probe.stop.
+    It runs eager (the host reads the readout every step)."""
 
     def __init__(self, speaker: Speaker, twin, scale: float, settings: sampling.Sampling, generator, max_frames: int,
                  *, stop: int = EOA, min_frames: int = 0, cold: bool = False, steering: Steering | None = None,
-                 stop_boost=None):
+                 stop_boost=None, kept=None, probe=None, observer=None, on_row=None):
         self.speaker, self.twin, self.scale, self.settings, self.generator = speaker, twin, scale, settings, generator
         self.stop, self.min_frames, self.cold, self.steering, self.stop_boost = stop, min_frames, cold, steering, \
             stop_boost
+        self.probe, self.observer, self.on_row = probe, observer, on_row
         self.grown = stop == SPAN_END
         device = speaker.device
         self.temperature = torch.tensor([max(settings.temperature, 1e-6)], dtype=torch.float32,
                                         device=device).clamp(min=1e-8)
         self.penalty = torch.tensor([settings.repetition_penalty], dtype=torch.float32, device=device).clamp(min=1.0)
-        # the rows drawn so far as the penalty counts them: codebooks 0..5, codes only, -1 elsewhere
-        self.history = torch.full((max_frames, CODEBOOKS), -1, dtype=torch.long, device=device)
         self.penalized = torch.arange(CODEBOOKS, device=device) < PENALIZED_CODEBOOKS
+        # the rows drawn so far (after the kept ones) as the penalty counts them: codebooks 0..5, codes only, -1
+        # elsewhere
+        self.kept = 0 if kept is None else len(kept)
+        self.history = torch.full((self.kept + max_frames, CODEBOOKS), -1, dtype=torch.long, device=device)
+        if kept is not None:
+            codes = kept.to(device, torch.long)
+            self.history[:self.kept] = torch.where(self.penalized & (codes < CODEBOOK_SIZE), codes, -1)
         self.codebook = torch.arange(CODEBOOKS, device=device)
         self.row = torch.full((1, CODEBOOKS + 1), TEXT_PAD, dtype=torch.long, device=device)
         self.countdown = -1  # rows left once the stop id was drawn (-1: none yet)
         self.eos_frame = None  # the frame the first stop row ends (its row minus its highest stop codebook)
+        if probe is not None:
+            c = speaker.model.config
+            self.layers = tuple(i for i in range(c.layers) if not c.uses_gdn(i))
+            self.weights = probe_weight(probe.heads, self.layers, c.heads)
 
     def steer(self):
         """The steering key the graphed step is made for (None: not steered)."""
@@ -596,8 +627,19 @@ class Line:
         return None if s is None else (s.sources, s.rows)
 
     def graphed(self):
-        """The Speaker's graphed step for this kind of line."""
+        """The Speaker's graphed step for this kind of line (None for a probed line: it runs eager)."""
+        if self.probe is not None:
+            return None
         return self.speaker.graphed(1 if self.twin is None else 2, self.steer(), self.grown)
+
+    def readout(self):
+        """The probe's (argmax, centroid) of the last step (probe.readout, on the line's queries and text keys)."""
+        p, c = self.probe, self.speaker.model.config
+        if p is None:
+            raise RuntimeError("the line has no alignment probe to read")
+        q = torch.stack([p.queries[layer][:, -1] for layer in self.layers])
+        keys = self.speaker.text_keys(self.layers, p.text_start, p.text_len)
+        return readout(q, keys, self.layers, self.weights, p.windows, c.head_dim ** -0.5)
 
     def prefill(self, embeds):
         s = self.speaker
@@ -610,13 +652,13 @@ class Line:
         return torch.cat((logits, s.model(self.twin, [0], s.kv[1:], s.gdn, slice(1, 2), grown=self.grown)))
 
     def step(self, embeds, pos):
-        return self.speaker.step(embeds, pos, self.steer(), self.grown)
+        return self.speaker.step(embeds, pos, self.steer(), self.grown, self.probe)
 
     def frame(self, logits, i):
         scores = logits.float()
         scores = sampling.cfg(scores[0], scores[1], self.scale) if len(scores) == 2 else scores[0]
-        window = self.settings.penalty_window
-        recent = self.history[max(0, i - window):i] if i and window else None
+        window, seen = self.settings.penalty_window, self.kept + i
+        recent = self.history[max(0, seen - window):seen] if seen and window else None
         blocked = i < self.min_frames + self.codebook if self.min_frames > 0 else None
         boost = self.stop_boost() if self.stop_boost is not None else 0.0
         bias = torch.tensor([boost], dtype=torch.float32, device=scores.device) if boost else None
@@ -624,7 +666,7 @@ class Line:
                        blocked, bias)
         if self.cold and i < CODEBOOKS - 1:
             codes[i + 1:] = PAD
-        self.history[i] = torch.where(self.penalized & (codes < CODEBOOK_SIZE), codes, -1)
+        self.history[seen] = torch.where(self.penalized & (codes < CODEBOOK_SIZE), codes, -1)
         if self.countdown < 0:
             hits = (codes == self.stop).nonzero()
             if len(hits):
@@ -633,10 +675,22 @@ class Line:
         if self.countdown > 0:
             self.countdown -= 1
         self.row[0, :CODEBOOKS] = codes
+        stop = self.countdown == 0
+        if self.probe is not None:
+            stop = self.observe(self.probe, i) or stop
         embeds = self.speaker.model.embed(self.row).expand(len(logits), -1, -1)
-        if self.steering is not None:
+        if self.steering is not None and not stop:
             self.write_delta(self.steering, i + 1)
-        return decode.Frame(codes, embeds, self.countdown == 0)
+        return decode.Frame(codes, embeds, stop)
+
+    def observe(self, p, i):
+        """Row i (in self.row) to the probe `p`'s observer and on_row; whether the observer stopped the line."""
+        if i > 0 and self.observer is not None and not p.stop:
+            pos, m = self.readout()
+            self.observer.on_step(p, i, pos, m)
+        if self.on_row is not None:
+            self.on_row(self.row[0].to("cpu", torch.int32), self.eos_frame)
+        return p.stop
 
     def write_delta(self, s: Steering, frame: int):
         """The steering delta of generated frame `frame` into the buffer the next step reads (zero when none)."""
