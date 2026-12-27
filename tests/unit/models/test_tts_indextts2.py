@@ -572,7 +572,9 @@ def write_files(root, stop_bias=-1.0):
         folders[repo].mkdir(parents=True)
     main = folders[ix.REPO]
     feeling = randomize(ix.EmotionEncoder(TINY, OPS, semantic=W2V["hidden_size"]), 6, scale=0.1)
-    state = converted(reference(stop_bias=stop_bias).state_dict()) | feeling.state_dict()
+    # gpt.safetensors leaves out gpt.pth's text head (scripts/convert_tts_models.py)
+    state = {k: v for k, v in converted(reference(stop_bias=stop_bias).state_dict()).items()
+             if not k.startswith("text_head.")} | feeling.state_dict()
     save(state, main / "gpt.safetensors", TINY)
     save(int8_convrot(state), main / "gpt_int8_convrot.safetensors", TINY)
     save(randomize(ix.SemanticCodec(CODEC, OPS), 7).state_dict(), main / "codec.safetensors", CODEC)

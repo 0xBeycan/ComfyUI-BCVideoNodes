@@ -7,8 +7,9 @@
 in zh, en, ja, es and ar at 22.05 kHz, one voice from reference_audio and an optional emotion_audio.
 
 The files are beycanai/tts-models' safetensors copies (tts/indextts2/<owner>--<name>/):
-- IndexTeam/IndexTTS-2.5: the GPT of the voice's `precision` (gpt.safetensors: gpt.pth, float32 as released, its
-  block Linears transposed to [out, in]; gpt_int8_convrot.safetensors: those Linears in ComfyUI's int8 ConvRot,
+- IndexTeam/IndexTTS-2.5: the GPT of the voice's `precision` (gpt.safetensors: gpt.pth in bfloat16, as the official
+  runtime casts it, without its text head, which only training reads, its block Linears transposed to [out, in];
+  gpt_int8_convrot.safetensors: those Linears in ComfyUI's int8 ConvRot,
   every other tensor as gpt.safetensors), codec.safetensors (codec.pth's model), s2mel.safetensors (s2mel.pth's net,
   one prefix per part), wav2vec2bert_stats.safetensors and the tiktoken vocabulary; config.yaml's gpt, semantic_codec
   and s2mel sections are the three files' configs; for the vector and text emotions feat1.safetensors and
@@ -77,8 +78,6 @@ FILES = ("codec.safetensors", "s2mel.safetensors", "wav2vec2bert_stats.safetenso
 W2V_REPO, W2V_FILES = "facebook/w2v-bert-2.0", ("model.safetensors", "config.json", "preprocessor_config.json")
 CAMPPLUS_REPO, CAMPPLUS_FILE = "funasr/campplus", "campplus_cn_common.safetensors"
 BIGVGAN_REPO, BIGVGAN_FILES = "nvidia/bigvgan_v2_22khz_80band_256x", ("bigvgan_generator.safetensors", "config.json")
-# gpt.pth's text head: training only
-UNUSED = ("text_head.",)
 SAMPLE_RATE = 22050
 CLIP_SECONDS = 15  # infer_v2_5.py cuts each reference to its first 15 s
 CODE_RATE = 25  # GPT codes per second of speech (22050 / 256 mel frames a second, 3.44 a code)
@@ -149,7 +148,7 @@ def _build(load):
     config = weights.config(metadata)
     # upstream's gpt.bfloat16(): every floating tensor in the compute dtype (an int8 layer's row scales stay float32)
     state = {key: tensor.to(dtype) if tensor.is_floating_point() and not key.endswith(".weight_scale") else tensor
-             for key, tensor in state.items() if not key.startswith(UNUSED)}
+             for key, tensor in state.items()}
     ops = speech_operations(state, dtype, device)
     model = weights.build(lambda: gpt.GPT(config, ops, dtype=dtype), state,
                           drop=lambda key: key.startswith(emotion.PREFIXES)).eval()

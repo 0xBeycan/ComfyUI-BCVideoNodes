@@ -177,16 +177,25 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/`: `model.safetensors` (its two float32 shards joined, cast to bf16),
   `model_int8_convrot.safetensors` (from that file, the 0.6B recipe: 231), the other files copied as released.
 - ZONOS3-Mini, copied as released (bf16): `tts/zonos3/Zyphra--ZONOS3-Mini-hf/model.safetensors`,
-  `tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr.safetensors`,
-  `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/tokenizer/superbpe8192.json`,
-  `tts/zonos3/Zyphra--ZONOS3-Mini/voices/<name>.safetensors` (27) and `voices/voices.json`.
+  `tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr.safetensors`, `tts/zonos3/Zyphra--ZAC-1/zac-1-encoder.safetensors`
+  (raw-clip cloning), `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/tokenizer/superbpe8192.json`,
+  `tts/zonos3/Zyphra--ZONOS3-Mini/voices/<name>.safetensors` (27) and `voices/voices.json`; converted in
+  `tts/zonos3/Zyphra--ZONOS3-Mini/`: `lm/zonos3_mini/text_rows/pause_tokens_s5000.safetensors` (the `.pt`'s `rows`, its
+  sidecar JSON as the `text_extra` metadata), `lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.safetensors`
+  (`adapter.export_tensors` of the `.pt`), and from the GitHub repository at 9d9dfaa (MIT):
+  `assets/steering/studio_bundle_mect60k_x10.safetensors` (`steering.export_bundle` of the studio bundle and its sets,
+  with `speaker_traits`, `speaker_emotions`, `ears_emotions`, `accent_directions` added), `assets/laci_heads/` (43
+  files) and `model/src/zonos3/registries/short_text.json` as released.
 - IndexTTS-2.5 (bilibili Model Use License Agreement), in `tts/indextts2/IndexTeam--IndexTTS-2.5/`:
-  `gpt.safetensors` (gpt.pth's 456 tensors in bf16, as the official runtime casts the whole GPT on CUDA, its 96 block
-  Conv1D weights transposed to Linear [out, in]), `gpt_int8_convrot.safetensors` (from that file: those 96 Linears),
+  `gpt.safetensors` (gpt.pth's tensors but its text head, which only training reads, in bf16, as the official runtime
+  casts the whole GPT on CUDA, its 96 block Conv1D weights transposed to Linear [out, in]),
+  `gpt_int8_convrot.safetensors` (from that file: those 96 Linears),
   `codec.safetensors` (codec.pth's `model`), `s2mel.safetensors` (s2mel.pth's `net` parts `cfm` and
   `length_regulator`, keys `<part>.<key>`) (these three with config.yaml's section, `gpt`, `semantic_codec`, `s2mel`,
-  as JSON under the metadata's `config`), `wav2vec2bert_stats.safetensors`, and
-  `multilingual_zh_ja_yue_char_del.tiktoken` as released; `tts/indextts2/facebook--w2v-bert-2.0/` (`model.safetensors`,
+  as JSON under the metadata's `config`), `wav2vec2bert_stats.safetensors`, `feat1.safetensors` (`spk_matrix`) and
+  `feat2.safetensors` (`emo_matrix`, config.yaml's `emo_num` under `config`) from the bare tensors of `feat1.pt` and
+  `feat2.pt`, and `multilingual_zh_ja_yue_char_del.tiktoken` and `qwen0.6bemo4-merge/` (`model.safetensors`,
+  `config.json`, `tokenizer.json`: QwenEmotion) as released; `tts/indextts2/facebook--w2v-bert-2.0/` (`model.safetensors`,
   `config.json`, `preprocessor_config.json` as released),
   `tts/indextts2/funasr--campplus/campplus_cn_common.safetensors` (the `.bin` state dict),
   `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` (`bigvgan_generator.safetensors`: the `.pt`'s `generator`;
@@ -196,9 +205,10 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   `adapter/`, as released. Its `adapter/code_predictor.pt` (a pickle) is not carried: its train.py saves the code
   predictor's state dict at every checkpoint and the released run kept it frozen (cp_lr 0), so it holds 0.6B-Base's
   own code predictor, which its inference.py never loads.
-- Old pickles and `tts/breezyvoice/` are deleted after the new files are up, once no released version
-  downloads them. `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in
-  `scripts/convert_tts_models.py`).
+- `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in `scripts/convert_tts_models.py`) in
+  one commit that only adds. Old pickles, the old htdemucs_ft files and `tts/breezyvoice/` are deleted later in a commit
+  of their own (`scripts/upload_tts_models.py --delete-old`), once no released version downloads them. The pod run that
+  makes them and measures the criteria below: docs/process/tts-pod-run.md.
 
 ## Node surface (each node's section in `docs/guide/speech-nodes.md` is the reference; this is the record)
 
