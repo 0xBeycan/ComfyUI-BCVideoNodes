@@ -82,16 +82,11 @@ def test_make_room_frees_the_files_and_the_inference_reserve(monkeypatch):
     assert device == mm.get_torch_device() and freed == [(1000 + mm.minimum_inference_memory(), device)]
 
 
-def test_mono_samples_and_the_wav_file(fake):
+def test_mono_samples():
     audio = tts_fakes.reference(seconds=0.5, rate=22050, channels=2)
     samples, rate = tts.mono_samples(audio)
     assert rate == 22050 and samples.dtype == np.float32
     np.testing.assert_allclose(samples, audio["waveform"][0].mean(0).numpy())
-    with tts.wav_file(samples, rate) as path:
-        assert fake.named("soundfile.write") == [{"path": path, "samplerate": 22050, "subtype": "FLOAT"}]
-        np.testing.assert_array_equal(fake.wavs[path][0], samples)
-        assert os.path.isfile(path)
-    assert not os.path.exists(path)
     with pytest.raises(ValueError, match="one clip"):
         tts.mono_samples({"waveform": torch.zeros(2, 1, 10), "sample_rate": 16000})
 
@@ -103,73 +98,9 @@ def test_output_samples():
         tts.output_samples(torch.ones(2, 5))
 
 
-def test_seed_everything_seeds_torch_numpy_and_random():
-    import random
-
-    tts.seed_everything(2**32 + 5)
-    a = (torch.rand(1).item(), np.random.rand(), random.random())
-    tts.seed_everything(2**32 + 5)
-    assert (torch.rand(1).item(), np.random.rand(), random.random()) == a
-
-
 def test_the_missing_engine_message():
     error = tts.missing_engine("Thing", "pip install --no-deps thing==1", ModuleNotFoundError("No module named 'thing'"))
     assert isinstance(error, ImportError)
     assert "pip install --no-deps thing==1" in str(error) and "No module named 'thing'" in str(error)
     assert str(error).startswith("Thing is not installed in ComfyUI's Python")
 
-
-def test_a_model_dropped_on_eviction_survives_comfyuis_free_loop(monkeypatch):
-    """ComfyUI's own free_memory evicting a model kept with drop_when_evicted (the cuda_graphs runtime):
-    model_unload runs the eviction callback before it detaches its weakref finalizer on the patcher's
-    model, so the last reference dropped inside the callback freed that model there, the finalizer
-    (cleanup_models) popped it from current_loaded_models while free_memory indexed into it, and the
-    IndexError killed ComfyUI's prompt worker. Real model management, a real patcher, no fakes."""
-    import gc
-    import weakref
-
-    from comfy import model_management as mm
-
-    monkeypatch.setattr(mm, "current_loaded_models", [])
-    monkeypatch.setattr(tts, "_loaded", {})
-    monkeypatch.setattr(tts, "_released", [])
-    key = ("e", "cg")
-    kept = tts.loaded(key, "cg", lambda: model("cg", 10))
-    tts.drop_when_evicted(key, kept)
-    kept.load()
-    assert len(mm.current_loaded_models) == 1
-    runtime_holder, weights = weakref.ref(kept), weakref.ref(kept.weights)
-    del kept
-    mm.unload_all_models()  # the runner's /free
-    assert key not in tts._loaded and mm.current_loaded_models == []
-    gc.collect()
-    assert runtime_holder() is None  # the runtime with what it holds outside its weights is gone at once
-    assert weights() is not None  # what ComfyUI tracked stays until the next engine call
-    tts.loaded(("e", "other"), "other", lambda: model("other", 5))
-    gc.collect()
-    assert weights() is None and tts._released == []
-
-
-def test_the_full_clear_counts_a_model_dropped_on_eviction(monkeypatch):
-    """ComfyUI's free evicts a model kept with drop_when_evicted before BCNodes' full clear runs the hooks:
-    its weights wait in _released, and unload() frees them and reports their bytes under its label (two
-    Linear(10, n) without bias, float32: (10 + 20) x 4 = 120). Real model management, a real patcher."""
-    import gc
-    import weakref
-
-    from comfy import model_management as mm
-
-    monkeypatch.setattr(mm, "current_loaded_models", [])
-    monkeypatch.setattr(tts, "_loaded", {})
-    monkeypatch.setattr(tts, "_released", [])
-    key = ("e", "cg")
-    kept = tts.loaded(key, "cg", lambda: model("cg", 10))
-    tts.drop_when_evicted(key, kept)
-    kept.load()
-    weights = weakref.ref(kept.weights)
-    del kept
-    mm.unload_all_models()  # the full clear's ComfyUI free, before the pack hooks
-    assert key not in tts._loaded and weights() is not None
-    assert tts.unload() == {"cg": 120} and tts._released == []
-    gc.collect()
-    assert weights() is None and tts.unload() == {}

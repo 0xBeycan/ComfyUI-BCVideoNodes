@@ -12,8 +12,8 @@
   1 and 3 beams, lines that end on their own and lines the cap cuts, from the same seed;
 - the graphed step (a stand-in capture whose replay runs the step on the graph's buffers) draws the eager codes;
 - the engine end to end from the files it reads, written in tmp_path (float32 as released, and an int8 ConvRot GPT):
-  the files each precision fetches, the GPT's compute dtype, the reference clips (soxr stands in: not in the test
-  environment), the emotion mix, the line's flow and length, one generator per line, the cap, the caches freed with an
+  the files each precision fetches, the GPT's compute dtype, the reference clips (soxr stands in, its calls recorded),
+  the emotion mix, the line's flow and length, one generator per line, the cap, the caches freed with an
   eviction and restored, the languages, fade_out_tail against upstream's.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_indextts2.py
@@ -42,8 +42,7 @@ ix = Names("indextts2", {
     "gpt": Ref("models.indextts2.gpt"),
     **refs("models.indextts2.engine", "IndexTTS2Engine", "ENGINE", "MODEL", "GPT_FILES", "PRECISIONS", "INT8", "BF16",
            "PER_LINE", "LANGUAGE_LABELS", "SAMPLE_RATE", "REPO", "FILES", "W2V_REPO", "W2V_FILES", "CAMPPLUS_REPO",
-           "CAMPPLUS_FILE", "BIGVGAN_REPO", "BIGVGAN_FILES", "RESAMPLE_INSTALL", "max_codes", "fade_out_tail",
-           "resample", "language_code"),
+           "CAMPPLUS_FILE", "BIGVGAN_REPO", "BIGVGAN_FILES", "max_codes", "fade_out_tail", "language_code"),
     **seams("models.indextts2.engine", "compute_dtype"),
     **refs("models.indextts2.emotion", "EmotionEncoder", "PREFIXES"),
     "emotion": Ref("models.indextts2.emotion"),
@@ -597,7 +596,7 @@ def write_files(root, stop_bias=-1.0):
 
 
 def fake_soxr(monkeypatch):
-    """soxr.resample standing in (not in the test environment): its calls, a linear resampling one sample longer than
+    """soxr.resample standing in: its calls, a linear resampling one sample longer than
     the exact ratio (the engine fixes the length as librosa does)."""
     calls = []
 
@@ -860,15 +859,4 @@ def test_fade_out_tail_is_upstreams():
     for length in (5000, 300, 1):
         wave = randn(13, length)
         assert torch.equal(ix.fade_out_tail(wave), upstream(wave[None], 22050)[0])
-
-
-def test_the_clips_are_resampled_as_librosa_load_resamples(monkeypatch):
-    calls = fake_soxr(monkeypatch)
-    samples = np.linspace(-0.5, 0.5, 441, dtype=np.float32)
-    assert ix.resample(samples, 22050, 22050) is samples and calls == []
-    out = ix.resample(samples, 44100, 16000)  # soxr gives 161, librosa's fix_length cuts to ceil(441 * 16000 / 44100)
-    assert out.dtype == np.float32 and len(out) == 160 and calls[0][3] == "HQ"
-    tts_fakes.remove(monkeypatch, "soxr")
-    with pytest.raises(ImportError, match=r"pip install --no-deps soxr==1\.2\.0"):
-        ix.resample(samples, 44100, 16000)
 

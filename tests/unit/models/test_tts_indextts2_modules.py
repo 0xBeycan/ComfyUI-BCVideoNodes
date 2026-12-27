@@ -1014,14 +1014,11 @@ def test_spanish_passes_through_unnormalised_without_nemo_said_once(monkeypatch,
 
 
 @pytest.mark.parametrize("loader, package, install", [("_wetext", "wetext", "WETEXT_INSTALL"),
-                                                      ("_tagger", "fugashi", "FUGASHI_INSTALL"),
-                                                      ("encoding", "tiktoken", "TIKTOKEN_INSTALL")])
-def test_a_missing_normaliser_names_its_install_command(monkeypatch, tmp_path, loader, package, install):
+                                                      ("_tagger", "fugashi", "FUGASHI_INSTALL")])
+def test_a_missing_normaliser_names_its_install_command(monkeypatch, loader, package, install):
     tts_fakes.remove(monkeypatch, package)
     load = getattr(ix.text, loader)
-    if hasattr(load, "cache_clear"):
-        load.cache_clear()
+    load.cache_clear()
     with pytest.raises(ImportError, match=re.escape(getattr(ix.text, install))):
-        load(str(tmp_path / "missing.tiktoken")) if loader == "encoding" else load()
-    if hasattr(load, "cache_clear"):
-        load.cache_clear()
+        load()
+    load.cache_clear()

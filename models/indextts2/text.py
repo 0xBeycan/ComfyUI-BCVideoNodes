@@ -40,7 +40,6 @@ SPECIAL_LANGUAGES = 99
 # whisper's pre-tokenizer pattern
 PATTERN = r"""'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
 
-TIKTOKEN_INSTALL = "pip install tiktoken==0.14.0"
 WETEXT_INSTALL = ("pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 "
                   "anyascii==0.3.3 pyahocorasick==2.3.1")
 NEMO_INSTALL = "pip install nemo_text_processing==1.2.0"
@@ -89,10 +88,8 @@ def vocabulary(path):
 
 def encoding(path):
     """The tiktoken Encoding of the .tiktoken file `path` with upstream's special tokens."""
-    try:
-        import tiktoken
-    except ImportError as error:
-        raise missing_package("tiktoken (IndexTTS-2.5's tokenizer)", TIKTOKEN_INSTALL, error) from error
+    import tiktoken
+
     ranks, specials = vocabulary(path)
     return tiktoken.Encoding(name=os.path.basename(path), explicit_n_vocab=len(ranks) + len(specials),
                              pat_str=PATTERN, mergeable_ranks=ranks, special_tokens=specials)

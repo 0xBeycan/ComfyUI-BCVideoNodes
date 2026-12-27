@@ -77,6 +77,23 @@ def resample_samples(samples, rate, sample_rate):
     return resample(audio_dict(samples[None, None], rate), sample_rate)["waveform"][0, 0]
 
 
+def soxr_resample(samples, rate, sample_rate):
+    """The 1-D float32 numpy `samples` at `rate`, at `sample_rate`, as librosa.load reads a file at another
+    rate (librosa 0.11's resample, res_type soxr_hq): soxr at its HQ quality, then fix_length to
+    ceil(len * sample_rate / rate) samples, cut or zero-padded; as they are at the same rate. The TTS
+    engines resample their references so, as their upstreams do."""
+    if rate == sample_rate:
+        return samples
+    import math
+
+    import numpy as np
+    import soxr
+
+    size = math.ceil(len(samples) * (float(sample_rate) / rate))
+    out = soxr.resample(samples, rate, sample_rate, quality="HQ")[:size]
+    return np.asarray(np.pad(out, (0, size - len(out))), dtype=samples.dtype)
+
+
 def s2v_copy(audio):
     """The S2V audio encoder's input from `audio`: mono at 16 kHz."""
     return resample(mono(audio), S2V_SAMPLE_RATE)

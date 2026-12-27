@@ -27,19 +27,18 @@ tokenizer encodes them.
 import json
 import math
 import os
-import types
 from typing import Any, NamedTuple
 
 import numpy as np
 import torch
 
 from ...libs import log
-from ...libs.optional import missing_package
+from ...libs.audio import soxr_resample
 from ...libs.script import join_style, language_labels, language_names, primary_language
 from ..common import engine
+from ..common.operations import speech_operations
 
 ENGINE = "qwen3_tts"
-INSTALL = "pip install --no-deps soxr==1.2.0"
 # model -> mode; the repository is Qwen/Qwen3-TTS-12Hz-<model>, or a fine-tune's own (FINE_TUNES)
 MODELS = {"1.7B-Base": "clone", "1.7B-VoiceDesign": "design", "1.7B-CustomVoice": "custom_voice",
           "0.6B-Base": "clone", "0.6B-CustomVoice": "custom_voice", "0.6B-Turkish": "clone"}
@@ -63,9 +62,6 @@ PRECISIONS = {INT8: "model_int8_convrot.safetensors", BF16: "model.safetensors"}
 # the files every model reads besides its talker file
 FILES = ("config.json", "generation_config.json", "merges.txt", "tokenizer_config.json", "vocab.json",
          "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors")
-# TODO(integration): pipelines/tts.py's Qwen3Settings still imports these for its `runtime` widget, which the
-# approved node surface removes (one runtime); delete them with it
-CUDA_GRAPHS, RUNTIMES = "cuda_graphs", ("transformers", "cuda_graphs")
 # qwen_tts's hard defaults of the code predictor's sampling, under generation_config.json's subtalker_* values
 SUBTALKER: dict[str, Any] = dict(subtalker_dosample=True, subtalker_temperature=0.9, subtalker_top_k=50,
                                  subtalker_top_p=1.0)
@@ -154,20 +150,6 @@ def speaker_name(speaker):
     return SPEAKER_LABELS[speaker]
 
 
-def resample(samples, rate):
-    """The float32 `samples` at SAMPLE_RATE as qwen_tts resamples a reference (librosa.resample, res_type soxr_hq):
-    soxr's HQ quality, then cut or zero-padded to ceil(len * SAMPLE_RATE / rate) samples (librosa's fix_length)."""
-    if rate == SAMPLE_RATE:
-        return samples
-    try:
-        import soxr  # ty: ignore[import-not-found]
-    except ImportError as error:
-        raise missing_package("soxr (resampling a Qwen3-TTS reference to 24 kHz)", INSTALL, error) from error
-    out = soxr.resample(samples, rate, SAMPLE_RATE, quality="HQ")
-    size = int(np.ceil(samples.shape[-1] * (float(SAMPLE_RATE) / rate)))
-    return out[:size] if out.shape[-1] >= size else np.pad(out, (0, size - out.shape[-1]))
-
-
 class Qwen3(NamedTuple):
     """A loaded model: what a line runs through, its weights in the EngineModel's modules."""
     config: dict  # config.json
@@ -195,23 +177,16 @@ def _json(folder, name):
         return json.load(f)
 
 
-def _operations(state):
-    """(the layer operations, the compute dtype) of the talker file's `state`, as ComfyUI core picks them: its
-    mixed-precision operations for an int8 ConvRot file (.comfy_quant layers), computing in their orig_dtype; the plain
-    ones for a plain file, computing in its weights' dtype."""
-    import comfy.ops
+def _compute_dtype(state):
+    """The talker file's compute dtype: an int8 ConvRot file's (.comfy_quant layers) orig_dtype, a plain file's
+    weights' dtype."""
     import comfy.utils
 
-    quant = comfy.utils.detect_layer_quantization(state, "")
-    if quant is None:
-        dtype = comfy.utils.weight_dtype(state)
-    else:
-        layer = next(key for key in state if key.endswith(".comfy_quant"))
-        name = json.loads(state[layer].numpy().tobytes()).get("orig_dtype", "bfloat16")
-        dtype = getattr(torch, str(name).replace("torch.", ""))
-    operations = comfy.ops.pick_operations(dtype, dtype, load_device=engine.compute_device(), disable_fast_fp8=True,
-                                           model_config=types.SimpleNamespace(quant_config=quant))
-    return operations, dtype
+    layer = next((key for key in state if key.endswith(".comfy_quant")), None)
+    if layer is None:
+        return comfy.utils.weight_dtype(state)
+    name = json.loads(state[layer].numpy().tobytes()).get("orig_dtype", "bfloat16")
+    return getattr(torch, str(name).replace("torch.", ""))
 
 
 def _mimi(config, state):
@@ -246,7 +221,8 @@ def _build(model, load):
     subtalker = Sampling(generation["subtalker_temperature"], generation["subtalker_top_k"],
                          generation["subtalker_top_p"], do_sample=generation["subtalker_dosample"])
     state, _ = weights.read(os.path.join(folder, name))
-    operations, dtype = _operations(state)
+    dtype = _compute_dtype(state)
+    operations = speech_operations(state, dtype, engine.compute_device())
     tokenizer_config = _json(folder, "speech_tokenizer/config.json")
     tokenizer_state, _ = weights.read(os.path.join(folder, "speech_tokenizer/model.safetensors"))
     tokenizer_state = {key: tensor.to(dtype) if tensor.is_floating_point() else tensor
@@ -291,7 +267,7 @@ def _clone_prompt(qwen, samples, rate, reference_text):
     `reference_text` (in context) its codes [frames, quantizers] and that text."""
     from . import speaker
 
-    wave = torch.from_numpy(np.ascontiguousarray(resample(samples, rate)))[None]
+    wave = torch.from_numpy(np.ascontiguousarray(soxr_resample(samples, rate, SAMPLE_RATE)))[None]
     embedding = qwen.speaker(speaker.mel(wave).to(qwen.device, qwen.dtype))[0]
     codes = None
     if reference_text is not None:

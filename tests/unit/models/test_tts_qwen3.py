@@ -4,7 +4,7 @@ where the engine reads them (tests/qwen3_tts_fakes.py): the files and the load, 
 the cap and the end of the talker's cache that raise, a line's seed, ComfyUI's eviction and moved weights, the CUDA-graph steps through a stand-in capture; the
 talker's loop against qwen_tts's generate written out on the same weights (transformers' own logits processors, the
 global generator's draws), bit for bit, greedy and sampling; the talker's and the Mimi encoder's names and shapes
-against the released files' headers; the reference's resampling; the languages, speakers and cap arithmetic.
+against the released files' headers; the languages, speakers and cap arithmetic.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_qwen3.py
 """
@@ -13,10 +13,7 @@ import json
 import math
 import os
 import re
-import sys
-import types
 
-import numpy as np
 import pytest
 import torch
 
@@ -621,36 +618,6 @@ def test_the_mimi_encoder_holds_the_released_encoder_tensors():
     table = {key: tuple(value.shape) for key, value in qwen3_tts_fakes.mimi_names(model.state_dict()).items()}
     assert len(table) == 225 and sum(math.prod(s) for s in table.values()) == 56_234_304
     assert digest(table) == "728340536792c6ec2f51b2f72e51119b37c72d36b5cfbb9053b37081c7c9d22c"
-
-
-# --- the reference's resampling ------------------------------------------------------------------------------------
-
-def test_the_reference_is_resampled_as_librosa_resamples_it(monkeypatch):
-    # librosa.resample(res_type="soxr_hq"): soxr's HQ resampler, then fix_length to int(ceil(len * (target / orig)))
-    # computed in float64: 1000 samples at 44.1 kHz -> 545; 441 -> 241 (441 * (24000 / 44100) is a hair above 240)
-    calls = []
-    out_size = 0
-
-    def resample(x, in_rate, out_rate, quality):
-        calls.append((x, in_rate, out_rate, quality))
-        return np.ones(out_size, dtype=np.float32)
-
-    monkeypatch.setitem(sys.modules, "soxr", types.SimpleNamespace(resample=resample))
-    samples = np.linspace(-1, 1, 1000, dtype=np.float32)
-    for out_size in (546, 544, 545):
-        out = tts.qwen3.resample(samples, 44100)
-        assert out.shape == (545,) and out.dtype == np.float32
-        assert np.all(out[:min(out_size, 545)] == 1) and np.all(out[out_size:] == 0)
-    assert all(c[0] is samples and c[1:] == (44100, 24000, "HQ") for c in calls) and len(calls) == 3
-    out_size = 240
-    assert tts.qwen3.resample(samples[:441], 44100).shape == (241,)
-    assert tts.qwen3.resample(samples, 24000) is samples
-
-
-def test_a_reference_needing_resampling_without_soxr_names_the_install(monkeypatch):
-    tts_fakes.remove(monkeypatch, "soxr")
-    with pytest.raises(ImportError, match="pip install --no-deps soxr==1.2.0"):
-        tts.qwen3.resample(np.zeros(10, dtype=np.float32), 44100)
 
 
 # --- what a voice refuses, the languages and speakers, the cap arithmetic --------------------------------------------

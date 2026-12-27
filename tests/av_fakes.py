@@ -13,7 +13,7 @@ av = Names("av", {
            "svi_overlap", "resampled_length", "line_spans", "clip_duration", "ltx_padded_frames", "end_frame",
            "keyframe_frame", "KEYFRAME_TOLERANCE"),
     **refs("libs.audio", "S2V_SAMPLE_RATE", "check_audio", "audio_seconds", "audio_dict", "mono", "resample",
-           "s2v_copy", "fit_length", "pad_to", "silence"),
+           "soxr_resample", "s2v_copy", "fit_length", "pad_to", "silence"),
     **refs("nodes.av", "BCVAVClock"),
     **refs("nodes.common", "VIDEO", "WAN", "WAN_AUDIO", "AUDIO", "WAN_STAND_IN"),
 })

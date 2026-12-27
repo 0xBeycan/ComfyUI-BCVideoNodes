@@ -1,6 +1,6 @@
-"""libs/audio.py: the AUDIO check, its length in seconds, the downmix, core's resampler cut to the exact length, the S2V
-copy against what core's audio encoder does to its input, padding and cutting, silence. Synthetic
-tones only.
+"""libs/audio.py: the AUDIO check, its length in seconds, the downmix, core's resampler cut to the exact length, soxr's
+resampler fixed to librosa's length, the S2V copy against what core's audio encoder does to its input, padding and
+cutting, silence. Synthetic tones only.
 """
 import math
 
@@ -97,6 +97,45 @@ def test_core_returns_a_sample_more_than_the_exact_length():
 def test_resample_at_the_same_rate_hands_the_audio_back():
     audio = tone(0.1, 16000)
     assert av.resample(audio, 16000) is audio
+
+
+# --- soxr, as librosa.load resamples (the TTS engines' references) -------------------------------------------------
+
+def test_soxr_resample_is_soxrs_hq_fixed_to_librosas_length(monkeypatch):
+    """librosa 0.11's resample(res_type="soxr_hq"): soxr.resample(x, orig, target, quality="HQ"), then fix_length to
+    ceil(len * (target / orig)) computed in float64, cut or zero-padded; at the same rate the samples as they are.
+    441 samples at 44.1 kHz: 160 at 16 kHz, 241 at 24 kHz (441 * (24000 / 44100) is a hair above 240)."""
+    import sys
+    import types
+
+    import numpy as np
+
+    calls, out_size = [], {}
+
+    def resample(x, in_rate, out_rate, quality):
+        calls.append((x, in_rate, out_rate, quality))
+        return np.arange(1, out_size["n"] + 1, dtype=x.dtype)
+
+    monkeypatch.setitem(sys.modules, "soxr", types.SimpleNamespace(resample=resample))
+    clip = np.linspace(-0.5, 0.5, 441, dtype=np.float32)
+    for n in (161, 159):
+        out_size["n"] = n
+        out = av.soxr_resample(clip, 44100, 16000)
+        assert out.dtype == np.float32 and len(out) == 160
+        assert np.array_equal(out[:min(n, 160)], np.arange(1, min(n, 160) + 1)) and not out[n:].any()
+    out_size["n"] = 240
+    assert len(av.soxr_resample(clip, 44100, 24000)) == 241
+    assert all(c[0] is clip and c[3] == "HQ" for c in calls) and [c[1:3] for c in calls] == [(44100, 16000)] * 2 + [
+        (44100, 24000)]
+    assert av.soxr_resample(clip, 16000, 16000) is clip and len(calls) == 3
+
+
+def test_soxr_resample_runs_the_installed_soxr():
+    import numpy as np
+
+    clip = np.sin(np.arange(4410, dtype=np.float32) * 0.05).astype(np.float32)
+    out = av.soxr_resample(clip, 44100, 16000)
+    assert out.dtype == np.float32 and len(out) == 1600 and np.isfinite(out).all()
 
 
 def test_the_s2v_copy_is_what_cores_audio_encoder_reads():
