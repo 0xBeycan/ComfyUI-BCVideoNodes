@@ -113,20 +113,26 @@ def test_a_lora_of_another_engine_raises_and_strength_zero_leaves_the_voice():
     assert tl.with_lora(voice, "voxcpm2/b.safetensors", 0) is voice
 
 
+def same(state, other):
+    return all(torch.equal(state[k], v) for k, v in other.items())
+
+
 def test_a_voices_lines_run_patched_and_another_voice_of_the_model_as_loaded(fake):
     voice = clone()
     base = talker_state("0.6B-Base")
-    path = write_lora(os.path.join(loras_dir("qwen3_tts"), "mine"), *peft_lora("0.6B-Base"))
+    # small factors: the tiny talker still ends its lines (tests/qwen3_tts_fakes.py)
+    path = write_lora(os.path.join(loras_dir("qwen3_tts"), "mine"), *peft_lora("0.6B-Base", scale=0.05))
     patched = tl.with_lora(voice, "qwen3_tts/mine/adapter_model.safetensors", 0.8)
     assert patched["loras"] == (tl.Lora("mine/adapter_model.safetensors", path, 0.8),) and "loras" not in voice
-    # the node loaded the model patched: a LoRA that fits
-    assert not all(torch.equal(talker_state("0.6B-Base")[k], v) for k, v in base.items())
+    lora_state = talker_state("0.6B-Base")  # the node loaded the model patched: a LoRA that fits
+    assert not same(lora_state, base)
     engine = tts.qwen3.Qwen3TTSEngine()
     first, _ = engine.speak(patched, "Hello there.", "en", "", 3)
-    plain, _ = engine.speak(voice, "Hello there.", "en", "", 3)
-    assert all(torch.equal(talker_state("0.6B-Base")[k], v) for k, v in base.items())  # unpatched for this voice
+    assert same(talker_state("0.6B-Base"), lora_state)
+    engine.speak(voice, "Hello there.", "en", "", 3)
+    assert same(talker_state("0.6B-Base"), base)  # unpatched for the other voice
     again, _ = engine.speak(patched, "Hello there.", "en", "", 3)
-    assert torch.equal(first, again) and not torch.equal(first[:plain.numel()], plain[:first.numel()])
+    assert same(talker_state("0.6B-Base"), lora_state) and torch.equal(first, again)  # patched again, bit for bit
 
 
 def test_a_lora_that_fits_no_layer_of_the_voices_model_raises_at_its_node(fake):
