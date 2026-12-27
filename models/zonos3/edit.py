@@ -146,6 +146,20 @@ def edit_words(words: list[dict], original_text: str, duration: float) -> list[W
     return [Word(w["word"], float(w["start"]), float(w["end"]), ts) for w, ts in zip(words, word_tokens)]
 
 
+def replace_words(words: list[dict], picks, replacements) -> str:
+    """The target text of an edit picked on the transcript: the original's words ({word, ...} in order) with each
+    picked range [first, last] of word indices (ascending, apart) replaced by its replacement text."""
+    if len(picks) != len(replacements):
+        raise ValueError("One replacement text is needed per picked range of words.")
+    out, cursor = [], 0
+    for (first, last), replacement in zip(picks, replacements):
+        if not cursor <= first <= last < len(words):
+            raise ValueError(f"The picked words [{first}, {last}] must ascend, apart, inside the {len(words)} words.")
+        out += [str(w["word"]) for w in words[cursor:first]] + ([replacement.strip()] if replacement.strip() else [])
+        cursor = last + 1
+    return " ".join(out + [str(w["word"]) for w in words[cursor:]])
+
+
 def seconds_to_spans(pairs, total_frames: int, frame_rate: float) -> list[tuple[int, int]]:
     """[start, end] seconds -> (start frame, length), rounded outwards and clipped to the clip."""
     spans = []

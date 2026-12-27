@@ -19,7 +19,7 @@ from names import Names, refs
 ed = Names("zonos3_edit", {
     **refs("models.zonos3.edit", "fill_prompt", "sheared_block", "extract_fill", "splice", "seconds_to_spans",
            "diff_spans", "edit_words", "plan_windows", "expected_seconds", "target_tokens", "tokens", "Word",
-           "validate_spans", "edited_regions"),
+           "validate_spans", "edited_regions", "replace_words"),
     **refs("models.zonos3.text", "text_block"),
 })
 N, PAD, EOA, SPAN_END, TEXT_PAD = 10, 4097, 4096, 4098, 8196
@@ -378,6 +378,14 @@ def test_each_fills_expected_length_is_zyphras_expected_fill_seconds():
 def test_a_pronunciation_group_is_one_target_token():
     assert ed.target_tokens("say \ue000ʃiːz\ue001 now") == [["SAY", "\ue000ʃiːz\ue001", "NOW"], ["SAY"],
                                                             ["\ue000ʃiːz\ue001"], ["NOW"]]
+
+
+def test_picked_words_and_their_replacements_make_the_target_text():
+    words = [{"word": w} for w in "the quick brown fox jumps".split()]
+    assert ed.replace_words(words, [(1, 2), (4, 4)], ["slow red", "sleeps"]) == "the slow red fox sleeps"
+    assert ed.replace_words(words, [(0, 0)], [""]) == "quick brown fox jumps"  # an empty replacement deletes
+    with pytest.raises(ValueError, match="ascend"):
+        ed.replace_words(words, [(2, 3), (3, 4)], ["a", "b"])
 
 
 def test_regions_must_ascend_inside_the_clip():
