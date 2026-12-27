@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The pod job behind beycanai/tts-models' speech files: installs what it needs into WORK (uv, a Python venv with the
-# CPU build of torch, ComfyUI for the int8 load check, convert_to_quant), makes and checks every file
-# (scripts/convert_tts_models.py), then prints the commit it would make (scripts/upload_tts_models.py); with --upload
+# The job behind beycanai/tts-models' speech files: installs what it needs into WORK (uv, a Python venv with the CPU
+# build of torch, ComfyUI for the int8 load check, convert_to_quant), makes and checks every file
+# (scripts/convert_tts_models.py), then prints the commit that adds them (scripts/upload_tts_models.py); with --upload
 # it makes that commit. CPU only: no GPU is used. Everything it writes stays in WORK, its log in WORK/job.log.
-# Run again, it keeps what is done: the venv, the downloads, the files already made and checked.
+# Run again, it keeps what is done: the venv, the downloads, the files already made and checked. The old files the new
+# ones replace are deleted later, by scripts/upload_tts_models.py --delete-old.
 #
 #   bash scripts/tts_models_job.sh /path/to/work                        # install, download, make, check, plan
 #   HF_TOKEN=... bash scripts/tts_models_job.sh /path/to/work --upload  # the same, then the commit
@@ -32,7 +33,6 @@ PYTHON_VERSION=3.14.10
 UV_VERSION=0.13.13
 PACKAGES=(torch==2.15.0 torchvision==0.29.2 convert-to-quant==1.3.4 prodigy-plus-schedule-free==2.0.1
           huggingface_hub==2.6.0 hf-xet==1.8.0 safetensors==0.8.0)
-PACK_REPO=https://github.com/0xBeycan/ComfyUI-BCVideoNodes.git
 
 mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
@@ -55,18 +55,10 @@ grep -v -E '^comfyui-(frontend-package|workflow-templates|embedded-docs)\b' "$WO
 uv pip install --quiet --python "$WORK/venv/bin/python" --torch-backend cpu "${PACKAGES[@]}" \
     -r "$WORK/requirements-comfyui.txt"
 
-# the pack's release tags, for the check that no release downloads a file the commit deletes
-if [ -d "$WORK/pack.git" ]; then
-    git -C "$WORK/pack.git" fetch --quiet --tags origin '+refs/heads/*:refs/heads/*'
-else
-    git clone --quiet --bare "$PACK_REPO" "$WORK/pack.git"
-fi
-
 PYTHONPATH="$WORK/ComfyUI" "$WORK/venv/bin/python" "$SCRIPTS/convert_tts_models.py" --work "$WORK"
 if [ -n "$UPLOAD" ]; then
-    HF_TOKEN="$TOKEN" "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK" --pack-git "$WORK/pack.git" \
-        --upload
+    HF_TOKEN="$TOKEN" "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK" --upload
 else
-    "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK" --pack-git "$WORK/pack.git"
+    "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK"
 fi
 echo "== $(date -u +%FT%TZ) done"
