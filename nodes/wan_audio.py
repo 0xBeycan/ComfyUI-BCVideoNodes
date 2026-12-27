@@ -35,7 +35,7 @@ class BCVWanS2VModelLoader:
         return {
             "required": {
                 "model_name": (folder_paths.get_filename_list("diffusion_models"), {"tooltip": "The trunk: a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit), with s2v_module; or a full S2V, IS2V or Bernini-R-S2V file, with s2v_module none."}),
-                "s2v_module": ([NONE] + module_files(), {"default": NONE, "tooltip": f"The S2V module (the 165 S2V-only tensors: audio injector, audio encoder, pose encoder, frame packer, condition mask), attached to the trunk: {MODULE_FILES[0]} (bf16, 4.0 GB) or {MODULE_FILES[1]} (its int8 convrot conversion), the one picked downloaded from beycanai/video-models into models/diffusion_models on first use; or another conversion of it in models/diffusion_models with s2v_module in its name (docs/guide/wan-audio.md). none: model_name is a full S2V model."}),
+                "s2v_module": ([NONE] + module_files(), {"default": NONE, "tooltip": f"The S2V module (the 165 S2V-only tensors: audio injector, audio encoder, pose encoder, frame packer, condition mask), attached to the trunk: {MODULE_FILES[0]} (bf16, 4.0 GB) or {MODULE_FILES[1]} (its int8 convrot conversion), the one picked downloaded from beycanai/video-models into models/diffusion_models/wan_2.2/s2v on first use; or another conversion of it in models/diffusion_models with s2v_module in its name (docs/guide/wan-audio.md). none: model_name is a full S2V model."}),
                 "weight_dtype": (list(WEIGHT_DTYPES), {"default": WEIGHT_DTYPES[0], "advanced": True, "tooltip": "As core's Load Diffusion Model. default keeps the files' own (an int8 convrot trunk stays int8)."}),
             }
         }

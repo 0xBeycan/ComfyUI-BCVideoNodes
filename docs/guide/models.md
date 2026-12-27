@@ -36,7 +36,7 @@ downloaded: you load them with core's loader nodes ([Models you load yourself](#
 | Mel-Band-RoFormer (Kim's vocal model) | `MelBandRoformer.ckpt` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/` (`KimberleyJSN/melbandroformer`) | `ComfyUI/models/separation/` | as released | MIT |
 | htdemucs_ft | `htdemucs_ft.yaml` and the four `.th` files it names | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/htdemucs_ft/` (demucs' `remote/`, adefossez/demucs) | `ComfyUI/models/separation/htdemucs_ft/` | as released | none stated for the weights (demucs' code is MIT) |
 | Stand-In (Wan 2.2 T2V A14B) | `Stand-In_wan2.2_T2V_A14B_high.ckpt`, `Stand-In_wan2.2_T2V_A14B_low.ckpt` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `stand_in/` (`BowenXue/Stand-In`) | `ComfyUI/models/stand_in/` | fp32 | Apache-2.0 (model card) |
-| Wan 2.2 S2V module | `wan22_s2v_module_bf16.safetensors` (4.0 GB), `wan22_s2v_module_int8_convrot.safetensors` (2.8 GB) | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/wan_2.2/s2v/` (`drozbay/Wan2.2-S2V-14B-module`'s bf16 file, and its int8 convrot conversion) | `ComfyUI/models/diffusion_models/` | bf16; int8 convrot | Apache-2.0 (model card) |
+| Wan 2.2 S2V module | `wan22_s2v_module_bf16.safetensors` (4.0 GB), `wan22_s2v_module_int8_convrot.safetensors` (2.8 GB) | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/wan_2.2/s2v/` (`drozbay/Wan2.2-S2V-14B-module`'s bf16 file, and its int8 convrot conversion) | `ComfyUI/models/diffusion_models/wan_2.2/s2v/` | bf16; int8 convrot | Apache-2.0 (model card) |
 | CoInteract | `checkpoint.safetensors` (standard), `checkpoint_pose.safetensors` (with a pose video), 2.8 GB each | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `cointeract/` (`georgexin/cointeract`) | `ComfyUI/models/cointeract/` | as released | Apache-2.0 (model card) |
 | CoInteract's audio encoder | `wav2vec2_large_xlsr53_zh_cn_fp16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `audio_encoders/` (`jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, without its CTC head) | `ComfyUI/models/audio_encoders/` | fp16 | Apache-2.0; fine-tune data includes ST-CMDS (CC BY-NC-ND 4.0) |
 | HunyuanVideo-Foley transformer | `hunyuanvideo_foley_int8_convrot.safetensors` (XXL, the default), `hunyuanvideo_foley_xl_int8_convrot.safetensors` (XL) | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `foley/` (`tencent/HunyuanVideo-Foley`'s `hunyuanvideo_foley.pth`, `hunyuanvideo_foley_xl.pth`) | `ComfyUI/models/foley/` | int8 convrot | Tencent Hunyuan Community License |
@@ -63,6 +63,9 @@ Which node fetches which:
 - Kandinsky 6.0 VSR 2.0: Kandinsky Video Upscale, the SR DiT and the KVAE when its `model` and
   `vae` are the default files, and the latent upscaler of the scale (x2 for `2x` and `2.25x`, x4
   for `4x`). Another `model` or `vae` file is taken from its folder and never downloaded.
+- FlashVSR+: FlashVSR+ Upscale, the DiT and the LQ projection of its `mode` with the prompt embedding
+  (not when it reuses its latents), and the decoder its `decoder` picks (the TCDecoder for `tiny`, the
+  Wan 2.1 VAE for `vae`).
 - The TTS engines' weights: the voice nodes of that engine, the first time one needs them (the
   files of the chosen model only, and only those not there yet); the repositories and files are
   in [Speech nodes](speech-nodes.md#models).

@@ -1,5 +1,5 @@
 """The S2V nodes' surface: Wan S2V Model Loader (its module dropdown, the module downloaded into
-models/diffusion_models on first use, the download mocked, and the patched model it returns from the
+models/diffusion_models/wan_2.2/s2v on first use, the download mocked, and the patched model it returns from the
 tiny S2V model of tests/s2v_fakes.py loaded through core), Bernini Config (core Bernini
 Conditioning's own inputs, its reference image slots by core's names, its BCV_BERNINI), and the keys
 this revision removed. Wan S2V Long Video Sampler is tests/unit/pipelines/test_s2v_long_video.py. Runs
@@ -39,19 +39,21 @@ def model_folders(tmp_path, monkeypatch):
     folder_paths.filename_list_cache.pop("diffusion_models", None)
 
 
-BF16, INT8 = "wan22_s2v_module_bf16.safetensors", "wan22_s2v_module_int8_convrot.safetensors"
+# the modules' paths in the diffusion_models folders, as ComfyUI lists them and as beycanai/video-models holds them
+BF16 = "wan_2.2/s2v/wan22_s2v_module_bf16.safetensors"
+INT8 = "wan_2.2/s2v/wan22_s2v_module_int8_convrot.safetensors"
 
 
 def test_the_loader_s_widgets(model_folders):
     """s2v_module: none, the two modules of beycanai/video-models (bf16 and int8 convrot, listed before they are
-    there), then each other conversion of it in the diffusion_models folders (a file with s2v_module in its
-    name), read from there."""
+    there, by their path in wan_2.2/s2v/, so a downloaded one is listed once), then each other conversion of it in the
+    diffusion_models folders (a file with s2v_module in its name), read from there."""
     required = spec("BCVWanS2VModelLoader")["required"]
     assert list(required) == ["model_name", "s2v_module", "weight_dtype"]  # the FramePack RoPE fix: always on (a pod A/B switch)
     assert s2v.MODULE_FILES == (BF16, INT8)
     assert required["s2v_module"][0] == ["none", BF16, INT8] and required["s2v_module"][1]["default"] == "none"
     folder = model_folders / "unet"
-    folder.mkdir(parents=True)
+    (folder / "wan_2.2" / "s2v").mkdir(parents=True)
     for name in (INT8, BF16, "wan22_s2v_module_fp8.safetensors", "wan2.2_t2v_high_noise_14B_int8_convrot.safetensors"):
         (folder / name).write_bytes(b"")
     folder_paths.filename_list_cache.pop("diffusion_models", None)
@@ -65,8 +67,9 @@ def test_the_loader_s_widgets(model_folders):
 @pytest.mark.parametrize("filename", [BF16, INT8])
 def test_the_module_is_downloaded_once_into_diffusion_models(model_folders, monkeypatch, tmp_path, filename):
     """First use: one download of the module picked from beycanai/video-models' diffusion_models/wan_2.2/s2v/ into
-    models/diffusion_models (through a .part file, download's own); then the file found there, no network. A
-    module already in a path mapped to diffusion_models (core's models/unet) is used as it is."""
+    models/diffusion_models/wan_2.2/s2v/ (created; through a .part file, download's own); then the file found there,
+    no network. A module already at that path in a path mapped to diffusion_models (core's models/unet) is used as
+    it is."""
     paths = write_files(str(tmp_path), tiny_s2v())
     fetched = []
 
@@ -78,7 +81,7 @@ def test_the_module_is_downloaded_once_into_diffusion_models(model_folders, monk
     monkeypatch.setattr(s2v, "download", fake_download)
     target = str(model_folders / s2v.MODULE_FOLDER / filename)
     assert s2v.module_file_path(filename) == target
-    url = f"https://huggingface.co/beycanai/video-models/resolve/main/diffusion_models/wan_2.2/s2v/{filename}"
+    url = f"https://huggingface.co/beycanai/video-models/resolve/main/diffusion_models/{filename}"
     assert fetched == [(url, target)] and os.path.exists(target)
     assert s2v.module_file_path(filename) == target and len(fetched) == 1
     os.remove(target)

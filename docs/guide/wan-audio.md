@@ -55,9 +55,9 @@ clip needs this conditioning.
 
 ## `BCVWanS2VModelLoader` — Wan S2V Model Loader
 
-- in: `model_name` (diffusion_models), `s2v_module` (`none`, `wan22_s2v_module_bf16.safetensors`,
-  `wan22_s2v_module_int8_convrot.safetensors`, or another conversion of it: below), `weight_dtype` (as core's Load
-  Diffusion Model)
+- in: `model_name` (diffusion_models), `s2v_module` (`none`, `wan_2.2/s2v/wan22_s2v_module_bf16.safetensors`,
+  `wan_2.2/s2v/wan22_s2v_module_int8_convrot.safetensors`, or another conversion of it: below), `weight_dtype` (as
+  core's Load Diffusion Model)
 - out: `model`
 
 The trunk is a Wan 2.2 14B T2V or I2V expert or a Bernini-R expert (int8 convrot, fp8 or 16-bit);
@@ -66,8 +66,8 @@ condition mask): `wan22_s2v_module_bf16.safetensors` (`drozbay/Wan2.2-S2V-14B-mo
 or `wan22_s2v_module_int8_convrot.safetensors` (its int8 convrot conversion, 2.8 GB). No core loader can
 attach the module to a trunk, so the loader downloads the one picked on first use from
 [beycanai/video-models](https://huggingface.co/beycanai/video-models) (`diffusion_models/wan_2.2/s2v/`)
-into `ComfyUI/models/diffusion_models/` (a copy already in a `diffusion_models` path, `models/unet`
-included, is used as it is). Core
+into `ComfyUI/models/diffusion_models/wan_2.2/s2v/` (a copy already at `wan_2.2/s2v/` in a `diffusion_models`
+path, `models/unet` included, is used as it is). Core
 detects and loads the two as one Wan S2V model, with the trunk's own key prefix and quantisation,
 and the module's. With `s2v_module` none the file is a full S2V, IS2V or Bernini-R-S2V model. An
 MoE trunk is two loaders: the high and the low expert, each with the module.

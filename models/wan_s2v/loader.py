@@ -28,11 +28,12 @@ DETECTION_KEY = "casual_audio_encoder.encoder.final_linear.weight"
 HEAD_KEY = "head.modulation"
 
 # the S2V modules s2v_module lists before they are downloaded: drozbay's bf16 extraction of Wan2.2-S2V-14B's
-# S2V-only tensors (drozbay/Wan2.2-S2V-14B-module) and its int8 convrot conversion; the chosen one is downloaded on
-# first use from MODULE_PATH of beycanai/video-models into models/diffusion_models, under its own name (a saved
-# workflow's s2v_module value)
-MODULE_FILES = ("wan22_s2v_module_bf16.safetensors", "wan22_s2v_module_int8_convrot.safetensors")
-MODULE_PATH = "diffusion_models/wan_2.2/s2v/"
+# S2V-only tensors (drozbay/Wan2.2-S2V-14B-module) and its int8 convrot conversion, by their path in MODULE_FOLDER
+# (a saved workflow's s2v_module value, as ComfyUI lists the file once it is there); the chosen one is downloaded on
+# first use from the same path of beycanai/video-models' diffusion_models/ (download.model_file)
+MODULE_DIR = "wan_2.2/s2v"
+MODULE_FILES = tuple(f"{MODULE_DIR}/{name}" for name in ("wan22_s2v_module_bf16.safetensors",
+                                                         "wan22_s2v_module_int8_convrot.safetensors"))
 # the model folder it is read from and downloaded into: the trunk's (core's Load Diffusion Model's)
 MODULE_FOLDER = "diffusion_models"
 # what the name of a conversion of the module holds (an int8 convrot one: docs/guide/wan-audio.md), so
@@ -56,22 +57,24 @@ def weight_dtype_options(weight_dtype):
 
 
 def s2v_module_path(name):
-    """The S2V module file `name` (one of MODULE_FILES) in models/diffusion_models or a path mapped to it,
-    downloaded there on first use (models/common/download.model_path)."""
-    from ..common.download import VIDEO_MODELS, model_path, repo_url
+    """The S2V module file `name` (one of MODULE_FILES) at its path in models/diffusion_models or a path mapped to it,
+    downloaded there on first use (models/common/download.model_file)."""
+    from ..common.download import VIDEO_MODELS, model_file
 
-    return model_path(MODULE_FOLDER, name, repo_url(VIDEO_MODELS) + MODULE_PATH + name)
+    return model_file(MODULE_FOLDER, name, VIDEO_MODELS)
 
 
 def module_files():
     """The S2V module files s2v_module offers: MODULE_FILES (listed before they are downloaded), then every
-    other file in the diffusion_models folders with MODULE_WORD in its name (another conversion of it: fp8)."""
+    other file in the diffusion_models folders with MODULE_WORD in its name (another conversion of it: fp8).
+    ComfyUI lists a file in a subfolder with the system's separator: compared with "/", as MODULE_FILES writes it."""
     import os
 
     import folder_paths
 
     return list(MODULE_FILES) + [name for name in folder_paths.get_filename_list(MODULE_FOLDER)
-                                 if MODULE_WORD in os.path.basename(name).lower() and name not in MODULE_FILES]
+                                 if MODULE_WORD in os.path.basename(name).lower()
+                                 and name.replace(os.sep, "/") not in MODULE_FILES]
 
 
 def module_file_path(name):
