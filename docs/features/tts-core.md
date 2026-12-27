@@ -129,15 +129,22 @@ Seeding: `speak(..., seed)` draws every random number of a line (sampling, CFM n
 
 Model files (beycanai/tts-models; names fixed here, so the work units code against them before upload):
 
-- `rvc_base/hubert_base/model.safetensors`, `rvc_base/rmvpe.safetensors`,
-  `rvc_base/pretrained_v2/f0{D,G}{32,40,48}k.safetensors` (config in metadata).
-- `separation/MelBandRoformer.safetensors`, `separation/htdemucs_ft/<id>.safetensors` (official copies).
+- `rvc_base/hubert_base/model.safetensors` (transformers' `format: pt` metadata), `rvc_base/rmvpe.safetensors`,
+  `rvc_base/pretrained_v2/f0{D,G}{32,40,48}k.safetensors` (the `.pth` files' `model` weights).
+- `separation/MelBandRoformer.safetensors`, `separation/htdemucs_ft/04573f0d.safetensors` (adefossez/HTDemucs-ft's).
 - `tts/voxcpm2/openbmb--VoxCPM2/audiovae.safetensors`.
-- `tts/qwen3_tts/<model>/model_int8_convrot.safetensors`, `tts/voxcpm2/openbmb--VoxCPM2/
-  model_int8_convrot.safetensors`, `tts/zonos3/...`, `tts/indextts2/...` (the exact list is written by
-  W1 from the released layouts, in this section, before upload).
+- int8 ConvRot beside the bf16 files: `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{1.7B-Base,1.7B-VoiceDesign,
+  1.7B-CustomVoice,0.6B-Base,0.6B-CustomVoice}/model_int8_convrot.safetensors` (the talker's and code predictor's
+  block Linears, 231 per model), `tts/voxcpm2/openbmb--VoxCPM2/model_int8_convrot.safetensors` (the block Linears of
+  the base LM, residual LM, LocEnc and LocDiT, 420).
+- ZONOS3-Mini, copied as released (bf16): `tts/zonos3/Zyphra--ZONOS3-Mini-hf/model.safetensors`,
+  `tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr.safetensors`,
+  `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/tokenizer/superbpe8192.json`,
+  `tts/zonos3/Zyphra--ZONOS3-Mini/voices/<name>.safetensors` (27) and `voices/voices.json`.
+- `tts/indextts2/...`: from unit I1.
 - Old pickles and `tts/breezyvoice/` are deleted after the new files are up, once no released version
-  downloads them.
+  downloads them. `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in
+  `scripts/convert_tts_models.py`).
 
 ## Node surface (approved by the maintainer; each node's section in `docs/guide/speech-nodes.md` follows it)
 

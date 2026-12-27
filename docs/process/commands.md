@@ -85,5 +85,8 @@ locally, and CI runs everything on the pull request into `main`.
 Each script in `scripts/` gives its usage in its docstring: `convert_models.py` (YOLOv10x and
 ViTPose-H from the upstream ONNX exports), `upload_models.py` (those files to Hugging Face) and
 `convert_sapiens2.py` (the Sapiens2 pose files). The Sapiens2 int8 ConvRot files are made with
-convert_to_quant (`ctq`), which no test needs. Where each model file comes from and where the
+convert_to_quant (`ctq`), which no test needs. `tts_models_job.sh` is the CPU pod job behind the speech
+files of beycanai/tts-models: it installs what `convert_tts_models.py` (the pickles as safetensors, the
+copies, the int8 ConvRot language models, each checked) and `upload_tts_models.py` (one commit, with the
+README rows and the deletes) need, and runs them. Where each model file comes from and where the
 nodes download it: [Models](../guide/models.md).
