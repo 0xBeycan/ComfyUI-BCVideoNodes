@@ -11,8 +11,8 @@ Its parameter names are the released checkpoints' below their model's prefix (`t
 checkpoint maps with a prefix rename. Its Linear layers come from the `operations` passed in (comfy.ops), so ComfyUI
 casts, offloads and reads int8 ConvRot weights; its RMSNorm is its own (`RMSNorm`), to round as the upstreams do.
 
-`Rope` holds one model's rotary tables for positions 0..capacity-1 in float32, computed once on the CPU and moved to
-the device of the positions asked for."""
+`Rope` holds one model's rotary tables for positions 0..capacity-1 in float32, computed once on the CPU (also when the
+module is built on the meta device) and moved to the device of the positions asked for."""
 import math
 from dataclasses import dataclass
 
@@ -43,14 +43,15 @@ class Rope:
         if kind not in ROPE_KINDS:
             raise ValueError(f"RoPE kind must be one of {', '.join(ROPE_KINDS)}, not {kind!r}")
         self.kind = kind
-        positions = torch.arange(capacity, dtype=torch.float32)
-        inverse = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
+        # on the CPU by name: a Rope made inside a meta-device build (weights.build) would else hold meta tables
+        positions = torch.arange(capacity, dtype=torch.float32, device="cpu")
+        inverse = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32, device="cpu") / head_dim))
         scale = 1.0
         self.streams = None
         if kind == "longrope":
             maximum, original = params["max_position_embeddings"], params["original_max_position_embeddings"]
             factors = torch.tensor(params["long_factor"] if maximum > original else params["short_factor"],
-                                   dtype=torch.float32)
+                                   dtype=torch.float32, device="cpu")
             angles = torch.outer(positions, 1.0 / factors) * inverse
             scale = math.sqrt(1 + math.log(maximum / original) / math.log(original))
         else:
@@ -59,8 +60,8 @@ class Rope:
             section = params["mrope_section"]
             if sum(section) != head_dim // 2:
                 raise ValueError(f"mrope_section {section} must add up to head_dim / 2 = {head_dim // 2}")
-            index = torch.arange(head_dim // 2)
-            streams = torch.zeros(head_dim // 2, dtype=torch.long)
+            index = torch.arange(head_dim // 2, device="cpu")
+            streams = torch.zeros(head_dim // 2, dtype=torch.long, device="cpu")
             streams[(index % 3 == 1) & (index < 3 * section[1])] = 1
             streams[(index % 3 == 2) & (index < 3 * section[2])] = 2
             self.streams = torch.cat((streams, streams))

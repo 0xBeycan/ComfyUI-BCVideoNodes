@@ -2,9 +2,9 @@
 (qk-norm) and LlamaModel on random weights with their SDPA attention, bit for bit in float32 and bfloat16 for the full
 sequence, step by step with the KV cache (int and tensor positions) bit for bit in bfloat16; `RMSNorm` bit for bit
 against each upstream's; the residual scale and bidirectional attention against LlamaModel; a padding mask; ComfyUI's
-manual-cast operations; the parameter names and shapes against the released checkpoints' headers; the RoPE kinds
-against transformers' rotary embeddings (default, Qwen3-VL's interleaved MRoPE) and MiniCPM4's longrope against a
-hand-computed case, and the tables each upstream rotates with.
+manual-cast operations; a decoder built on the meta device (weights.build); the parameter names and shapes against
+the released checkpoints' headers; the RoPE kinds against transformers' rotary embeddings (default, Qwen3-VL's
+interleaved MRoPE) and MiniCPM4's longrope against a hand-computed case, and the tables each upstream rotates with.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_core_blocks.py
 """
@@ -18,7 +18,8 @@ from names import Names, refs, seams
 
 tts_core = Names("tts_core", {**refs("models.common.tts.blocks", "Decoder", "LlamaConfig", "RMSNorm", "Rope"),
                               **seams("models.common.tts.blocks", "rotate"),
-                              **refs("models.common.tts.kv_cache", "KVCache")})
+                              **refs("models.common.tts.kv_cache", "KVCache"),
+                              **refs("models.common.tts.weights", "build")})
 
 OPS = comfy.ops.disable_weight_init
 HIDDEN, LAYERS, HEADS, KV_HEADS, HEAD_DIM, FFN, EPS, THETA, CAPACITY = 48, 2, 4, 2, 16, 80, 1e-6, 10000.0, 32
@@ -234,6 +235,21 @@ def test_step_by_step_with_the_cache_equals_the_full_sequence(rope, graphed):
     x = embeds()
     with torch.no_grad():
         torch.testing.assert_close(stepped(decoder, x, graphed), decoder(x, 0), rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("rope", [("default", {}), ("longrope", LONGROPE),
+                                  ("interleaved_mrope", {"mrope_section": [4, 2, 2]})])
+def test_a_decoder_built_on_the_meta_device_runs_as_one_built_on_the_cpu(rope):
+    """weights.build makes the module under the meta device: a Rope made in its factory still holds CPU tables."""
+    def make():
+        return tts_core.Decoder(config(qk_norm=True, rope=tts_core.Rope(rope[0], HEAD_DIM, THETA, CAPACITY,
+                                                                        **rope[1])), OPS)
+
+    reference = randomize(make(), 5).eval()
+    built = tts_core.build(make, reference.state_dict()).eval()
+    x = embeds()
+    with torch.no_grad():
+        assert torch.equal(built(x, 0), reference(x, 0))
 
 
 @pytest.mark.parametrize("kind, params", [("default", {}), ("longrope", LONGROPE)])
