@@ -261,12 +261,14 @@ class S2M(torch.nn.Module):
         self.estimator = DiT(config, operations)
 
 
-def generate(model, features, prompt, prompt_mel, style, generator):
+def generate(model, features, prompt, prompt_mel, style, generator, duration=1.0):
     """The mel of a line, [1, mels, frames]: `features` [1, n, 1024] (the codec's, 50 Hz) regulated to
-    int(n * 1.72) frames after `prompt` (the reference's features regulated to its mel's length:
-    model.length_regulator(reference features, prompt_mel.shape[-1])), solved from noise drawn with `generator`
-    after `prompt_mel` [1, mels, prompt frames] (bigvgan.mel of the reference), with the reference's `style` [1, 192]."""
-    mu = torch.cat([prompt, model.length_regulator(features, int(features.shape[1] * FRAMES_PER_FEATURE))], dim=1)
+    int(n * 1.72 * duration) frames (infer_v2_5.py's duration_factor: above 1 slower speech, below 1 faster) after
+    `prompt` (the reference's features regulated to its mel's length: model.length_regulator(reference features,
+    prompt_mel.shape[-1])), solved from noise drawn with `generator` after `prompt_mel` [1, mels, prompt frames]
+    (bigvgan.mel of the reference), with the reference's `style` [1, 192]."""
+    frames = int(features.shape[1] * FRAMES_PER_FEATURE * duration)
+    mu = torch.cat([prompt, model.length_regulator(features, frames)], dim=1)
     held = prompt_mel.shape[-1]
     x = torch.randn((1, prompt_mel.shape[1], mu.shape[1]), generator=generator, device=mu.device, dtype=mu.dtype)
     x[..., :held] = 0

@@ -30,11 +30,14 @@ its null position embeddings, to the inputs, which makes them float32) and the L
 float32 (autocast's float32 ops); in float32 everything is float32.
 
 `generate` draws a line's codes as transformers' generate does with IndexTTS's settings: one beam is _sample
-(repetition penalty, temperature, top-k, top-p, one draw); several are beam sampling (_beam_search with do_sample:
-log-softmax, the penalty, the warpers keeping 2 tokens, plus each beam's score; 2 x beams draws without replacement
-over every beam's tokens, the first `beams` that are not the stop code go on, a stop code among the first `beams`
-closes a hypothesis; done once the worst of `beams` hypotheses beats the best draw, length penalty 0). The penalty
-counts upstream's prompt ids too (1 and the start code). Every draw comes from the line's generator."""
+(repetition penalty, temperature, top-k, top-p, one draw; without do_sample the argmax of the penalised scores);
+several are beam sampling (_beam_search with do_sample: log-softmax, the penalty, the warpers keeping 2 tokens, plus
+each beam's score; 2 x beams draws without replacement over every beam's tokens) or, without do_sample, beam search
+(no warpers; the 2 x beams best scores); of those, the first `beams` that are not the stop code go on, a stop code
+among the first `beams` closes a hypothesis scored by its sum over its length (the stop counted) to the power
+length_penalty; done once the worst of `beams` hypotheses beats the best candidate's sum over the step count to that
+power. The penalty counts upstream's prompt ids too (1 and the start code). Every draw comes from the line's
+generator."""
 import math
 
 import torch
@@ -45,7 +48,8 @@ from ..common.tts.kv_cache import KVCache
 from .campplus import EMBEDDING
 from .text import LANGUAGE_CODES
 
-# infer_v2_5.py's max_mel_tokens: the most codes a line draws (60 s at 25 codes a second)
+# infer_v2_5.py's max_mel_tokens: the most codes a line draws by default (60 s at 25 codes a second); config.yaml's
+# max_mel_tokens (the code positions) is the most it can draw
 MAX_CODES = 1500
 # the conditioning rows before the text: the speaker's, then two zero rows
 CONDITIONING = 3
@@ -158,9 +162,16 @@ class GPT(torch.nn.Module):
     def device(self):
         return self.mel_head.weight.device
 
+    @property
+    def most_codes(self):
+        """The most codes a line can draw: the code positions after the start code and the first code's gap."""
+        return self.mel_pos_embedding.emb.num_embeddings - 3
+
     def conditioning(self, style, emovec):
-        """[1, 3, dim] float32: spk_emb_proj(`style` [1, 192]) + `emovec` [1, dim], then two zero rows."""
-        latent = (self.spk_emb_proj(style.to(self.device, self.dtype)) + emovec.to(self.device, self.dtype)).float()
+        """[1, 3, dim] float32: spk_emb_proj(`style` [1, 192]) + `emovec` [1, dim], then two zero rows. The sum is in
+        torch's promotion of the two, as upstream adds them under autocast: the compute dtype for an emotion vector
+        the emotion encoder made, float32 for a guided one (mix() adds float32 emotion rows)."""
+        latent = (self.spk_emb_proj(style.to(self.device, self.dtype)) + emovec.to(self.device)).float()
         return torch.cat((latent[:, None], latent.new_zeros((1, CONDITIONING - 1, self.dim))), dim=1)
 
     def text(self, ids, lang):
@@ -199,20 +210,26 @@ class GPT(torch.nn.Module):
 
 class Speaker:
     """A loaded GPT with the KV cache of its current batch (1, or the beams) and that batch's graphed step, on
-    `device`. The cache holds the longest prompt and `max_codes` codes. ComfyUI neither counts nor moves the cache:
-    free() it when ComfyUI evicts the model; ready() makes it again (and for another batch, in place of the old)."""
+    `device`. The cache holds the longest prompt and MAX_CODES codes, or the most a line asked for. ComfyUI neither
+    counts nor moves the cache: free() it when ComfyUI evicts the model; ready() makes it again (and for another
+    batch or a longer line, in place of the old)."""
 
-    def __init__(self, model, device, max_codes=MAX_CODES):
+    def __init__(self, model, device):
         self.model, self.device = model, device
-        self.capacity = CONDITIONING + model.text_pos_embedding.emb.num_embeddings + max_codes
+        self.capacity = self._capacity(MAX_CODES)
         self.cache: KVCache | None = None
         self.graphed = None
 
-    def ready(self, batch):
-        """The cache for `batch` rows, allocated (with a new graphed step) when the batch changes."""
-        if self.cache is None or self.cache.shape[2] != batch:
+    def _capacity(self, codes):
+        return CONDITIONING + self.model.text_pos_embedding.emb.num_embeddings + codes
+
+    def ready(self, batch, codes=MAX_CODES):
+        """The cache for `batch` rows and lines of up to `codes` codes, allocated (with a new graphed step) when the
+        batch changes or the cache holds fewer codes."""
+        if self.cache is None or self.cache.shape[2] != batch or self.capacity < self._capacity(codes):
             self.free()
             m = self.model
+            self.capacity = max(self.capacity, self._capacity(codes))
             self.cache = KVCache(m.layers, batch, m.heads, m.dim // m.heads, self.capacity, self.device, m.dtype)
             example = torch.empty(batch, 1, m.dim, device=self.device, dtype=torch.float32)
             self.graphed = decode.GraphedStep(self.step, example, m)
@@ -265,20 +282,22 @@ class _Sampled(_Line):
 
 
 class _Beams(_Line):
-    """Beam sampling (transformers' _beam_search with do_sample, BeamSearchScorer with length penalty 0 and early
-    stopping off): the running beams' codes, their scores (the sums of their processed log-probabilities) and the
-    hypotheses the stop code closed, as (score, codes, cut)."""
+    """Beam sampling or search (transformers' _beam_search, BeamSearchScorer with early stopping off): the running
+    beams' codes, their scores (the sums of their processed log-probabilities) and the hypotheses the stop code
+    closed, as (score, codes, cut), each score over its length to the power `length_penalty`."""
 
-    def __init__(self, speaker, settings, generator, positions, batch):
+    def __init__(self, speaker, settings, generator, positions, batch, length_penalty=0.0):
         super().__init__(speaker, settings, generator, positions, batch)
-        self.beams = batch
+        self.beams, self.length_penalty = batch, length_penalty
         self.codes = self.history.new_empty((batch, 0))
         self.scores = torch.zeros(batch, device=speaker.device)
         self.scores[1:] = -1e9  # the beams start alike: only the first one's draws count at first
         self.hypotheses, self.worst, self.done = [], 1e9, False
 
-    def close(self, codes, score, cut=False):
-        """BeamHypotheses.add: keeps the best `beams` hypotheses."""
+    def close(self, codes, score, length, cut=False):
+        """BeamHypotheses.add: keeps the best `beams` hypotheses, scored by `score` over `length` to the power
+        length_penalty."""
+        score = score / (length ** self.length_penalty)
         kept = self.hypotheses
         if len(kept) < self.beams or score > self.worst:
             kept.append((score, codes, cut))
@@ -293,23 +312,29 @@ class _Beams(_Line):
         s, beams = self.settings, self.beams
         history = torch.cat((self.history, self.codes), dim=1)
         scores = sampling.penalize(logits.float().log_softmax(-1), history, s.repetition_penalty, 0)
-        scores = sampling.warp(scores, s, keep=2) + self.scores[:, None]
+        if s.do_sample:
+            scores = sampling.warp(scores, s, keep=2)
+        scores = scores + self.scores[:, None]
         vocab = scores.shape[-1]
         flat = scores.view(1, -1)
-        picked = torch.multinomial(flat.softmax(-1), 2 * beams, generator=self.generator)
-        top, order = flat.gather(-1, picked).sort(descending=True, dim=1)
-        picked = picked.gather(-1, order)[0]
+        if s.do_sample:
+            picked = torch.multinomial(flat.softmax(-1), 2 * beams, generator=self.generator)
+            top, order = flat.gather(-1, picked).sort(descending=True, dim=1)
+            picked = picked.gather(-1, order)
+        else:
+            top, picked = flat.topk(2 * beams, dim=1, largest=True, sorted=True)
+        picked = picked[0]
         top = top[0].tolist()
         going = []
         for rank, (token, score, beam) in enumerate(zip((picked % vocab).tolist(), top, (picked // vocab).tolist())):
             if token == self.model.stop_code:
                 if rank < beams:
-                    self.close(self.codes[beam].clone(), score)
+                    self.close(self.codes[beam].clone(), score, i + 1)
             else:
                 going.append((score, token, beam))
             if len(going) == beams:
                 break
-        self.done = len(self.hypotheses) >= beams and self.worst >= top[0]
+        self.done = len(self.hypotheses) >= beams and self.worst >= top[0] / (i + 1) ** self.length_penalty
         scores, tokens, rows = zip(*going)
         device = self.scores.device
         index, ids = torch.tensor(rows, device=device), torch.tensor(tokens, device=device)
@@ -325,18 +350,24 @@ class _Beams(_Line):
         and whether it is a running beam (cut at the cap)."""
         if not self.done:
             for beam in range(self.beams):
-                self.close(self.codes[beam], float(self.scores[beam]), cut=True)
+                self.close(self.codes[beam], float(self.scores[beam]), self.codes.shape[1], cut=True)
         _, codes, cut = sorted(self.hypotheses, key=lambda h: h[0]).pop()
         return codes, cut
 
 
-def generate(speaker, prompt, settings, beams, max_codes, generator):
+def generate(speaker, prompt, settings, beams, max_codes, generator, length_penalty=0.0):
     """(the codes [n] (long) of a line, whether the cap cut it): `prompt` [1, positions, dim] (GPT.prompt) on
-    `speaker` with `beams` beams (1: plain sampling), the sampling `settings` (sampling.Sampling), at most `max_codes`
-    codes (up to the speaker's), every draw from `generator`."""
-    speaker.ready(beams)
+    `speaker` with `beams` beams (1: plain sampling, or greedy without settings.do_sample), the sampling `settings`
+    (sampling.Sampling), at most `max_codes` codes, every draw from `generator`; `length_penalty` scores the beams'
+    hypotheses."""
+    if not 1 <= max_codes <= speaker.model.most_codes:
+        raise ValueError(f"IndexTTS-2.5 draws 1 to {speaker.model.most_codes} codes a line, not {max_codes}.")
+    speaker.ready(beams, max_codes)
     positions = prompt.shape[1]
-    line = (_Beams if beams > 1 else _Sampled)(speaker, settings, generator, positions, beams)
+    if beams > 1:
+        line = _Beams(speaker, settings, generator, positions, beams, length_penalty)
+    else:
+        line = _Sampled(speaker, settings, generator, positions, beams)
     room = speaker.capacity - positions + 1
     made = decode.generate(line, prompt.expand(beams, -1, -1), decode.Limits(min(max_codes, room)), speaker.graphed)
     return line.result(made)
