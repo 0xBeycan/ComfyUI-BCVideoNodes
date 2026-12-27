@@ -168,16 +168,19 @@ def _build(load):
     runtime = Runtime(gpt.Speaker(model, device), emotion_encoder, semantic,
                       emotion.extractor(_json(w2v, "preprocessor_config.json")), speaker_encoder, semantic_codec,
                       s2m_model, vocoder, encoder)
+    # a LoRA names the GPT's layers as gpt.pth does (the Linear weights here are its Conv1D weights transposed, the
+    # product a LoRA of them gives)
     loaded = engine.EngineModel(_label(load), runtime, {
         "gpt": model, "emotion": emotion_encoder, "semantic": semantic, "campplus": speaker_encoder,
-        "codec": semantic_codec, "s2m": s2m_model, "bigvgan": vocoder})
+        "codec": semantic_codec, "s2m": s2m_model, "bigvgan": vocoder}, lora_prefixes={"gpt": ""})
     loaded.on_evict(runtime.speaker.free)
     return loaded
 
 
-def _model(load):
+def _model(load, loras=()):
+    """(the EngineModel, its runtime), its weights on the compute device patched with the LoRAs `loras` (lora.Lora)."""
     loaded = engine.loaded(_key(load), _label(load), lambda: _build(load))
-    return loaded, loaded.load()
+    return loaded, loaded.load(loras)
 
 
 class Classifier(NamedTuple):
@@ -306,6 +309,7 @@ def fade_out_tail(wave, rate=SAMPLE_RATE, fade_ms=FADE_MS):
 class IndexTTS2Engine:
     ENGINE = ENGINE
     MODELS = (MODEL,)
+    FINE_TUNES: dict = {}
 
     def make_voice(self, settings, reference):
         """The voice of `settings` (the IndexTTS-2.5 config's fields in pipelines/tts.py, and `emotion_audio`: an
@@ -356,6 +360,11 @@ class IndexTTS2Engine:
                              "these lines to another voice.")
         return code
 
+    def lora(self, voice):
+        """Loads the model patched with the voice's LoRAs (voice["loras"], models/common/tts/lora.Lora) now: raises for
+        one that does not fit it before a line runs."""
+        _model(voice["load"], voice["loras"])
+
     def line_vector(self, voice, line, style):
         """The emotion weights a line of a FROM_TEXT voice speaks with: QwenEmotion's reading of the line's style when
         it has one, else of the voice's emotion_text (read once), else of the line itself; None for the other
@@ -377,7 +386,7 @@ class IndexTTS2Engine:
         if not line.strip():
             raise ValueError("IndexTTS-2.5 got an empty line to speak.")
         vector = self.line_vector(voice, line, style)
-        loaded, runtime = _model(voice["load"])
+        loaded, runtime = _model(voice["load"], voice.get("loras", ()))
         ids = text.tokens(runtime.encoder, text.normalize(line, lang, p["text_normalization"], p["glossary"]), lang)
         cap = max_codes(line, p["chars_per_second"], p["max_codes"])
         settings = sampling.Sampling(p["temperature"], p["top_k"], p["top_p"],

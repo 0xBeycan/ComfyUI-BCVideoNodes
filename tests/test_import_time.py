@@ -74,6 +74,7 @@ NODE_KEYS = [
     "BCVScriptParse", "BCVQwen3TTSVoiceDesign", "BCVQwen3TTSClone", "BCVQwen3TTSCustomVoice",
     "BCVVoxCPM2VoiceDesign", "BCVVoxCPM2Clone", "BCVZonos3Clone", "BCVZonos3Voice", "BCVIndexTTSClone",
     "BCVQwen3TTSOptions", "BCVVoxCPM2Options", "BCVZonos3Options", "BCVZonos3VoiceDesign", "BCVIndexTTSOptions",
+    "BCVTTSLoRA",
     "BCVSpeechRouter",
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateAudio",
     "BCVStepAudioEdit", "BCVZonos3SpeechEdit",
@@ -213,6 +214,8 @@ CHECK3_MODULES = [
     "models.common.tts.decode",
     "models.common.tts.codec",
     "models.common.tts.flow",
+    "models.common.tts.lora",
+    "models.common.fine_tunes",
     "models.qwen3_tts",
     "models.qwen3_tts.engine",
     "models.qwen3_tts.talker",
@@ -254,6 +257,7 @@ CHECK3_MODULES = [
     "models.indextts2.bigvgan",
     "models.indextts2.text",
     "pipelines.tts",
+    "pipelines.tts_lora",
     "pipelines.speech_router",
     "libs.server",
     "libs.mel",
@@ -354,6 +358,8 @@ CHECK4_MODULES = [
     "models.common.tts.decode",
     "models.common.tts.codec",
     "models.common.tts.flow",
+    "models.common.tts.lora",
+    "models.common.fine_tunes",
     "models.step_audio_editx.worker",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")

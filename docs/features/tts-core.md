@@ -191,6 +191,11 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   `tts/indextts2/funasr--campplus/campplus_cn_common.safetensors` (the `.bin` state dict),
   `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` (`bigvgan_generator.safetensors`: the `.pt`'s `generator`;
   `config.json` as released). Licence texts in `licenses/`: the agreement in English and Chinese, BigVGAN's MIT.
+- hcfk/qwen3-tts-turkish (MIT by its card), a LoRA fine-tune of Qwen3-TTS 0.6B-Base, in
+  `tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/`: `adapter_model.safetensors` and `adapter_config.json` from its
+  `adapter/`, as released. Its `adapter/code_predictor.pt` (a pickle) is not carried: its train.py saves the code
+  predictor's state dict at every checkpoint and the released run kept it frozen (cp_lr 0), so it holds 0.6B-Base's
+  own code predictor, which its inference.py never loads.
 - Old pickles and `tts/breezyvoice/` are deleted after the new files are up, once no released version
   downloads them. `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in
   `scripts/convert_tts_models.py`).
@@ -257,6 +262,46 @@ New, IndexTTS-2.5 (bilibili Model Use License), zh / en / ja / es / ar, 22.05 kH
 Saved workflows: the widgets that moved to the Options nodes, and the new ones, shift the widget values of a workflow
 saved with these nodes before (pre-release; ComfyUI offers no standard migration for V1 nodes' widget values).
 
+New, every engine:
+
+- `BCVTTSLoRA` — TTS LoRA. In: `voice`. Widgets: `lora` (`<engine>/<file>` of every engine's
+  `ComfyUI/models/tts/<engine>/loras/`, and the LoRA fine-tunes before their download), `strength` 1.0 (-10 to 10).
+  Out: `voice`, its lines run on its model patched with the LoRA; several chain; a LoRA of another engine, or one that
+  fits no layer of the voice's model, raises at the node. No voice node has a `lora` widget.
+
+## Fine-tunes and LoRA
+
+- Registry: `models/common/fine_tunes.FineTune(base, repo, languages, modes, licence, attribution, lora_files)`; each
+  engine class lists its own in `FINE_TUNES` ({name: FineTune}; `{}` for VoxCPM2, ZONOS3-Mini, IndexTTS-2.5), the
+  model menus, the Speech Router and the TTS LoRA list read them through the tts_engine registry. A fine-tune with
+  weights of its own is a choice of the engine's `model` setting (its copy laid out as its base's); a LoRA fine-tune
+  (`lora_files`) is a TTS LoRA list entry, `<owner>--<name>/<weights>` below the engine's `loras/`, downloaded there
+  on first use. Qwen3-TTS's records add the prompt its card trained on (`language_ids`, `speaker`, `x_vector_only`,
+  `streaming`): `0.6B-Turkish` (erkamk/qwen3-0.6b-tr, as before) and hcfk/qwen3-tts-turkish (a PEFT LoRA on
+  0.6B-Base: Turkish under codec language id 2072 as "turkish", no speaker in the prompt, non-streaming;
+  `modes` empty: only a TTS LoRA node attaches it).
+- `fine_tunes.pick(tunes, model, mode, lang) -> name | None`: the Speech Router's `plan` gives a line its voice's
+  model does not speak to the first fine-tune with its own weights that speaks it in the voice's mode, for a voice that
+  speaks each line's language, carries no LoRA and keeps its `source` (pipelines/tts.make_voice: its settings and
+  reference); the fine-tune's voice is `engine.make_voice({**settings, "model": name}, reference)`, made once per slot
+  and language. `plan` returns `[(line, slot, voice)]`.
+- LoRA (`models/common/tts/lora.py`, the one place the pack reaches core's LoRA internals): `read(path)` (safetensors;
+  PEFT's root removed; alpha from `.alpha` tensors, PEFT's adapter_config.json or VoxCPM's lora_config.json beside the
+  file, else scale 1, logged), `names(keys, prefixes)` (each patcher weight by its own name and its released name),
+  `resolve(modules, names, fits, order)` (the part of the model under which every module matches and its factors
+  fit: the shortest, then the engine's first module; kohya's flat names),
+  `patches(...)` (`comfy.lora.load_lora`; shapes checked), `patched(patcher, loras, prefixes)` (a clone with
+  `add_patches` at each strength). `EngineModel(..., lora_prefixes)` and `.load(loras=())`: one clone per LoRA set,
+  made once; ComfyUI unpatches one set before patching another; an int8 ConvRot weight goes through core's
+  mixed-precision `set_weight` (dequantize, patch, quantize again). Each engine's `_model(load, loras)`; engine hook
+  `lora(voice)` (the TTS LoRA node loads the patched model there, so a misfit raises before any line). ZONOS3-Mini: a
+  Zyphra adapter file (metadata format `zonos-accent-lora/*`) runs through adapter.attach for the line (one per voice),
+  any other through the patches; `Options.adapter` / `adapter_strength` are gone.
+- Voice keys (libs/script.TtsVoice, optional): `source` ({settings, reference}) and `loras` (tuple of
+  `lora.Lora(name, path, strength)`, in order).
+- Graph safety: a patched weight is a new tensor, so `GraphedStep.valid()` turns False and `decode.generate` captures
+  again; unpatching restores the weights as loaded, at their old addresses.
+
 ## Flow
 
 1. A voice node runs: the engine loads its files through `weights.read/build`, places them through
@@ -295,3 +340,11 @@ Failure modes:
 - [ ] ZONOS3-Mini's raw-clip clone, steering (the Voice Design) and speech edit, and IndexTTS-2.5's vector and text
       emotions, on real weights on a GPU: speaker similarity and WER against their upstreams' outputs (the pod run),
       which also picks ZONOS3-Mini Clone's default `speaker_mode`.
+- [x] A LoRA patched through core's ModelPatcher equals the merged-weight reference bit for bit (bf16), an int8
+      ConvRot weight within its int8 step; unpatching restores the bytes; PEFT (hcfk's shape), kohya, ComfyUI's and
+      VoxCPM's formats map onto the engine's layers (tests/unit/models/test_tts_core_lora.py).
+- [x] The Speech Router gives a per-line Qwen3-TTS Clone voice's Turkish lines to 0.6B-Turkish; every other input
+      routes as before (tests/unit/pipelines/test_tts_lora.py, test_speech_router.py).
+- [ ] On the pod: a real LoRA on real weights (hcfk/qwen3-tts-turkish on 0.6B-Base, bf16 and int8 ConvRot: WER/CER and
+      speaker similarity against its card's own runtime), CUDA graphs captured with a patch and after switching voices,
+      the time a LoRA switch between two voices costs.

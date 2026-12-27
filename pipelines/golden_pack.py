@@ -83,9 +83,8 @@ def build_pack(name, script, voices, routes, held_out):
         os.makedirs(os.path.join(root, split))
     bar = ProgressBar(len(planned))
     entries = []
-    for line, slot in planned:
+    for line, slot, voice in planned:
         mm.throw_exception_if_processing_interrupted()
-        voice = voices[slot]
         split = HELD_OUT if line["line_id"] in held else TRAIN
         with log.step(f"golden pack line {line['line_id']} ({line['lang']}, {split}) by voice_{slot}"):
             samples, rate = speak_native(line, voice)

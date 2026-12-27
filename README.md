@@ -186,6 +186,7 @@ The model weights keep their own licences:
 | Breeze-ASR-25 | `MediaTek-Research/Breeze-ASR-25` | Apache-2.0 |
 | Qwen3-TTS | `Qwen/Qwen3-TTS-12Hz-*` | Apache-2.0 |
 | Qwen3-TTS 0.6B-Turkish | `erkamk/qwen3-0.6b-tr` | Apache-2.0; trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging Face, 2026, serdarcaglar/kiraat |
+| Qwen3-TTS Turkish LoRA (TTS LoRA) | `hcfk/qwen3-tts-turkish` | MIT (model card); trained on ISSAI's Turkish Speech Corpus (issai/Turkish_Speech_Corpus) |
 | VoxCPM2 | `openbmb/VoxCPM2` | Apache-2.0 |
 | ZONOS3-Mini | `Zyphra/ZONOS3-Mini`, `Zyphra/ZONOS3-Mini-hf` | Apache-2.0; the steering, LACI and short-text assets from its GitHub repository, MIT |
 | ZAC-1 encoder (ZONOS3-Mini) | `Zyphra/ZAC-1` | Apache-2.0; its teacher from `facebook/w2v-bert-2.0`, MIT |

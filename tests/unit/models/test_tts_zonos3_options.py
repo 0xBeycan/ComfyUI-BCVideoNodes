@@ -27,6 +27,7 @@ eo = Names("zonos3_options", {
     **refs("models.zonos3.steering", "export_bundle", "design_doses"),
     **refs("models.zonos3.adapter", "export_tensors"),
     **seams("models.zonos3.adapter", "attach", "detach"),
+    **refs("models.common.tts.lora", "Lora"),
     **refs("models.zonos3.edit", "fill_prompt", "seconds_to_spans"),
     **refs("models.zonos3.text", "text_block", "condition_ids", "START_MARKER", "SPAN_END"),
 })
@@ -282,7 +283,9 @@ def test_a_users_lora_adapter_runs_beside_the_model_for_the_line_only(fake, monk
     real_attach, real_detach = eo.attach, eo.detach
     monkeypatch.setattr(eo, "attach", lambda *a, **k: (calls.append("attach"), real_attach(*a, **k)))
     monkeypatch.setattr(eo, "detach", lambda *a, **k: (calls.append("detach"), real_detach(*a, **k)))
-    voice = clone(adapter=str(path), adapter_strength=0.5)
+    voice = {**clone(), "loras": (eo.Lora("accent.safetensors", str(path), 0.5),)}  # a TTS LoRA node's
+    eo.Zonos3Engine().lora(voice)  # attached once at the node, its shapes checked
+    calls.clear()
     adapted, _ = speak(voice)
     plain, _ = speak(clone())
     assert calls[:2] == ["attach", "detach"]

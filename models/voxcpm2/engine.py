@@ -82,14 +82,16 @@ def _build(load):
     vae_state, _ = weights.read(os.path.join(folder, "audiovae.safetensors"))
     vae = weights.build(lambda: AudioVAE(config.get("audio_vae_config")), vae_state).eval()
     runtime = Runtime(lm.Speaker(model, device, dtype), vae, Tokenizer(os.path.join(folder, "tokenizer.json")))
-    loaded = engine.EngineModel(_label(load), runtime, {"model": model, "vae": vae})
+    # a LoRA names the model's layers as model.safetensors does (VoxCPM's own LoRA training saves them so)
+    loaded = engine.EngineModel(_label(load), runtime, {"model": model, "vae": vae}, lora_prefixes={"model": ""})
     loaded.on_evict(runtime.speaker.free)
     return loaded
 
 
-def _model(load):
+def _model(load, loras=()):
+    """(the EngineModel, its runtime), its weights on the compute device patched with the LoRAs `loras` (lora.Lora)."""
     loaded = engine.loaded(_key(load), _label(load), lambda: _build(load))
-    runtime = loaded.load()
+    runtime = loaded.load(loras)
     runtime.speaker.restore()
     return loaded, runtime
 
@@ -105,6 +107,7 @@ def audio(vae, context, patches):
 class VoxCPM2Engine:
     ENGINE = ENGINE
     MODELS = (MODEL,)
+    FINE_TUNES: dict = {}
 
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the VoxCPM2 configs in pipelines/tts.py: the generation settings,
@@ -153,6 +156,11 @@ class VoxCPM2Engine:
         """VoxCPM2 reads the language from the text: it takes every line's code as it is."""
         return lang
 
+    def lora(self, voice):
+        """Loads the model patched with the voice's LoRAs (voice["loras"], models/common/tts/lora.Lora) now: raises for
+        one that does not fit it before a line runs."""
+        _model(voice["load"], voice["loras"])
+
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text`, a 1-D float32 tensor; the model's rate, 48 kHz). VoxCPM2 reads the
         language from the text, so `lang` is not passed on."""
@@ -165,7 +173,7 @@ class VoxCPM2Engine:
             control = join_style(p["control"], style)
         if not text.strip():
             raise ValueError("VoxCPM2 got an empty line to speak.")
-        loaded, runtime = _model(voice["load"])
+        loaded, runtime = _model(voice["load"], voice.get("loras", ()))
         spoken = line(text, control)
         if p["normalize"]:
             if "normalizer" not in loaded.extras:

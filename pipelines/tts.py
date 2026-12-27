@@ -572,10 +572,13 @@ def make_voice(kind, configs, reference=None, options=None, **inputs):
     """The voice of the voice node `kind` (a VOICES key) with `configs` (its config dataclasses, in order) and
     `options` (its engine's Options; None: the defaults), cloned from `reference` (AUDIO) when given; `inputs` are the
     node's other inputs the engine reads beside its settings (IndexTTS-2.5's emotion_audio, ZONOS3-Mini's design and
-    blend_audio)."""
+    blend_audio). The voice keeps the engine settings and the reference as its `source` (the speech router makes a
+    fine-tune's voice from them)."""
     engine = VOICES[kind][0]
-    settings = {**_settings(kind, configs, options), **inputs}
-    return tts_engine(engine).make_voice(_ENGINE_SETTINGS.get(engine, dict)(settings), reference)
+    settings = _ENGINE_SETTINGS.get(engine, dict)({**_settings(kind, configs, options), **inputs})
+    voice = tts_engine(engine).make_voice(settings, reference)
+    voice["source"] = {"settings": settings, "reference": reference}
+    return voice
 
 
 def one_passage(text):

@@ -17,6 +17,7 @@ from .nodes.tts import (BCVIndexTTSClone, BCVIndexTTSOptions, BCVQwen3TTSClone, 
                         BCVQwen3TTSOptions, BCVQwen3TTSVoiceDesign, BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone,
                         BCVVoxCPM2Options, BCVVoxCPM2VoiceDesign, BCVZonos3Clone, BCVZonos3Options, BCVZonos3Voice,
                         BCVZonos3VoiceDesign)
+from .nodes.tts_lora import BCVTTSLoRA
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateAudio)
 from .nodes.speech_edit import BCVStepAudioEdit, BCVZonos3SpeechEdit
@@ -70,6 +71,7 @@ NODE_CLASS_MAPPINGS = {
     "BCVZonos3Options": BCVZonos3Options,
     "BCVZonos3VoiceDesign": BCVZonos3VoiceDesign,
     "BCVIndexTTSOptions": BCVIndexTTSOptions,
+    "BCVTTSLoRA": BCVTTSLoRA,
     "BCVSpeechRouter": BCVSpeechRouter,
     "BCVRVCLoader": BCVRVCLoader,
     "BCVRVCConvert": BCVRVCConvert,
@@ -132,6 +134,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVZonos3Options": "ZONOS3-Mini Options",
     "BCVZonos3VoiceDesign": "ZONOS3-Mini Voice Design",
     "BCVIndexTTSOptions": "IndexTTS-2.5 Options",
+    "BCVTTSLoRA": "TTS LoRA",
     "BCVSpeechRouter": "Speech Router",
     "BCVRVCLoader": "RVC Loader",
     "BCVRVCConvert": "RVC Convert",

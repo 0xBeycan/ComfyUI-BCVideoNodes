@@ -13,7 +13,9 @@ What Zyphra's runtime adds to a line, each optional (VoiceSettings, defaults Zyp
 (steering.py: the studio's sliders `design` and `accent`, raw `controls` doses, `control_spans`, steer then hold;
 raw-space controls need the speaker row), controls CFG, the loudness / fmax condition rows, min-p, the start marker
 (`start_immediately`) and the silence rows, text normalisation on or off, the decode context of a reference prefix,
-the output headroom and fade, a LoRA adapter (adapter.py: a user's converted `zonos-accent-lora`). Text markers
+the output headroom and fade. A voice's LoRAs come from the TTS LoRA nodes (voice["loras"]): a Zyphra adapter
+(adapter.py: a converted `zonos-accent-lora`) runs beside the layers for its lines, one per line, as Zyphra's runtime
+serves it; a LoRA in another format (models/common/tts/lora.py) is patched into the weights. Text markers
 (pronunciation groups, the start and pause markers) read Zyphra's release text rows, loaded the first time a line
 carries one. Speech editing (`edit`, edit.py): regions of recorded speech regenerated on the speech-edit LoRA.
 Zyphra's reading-position runtime, on the line's language's alignment heads (laci.py, read the first time a line of
@@ -116,8 +118,6 @@ class Options:
     reference_seconds: float = text.REFERENCE_MAX_FRAMES / FRAME_RATE
     headroom_db: float = HEADROOM_DB
     fade_out_ms: float = 0.0
-    adapter: str | None = None  # a converted LoRA adapter file (adapter.py)
-    adapter_strength: float = 1.0
     laci: bool = False
     short_text: str = "auto"  # SHORT_TEXT_MODES
     control_span_follow: str = "rate"  # SPAN_FOLLOW_MODES
@@ -173,16 +173,43 @@ def _build(load):
     codes = _below(state, "codec.") if len(files) == 1 else zac.release_state(weights.read(files[1])[0])
     decoder = weights.build(lambda: zac.Decoder(DECODERS[DECODER], ops), codes).eval()
     runtime = Runtime(lm.Speaker(model, device, CAPACITY), decoder, encoder, text.tokenizer(tokenizer), {})
-    loaded = engine.EngineModel(_label(load), runtime, {"lm": model, "decoder": decoder, "encoder": encoder})
+    loaded = engine.EngineModel(_label(load), runtime, {"lm": model, "decoder": decoder, "encoder": encoder},
+                                lora_prefixes={"lm": "lm."})
     loaded.on_evict(runtime.speaker.free)
     return loaded
 
 
-def _model(load):
-    loaded = engine.loaded(_key(load), _label(load), lambda: _build(load))
-    runtime = loaded.load()
+def _kept(load):
+    """The EngineModel of `load`, built the first time."""
+    return engine.loaded(_key(load), _label(load), lambda: _build(load))
+
+
+def _model(load, loras=()):
+    """(the EngineModel, its runtime), its weights on the compute device patched with the LoRAs `loras` (lora.Lora in
+    a format of models/common/tts/lora.py; a Zyphra adapter runs beside the layers instead: _loras)."""
+    loaded = _kept(load)
+    runtime = loaded.load(loras)
     runtime.speaker.restore()
     return loaded, runtime
+
+
+def _loras(loaded, voice):
+    """(the voice's Zyphra adapter (adapter.py, parsed once per file) and its strength, or (None, 1.0); its other
+    LoRAs, which ComfyUI's patches apply) of the voice's LoRAs (a TTS LoRA node's). Zyphra's runtime attaches one
+    adapter to a line: two raise."""
+    parsed = loaded.extras.setdefault("adapters", {})
+    zyphra, patches = [], []
+    for item in voice.get("loras", ()):
+        if item.path not in parsed:
+            state, metadata = weights.read(item.path)
+            parsed[item.path] = (adapter.parse(os.path.splitext(os.path.basename(item.path))[0], state, metadata)
+                                 if metadata.get("format") in adapter.FORMATS else None)
+        (zyphra if parsed[item.path] is not None else patches).append(item)
+    if len(zyphra) > 1:
+        raise ValueError(f"ZONOS3-Mini attaches one Zyphra adapter to a line, not {len(zyphra)} "
+                         f"({', '.join(item.name for item in zyphra)}); keep one TTS LoRA node of them.")
+    found = (parsed[zyphra[0].path], float(zyphra[0].strength)) if zyphra else (None, 1.0)
+    return found, tuple(patches)
 
 
 def _text_rows(runtime):
@@ -366,6 +393,7 @@ class _Adapted:
 class Zonos3Engine:
     ENGINE = ENGINE
     MODELS = (MODEL,)
+    FINE_TUNES: dict = {}
 
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the ZONOS3-Mini configs in pipelines/tts.py: the generation
@@ -412,17 +440,24 @@ class Zonos3Engine:
         controls = _controls(options)
         if controls:  # the doses checked once, before any line (spans are checked on their line)
             _resolve_steering(runtime, options, controls, None, "", prompt["embedding"])
-        loaded_adapter = adapter.load(options.adapter) if options.adapter else None
         params = {k: settings[k] for k in ("speaking_rate", "cfg_scale", "temperature", "top_k", "top_p",
                                            "repetition_penalty", "chars_per_second")}
         return {"engine": ENGINE, "model": MODEL, "load": load, "lang": lang, "params": params,
-                "seed": settings["seed"], "prompt": prompt, "mode": mode, "options": options, "controls": controls,
-                "adapter": loaded_adapter}
+                "seed": settings["seed"], "prompt": prompt, "mode": mode, "options": options, "controls": controls}
 
     def language(self, voice, lang):
         """ZONOS3-Mini speaks `lang` (its normalisation grammar); raises when it cannot."""
         text.grammar(lang)
         return lang
+
+    def lora(self, voice):
+        """Loads the model with the voice's LoRAs (voice["loras"], models/common/tts/lora.Lora) now, raising for one
+        that does not fit it before a line runs: a Zyphra adapter (adapter.py) attached once and taken off (its
+        shapes checked), any other LoRA as ComfyUI's patches."""
+        (found, strength), patches = _loras(_kept(voice["load"]), voice)
+        _, runtime = _model(voice["load"], patches)
+        with torch.inference_mode(), _Adapted(runtime.speaker.model, found, strength):
+            pass
 
     def speak(self, voice, line_text, lang, style, seed):
         """(the speech of `line_text` in `lang`, a 1-D float32 tensor; 44.1 kHz)."""
@@ -431,7 +466,8 @@ class Zonos3Engine:
             log.warning(f"ZONOS3-Mini takes no style; the line's style {style!r} is not used")
         if not line_text.strip():
             raise ValueError("ZONOS3-Mini got an empty line to speak.")
-        _, runtime = _model(voice["load"])
+        (found, strength), patches = _loras(_kept(voice["load"]), voice)
+        _, runtime = _model(voice["load"], patches)
         speaker = runtime.speaker
         start = options.start_immediately or line_text.startswith(text.START_MARKER)
         spoken = text.normalize(line_text, lang, options.text_normalization)
@@ -476,7 +512,7 @@ class Zonos3Engine:
         buckets = text.condition_ids(options.loudness, options.fmax, p["speaking_rate"] or None)
         plan = line.Plan(laid.rows, embedding, laid.lead, buckets, kind, scale, controls, cold=silence == 0)
         settings = _sampling(p, options)
-        with torch.inference_mode(), _Adapted(speaker.model, voice.get("adapter"), options.adapter_strength):
+        with torch.inference_mode(), _Adapted(speaker.model, found, strength):
             if options.laci or short is not None:
                 cut = None if short is None else short_text.ShortCut(short[1], text.CODEBOOKS, _short_registry(runtime))
                 session = laci.LaciSession(  # rate_bucket: the speaking-rate condition's (the record's)
@@ -516,10 +552,10 @@ class Zonos3Engine:
 
     def edit_voice(self, settings):
         """The voice an edit runs with when no voice node gives one: `settings`' sampling settings and Options keys;
-        no speaker (an edit's speaker row is the clip's own embedding), no steering, no adapter."""
+        no speaker (an edit's speaker row is the clip's own embedding), no steering, no LoRA."""
         params = {k: settings[k] for k in ("temperature", "top_k", "top_p", "repetition_penalty")}
         return {"engine": ENGINE, "model": MODEL, "load": {"precision": BF16}, "lang": "", "params": params, "seed": 0,
-                "prompt": None, "mode": None, "options": Options.of(settings), "controls": {}, "adapter": None}
+                "prompt": None, "mode": None, "options": Options.of(settings), "controls": {}}
 
     def edit(self, voice, audio, target_text, lang, seed, **request):
         """Speech editing: `audio` (AUDIO, one clip) regenerated where it must change to say `target_text` in `lang`

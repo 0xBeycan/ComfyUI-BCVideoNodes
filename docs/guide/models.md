@@ -152,6 +152,22 @@ Their licence is the voice's.
 research-use and full-responsibility clause ("本软件仅供研究使用..."); the GitHub code's LICENSE is
 plain MIT.
 
+## TTS LoRAs
+
+TTS LoRA ([Speech nodes](speech-nodes.md#bcvttslora--tts-lora)) lists the LoRA files of each TTS
+engine: put each `.safetensors` LoRA (with PEFT's `adapter_config.json` or VoxCPM's
+`lora_config.json` beside it, when it has one) into `ComfyUI/models/tts/<engine>/loras/` (`qwen3_tts`,
+`voxcpm2`, `zonos3`, `indextts2`; subfolders allowed). Their licence is the LoRA's. The engines' LoRA
+fine-tunes are downloaded on first use:
+
+| LoRA | File | From | Into | Licence |
+|------|------|------|------|---------|
+| hcfk/qwen3-tts-turkish, on Qwen3-TTS 0.6B-Base | `adapter_model.safetensors` (float32, as released) and its `adapter_config.json` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/` (`hcfk/qwen3-tts-turkish`, its `adapter/`) | `ComfyUI/models/tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/` | MIT (model card); trained on ISSAI's Turkish Speech Corpus (issai/Turkish_Speech_Corpus) |
+
+hcfk/qwen3-tts-turkish's `code_predictor.pt` is not copied: its training saves the code predictor at every
+checkpoint, and the released run kept it frozen, so the file holds 0.6B-Base's own, which its inference never
+loads.
+
 ## Models you load yourself
 
 The three samplers take their models as inputs, and the pack downloads none of them. Load them

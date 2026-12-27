@@ -599,6 +599,19 @@ def test_the_turkish_qwen3_files_are_where_the_engine_reads_them():
     assert convert.ENTRIES.index(join) < convert.ENTRIES.index(int8)
 
 
+def test_each_lora_fine_tunes_files_are_where_its_engine_downloads_them():
+    """models/common/engine.lora_path: <engine>/loras/<owner>--<name>/<file> of the tts folder, from beycanai/tts-models'
+    tts/ (its layout is ComfyUI's models/); each a copy as released, from the folder its card's usage loads."""
+    tunes = {name: tune for name, tune in qwen3.engine.FINE_TUNES.items() if tune.lora_files}
+    assert tunes  # hcfk/qwen3-tts-turkish
+    for tune in tunes.values():
+        folder = f"tts/qwen3_tts/loras/{tune.folder}/"
+        copies = [entry for entry in convert.ENTRIES if entry.target.startswith(folder)]
+        assert [entry.target for entry in copies] == [folder + name for name in tune.lora_files]
+        assert all(isinstance(entry, convert.Copy) and entry.repo == tune.repo
+                   and entry.source == "adapter/" + entry.target[len(folder):] for entry in copies)
+
+
 def test_the_indextts2_files_are_the_ones_its_engine_reads_where_it_reads_them():
     engine = indextts2.engine
     fetched = [(engine.REPO, name) for name in (*engine.GPT_FILES.values(), *engine.FILES)]

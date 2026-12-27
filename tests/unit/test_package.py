@@ -70,6 +70,7 @@ AV = {
     "BCVZonos3Voice": ("ZONOS3-Mini Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVIndexTTSClone": ("IndexTTS-2.5 Clone", "BCVideoNodes/Audio", ("voice",)),
     "BCVZonos3VoiceDesign": ("ZONOS3-Mini Voice Design", "BCVideoNodes/Audio", ("design",)),
+    "BCVTTSLoRA": ("TTS LoRA", "BCVideoNodes/Audio", ("voice",)),
     "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
