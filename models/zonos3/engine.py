@@ -514,6 +514,13 @@ class Zonos3Engine:
         return line.fade_out(output_stage(samples, options.headroom_db), SAMPLE_RATE, options.fade_out_ms), \
             SAMPLE_RATE
 
+    def edit_voice(self, settings):
+        """The voice an edit runs with when no voice node gives one: `settings`' sampling settings and Options keys;
+        no speaker (an edit's speaker row is the clip's own embedding), no steering, no adapter."""
+        params = {k: settings[k] for k in ("temperature", "top_k", "top_p", "repetition_penalty")}
+        return {"engine": ENGINE, "model": MODEL, "load": {"precision": BF16}, "lang": "", "params": params, "seed": 0,
+                "prompt": None, "mode": None, "options": Options.of(settings), "controls": {}, "adapter": None}
+
     def edit(self, voice, audio, target_text, lang, seed, **request):
         """Speech editing: `audio` (AUDIO, one clip) regenerated where it must change to say `target_text` in `lang`
         (one of LANGUAGES), with the voice's sampling, steering and output settings (make_voice's; its speaker is

@@ -315,6 +315,18 @@ export class SpeechView {
 		return "";
 	}
 
+	// The height of the texts' rows above the waveform in a box `h` tall; 0 when they go over the waveform (`compact`,
+	// or a box too short to split).
+	textHeight(h: number, compact = false) {
+		return !compact && h >= 90 ? Math.round(Math.min(h * 0.5, this.rowCount * 74)) : 0;
+	}
+
+	// The waveform's part of the box [x, y, w, h] as draw lays it out.
+	waveRect([x, y, w, h]: Rect, compact = false): Rect {
+		const textH = this.textHeight(h, compact);
+		return textH ? [x, y + textH + 1, w, h - textH - 1] : [x, y, w, h];
+	}
+
 	// Draws the view into [x, y, w, h] (DrawOptions).
 	draw(
 		ctx: CanvasRenderingContext2D,
@@ -330,8 +342,9 @@ export class SpeechView {
 		const px = (t: number) => x + ((t - from) / span) * w;
 		const active = this.activeLine();
 		// the texts' rows: above the waveform, or over it
-		const split = !compact && h >= 90;
-		const textH = split ? Math.round(Math.min(h * 0.5, this.rowCount * 74)) : h;
+		const above = this.textHeight(h, compact);
+		const split = above > 0;
+		const textH = split ? above : h;
 		const rowH = textH / this.rowCount;
 		const shown = this.lines.map((line) => span > 0 && line.end_s > from && line.start_s < to);
 		const band = (line: SpeechLine): [number, number] => [

@@ -1,7 +1,8 @@
 # Derived from Zyphra/ZONOS3-Mini (9d9dfaa, MIT): model/src/zonos3/tts/steering.py (build_bundle, request_release,
 # resolve_controls, release_weight, released_delta, schedule_delta, _duration_factor, check_release) and
 # model/src/zonos3/tts/directions.py (DirectionSet), assets/steering/studio_bundle_mect60k_x10.json (the studio's
-# controls).
+# controls, labels and effect notes), assets/steering/speaker_traits_mect60k/presets.json (the persona presets) and
+# the manifests of the sets outside the studio bundle (their names and spaces).
 # Modified: ported onto this pack's layers; the bundle read from one safetensors file.
 """ZONOS3-Mini's steering controls: Zyphra's measured direction vectors, which move a voice's identity, accent,
 texture, delivery and mood without changing the model.
@@ -87,6 +88,76 @@ ACCENTS = {
     "pol": ("Polish", {"accents_l1.pol": 1}, (0, 2), (0, 1.5)),
     "mandarin": ("Mandarin", {"mandarin.cmn": 1, "mandarin_hidden.cmn": 1 / 3}, (0, 1.5), (0, 1.5)),
 }
+# the studio's labels and effect notes (ui.controls[].label, .effect; ui.accents[].effect), the node's tooltips
+LABELS = {
+    "gender": ("Gender", "±2 flips the gender of every release voice; identity drops to ~0.5"),
+    "age": ("Age", "±2 moves apparent age by 10-30 years; at −3 male voices start to read female"),
+    "pitch": ("Pitch", "±2: about −20 / +40 Hz at the same gender; +3 can flip a female voice"),
+    "range": ("Intonation", "±2: F0 spread 2.9 → 2.1 / 4.4 semitones at the same pitch level"),
+    "deep": ("Deep", "×4: deeper and huskier, F0 −17 Hz"),
+    "bright": ("Bright", "×4: shriller, F0 +40 Hz"),
+    "husky": ("Husky", "×4: husky 0.18 → 0.33"),
+    "raspy": ("Raspy", "×4: raspy 0.06 → 0.34; changes the voice the most"),
+    "soft": ("Soft", "×4: softer and 7.5 dB quieter"),
+    "authority": ("Authority", "×4: authoritative 0.54 → 0.78"),
+    "room": ("Room", "speech over the noise floor 40 dB → 28 (−2) / 58 (+4)"),
+    "projection": ("Projection", "whisper ×2 halves voicing (7% WER); loud ×2 +7 dB, ×4 +16 dB"),
+    "pace": ("Pace", "−1: ×1.45 longer, +2: ×0.63; fast is also louder and higher"),
+    "chatty": ("Read ↔ chatty", "+4: spontaneous (hesitation 0.10 → 0.26, less enunciated); −4: careful reading"),
+    "hesitant": ("Hesitation", "+8: pauses and blocks (0.10 → 0.21), ×1.3 longer; +16 drops words"),
+    "lively": ("Liveliness", "+8: F0 spread 2.9 → 4.3 st, higher and slower"),
+    "emphasis": ("Emphasis", "×4.5 on one word: +6.0 st F0 peak, +65 ms, +1.6 dB; the most prominent word of the line "
+                             "2 → 36% (middle / final words); the word after +0.5 dB, +2.2 st"),
+    "valence": ("Valence", "seed dose 4 (emotion axes, L9.attn)"),
+    "arousal": ("Arousal", "seed dose 4 (emotion axes, L9.attn)"),
+    "angry": ("Angry", "×4: heard as angry on 17% of renders (from 0%; MSP-Podcast); more aroused (+0.35 MSP), WER "
+                       "3.6%"),
+    "happy": ("Happy", "×4: heard as happy on 62 / 58% of renders (from 21 / 15%; emotion2vec / MSP-Podcast); more "
+                       "aroused (+0.17 MSP), WER 2.5%"),
+    "sad": ("Sad", "×6: heard as sad on 29 / 12% of renders (from 2 / 0%; MSP-Podcast / emotion2vec); less aroused "
+                   "(−0.15 MSP), WER 2.1%"),
+    "calm": ("Calm", "×4: heard as calm on 94% of renders (from 77%; ParaSpeechCLAP); less aroused (−0.14 MSP), WER "
+                     "0.9%"),
+    "scared": ("Scared", "×12: heard as fearful on 8% of renders (from 0%; emotion2vec); more aroused (+0.11 MSP), WER "
+                         "1.5%"),
+    "confused": ("Confused", "×3: confused ranks 19 → 10 of 21 styles (ParaSpeechCLAP); less aroused (−0.03 MSP), WER "
+                             "3.4%"),
+}
+ACCENT_EFFECTS = {
+    "american": "×1: North America 19 → 44% (British voices 75-88%)", "british": "×1.5: English 40 → 69%",
+    "scottish": "×1.5: Scottish 0 → 19%", "irish": "×1.5: Irish 0 → 17% (strong on some voices)",
+    "welsh": "×1.5: Welsh 19 → 60%; slows speech", "australian": "×1.5: Oceania 8 → 44%",
+    "indian": "×1.5: South Asia 0 → 79%", "hin": "×1.5: South Asia 82% (LoRA 58%)", "spa": "×1: Romance 69% (LoRA 70%)",
+    "fra": "×1.5: Romance 65% (LoRA 64%)", "por": "×1: Romance 66% (LoRA 64%)", "deu": "×1.5: Germanic 42% (LoRA 24%)",
+    "vie": "×1.5: Southeast Asia 21% (LoRA 17%)", "pol": "×1.5: Slavic 20% (LoRA 15%)",
+    "mandarin": "embedding ×1.5 + hidden ×0.5: East Asia 58% at 1.8% WER",
+}
+# the studio's groups whose controls move the speaker embedding (its sets identity, pitch, texture and room are raw;
+# its controls there are not spannable), as do every accent but the hidden Hindi one: they need speaker_mode
+# embedding; the delivery and mood controls are hidden-space and work in both speaker modes
+EMBEDDING_GROUPS = ("who", "texture", "room")
+# Zyphra's direction sets outside the studio bundle (assets/steering/ at 9d9dfaa), which the models job adds to the
+# converted bundle as sets of these names:
+# - speaker_traits (speaker_traits_mect60k, raw): every speaker-embedding axis in one set, with its persona presets
+#   (presets.json: raw doses of the set's directions; a persona is a different speaker by design);
+# - speaker_emotions (speaker_emotions_mect60k, raw) and ears_emotions (ears_emotions_mect60k, attnres_source L9.attn):
+#   six EARS emotions against neutral, in the embedding (they move the perceived emotion most, at a larger identity
+#   cost, embedding mode only) or in the hidden space;
+# - accent_directions (accent_directions_mect60k, attnres_source L7.attn): Hindi-accented English minus English, the
+#   one accent that works as a hidden vector (so with a reference prefix too).
+PERSONAS = {
+    "elderly Scottish narrator": {"age": 1.5, "scottish": 1.5, "deep": 2.0, "pitch_range": -1.0},
+    "young Australian": {"age": -1.5, "australian": 1.5, "pitch_range": 1.0},
+    "gravelly old man": {"gender": -1.0, "age": 2.0, "raspy": 3.0, "deep": 2.0},
+    "BBC newsreader": {"british": 1.5, "authoritative": 3.0, "clean": 2.0},
+    "soft-spoken Irish woman": {"gender": 1.0, "irish": 1.5, "soft": 3.0},
+    "Indian English caller": {"indian": 1.5, "clean": -2.0},
+}
+PERSONA_SET = "speaker_traits"
+EMOTIONS = ("angry", "sad", "happy", "fearful", "disgusted", "surprised")
+EMOTION_SETS = {"embedding": "speaker_emotions", "hidden": "ears_emotions"}
+# id -> (label, {direction: dose per unit}, range, safe range); accent_strength 1 is the measured shift (its manifest)
+HIDDEN_ACCENTS = {"hindi_hidden": ("Hindi, hidden space", {"accent_directions.hin": 1}, (0, 2), (0, 1.5))}
 
 
 def design_doses(values: dict, accent: tuple | None = None) -> dict:

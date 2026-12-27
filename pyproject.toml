@@ -21,6 +21,9 @@ dependencies = ["opencv-python", "soxr==1.2.0", "tiktoken==0.14.0"]
 dev = ["pytest==9.2.0", "pytest-testmon==2.4.1", "onnx==1.23.2", "huggingface_hub", "transformers>=5.16"]
 # the voice nodes' optional engine, imported only by the node that needs it (docs/guide/voice.md)
 voice = ["faiss-cpu"]
+# ZONOS3-Mini Speech Edit's word tokens of Chinese and Japanese text (ICU's word break), imported only for such text
+# (docs/guide/speech-nodes.md)
+zonos3-edit = ["pyicu-wheels==2.15.2"]
 
 [project.urls]
 Homepage = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
@@ -60,6 +63,8 @@ allowed-unresolved-imports = [
     "silero_vad", "pyloudnorm",
     # RVC's retrieval index (the `voice` extra above)
     "faiss",
+    # ZONOS3-Mini Speech Edit's ICU word break (the `zonos3-edit` extra above)
+    "icu",
 ]
 
 # A `ty: ignore` that suppresses nothing fails the gate.
