@@ -15,7 +15,7 @@ def test_convert_surface_and_call(monkeypatch):
     assert list(required)[:2] == ["speech", "rvc_model"] and set(spec) == {"required"}
     assert required["speech"][0] == "BCV_SPEECH" and required["rvc_model"][0] == voice.RVC_MODEL_TYPE
     assert "Speech Segments" in required["speech"][1]["tooltip"] and "vocals" in required["speech"][1]["tooltip"]
-    assert required["f0_method"][0] == ["rmvpe", "harvest", "pm"] and required["f0_method"][1]["default"] == "rmvpe"
+    assert "f0_method" not in required  # the pitch is RMVPE's alone
     defaults = {name: required[name][1]["default"] for name in ("pitch_shift", "index_rate", "protect", "rms_mix_rate",
                                                                 "out_sample_rate", "speaker_id", "unvoiced_f0", "seed")}
     assert defaults == {"pitch_shift": 0, "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 0.25, "out_sample_rate": -1,
@@ -95,12 +95,15 @@ def test_full_clear_drops_the_voice_models():
         return lambda _: value
 
     net = torch.nn.Linear(10, 1, bias=False)
-    voice.center.load(f"{voice.VOICE_FAMILY}:/m/v.pth|:1:2|", "/m/v.pth", held(types.SimpleNamespace(net=net)))
+    voice.center.load(f"{voice.VOICE_FAMILY}:/m/v.safetensors|:1:2|", "/m/v.safetensors",
+                      held(types.SimpleNamespace(net=net)))
     voice.center.load(voice.CONTENTVEC_KIND, "/m/hubert_base", held((torch.nn.Linear(5, 1, bias=False), None)))
-    voice.center.load(voice.RMVPE_KIND, "/m/rmvpe.pt", held((torch.nn.Linear(2, 1, bias=False), None, None)))
-    voice.center.load(voice.roformer_kind, "/m/MelBandRoformer.ckpt", held((torch.nn.Linear(3, 1, bias=False), None)))
-    voice.center.load(voice.demucs_kind, "/m/htdemucs_ft", held((torch.nn.Linear(4, 1, bias=False), None)))
+    voice.center.load(voice.RMVPE_KIND, "/m/rmvpe.safetensors", held((torch.nn.Linear(2, 1, bias=False), None, None)))
+    voice.center.load(voice.roformer_kind, "/m/MelBandRoformer.safetensors",
+                      held((torch.nn.Linear(3, 1, bias=False), None)))
+    voice.center.load(voice.demucs_kind, "/m/htdemucs_ft/04573f0d.safetensors",
+                      held((torch.nn.Linear(4, 1, bias=False), None)))
     dropped = voice.drop_cached_models()
-    assert {k: dropped[k] for k in ("v.pth", "hubert_base", "rmvpe.pt", "MelBandRoformer.ckpt", "htdemucs_ft")} == \
-        {"v.pth": 40, "hubert_base": 20, "rmvpe.pt": 8, "MelBandRoformer.ckpt": 12, "htdemucs_ft": 16}
+    names = ("v.safetensors", "hubert_base", "rmvpe.safetensors", "MelBandRoformer.safetensors", "04573f0d.safetensors")
+    assert {k: dropped[k] for k in names} == dict(zip(names, (40, 20, 8, 12, 16)))
     assert voice.drop_cached_models() == {}

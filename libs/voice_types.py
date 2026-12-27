@@ -8,10 +8,10 @@ RVC_DATASET_TYPE = "BCV_RVC_DATASET"
 
 
 class RVCModel(TypedDict):
-    """A voice model as RVC Load hands it on: its .pth file (name in ComfyUI's models/rvc and full
-    path), its retrieval index (None for none), and what the file says about it: the feature version
+    """A voice model as RVC Load hands it on: its .safetensors or .pth file (name in ComfyUI's models/rvc
+    and full path), its retrieval index (None for none), and what the file says about it: the feature version
     (v1: 256-dim, v2: 768-dim), whether it is pitch-guided, its sample rate and its speaker count.
-    The weights stay in models/rvc/loader.py's cache, which the full clear empties."""
+    The weights stay in the model center (models/rvc/loader.py loads them there), which the full clear empties."""
     name: str
     path: str
     index: Optional[str]
