@@ -1,22 +1,33 @@
 #!/usr/bin/env bash
 # The job behind beycanai/tts-models' speech files: installs what it needs into WORK (uv, a Python venv with the CPU
-# build of torch, ComfyUI for the int8 load check, convert_to_quant), makes and checks every file
-# (scripts/convert_tts_models.py), then prints the commit that adds them (scripts/upload_tts_models.py); with --upload
-# it makes that commit. CPU only: no GPU is used. Everything it writes stays in WORK, its log in WORK/job.log.
-# Run again, it keeps what is done: the venv, the downloads, the files already made and checked. The old files the new
-# ones replace are deleted later, by scripts/upload_tts_models.py --delete-old.
+# build of torch, ComfyUI for the int8 load check, convert_to_quant), makes and checks every file, or the --only
+# targets (scripts/convert_tts_models.py), then prints the commit that adds them (scripts/upload_tts_models.py); with
+# --upload it makes that commit. CPU only: no GPU is used. Everything it writes stays in WORK, its log in WORK/job.log.
+# Run again, it keeps what is done: the venv, the downloads, the files already made and checked. The commit that
+# renames the repository's files and deletes the old ones is scripts/upload_tts_models.py --move, outside this job.
 #
 #   bash scripts/tts_models_job.sh /path/to/work                        # install, download, make, check, plan
 #   HF_TOKEN=... bash scripts/tts_models_job.sh /path/to/work --upload  # the same, then the commit
+#   bash scripts/tts_models_job.sh /path/to/work [--upload] --only TARGET ...   # those targets alone
 #
 # The write token is read from HF_TOKEN and handed to the upload command alone: every other command runs without it.
 # Needs bash, git and curl on the machine (uv is installed into WORK when it is not on PATH).
 set -euo pipefail
 
-WORK=${1:?usage: bash scripts/tts_models_job.sh WORK [--upload]}
-UPLOAD=${2:-}
-if [ -n "$UPLOAD" ] && [ "$UPLOAD" != "--upload" ]; then
-    echo "unknown option $UPLOAD (only --upload)" >&2
+WORK=${1:?usage: bash scripts/tts_models_job.sh WORK [--upload] [--only TARGET ...]}
+shift
+UPLOAD=
+ONLY=()
+if [ "${1:-}" = "--upload" ]; then
+    UPLOAD=--upload
+    shift
+fi
+if [ "${1:-}" = "--only" ]; then
+    shift
+    ONLY=(--only "$@")
+    [ "$#" -gt 0 ] || { echo "--only needs at least one target" >&2; exit 2; }
+elif [ "$#" -gt 0 ]; then
+    echo "unknown option $1 (--upload, then --only TARGET ...)" >&2
     exit 2
 fi
 TOKEN=${HF_TOKEN:-}
@@ -57,10 +68,10 @@ grep -v -E '^comfyui-(frontend-package|workflow-templates|embedded-docs)\b' "$WO
 uv pip install --quiet --python "$WORK/venv/bin/python" --torch-backend cpu "${PACKAGES[@]}" \
     -r "$WORK/requirements-comfyui.txt"
 
-PYTHONPATH="$WORK/ComfyUI" "$WORK/venv/bin/python" "$SCRIPTS/convert_tts_models.py" --work "$WORK"
+PYTHONPATH="$WORK/ComfyUI" "$WORK/venv/bin/python" "$SCRIPTS/convert_tts_models.py" --work "$WORK" "${ONLY[@]}"
 if [ -n "$UPLOAD" ]; then
-    HF_TOKEN="$TOKEN" "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK" --upload
+    HF_TOKEN="$TOKEN" "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK" "${ONLY[@]}" --upload
 else
-    "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK"
+    "$WORK/venv/bin/python" "$SCRIPTS/upload_tts_models.py" --work "$WORK" "${ONLY[@]}"
 fi
 echo "== $(date -u +%FT%TZ) done"

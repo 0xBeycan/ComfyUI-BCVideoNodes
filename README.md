@@ -198,11 +198,11 @@ The model weights keep their own licences:
 | w2v-BERT 2.0 (IndexTTS-2.5) | `facebook/w2v-bert-2.0` | MIT |
 | CAMPPlus (IndexTTS-2.5) | `funasr/campplus` | Apache-2.0 |
 | BigVGAN v2 22 kHz (IndexTTS-2.5) | `nvidia/bigvgan_v2_22khz_80band_256x` | MIT |
-| RVC pretrained_v2 (RVC Train) | `f0G*.safetensors`, `f0D*.safetensors` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
-| ContentVec (RVC's hubert_base) | `hubert_base/model.safetensors` | MIT card (lj1995)*; ContentVec MIT |
-| RMVPE | `rmvpe.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
-| Mel-Band-RoFormer (Kim) | `MelBandRoformer.safetensors` | MIT |
-| htdemucs_ft (its vocals model) | `htdemucs_ft/04573f0d.safetensors` | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
+| RVC pretrained_v2 (RVC Train) | `f0G*_fp16.safetensors`, `f0D*_fp16.safetensors` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
+| ContentVec (RVC's hubert_base) | `hubert_base/model_fp16.safetensors` | MIT card (lj1995)*; ContentVec MIT |
+| RMVPE | `rmvpe_fp16.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
+| Mel-Band-RoFormer (Kim) | `MelBandRoformer_fp32.safetensors` | MIT |
+| htdemucs_ft (its vocals model) | `htdemucs_ft/04573f0d_fp16.safetensors` | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
 | Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | none stated for the weights (the model card names none; its README's "License Agreement" covers the code, Apache-2.0) |
 | Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
 | FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |

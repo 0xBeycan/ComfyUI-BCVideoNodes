@@ -1,6 +1,6 @@
 """RVC's files and loaded models: the voice models (.safetensors, RVC Train's; .pth, RVC WebUI's) and their
 retrieval indexes (.index) in ComfyUI's models/rvc, the shared models in models/rvc_base (RVC's assets folder as
-safetensors: hubert_base/, rmvpe.safetensors, pretrained_v2/), each loaded once and held by the model center
+safetensors: hubert_base/, rmvpe_fp16.safetensors, pretrained_v2/), each loaded once and held by the model center
 (models/shared/center.py, the kinds of this pack's FAMILY), and run through ComfyUI's model management
 (ModelPatcher, load_models_gpu), so Wan and the other models can evict them. A missing shared model is downloaded
 into models/rvc_base from its copy in beycanai/tts-models' rvc_base/. A .pth voice is the one pickle the pack reads,
@@ -19,15 +19,15 @@ from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes
 from ..common.engine import container_patcher
 from ..common.folders import model_folder
-from .hubert import FEATURE_DIMS
+from .hubert import FEATURE_DIMS, WEIGHTS
 
 VOICE_FOLDER = "rvc"
 BASE_FOLDER = "rvc_base"
 HUBERT_DIR = "hubert_base"
-RMVPE_FILE = "rmvpe.safetensors"
+RMVPE_FILE = "rmvpe_fp16.safetensors"
 PRETRAINED_DIR = "pretrained_v2"
-# the files of hubert_base/: ContentVec as a transformers HuBERT
-HUBERT_FILES = ("config.json", "preprocessor_config.json", "model.safetensors")
+# the files of hubert_base/: ContentVec as a transformers HuBERT, its weights float16 (hubert.WEIGHTS)
+HUBERT_FILES = ("config.json", "preprocessor_config.json", WEIGHTS)
 VOICE_EXTENSIONS = (".safetensors", ".pth")
 # a voice's entries besides its weights ("weight"): a .pth holds them beside the weights, a .safetensors voice as
 # JSON in its metadata, each under its own name
@@ -270,8 +270,8 @@ def load_hubert():
 
 
 def load_rmvpe():
-    """(RMVPE network, mel extractor, patcher), built once from models/rvc_base/rmvpe.safetensors and held by the model
-    center."""
+    """(RMVPE network, mel extractor, patcher), built once from models/rvc_base/rmvpe_fp16.safetensors and held by the
+    model center."""
     from ..common.download import TTS_MODELS, model_file
     from ..shared import center
 

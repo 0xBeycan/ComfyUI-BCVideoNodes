@@ -396,7 +396,10 @@ def test_discriminator_v2_periods():
 
 def save_tiny_contentvec(folder):
     """A tiny random RVC ContentVec (a transformers HubertModel with final_proj: hidden 32 -> 8) saved as a
-    transformers folder in `folder`, as hubert_base is: no download."""
+    transformers folder in `folder`, as hubert_base is (its weights as model_fp16.safetensors, the pack's name; the
+    model.safetensors transformers wrote beside it): no download."""
+    import shutil
+
     import transformers
 
     config = transformers.HubertConfig(hidden_size=32, num_hidden_layers=12, num_attention_heads=2,
@@ -409,6 +412,28 @@ def save_tiny_contentvec(folder):
             self.final_proj = torch.nn.Linear(config.hidden_size, config.classifier_proj_size)
 
     Saved(config).save_pretrained(folder)
+    shutil.copyfile(os.path.join(folder, "model.safetensors"), os.path.join(folder, voice.HUBERT_WEIGHTS))
+    return Saved
+
+
+def test_contentvec_from_its_renamed_file_is_from_pretrained(tmp_path, keeps_global_rng):
+    """load_hubert reads hubert_base's model_fp16.safetensors and has transformers load it (weights.pretrained): the
+    model from_pretrained(folder) builds from model.safetensors, every tensor (the weight-norm parametrization of its
+    positional conv, the masked_spec_embed) bit-identical in fp16 and fp32, the same features."""
+    from bcvideonodes.models.rvc.hubert import load_hubert
+
+    Saved = save_tiny_contentvec(tmp_path)
+    audio = torch.randn(1, 16000, generator=torch.Generator().manual_seed(0))
+    for dtype in (torch.float16, torch.float32):
+        ours = keeps_global_rng(lambda: load_hubert(str(tmp_path), dtype))
+        theirs = Saved.from_pretrained(str(tmp_path), local_files_only=True, dtype=dtype).eval()
+        mine, upstream = ours.state_dict(), theirs.state_dict()
+        assert mine.keys() == upstream.keys()
+        assert all(mine[key].dtype == value.dtype and torch.equal(mine[key], value) for key, value in upstream.items())
+        if dtype == torch.float32:  # the CPU computes no float16 convolutions
+            for version in ("v1", "v2"):
+                assert torch.equal(voice.extract_features(ours, audio, version),
+                                   voice.extract_features(theirs, audio, version))
 
 
 def test_contentvec_loads_from_a_transformers_folder(tmp_path, keeps_global_rng):
@@ -520,7 +545,7 @@ def test_a_voice_and_an_index_written_again_are_read_again(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("load, first", [
     ("load_hubert", "rvc_base/hubert_base/config.json"),
-    ("load_rmvpe", "rvc_base/rmvpe.safetensors"),
+    ("load_rmvpe", "rvc_base/rmvpe_fp16.safetensors"),
 ])
 def test_a_missing_shared_model_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):
     import folder_paths

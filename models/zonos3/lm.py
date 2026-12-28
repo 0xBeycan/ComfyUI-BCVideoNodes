@@ -440,9 +440,9 @@ class Zonos3LM(torch.nn.Module):
 
 
 def release_state(state: dict, config: LMConfig) -> dict:
-    """The language model's tensors of a ZONOS3-Mini-hf bundle (model.safetensors, below `lm.`) under Zonos3LM's
-    names: each Gated DeltaNet layer through gdn.from_reference, the fused wkv and w_in weights [2, rows, dim] as one
-    Linear's [2 * rows, dim] (views)."""
+    """The language model's tensors of a ZONOS3-Mini-hf bundle (model_bf16_fp32.safetensors, below `lm.`) under
+    Zonos3LM's names: each Gated DeltaNet layer through gdn.from_reference, the fused wkv and w_in weights [2, rows,
+    dim] as one Linear's [2 * rows, dim] (views)."""
     out = {key.removeprefix("lm."): value for key, value in state.items() if key.startswith("lm.")}
     for name in [name for name in out if name.endswith((".attention.wkv.weight", ".feed_forward.w_in.weight"))]:
         out[name] = out[name].flatten(0, 1)

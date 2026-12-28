@@ -164,28 +164,33 @@ def test_qwen3_load_reads_the_hf_checkpoint(monkeypatch, tmp_path):
             return "processor"
 
     class Model(torch.nn.Module):
-        @classmethod
-        def from_pretrained(cls, path, dtype):
-            built.append(("model", path, dtype))
-            return cls()
+        pass
+
+    class Aligner(torch.nn.Module):
+        pass
 
     monkeypatch.setitem(sys.modules, "transformers", fake_module(
-        "transformers", AutoProcessor=Processor, Qwen3ASRForConditionalGeneration=Model, Qwen3ASRForTokenClassification=Model))
+        "transformers", AutoProcessor=Processor, Qwen3ASRForConditionalGeneration=Model,
+        Qwen3ASRForTokenClassification=Aligner))
+    monkeypatch.setattr(audio, "weights_pretrained",
+                        lambda cls, path, name, dtype: built.append((cls.__name__, path, name, dtype)) or cls())
     asked = []
     monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, files: asked.append((repo, files)) or f"/weights/{repo}")
     monkeypatch.setattr(audio, "engine_managed", lambda name, model: managed(model, name))
     engine = audio.Qwen3Asr.load()
+    # the processor from the folder, the model from its model_bf16.safetensors (the release's model.safetensors)
     assert built == [("processor", "/weights/Qwen/Qwen3-ASR-1.7B-hf"),
-                     ("model", "/weights/Qwen/Qwen3-ASR-1.7B-hf", audio.compute_dtype())]
+                     ("Model", "/weights/Qwen/Qwen3-ASR-1.7B-hf", "model_bf16.safetensors", audio.compute_dtype())]
     engine.load_aligner()
-    assert built[-1][:2] == ("model", "/weights/Qwen/Qwen3-ForcedAligner-0.6B-hf") and engine.aligner.label.endswith("0.6B-hf")
+    assert built[-1] == ("Aligner", "/weights/Qwen/Qwen3-ForcedAligner-0.6B-hf", "model_bf16.safetensors",
+                         audio.compute_dtype()) and engine.aligner.label.endswith("0.6B-hf")
     # the files transformers reads (the -hf repositories' listings, but README.md; the aligner has no generation config)
     assert asked == [("Qwen/Qwen3-ASR-1.7B-hf", audio.QWEN3_ASR_FILES),
                      ("Qwen/Qwen3-ForcedAligner-0.6B-hf", audio.QWEN3_ALIGNER_FILES)]
     assert sorted(audio.QWEN3_ASR_FILES) == ["chat_template.jinja", "config.json", "generation_config.json",
-                                             "model.safetensors", "processor_config.json", "tokenizer.json",
+                                             "model_bf16.safetensors", "processor_config.json", "tokenizer.json",
                                              "tokenizer_config.json"]
-    assert sorted(audio.QWEN3_ALIGNER_FILES) == ["chat_template.jinja", "config.json", "model.safetensors",
+    assert sorted(audio.QWEN3_ALIGNER_FILES) == ["chat_template.jinja", "config.json", "model_bf16.safetensors",
                                                  "processor_config.json", "tokenizer.json", "tokenizer_config.json"]
 
 
@@ -262,9 +267,11 @@ def test_whisper_transcribes_at_pytorchs_default_precision(whisper, loaded, floa
     assert float32_precision.read() == theirs
 
 
-@pytest.mark.parametrize("engine, repo", [("WhisperAsr", "openai/whisper-large-v3"),
-                                          ("BreezeAsr", "MediaTek-Research/Breeze-ASR-25")])
-def test_whisper_load(monkeypatch, engine, repo):
+# each release's model.safetensors as beycanai/tts-models names it: its precision (the file's header)
+@pytest.mark.parametrize("engine, repo, weights", [("WhisperAsr", "openai/whisper-large-v3", "model_fp16.safetensors"),
+                                                   ("BreezeAsr", "MediaTek-Research/Breeze-ASR-25",
+                                                    "model_bf16.safetensors")])
+def test_whisper_load(monkeypatch, engine, repo, weights):
     built, asked = [], []
 
     class Processor:
@@ -274,26 +281,26 @@ def test_whisper_load(monkeypatch, engine, repo):
             return "processor"
 
     class Model(torch.nn.Module):
-        @classmethod
-        def from_pretrained(cls, path, dtype):
-            built.append(("model", path, dtype))
-            return cls()
+        pass
 
     monkeypatch.setitem(sys.modules, "transformers", fake_module(
         "transformers", WhisperProcessor=Processor, WhisperForConditionalGeneration=Model))
+    monkeypatch.setattr(audio, "weights_pretrained",
+                        lambda cls, path, name, dtype: built.append(("model", path, name, dtype)) or cls())
     monkeypatch.setattr(audio, "engine_weights_dir", lambda repo, files: asked.append((repo, files)) or "/w")
     monkeypatch.setattr(audio, "engine_managed", lambda name, model: managed(model, name))
     loaded_engine = getattr(audio, engine).load()
-    assert asked == [(repo, audio.WHISPER_FILES)]
-    assert built == [("processor", "/w"), ("model", "/w", audio.compute_dtype())] and loaded_engine.held() == {repo: 123}
+    assert asked == [(repo, (*audio.WHISPER_FILES, weights))]
+    assert built == [("processor", "/w"), ("model", "/w", weights, audio.compute_dtype())]
+    assert loaded_engine.held() == {repo: 123}
 
 
 def test_whisper_downloads_only_what_transformers_reads():
-    # the files transformers reads, of both repositories (Hugging Face listings, 2026-10); their copies in
-    # beycanai/tts-models hold just these (and README.md, LICENSE)
+    # the files transformers reads, of both repositories (Hugging Face listings, 2026-10), but the weights (each
+    # engine's WEIGHTS); their copies in beycanai/tts-models hold just these (and README.md, LICENSE)
     assert sorted(audio.WHISPER_FILES) == sorted([
         "config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json",
-        "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt", "model.safetensors"])
+        "special_tokens_map.json", "added_tokens.json", "normalizer.json", "vocab.json", "merges.txt"])
 
 
 def test_the_whisper_engines():
@@ -347,10 +354,11 @@ def asr_folders(monkeypatch, tmp_path):
 def test_weights_dir_uses_a_complete_folder_without_downloading(monkeypatch, asr_folders):
     folder = asr_folders / audio.FOLDER / "Breeze-ASR-25"
     folder.mkdir(parents=True)
-    for name in ("config.json", "model.safetensors"):
+    for name in ("config.json", "model_bf16.safetensors"):
         (folder / name).write_text("{}")
     monkeypatch.setattr(audio, "download", lambda url, path: pytest.fail(f"downloaded {url}"))
-    assert audio.weights_dir("MediaTek-Research/Breeze-ASR-25", ("config.json", "model.safetensors")) == str(folder)
+    files = ("config.json", "model_bf16.safetensors")
+    assert audio.weights_dir("MediaTek-Research/Breeze-ASR-25", files) == str(folder)
 
 
 def test_weights_dir_downloads_the_missing_files_from_the_mirror(monkeypatch, asr_folders):
@@ -365,11 +373,11 @@ def test_weights_dir_downloads_the_missing_files_from_the_mirror(monkeypatch, as
     folder = asr_folders / "asr" / "whisper-large-v3"
     folder.mkdir(parents=True)
     (folder / "config.json").write_text("{}")
-    path = audio.weights_dir("openai/whisper-large-v3", ("config.json", "model.safetensors"))
+    path = audio.weights_dir("openai/whisper-large-v3", ("config.json", "model_fp16.safetensors"))
     # beycanai/tts-models holds the copy as asr/<repository name>/; only the missing file is fetched
     assert path == str(folder)
-    assert fetched == [("https://huggingface.co/beycanai/tts-models/resolve/main/asr/whisper-large-v3/model.safetensors",
-                        str(folder / "model.safetensors"))]
+    assert fetched == [("https://huggingface.co/beycanai/tts-models/resolve/main/asr/whisper-large-v3/"
+                        "model_fp16.safetensors", str(folder / "model_fp16.safetensors"))]
 
 
 # --- the engine cache --------------------------------------------------------------------------------------
@@ -398,3 +406,105 @@ def test_load_engine_builds_once_and_unload_drops_all(monkeypatch):
 def test_the_engines_and_their_order():
     assert list(audio.ENGINES) == ["qwen3-asr", "whisper-large-v3", "breeze-asr-25"]
     assert all(cls.name == name for name, cls in audio.ENGINES.items())
+
+
+# --- the renamed weight file, loaded by transformers itself --------------------------------------------------------
+
+def _renamed(folder, model, name):
+    """`model` saved as a transformers folder (config.json, generation_config.json when it generates,
+    model.safetensors), and its model.safetensors copied as `name` (the pack's name for the release's file)."""
+    import shutil
+
+    model.save_pretrained(folder)
+    shutil.copyfile(folder / "model.safetensors", folder / name)
+    return str(folder)
+
+
+def _same_model(ours, theirs):
+    """Every parameter and buffer (persistent or not) of the two models bit-identical, the tied weights tied the same
+    way, the generation configs equal."""
+    def tensors(model):
+        return {**dict(model.named_parameters(remove_duplicate=False)),
+                **dict(model.named_buffers(remove_duplicate=False))}
+
+    def shared(model):
+        return sorted(sorted(names) for names in _ties(model).values() if len(names) > 1)
+
+    mine, upstream = tensors(ours), tensors(theirs)
+    assert sorted(mine) == sorted(upstream)
+    for key, tensor in upstream.items():
+        assert mine[key].dtype == tensor.dtype and torch.equal(mine[key], tensor), key
+    assert shared(ours) == shared(theirs)
+    assert ours.training is theirs.training is False
+    if theirs.can_generate():
+        assert ours.generation_config.to_dict() == theirs.generation_config.to_dict()
+
+
+def _ties(model):
+    """{storage pointer: [parameter names]}: the parameters that share one tensor."""
+    ties = {}
+    for name, tensor in model.named_parameters(remove_duplicate=False):
+        ties.setdefault(tensor.data_ptr(), []).append(name)
+    return ties
+
+
+@pytest.mark.parametrize("dtype", ["bfloat16", "float32"])
+def test_whisper_from_its_renamed_file_is_from_pretrained(tmp_path, dtype):
+    """weights.pretrained (the pack's read of model_fp16.safetensors, transformers' own load of its state dict) builds
+    the model from_pretrained(folder) builds from model.safetensors: the same tensors (proj_out tied to the decoder's
+    tokens), generation config and logits; a tiny random Whisper stands in for the release."""
+    transformers = pytest.importorskip("transformers")
+    config = transformers.WhisperConfig(vocab_size=64, num_mel_bins=8, d_model=16, encoder_layers=1, decoder_layers=1,
+                                        encoder_attention_heads=2, decoder_attention_heads=2, encoder_ffn_dim=32,
+                                        decoder_ffn_dim=32, max_source_positions=8, max_target_positions=16,
+                                        pad_token_id=1, bos_token_id=2, eos_token_id=3, decoder_start_token_id=2)
+    torch.manual_seed(0)
+    model = transformers.WhisperForConditionalGeneration(config)
+    model.generation_config.alignment_heads = [[0, 1]]  # a generation_config.json field config.json lacks
+    folder = _renamed(tmp_path, model, "model_fp16.safetensors")
+    cls = transformers.WhisperForConditionalGeneration
+    ours = audio.pretrained(cls, folder, "model_fp16.safetensors", getattr(torch, dtype))
+    theirs = cls.from_pretrained(folder, dtype=getattr(torch, dtype)).eval()
+    _same_model(ours, theirs)
+    assert ours.proj_out.weight is ours.model.decoder.embed_tokens.weight
+    features = torch.randn(1, 8, 16, generator=torch.Generator().manual_seed(1)).to(getattr(torch, dtype))
+    ids = torch.tensor([[2, 5, 7]])
+    with torch.no_grad():
+        assert torch.equal(ours(input_features=features, decoder_input_ids=ids).logits,
+                           theirs(input_features=features, decoder_input_ids=ids).logits)
+
+
+def _tiny_qwen3_asr(transformers, **extra):
+    return transformers.Qwen3ASRConfig(
+        audio_config=dict(num_mel_bins=8, encoder_layers=1, encoder_attention_heads=2, encoder_ffn_dim=32, d_model=16,
+                          output_dim=32, n_window=4, n_window_infer=8, downsample_hidden_size=8,
+                          max_position_embeddings=16),
+        text_config=dict(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=1,
+                         num_attention_heads=2, num_key_value_heads=1, head_dim=16, max_position_embeddings=64),
+        audio_token_id=60, timestamp_token_id=61, pad_token_id=0, eos_token_id=[1], **extra)
+
+
+@pytest.mark.parametrize("model_class", ["Qwen3ASRForConditionalGeneration", "Qwen3ASRForTokenClassification"])
+def test_qwen3_asr_from_its_renamed_file_is_from_pretrained(tmp_path, model_class):
+    """The ASR (its tied lm_head) and the forced aligner (its score head) from model_bf16.safetensors through
+    weights.pretrained: what from_pretrained(folder) builds from model.safetensors, the same tensors (the rotary
+    tables made at init too), generation config and logits on a text prompt; tiny random models stand in."""
+    transformers = pytest.importorskip("transformers")
+    cls = getattr(transformers, model_class)
+    extra = {"num_labels": 5} if model_class.endswith("TokenClassification") else {}
+    torch.manual_seed(0)
+    model = cls(_tiny_qwen3_asr(transformers, **extra)).to(torch.bfloat16)
+    folder = _renamed(tmp_path, model, audio.QWEN3_ASR_WEIGHTS)
+    ours = audio.pretrained(cls, folder, audio.QWEN3_ASR_WEIGHTS, torch.bfloat16)
+    theirs = cls.from_pretrained(folder, dtype=torch.bfloat16).eval()
+    _same_model(ours, theirs)
+    ids = torch.tensor([[2, 5, 7, 9]])
+    with torch.no_grad():
+        assert torch.equal(ours(input_ids=ids).logits, theirs(input_ids=ids).logits)
+
+
+def test_pretrained_reads_only_safetensors(tmp_path):
+    transformers = pytest.importorskip("transformers")
+    transformers.WhisperConfig().save_pretrained(tmp_path)
+    with pytest.raises(ValueError, match="not a safetensors file"):
+        audio.pretrained(transformers.WhisperForConditionalGeneration, str(tmp_path), "pytorch_model.bin")

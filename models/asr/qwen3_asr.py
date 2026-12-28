@@ -1,7 +1,8 @@
-"""Qwen3-ASR-1.7B (Apache-2.0), with Qwen3-ForcedAligner-0.6B (Apache-2.0) for the word times, through
-transformers' native Qwen3-ASR (Qwen3ASRForConditionalGeneration, Qwen3ASRForTokenClassification,
-Qwen3ASRProcessor; transformers 5.x, already in ComfyUI's Python): no qwen-asr package, which pins
-transformers 4.57. The "-hf" checkpoints are the ones transformers reads.
+"""Qwen3-ASR-1.7B (Apache-2.0), with Qwen3-ForcedAligner-0.6B (Apache-2.0) for the word times, through transformers'
+native Qwen3-ASR (Qwen3ASRForConditionalGeneration, Qwen3ASRForTokenClassification, Qwen3ASRProcessor; transformers 5.x,
+already in ComfyUI's Python): no qwen-asr package, which pins transformers 4.57. The "-hf" checkpoints are the ones
+transformers reads; their model.safetensors is model_bf16.safetensors here (bfloat16), read by the pack and loaded by
+transformers (weights.pretrained).
 
 The calls follow the model cards (Qwen/Qwen3-ASR-1.7B-hf, Qwen/Qwen3-ForcedAligner-0.6B-hf):
 apply_transcription_request (the language forced with "language <Name><asr_text>" when the line has
@@ -11,10 +12,14 @@ not run against the weights.
 """
 from ...libs.script import language_names
 from ..common.engine import default_precision, managed
+from ..common.tts import weights
 from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
-# the files transformers reads from the -hf repositories: the ASR's, the aligner's (no generation config)
-FILES = ("chat_template.jinja", "config.json", "generation_config.json", "model.safetensors", "processor_config.json",
+# the weights of both -hf repositories: their model.safetensors, bfloat16
+WEIGHTS = "model_bf16.safetensors"
+# the files of the -hf repositories transformers reads, the weights the pack's name for theirs: the ASR's, the
+# aligner's (no generation config)
+FILES = ("chat_template.jinja", "config.json", "generation_config.json", WEIGHTS, "processor_config.json",
          "tokenizer.json", "tokenizer_config.json")
 ALIGNER_FILES = tuple(name for name in FILES if name != "generation_config.json")
 # the ASR's languages (transformers' processing_qwen3_asr.LANGUAGE_CODE_TO_NAME, as the model card lists them)
@@ -70,8 +75,7 @@ class Qwen3Asr(AsrEngine):
         except (ImportError, AttributeError) as error:
             raise RuntimeError(TRANSFORMERS) from error
         processor = AutoProcessor.from_pretrained(path)
-        model = cls.from_pretrained(path, dtype=compute_dtype()).eval()
-        return processor, managed(repo, model)
+        return processor, managed(repo, weights.pretrained(cls, path, WEIGHTS, compute_dtype()))
 
     def load_aligner(self):
         """The forced aligner, built on the first call that asks for word times."""

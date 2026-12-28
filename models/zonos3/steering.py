@@ -31,7 +31,6 @@ RAW, HIDDEN = "raw", "attnres_source"
 RAMP_FRAMES = 3  # 0.2 s at 15 frames per second
 DEFAULT_FRAMES_PER_CHAR = 1.0  # the release LM, embedding mode, unsteered (15 fps, ~15 characters per second)
 AXIS_NAMES = ("valence", "arousal")  # named directions Zyphra treats as bipolar axes
-BUNDLE_FILE = "steering/studio_bundle_mect60k_x10.safetensors"
 # the studio bundle's controls (ui.controls): id -> (group, poles or None for unipolar, {pole: {direction: dose per
 # unit}}, range, safe range); a slider at v moves the directions of the pole of v's sign by |v| x their dose
 DESIGN = {

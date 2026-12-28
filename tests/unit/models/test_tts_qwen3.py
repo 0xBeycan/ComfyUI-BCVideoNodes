@@ -39,7 +39,7 @@ def fake(monkeypatch, tmp_path):
 @pytest.fixture
 def models(fake):
     """write(model, names): the tiny `model`'s folder where the engine looks; qwen3_tts_fakes.write's result."""
-    def write(model, names=("model.safetensors",)):
+    def write(model, names=("model_bf16.safetensors",)):
         return qwen3_tts_fakes.write(tts_fakes.weights_dir("qwen3_tts", tts.qwen3.repo(model)), model, names)
     return write
 
@@ -107,10 +107,10 @@ def prompts(monkeypatch):
 # --- the files and the load ------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("precision, name", [("INT8 ConvRot", "model_int8_convrot.safetensors"),
-                                             ("BF16", "model.safetensors")])
+                                             ("BF16", "model_bf16.safetensors")])
 def test_the_files_and_the_load(models, fake, precision, name):
     assert tts.qwen3.FILES == ("config.json", "generation_config.json", "merges.txt", "tokenizer_config.json",
-                               "vocab.json", "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors")
+                               "vocab.json", "speech_tokenizer/config.json", "speech_tokenizer/model_fp32.safetensors")
     models("1.7B-VoiceDesign", names=(name,))  # a plain file under either name: the loader reads what the file holds
     voice = engine().make_voice(settings("design", precision=precision), None)
     assert fake.fetched == []  # every file the engine reads was there: nothing else is asked for

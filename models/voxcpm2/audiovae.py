@@ -4,7 +4,7 @@
 """VoxCPM2's AudioVAE V2: 16 kHz mono in, 64-dim latents at 25 Hz (640 samples a latent), 48 kHz out (1920 samples a
 latent), in float32 as VoxCPM2 runs it.
 
-Its parameter names are `audiovae.safetensors`' (made from the released audiovae.pth's state_dict, tensors
+Its parameter names are `audiovae_fp32.safetensors`' (made from the released audiovae.pth's state_dict, tensors
 unchanged): every convolution is weight-normalised and stored as `weight_g` / `weight_v`, its weight computed from them
 on each call as torch's weight_norm does (torch._weight_norm, the same bits). Plain torch layers: ComfyUI moves the
 model whole. The released configuration only (config.json's `audio_vae_config` over the upstream defaults): depthwise

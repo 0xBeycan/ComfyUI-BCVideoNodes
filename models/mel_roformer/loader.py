@@ -1,7 +1,7 @@
 """Kim's Mel-Band-RoFormer vocal model (KimberleyJSN/melbandroformer, MIT) from ComfyUI's
 models/separation, built once and held by the model center (models/shared/center.py, this pack's kind KIND),
 run through ComfyUI's model management. Its file is the published MelBandRoformer.ckpt's state dict as
-safetensors, the tensors unchanged; a missing file is downloaded there from its copy in beycanai/tts-models'
+safetensors, the tensors unchanged (float32); a missing file is downloaded there from its copy in beycanai/tts-models'
 separation/."""
 import os
 
@@ -9,7 +9,7 @@ from ...libs import log
 from ...libs.tensor_bytes import module_bytes
 
 FOLDER = "separation"
-KIM_FILE = "MelBandRoformer.safetensors"
+KIM_FILE = "MelBandRoformer_fp32.safetensors"
 # ZFTurbo's configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml: the model, then the
 # audio and inference settings
 KIM_CONFIG = dict(dim=384, depth=6, stereo=True, num_stems=1, time_transformer_depth=1, freq_transformer_depth=1,

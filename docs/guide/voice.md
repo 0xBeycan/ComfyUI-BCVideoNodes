@@ -125,7 +125,7 @@ give every language a similar share (30-50 min in all, RVC's FAQ: 10-50 min).
 - out: `rvc_model` (the final voice, for RVC Convert)
 
 Trains a v2 pitch-guided voice from the pretrained_v2 HiFi-GAN base at the dataset's rate:
-`models/rvc_base/pretrained_v2/f0G<rate>.safetensors` and `f0D<rate>.safetensors` (downloaded on
+`models/rvc_base/pretrained_v2/f0G<rate>_fp16.safetensors` and `f0D<rate>_fp16.safetensors` (downloaded on
 first use; a missing one is an error, never a silent start from scratch). The retrieval index is
 built first (more than 200000 feature rows, about 66 min of audio, are clustered first by the pack's
 own k-means); the voice is saved every `save_every` epochs as

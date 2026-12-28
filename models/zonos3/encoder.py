@@ -30,9 +30,9 @@ released), the teacher, the acoustic encoder and the semantic modules under bflo
 MPS: torch's autocast op lists for each device), the frame averaging and every quantizer in float32 with autocast
 off; the features and the 44.16 kHz resampling on the CPU, as Zyphra runs them.
 
-Parameter names: the Zyphra/ZAC-1 encoder file's (zac-1-encoder.safetensors, format zac-1/1: codec.* the codec
-modules, teacher.* the teacher), through release_state: weight norm folded, the checkpointing wrappers' `.module`
-dropped."""
+Parameter names: the Zyphra/ZAC-1 encoder file's (zac-1-encoder_fp32_bf16.safetensors, format zac-1/1: codec.* the
+codec modules, teacher.* the teacher), through release_state: weight norm folded, the checkpointing wrappers'
+`.module` dropped."""
 import contextlib
 import functools
 import math
@@ -44,7 +44,8 @@ import torch.nn.functional as F
 from . import w2vbert
 from .zac import ConvNeXt, Layer
 
-REPO, FILE = "Zyphra/ZAC-1", "zac-1-encoder.safetensors"
+# the release's zac-1-encoder.safetensors: the codec float32, its teacher (w2v-BERT's) bfloat16
+REPO, FILE = "Zyphra/ZAC-1", "zac-1-encoder_fp32_bf16.safetensors"
 SAMPLE_RATE = 44100
 INTERNAL_RATE = 44160
 HOP = 2940  # samples a frame at SAMPLE_RATE
@@ -418,10 +419,10 @@ class ZacEncoder(torch.nn.Module):
 
 
 def release_state(state: dict) -> dict:
-    """The encoder file's tensors (zac-1-encoder.safetensors) under ZacEncoder's names: the codec's weight norms
-    folded (torch's weight_norm, dim 0: the parametrized convs' original0 / original1 and the VQ and semantic convs'
-    weight_g / weight_v), the activation-checkpointing wrappers' `.module` dropped, each codebook's Embedding weight
-    and the 44.16 kHz resampler's kernel renamed; the teacher's tensors as they are, its unused masked_spec_embed
+    """The encoder file's tensors (zac-1-encoder_fp32_bf16.safetensors) under ZacEncoder's names: the codec's weight
+    norms folded (torch's weight_norm, dim 0: the parametrized convs' original0 / original1 and the VQ and semantic
+    convs' weight_g / weight_v), the activation-checkpointing wrappers' `.module` dropped, each codebook's Embedding
+    weight and the 44.16 kHz resampler's kernel renamed; the teacher's tensors as they are, its unused masked_spec_embed
     dropped."""
     out, norms = {}, {}
     for key, value in state.items():

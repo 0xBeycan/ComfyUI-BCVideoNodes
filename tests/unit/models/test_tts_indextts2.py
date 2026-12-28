@@ -45,6 +45,9 @@ ix = Names("indextts2", {
     **refs("models.indextts2.engine", "IndexTTS2Engine", "ENGINE", "MODEL", "GPT_FILES", "PRECISIONS", "INT8", "BF16",
            "PER_LINE", "LANGUAGE_LABELS", "SAMPLE_RATE", "REPO", "FILES", "W2V_REPO", "W2V_FILES", "CAMPPLUS_REPO",
            "CAMPPLUS_FILE", "BIGVGAN_REPO", "BIGVGAN_FILES", "max_codes", "fade_out_tail", "language_code"),
+    "CODEC_FILE": Ref("models.indextts2.engine", "CODEC"),
+    "S2MEL_FILE": Ref("models.indextts2.engine", "S2MEL"),
+    "STATS_FILE": Ref("models.indextts2.engine", "STATS"),
     **seams("models.indextts2.engine", "compute_dtype", "_model"),
     **refs("models.indextts2.emotion", "EmotionEncoder", "PREFIXES"),
     "emotion": Ref("models.indextts2.emotion"),
@@ -574,22 +577,22 @@ def write_files(root, stop_bias=-1.0):
         folders[repo].mkdir(parents=True)
     main = folders[ix.REPO]
     feeling = randomize(ix.EmotionEncoder(TINY, OPS, semantic=W2V["hidden_size"]), 6, scale=0.1)
-    # gpt.safetensors leaves out gpt.pth's text head (scripts/convert_tts_models.py)
+    # gpt_bf16.safetensors leaves out gpt.pth's text head (scripts/convert_tts_models.py)
     state = {k: v for k, v in converted(reference(stop_bias=stop_bias).state_dict()).items()
              if not k.startswith("text_head.")} | feeling.state_dict()
-    save(state, main / "gpt.safetensors", TINY)
+    save(state, main / ix.GPT_FILES["BF16"], TINY)
     save(int8_convrot(state), main / "gpt_int8_convrot.safetensors", TINY)
-    save(randomize(ix.SemanticCodec(CODEC, OPS), 7).state_dict(), main / "codec.safetensors", CODEC)
+    save(randomize(ix.SemanticCodec(CODEC, OPS), 7).state_dict(), main / ix.CODEC_FILE, CODEC)
     flow = randomize(ix.S2M(S2MEL, OPS), 8, scale=0.2).state_dict()
-    save({("cfm." + k if k.startswith("estimator.") else k): v for k, v in flow.items()}, main / "s2mel.safetensors",
+    save({("cfm." + k if k.startswith("estimator.") else k): v for k, v in flow.items()}, main / ix.S2MEL_FILE,
          S2MEL)
     save({"mean": randn(9, 32), "var": torch.rand(32, generator=torch.Generator().manual_seed(9)) + 0.5},
-         main / "wav2vec2bert_stats.safetensors")
+         main / ix.STATS_FILE)
     (main / "multilingual_zh_ja_yue_char_del.tiktoken").write_text(
         "".join(f"{base64.b64encode(bytes([i])).decode()} {i}\n" for i in range(256)), encoding="utf-8")
     w2v = folders[ix.W2V_REPO]
     save(randomize(Wav2Vec2BertModel(Wav2Vec2BertConfig.from_dict(W2V)), 10, scale=0.2).state_dict(),
-         w2v / "model.safetensors")
+         w2v / ix.W2V_FILES[0])
     (w2v / "config.json").write_text(json.dumps(W2V))
     (w2v / "preprocessor_config.json").write_text(json.dumps(PREPROCESSOR))
     save(randomize(ix.CAMPPlus(OPS), 11, scale=0.02).state_dict(), folders[ix.CAMPPLUS_REPO] / ix.CAMPPLUS_FILE)
@@ -685,7 +688,7 @@ def test_each_precision_loads_its_gpt_file_and_speaks(fake, precision):
 
     v = voice(precision=precision)
     assert ix.PRECISIONS == ("INT8 ConvRot", "BF16") and ix.GPT_FILES[precision] in ("gpt_int8_convrot.safetensors",
-                                                                                      "gpt.safetensors")
+                                                                                      "gpt_bf16.safetensors")
     assert fake.fetches == [("indextts2", "IndexTeam/IndexTTS-2.5", (ix.GPT_FILES[precision], *ix.FILES)),
                             ("indextts2", "facebook/w2v-bert-2.0", ix.W2V_FILES),
                             ("indextts2", "funasr/campplus", (ix.CAMPPLUS_FILE,)),

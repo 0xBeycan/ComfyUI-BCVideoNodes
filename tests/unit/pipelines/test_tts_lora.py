@@ -29,7 +29,7 @@ tl = Names("tts_lora_pipeline", {
     **refs("models.common.download", "TTS_MODELS", "repo_url"),
 })
 
-HCFK = "hcfk--qwen3-tts-turkish/adapter_model.safetensors"
+HCFK = "hcfk--qwen3-tts-turkish/adapter_model_fp32.safetensors"
 RANK = 2
 
 
@@ -176,7 +176,8 @@ def hcfk(fake, monkeypatch):
 def test_the_registry_holds_hcfks_lora_as_its_card_trained_it():
     tune = tts.qwen3.FINE_TUNES[HCFK]
     assert tl.lora_name(tune) == HCFK and tune.repo == "hcfk/qwen3-tts-turkish" and tune.base == "0.6B-Base"
-    assert tune.lora_files == ("adapter_model.safetensors", "adapter_config.json") and tune.licence == "MIT"
+    # its adapter/adapter_model.safetensors (float32) under the precision name beycanai/tts-models gives it
+    assert tune.lora_files == ("adapter_model_fp32.safetensors", "adapter_config.json") and tune.licence == "MIT"
     assert tune.language_ids == (("tr", "turkish", 2072),) and not tune.speaker and not tune.streaming
     assert tune.modes == ()  # never picked by the speech router: only a TTS LoRA node attaches it
     assert HCFK not in tts.qwen3.MODELS and tts.qwen3.MODELS["0.6B-Turkish"] == "clone"
@@ -187,7 +188,7 @@ def test_a_lora_fine_tune_is_downloaded_on_first_use_and_runs_its_cards_way(hcfk
     with caplog.at_level("WARNING"):
         tuned = tl.with_lora(voice, f"qwen3_tts/{HCFK}", 1.0)
     url = f"{tl.repo_url(tl.TTS_MODELS)}tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/"
-    assert [u for u, _ in fake.fetched] == [url + "adapter_model.safetensors", url + "adapter_config.json"]
+    assert [u for u, _ in fake.fetched] == [url + "adapter_model_fp32.safetensors", url + "adapter_config.json"]
     assert "without the reference's speaker embedding" in caplog.text and "reference_audio is not used" in caplog.text
     engine = tts.qwen3.Qwen3TTSEngine()
     assert engine.language(tuned, "tr-TR") == "turkish"

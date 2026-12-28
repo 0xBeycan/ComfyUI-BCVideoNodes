@@ -98,12 +98,14 @@ def test_full_clear_drops_the_voice_models():
     voice.center.load(f"{voice.VOICE_FAMILY}:/m/v.safetensors|:1:2|", "/m/v.safetensors",
                       held(types.SimpleNamespace(net=net)))
     voice.center.load(voice.CONTENTVEC_KIND, "/m/hubert_base", held((torch.nn.Linear(5, 1, bias=False), None)))
-    voice.center.load(voice.RMVPE_KIND, "/m/rmvpe.safetensors", held((torch.nn.Linear(2, 1, bias=False), None, None)))
-    voice.center.load(voice.roformer_kind, "/m/MelBandRoformer.safetensors",
+    voice.center.load(voice.RMVPE_KIND, "/m/rmvpe_fp16.safetensors",
+                      held((torch.nn.Linear(2, 1, bias=False), None, None)))
+    voice.center.load(voice.roformer_kind, "/m/MelBandRoformer_fp32.safetensors",
                       held((torch.nn.Linear(3, 1, bias=False), None)))
-    voice.center.load(voice.demucs_kind, "/m/htdemucs_ft/04573f0d.safetensors",
+    voice.center.load(voice.demucs_kind, "/m/htdemucs_ft/04573f0d_fp16.safetensors",
                       held((torch.nn.Linear(4, 1, bias=False), None)))
     dropped = voice.drop_cached_models()
-    names = ("v.safetensors", "hubert_base", "rmvpe.safetensors", "MelBandRoformer.safetensors", "04573f0d.safetensors")
+    names = ("v.safetensors", "hubert_base", "rmvpe_fp16.safetensors", "MelBandRoformer_fp32.safetensors",
+             "04573f0d_fp16.safetensors")
     assert {k: dropped[k] for k in names} == dict(zip(names, (40, 20, 8, 12, 16)))
     assert voice.drop_cached_models() == {}

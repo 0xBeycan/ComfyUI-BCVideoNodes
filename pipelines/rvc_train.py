@@ -376,7 +376,7 @@ def pretrained_paths(rate_tag):
     failed download raises): training never starts from scratch."""
     from ..models.rvc.loader import PRETRAINED_DIR, base_dir
 
-    names = tuple(f"f0{kind}{rate_tag}.safetensors" for kind in ("G", "D"))
+    names = tuple(f"f0{kind}{rate_tag}_fp16.safetensors" for kind in ("G", "D"))
     folder = base_dir(PRETRAINED_DIR, names)
     return tuple(os.path.join(folder, name) for name in names)
 

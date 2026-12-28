@@ -35,7 +35,8 @@ from ..common.tts.kv_cache import KVCache
 from .emotion import EMOTIONS
 
 FOLDER = "qwen0.6bemo4-merge"
-FILES = tuple(f"{FOLDER}/{name}" for name in ("model.safetensors", "config.json", "tokenizer.json"))
+# the release's qwen0.6bemo4-merge/model.safetensors (bfloat16) as model_bf16.safetensors
+FILES = tuple(f"{FOLDER}/{name}" for name in ("model_bf16.safetensors", "config.json", "tokenizer.json"))
 # upstream's system prompt: "text emotion classification"
 SYSTEM = "\u6587\u672c\u60c5\u611f\u5206\u7c7b"
 # the model's label of each emotion, in EMOTIONS order: happy, angry, sad, afraid, disgusted, melancholic, surprised,
@@ -85,7 +86,7 @@ class QwenEmotion(torch.nn.Module):
 
 
 def build(state, config, operations, dtype):
-    """QwenEmotion holding model.safetensors' `state`, cast to `dtype` as upstream's torch_dtype casts it (a tied
+    """QwenEmotion holding model_bf16.safetensors' `state`, cast to `dtype` as upstream's torch_dtype casts it (a tied
     `lm_head.weight`, if the file holds one, is the token table's), in eval mode."""
     from ..common.tts import weights
 

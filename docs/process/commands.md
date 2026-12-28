@@ -88,6 +88,7 @@ ViTPose-H from the upstream ONNX exports), `upload_models.py` (those files to Hu
 convert_to_quant (`ctq`), which no test needs. `tts_models_job.sh` is the CPU job behind the speech
 files of beycanai/tts-models: it installs what `convert_tts_models.py` (the pickles as safetensors, the
 copies, ZONOS3-Mini's exports, the int8 ConvRot language models, each checked) and `upload_tts_models.py`
-(one commit that adds the files and their README rows; the old files go later with `--delete-old`) need,
-and runs them; `tts_models_tiny.py` writes the tiny sources of its offline trial. Where each model file comes from
+(one commit that adds the files and their README rows) need, and runs them (`--only` some of the files);
+`upload_tts_models.py --move` is the commit that renames the repository's weight files to their precision names
+and deletes the old files, huggingface_hub alone; `tts_models_tiny.py` writes the tiny sources of its offline trial. Where each model file comes from
 and where the nodes download it: [Models](../guide/models.md).

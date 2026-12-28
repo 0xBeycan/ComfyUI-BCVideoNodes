@@ -25,11 +25,12 @@ words generated with a filler sentence and cut where the filler starts, short_te
 control spans) and control spans that follow the reading position (`control_span_follow` "reading", span_follow.py;
 R11).
 
-The files are beycanai/tts-models' copies, as released: Zyphra/ZONOS3-Mini-hf's model.safetensors (the LM in bf16,
-the MECT speaker encoder and the keep2_plain decoder in float32), Zyphra/ZONOS3-Mini's SuperBPE tokenizer and voices,
-Zyphra/ZAC-1's full_mr decoder when DECODER picks it and its encoder for the reference mode and editing; converted to
-safetensors from Zyphra's pickles and JSON: the text rows, the speech-edit LoRA and the steering bundle (the models
-job). The LM is BF16 only: most of its weights are 3-D MoE expert tensors, which ComfyUI's int8 ConvRot does not hold.
+The files are beycanai/tts-models' copies, as released, each weight file's name with its precision added:
+Zyphra/ZONOS3-Mini-hf's model.safetensors (model_bf16_fp32.safetensors: the LM in bf16, the MECT speaker encoder and the
+keep2_plain decoder in float32), Zyphra/ZONOS3-Mini's SuperBPE tokenizer and voices, Zyphra/ZAC-1's full_mr decoder when
+DECODER picks it and its encoder for the reference mode and editing; converted to safetensors from Zyphra's pickles and
+JSON: the text rows, the speech-edit LoRA and the steering bundle (the models job). The LM is BF16 only: most of its
+weights are 3-D MoE expert tensors, which ComfyUI's int8 ConvRot does not hold.
 
 A line is normalised (text.normalize: zyphra-textnorm, an optional dependency), tokenised and laid out as Zyphra's
 prompt (text.prompt) and generated (line.generate): the rows end 10 after the first EOA; the frames before the
@@ -60,12 +61,12 @@ from . import encoder as zac_encoder
 
 ENGINE = "zonos3"
 MODEL = "ZONOS3-Mini"
-BUNDLE_REPO, BUNDLE = "Zyphra/ZONOS3-Mini-hf", "model.safetensors"
+BUNDLE_REPO, BUNDLE = "Zyphra/ZONOS3-Mini-hf", "model_bf16_fp32.safetensors"
 MAIN_REPO, TOKENIZER = "Zyphra/ZONOS3-Mini", "lm/zonos3_mini/tokenizer/superbpe8192.json"
-TEXT_ROWS = "lm/zonos3_mini/text_rows/pause_tokens_s5000.safetensors"  # converted from the release .pt
-EDIT_LORA = "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.safetensors"  # converted from the release .pt
-STEERING = "assets/steering/studio_bundle_mect60k_x10.safetensors"  # converted from the GitHub repo's assets
-ZAC_REPO, ENCODER = "Zyphra/ZAC-1", "zac-1-encoder.safetensors"
+TEXT_ROWS = "lm/zonos3_mini/text_rows/pause_tokens_s5000_fp32.safetensors"  # converted from the release .pt
+EDIT_LORA = "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora_fp32.safetensors"  # converted from the release .pt
+STEERING = "assets/steering/studio_bundle_mect60k_x10_fp32.safetensors"  # converted from the GitHub repo's assets
+ZAC_REPO, ENCODER = zac_encoder.REPO, zac_encoder.FILE
 # the decoder head (zac.VARIANTS): keep2_plain (in the bundle, ~3x faster) or full_mr (its own file); the pod's
 # listening comparison settles which one stays
 DECODER = "keep2_plain"
@@ -164,7 +165,7 @@ def _build(load):
     tokenizer = _main_file(TOKENIZER)
     files = [bundle]
     if DECODER != "keep2_plain":
-        name = f"zac-1-decoder-{DECODER}.safetensors"
+        name = f"zac-1-decoder-{DECODER}_fp32.safetensors"
         files.append(os.path.join(engine.fetch(ENGINE, ZAC_REPO, (name,)), name))
     device = engine.make_room(sum(os.path.getsize(path) for path in files))
     ops = comfy.ops.disable_weight_init

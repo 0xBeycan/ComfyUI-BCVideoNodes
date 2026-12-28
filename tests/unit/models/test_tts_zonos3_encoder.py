@@ -896,7 +896,9 @@ def test_release_state_puts_every_tensor_of_the_encoder_file_on_the_encoder():
     assert (len(codec), len(taught)) == (1010, 517)  # the file's codec.* and teacher.* tensors
     state = z3e.release_state({f"codec.{k}": v for k, v in codec.items()} | {f"teacher.{k}": v for k, v in taught.items()})
     assert {k: tuple(v.shape) for k, v in state.items()} == {k: tuple(v.shape) for k, v in ours.state_dict().items()}
-    assert (z3e.REPO, z3e.FILE) == ("Zyphra/ZAC-1", "zac-1-encoder.safetensors")
+    # the release's zac-1-encoder.safetensors under its precisions' name (the codec float32, 84% of its bytes; the
+    # teacher bfloat16)
+    assert (z3e.REPO, z3e.FILE) == ("Zyphra/ZAC-1", "zac-1-encoder_fp32_bf16.safetensors")
     assert z3e.STAGES == z3e.EncoderConfig().stages
 
 

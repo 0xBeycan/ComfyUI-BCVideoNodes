@@ -1,9 +1,10 @@
 """htdemucs_ft (Demucs v4 fine-tuned; its weights' licence is unclear, says the author's README: trained on MusDB,
 partly research-only, and Meta-internal data): a bag of four HTDemucs models (net.py), each making one source, from
-their official safetensors files (adefossez/HTDemucs-ft, each model's class arguments in its metadata) in ComfyUI's
-models/separation/htdemucs_ft. Only the models a stem needs are loaded (`needed`), each built once and held by the
-model center (models/shared/center.py, this pack's kind KIND, one entry per file) and run through ComfyUI's model
-management. A missing file is downloaded there from its copy in beycanai/tts-models' separation/htdemucs_ft/."""
+their official safetensors files (adefossez/HTDemucs-ft, each model's class arguments in its metadata; float16, named
+<model>_fp16.safetensors here) in ComfyUI's models/separation/htdemucs_ft. Only the models a stem needs are loaded
+(`needed`), each built once and held by the model center (models/shared/center.py, this pack's kind KIND, one entry per
+file) and run through ComfyUI's model management. A missing file is downloaded there from its copy in
+beycanai/tts-models' separation/htdemucs_ft/."""
 import json
 import os
 from fractions import Fraction
@@ -86,7 +87,7 @@ def load_htdemucs_ft(stem):
     from ..common.download import TTS_MODELS, model_dir
     from ..shared import center
 
-    files = {i: f"{MODELS[i]}.safetensors" for i in needed(stem)}
+    files = {i: f"{MODELS[i]}_fp16.safetensors" for i in needed(stem)}
     folder = model_dir(FOLDER, NAME, list(files.values()), TTS_MODELS)
     held = {i: center.load(KIND, os.path.join(folder, name), _build, step=log.step) for i, name in files.items()}
     return [held[i][0] if i in held else None for i in range(len(MODELS))], [patcher for _, patcher in held.values()]

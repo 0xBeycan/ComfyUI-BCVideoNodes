@@ -6,8 +6,8 @@
 """Qwen3-TTS's talker on the TTS core: the language model that picks each 12.5 Hz codec frame's first codebook, and
 its code predictor, which picks the frame's other codebooks one after another.
 
-`Talker` holds model.safetensors' tensors below PREFIX (loaded with `drop` and `rename`): the decoder (`model`, with
-its codec and text embeddings), the text projection, the codec head and the code predictor, its linear layers from
+`Talker` holds model_bf16.safetensors' tensors below PREFIX (loaded with `drop` and `rename`): the decoder (`model`,
+with its codec and text embeddings), the text projection, the codec head and the code predictor, its linear layers from
 the `operations` passed in (comfy.ops). The talker's interleaved MRoPE is the default RoPE at positions whose three
 streams are equal, and a Qwen3-TTS prompt has no other: the decoder takes 1-D positions.
 
@@ -43,7 +43,7 @@ SUPPRESSED = 1024
 
 
 def drop(key):
-    """True for a key of model.safetensors the talker does not hold (the speaker encoder's)."""
+    """True for a key of model_bf16.safetensors the talker does not hold (the speaker encoder's)."""
     return not key.startswith(PREFIX)
 
 

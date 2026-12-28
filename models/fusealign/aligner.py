@@ -39,7 +39,8 @@ BATCH = 64
 # padded samples per forward (Zyphra measured 4.4 GB of CUDA memory for 64 corpus-like spans, ~1 GB of it weights)
 BATCH_SAMPLES = 960 * SAMPLE_RATE
 REPO = "Zyphra/zyphra-fusealign-v2"
-FILE = "fusealign-multilingual-v2.safetensors"
+# the release's fusealign-multilingual-v2.safetensors, named by its precisions
+FILE = "fusealign-multilingual-v2_fp32_bf16.safetensors"
 FORMAT = "fusealign-hub/1"
 FOLDER = "asr"  # ComfyUI's model folder, as the ASR engines' (models/asr/engine.FOLDER)
 LABEL = "FuseAlign v2"

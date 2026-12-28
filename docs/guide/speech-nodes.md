@@ -536,7 +536,7 @@ The LoRA fine-tunes in the list:
 
 | Entry | On | How it runs |
 |---|---|---|
-| `qwen3_tts/hcfk--qwen3-tts-turkish/adapter_model.safetensors` | Qwen3-TTS Clone with `0.6B-Base` | hcfk/qwen3-tts-turkish (MIT; experimental by its card: understandable Turkish with a foreign accent). Only its card's way: Turkish alone, under the language id it was trained with, in the voice it learned (no speaker embedding: `reference_audio` is not used, and the log says so), non-streaming. Leave the clone's `language` at `per line`. |
+| `qwen3_tts/hcfk--qwen3-tts-turkish/adapter_model_fp32.safetensors` | Qwen3-TTS Clone with `0.6B-Base` | hcfk/qwen3-tts-turkish (MIT; experimental by its card: understandable Turkish with a foreign accent). Only its card's way: Turkish alone, under the language id it was trained with, in the voice it learned (no speaker embedding: `reference_audio` is not used, and the log says so), non-streaming. Leave the clone's `language` at `per line`. |
 
 A LoRA fine-tune on another model than the voice's raises, as two of them on one
 voice do.

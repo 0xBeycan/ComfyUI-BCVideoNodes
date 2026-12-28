@@ -6,18 +6,20 @@
 """IndexTTS-2.5 (bilibili IndexTeam, bilibili Model Use License Agreement) on the pack's TTS core: zero-shot clones
 in zh, en, ja, es and ar at 22.05 kHz, one voice from reference_audio and an optional emotion_audio.
 
-The files are beycanai/tts-models' safetensors copies (tts/indextts2/<owner>--<name>/):
-- IndexTeam/IndexTTS-2.5: the GPT of the voice's `precision` (gpt.safetensors: gpt.pth in bfloat16, as the official
-  runtime casts it, without its text head, which only training reads, its block Linears transposed to [out, in];
-  gpt_int8_convrot.safetensors: those Linears in ComfyUI's int8 ConvRot,
-  every other tensor as gpt.safetensors), codec.safetensors (codec.pth's model), s2mel.safetensors (s2mel.pth's net,
-  one prefix per part), wav2vec2bert_stats.safetensors and the tiktoken vocabulary; config.yaml's gpt, semantic_codec
-  and s2mel sections are the three files' configs; for the vector and text emotions feat1.safetensors and
-  feat2.safetensors (MATRIX_FILES), for the text emotion qwen0.6bemo4-merge/ (qwen_emotion.FILES, as released);
-- facebook/w2v-bert-2.0: model.safetensors (only its first 17 layers are built), config.json,
-  preprocessor_config.json;
-- funasr/campplus: campplus_cn_common.safetensors; nvidia/bigvgan_v2_22khz_80band_256x: bigvgan_generator.safetensors
-  (the checkpoint's generator) and config.json.
+The files are beycanai/tts-models' safetensors copies (tts/indextts2/<owner>--<name>/), each weight file's name with
+its precision:
+- IndexTeam/IndexTTS-2.5: the GPT of the voice's `precision` (gpt_bf16.safetensors: gpt.pth in bfloat16, as the
+  official runtime casts it, without its text head, which only training reads, its block Linears transposed to
+  [out, in]; gpt_int8_convrot.safetensors: those Linears in ComfyUI's int8 ConvRot, every other tensor as
+  gpt_bf16.safetensors), codec_fp32.safetensors (codec.pth's model), s2mel_fp32.safetensors (s2mel.pth's net, one
+  prefix per part), wav2vec2bert_stats_fp32.safetensors and the tiktoken vocabulary; config.yaml's gpt,
+  semantic_codec and s2mel sections are the three files' configs; for the vector and text emotions
+  feat1_fp32.safetensors and feat2_fp32.safetensors (MATRIX_FILES), for the text emotion qwen0.6bemo4-merge/
+  (qwen_emotion.FILES, as released, its weights as model_bf16.safetensors);
+- facebook/w2v-bert-2.0: model_fp32.safetensors (the release's model.safetensors; only its first 17 layers are
+  built), config.json, preprocessor_config.json;
+- funasr/campplus: campplus_cn_common_fp32.safetensors; nvidia/bigvgan_v2_22khz_80band_256x:
+  bigvgan_generator_fp32.safetensors (the checkpoint's generator) and config.json.
 
 Precision as upstream picks it: the GPT (and the emotion encoder, part of gpt.pth) computes in bfloat16 on a CUDA
 device that has it (use_bf16) and in float32 elsewhere (upstream turns bf16 off on the CPU and MPS); QwenEmotion in
@@ -73,13 +75,15 @@ MODEL = "IndexTTS-2.5"
 REPO = "IndexTeam/IndexTTS-2.5"
 INT8, BF16 = "INT8 ConvRot", "BF16"
 # the GPT file each `precision` loads
-GPT_FILES = {INT8: "gpt_int8_convrot.safetensors", BF16: "gpt.safetensors"}
+GPT_FILES = {INT8: "gpt_int8_convrot.safetensors", BF16: "gpt_bf16.safetensors"}
 PRECISIONS = tuple(GPT_FILES)
 TOKENIZER = "multilingual_zh_ja_yue_char_del.tiktoken"
-FILES = ("codec.safetensors", "s2mel.safetensors", "wav2vec2bert_stats.safetensors", TOKENIZER)
-W2V_REPO, W2V_FILES = "facebook/w2v-bert-2.0", ("model.safetensors", "config.json", "preprocessor_config.json")
-CAMPPLUS_REPO, CAMPPLUS_FILE = "funasr/campplus", "campplus_cn_common.safetensors"
-BIGVGAN_REPO, BIGVGAN_FILES = "nvidia/bigvgan_v2_22khz_80band_256x", ("bigvgan_generator.safetensors", "config.json")
+CODEC, S2MEL, STATS = "codec_fp32.safetensors", "s2mel_fp32.safetensors", "wav2vec2bert_stats_fp32.safetensors"
+FILES = (CODEC, S2MEL, STATS, TOKENIZER)
+W2V_REPO, W2V_FILES = "facebook/w2v-bert-2.0", ("model_fp32.safetensors", "config.json", "preprocessor_config.json")
+CAMPPLUS_REPO, CAMPPLUS_FILE = "funasr/campplus", "campplus_cn_common_fp32.safetensors"
+BIGVGAN_REPO, BIGVGAN_FILES = "nvidia/bigvgan_v2_22khz_80band_256x", ("bigvgan_generator_fp32.safetensors",
+                                                                       "config.json")
 SAMPLE_RATE = 22050
 CLIP_SECONDS = 15  # infer_v2_5.py cuts each reference to its first 15 s
 CODE_RATE = 25  # GPT codes per second of speech (22050 / 256 mel frames a second, 3.44 a code)
@@ -91,7 +95,7 @@ FROM_REFERENCE, FROM_AUDIO, FROM_VECTOR, FROM_TEXT = "reference_audio", "emotion
 EMOTION_MODES = (FROM_REFERENCE, FROM_AUDIO, FROM_VECTOR, FROM_TEXT)
 # the speaker and emotion matrices (feat1.pt, feat2.pt as safetensors: `spk_matrix`, and `emo_matrix` with
 # config.yaml's emo_num in its metadata)
-MATRIX_FILES = ("feat1.safetensors", "feat2.safetensors")
+MATRIX_FILES = ("feat1_fp32.safetensors", "feat2_fp32.safetensors")
 # upstream's defaults (infer_v2_5.py's infer) of the settings a voice may leave out; max_codes left out is
 # gpt.MAX_CODES (the model's code positions, if fewer); the emotion left out is emotion_audio when one is given, else
 # reference_audio
@@ -156,12 +160,12 @@ def _build(load):
                           drop=lambda key: key.startswith(emotion.PREFIXES)).eval()
     w2v_config = _json(w2v, "config.json")
     emotion_encoder = emotion.build_encoder(state, config, ops, semantic=w2v_config["hidden_size"])
-    stats, _ = weights.read(os.path.join(main, "wav2vec2bert_stats.safetensors"))
-    semantic = emotion.build_semantic(weights.read(os.path.join(w2v, "model.safetensors"))[0], stats, w2v_config)
+    stats, _ = weights.read(os.path.join(main, STATS))
+    semantic = emotion.build_semantic(weights.read(os.path.join(w2v, W2V_FILES[0]))[0], stats, w2v_config)
     plain = comfy.ops.disable_weight_init  # the float32 models, computed in their files' float32
-    codec_state, codec_metadata = weights.read(os.path.join(main, "codec.safetensors"))
+    codec_state, codec_metadata = weights.read(os.path.join(main, CODEC))
     semantic_codec = codec.build(codec_state, weights.config(codec_metadata), plain)
-    s2m_state, s2m_metadata = weights.read(os.path.join(main, "s2mel.safetensors"))
+    s2m_state, s2m_metadata = weights.read(os.path.join(main, S2MEL))
     s2m_model = s2m.build(s2m_state, weights.config(s2m_metadata), plain)
     speaker_encoder = campplus.build(weights.read(os.path.join(campplus_dir, CAMPPLUS_FILE))[0], plain)
     vocoder = bigvgan.build(weights.read(os.path.join(bigvgan_dir, BIGVGAN_FILES[0]))[0],

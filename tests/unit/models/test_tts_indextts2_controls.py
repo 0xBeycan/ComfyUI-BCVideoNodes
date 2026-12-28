@@ -390,8 +390,8 @@ def test_a_reading_goes_in_as_written(grammars):
 # --- the engine end to end ------------------------------------------------------------------------------------------
 
 def write_matrices(folder, seed=20):
-    """feat1.safetensors and feat2.safetensors as the models job converts them: the bare tensors named spk_matrix and
-    emo_matrix, emo_num in feat2's metadata."""
+    """feat1_fp32.safetensors and feat2_fp32.safetensors as the models job converts them: the bare tensors named
+    spk_matrix and emo_matrix, emo_num in feat2's metadata."""
     from safetensors.torch import save_file
 
     speakers, emotions = matrices(seed)

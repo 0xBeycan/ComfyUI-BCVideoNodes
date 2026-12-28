@@ -6,10 +6,11 @@ to bfloat16, the S2M's parts flattened, the codec's model weights alone, config.
 emotion matrices named) and a wrong transpose or cast caught, ZONOS3-Mini's text rows with their sidecar, its adapter
 export and steering bundle written by the pack's own writers (and a file that is not theirs caught), the sources
 (GitHub trees, folders, offline), an int8 ConvRot file checked through ComfyUI core (and each way of breaking it
-caught), the recipes' layer regexes on the released key names, the Turkish Qwen3-TTS, ZONOS3-Mini and IndexTTS-2.5
-files where their engines read them and FuseAlign's where its aligner reads it, the release check, the README edits of
-the adding and the deleting commit, the manifest and the token, and the offline trial's tiny sources against every
-recipe. No network.
+caught), the recipes' layer regexes on the released key names (the ASR models' too), the Turkish Qwen3-TTS,
+ZONOS3-Mini and IndexTTS-2.5 files where their engines read them and FuseAlign's where its aligner reads it, every
+weight file named by its precision where its loader opens it, the moving commit (server-side copies and deletes on a
+stand-in Hub, its README rows, the repository it fits) and the adding commit's rows, the manifest and the token, and
+the offline trial's tiny sources against every recipe. No network.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/test_convert_tts_models.py
 """
@@ -21,6 +22,7 @@ import pathlib
 import pickle
 import re
 import subprocess
+import sys
 import types
 from typing import Any
 
@@ -37,6 +39,9 @@ from qwen3_tts_fakes import qwen3
 indextts2 = Names("indextts2_files", {"engine": Ref("models.indextts2.engine"),
                                       "qwen_emotion": Ref("models.indextts2.qwen_emotion")})
 fusealign = Names("fusealign_files", {"aligner": Ref("models.fusealign.aligner")})
+loaders = Names("loaders", {"voxcpm2": Ref("models.voxcpm2.engine"), "qwen3_asr": Ref("models.asr.qwen3_asr"),
+                            "whisper": Ref("models.asr.whisper"), "rvc": Ref("models.rvc.loader"),
+                            "hubert": Ref("models.rvc.hubert"), "roformer": Ref("models.mel_roformer.loader")})
 zonos3 = Names("zonos3_files", {"engine": Ref("models.zonos3.engine"), "laci": Ref("models.zonos3.laci"),
                                 "short_text": Ref("models.zonos3.short_text"), "adapter": Ref("models.zonos3.adapter"),
                                 "steering": Ref("models.zonos3.steering")})
@@ -262,7 +267,7 @@ def test_the_gpt_is_written_in_bfloat16_with_its_conv1d_weights_as_linear_weight
     state = gpt_state()
     head = {"text_head.weight": torch.ones(5, 8), "text_head.bias": torch.ones(5)}  # training only: left out
     src, out = write_pickle(tmp_path, "gpt.pth", state | head), str(tmp_path / "gpt.safetensors")
-    entry = indextts2_recipe("gpt.safetensors", 11)
+    entry = indextts2_recipe("gpt_bf16.safetensors", 11)
     assert entry.make(src, out) == {"tensors": 11, "dropped": {}, "left_out": ["text_head.bias", "text_head.weight"],
                                     "transposed": 4, "cast": ["float32 -> bfloat16"]}
     assert entry.verify(src, out, None) == {"identical": 9}
@@ -291,7 +296,7 @@ GPT_BREAKS = {
 def test_the_check_catches_a_gpt_not_transposed_or_cast_as_its_recipe_says(tmp_path, case):
     key, change, message = GPT_BREAKS[case]
     src, out = write_pickle(tmp_path, "gpt.pth", gpt_state()), str(tmp_path / "gpt.safetensors")
-    entry = indextts2_recipe("gpt.safetensors", 9)
+    entry = indextts2_recipe("gpt_bf16.safetensors", 9)
     entry.make(src, out)
     _rewrite(out, lambda t: {**t, key: change(t[key])})
     with pytest.raises(convert.Failed, match=re.escape(message)):
@@ -305,7 +310,7 @@ def test_the_s2m_parts_are_written_under_their_names_and_its_gpt_layer_left_out(
            "length_regulator": {"model.0.weight": torch.randn(5, 4, generator=g)},
            "gpt_layer": {"0.weight": torch.randn(2, 2, generator=g), "0.bias": torch.randn(2, generator=g)}}
     src, out = write_pickle(tmp_path, "s2mel.pth", {"net": net}), str(tmp_path / "s2mel.safetensors")
-    entry = indextts2_recipe("s2mel.safetensors", 3)
+    entry = indextts2_recipe("s2mel_fp32.safetensors", 3)
     assert entry.make(src, out) == {"tensors": 3, "dropped": {"gpt_layer": "dict of 2"}}
     assert entry.verify(src, out, None) == {"identical": 3}
     written, metadata = read(out)
@@ -321,7 +326,7 @@ def test_the_codec_keeps_its_model_weights_alone(tmp_path):
             "optimizer": {"state": {0: {"exp_avg": torch.zeros(4), "step": torch.tensor(3.0)}},
                           "param_groups": [{"lr": 1e-4, "betas": [0.8, 0.99], "foreach": None, "params": [0]}]}}
     src, out = write_pickle(tmp_path, "codec.pth", ckpt), str(tmp_path / "codec.safetensors")
-    entry = indextts2_recipe("codec.safetensors", 7)
+    entry = indextts2_recipe("codec_fp32.safetensors", 7)
     assert entry.make(src, out) == {"tensors": 7, "dropped": {"iteration": "int 1", "learning_rate": "float 0.0001",
                                                               "optimizer": "dict of 2"}}
     assert entry.verify(src, out, None) == {"identical": 7}
@@ -331,13 +336,14 @@ def test_the_codec_keeps_its_model_weights_alone(tmp_path):
 
 
 INDEXTTS2_REFUSALS = {
-    "a config section missing": ("codec.safetensors", {"model": tiny_state()}, "dataset:\n    sample_rate: 24000\n",
-                                 "config.yaml has no section 'semantic_codec'"),
-    "a config beside entries that are not tensors": ("codec.safetensors", {"model": {**tiny_state(), "version": 2}},
+    "a config section missing": ("codec_fp32.safetensors", {"model": tiny_state()},
+                                 "dataset:\n    sample_rate: 24000\n", "config.yaml has no section 'semantic_codec'"),
+    "a config beside entries that are not tensors": ("codec_fp32.safetensors",
+                                                     {"model": {**tiny_state(), "version": 2}},
                                                      CONFIG_YAML, "two configs for one file"),
-    "a part missing": ("s2mel.safetensors", {"net": {"cfm": {"estimator.a": torch.ones(2)}}}, CONFIG_YAML,
+    "a part missing": ("s2mel_fp32.safetensors", {"net": {"cfm": {"estimator.a": torch.ones(2)}}}, CONFIG_YAML,
                        "net has no state dict ['length_regulator']"),
-    "a Conv1D weight that is not 2-D": ("gpt.safetensors", {"gpt.h.0.mlp.c_fc.weight": torch.ones(2, 3, 4)},
+    "a Conv1D weight that is not 2-D": ("gpt_bf16.safetensors", {"gpt.h.0.mlp.c_fc.weight": torch.ones(2, 3, 4)},
                                         CONFIG_YAML, "gpt.h.0.mlp.c_fc.weight is 3-D: only a 2-D tensor is transposed"),
 }
 
@@ -403,7 +409,7 @@ GPT_KEYS = [*(f"gpt.h.{i}.{name}" for i in range(24) for name in GPT_BLOCK), "gp
 
 
 def test_the_indextts2_gpt_recipes_transpose_and_quantize_its_block_conv1d_weights_alone():
-    gpt = next(e for e in convert.ENTRIES if e.target == convert.INDEXTTS2 + "gpt.safetensors")
+    gpt = next(e for e in convert.ENTRIES if e.target == convert.INDEXTTS2 + "gpt_bf16.safetensors")
     int8 = next(e for e in convert.ENTRIES if e.target == convert.INDEXTTS2 + "gpt_int8_convrot.safetensors")
     assert isinstance(gpt, convert.Convert) and isinstance(int8, convert.Int8) and gpt.transpose is not None
     conv1d = {f"gpt.h.{i}.{name}" for i in range(24) for name in GPT_BLOCK
@@ -414,6 +420,66 @@ def test_the_indextts2_gpt_recipes_transpose_and_quantize_its_block_conv1d_weigh
     assert {key for key in GPT_KEYS if not re.search(convert.exclude_pattern(int8.layers), key)} == conv1d
     assert 1280 % int8.group == 5120 % int8.group == 0
     assert convert.ENTRIES.index(gpt) < convert.ENTRIES.index(int8)
+
+
+def _asr_tower_keys():
+    """Qwen3-ASR's audio tower and projector, as the -hf files' headers list them (24 blocks)."""
+    parts = ("fc1", "fc2", "self_attn.k_proj", "self_attn.out_proj", "self_attn.q_proj", "self_attn.v_proj",
+             "final_layer_norm", "self_attn_layer_norm")
+    block = [f"{part}.{t}" for part in parts for t in ("weight", "bias")]
+    return [*(f"model.audio_tower.layers.{i}.{name}" for i in range(24) for name in block),
+            *(f"model.audio_tower.conv2d{i}.{t}" for i in (1, 2, 3) for t in ("weight", "bias")),
+            "model.audio_tower.conv_out.weight", "model.audio_tower.ln_post.weight", "model.audio_tower.ln_post.bias",
+            *(f"model.multi_modal_projector.linear_{i}.{t}" for i in (1, 2) for t in ("weight", "bias"))]
+
+
+# the released key names (the files' safetensors headers): Qwen3-ASR-1.7B-hf, Qwen3-ForcedAligner-0.6B-hf (its score
+# head), whisper-large-v3 and Breeze-ASR-25 (the same names: 32 encoder and 32 decoder blocks)
+QWEN3_ASR_KEYS = [*_asr_tower_keys(), *_layer_keys("model.language_model.layers", 28),
+                  "model.language_model.embed_tokens.weight", "model.language_model.norm.weight"]
+ALIGNER_KEYS = [*QWEN3_ASR_KEYS, "score.weight"]
+# a Whisper attention's tensors (its k_proj has no bias), and the norms and MLP of a block
+_ATTENTION = ("q_proj.weight", "q_proj.bias", "k_proj.weight", "v_proj.weight", "v_proj.bias", "out_proj.weight",
+              "out_proj.bias")
+_NORMS_MLP = ("fc1.weight", "fc1.bias", "fc2.weight", "fc2.bias", "self_attn_layer_norm.weight",
+              "self_attn_layer_norm.bias", "final_layer_norm.weight", "final_layer_norm.bias")
+WHISPER_KEYS = [
+    *(f"model.encoder.layers.{i}.{name}" for i in range(32)
+      for name in (*(f"self_attn.{t}" for t in _ATTENTION), *_NORMS_MLP)),
+    *(f"model.decoder.layers.{i}.{name}" for i in range(32)
+      for name in (*(f"{attn}.{t}" for attn in ("self_attn", "encoder_attn") for t in _ATTENTION), *_NORMS_MLP,
+                   "encoder_attn_layer_norm.weight", "encoder_attn_layer_norm.bias")),
+    *(f"model.encoder.{name}" for name in ("conv1.weight", "conv1.bias", "conv2.weight", "conv2.bias",
+                                           "embed_positions.weight", "layer_norm.weight", "layer_norm.bias")),
+    *(f"model.decoder.{name}" for name in ("embed_tokens.weight", "embed_positions.weight", "layer_norm.weight",
+                                           "layer_norm.bias"))]
+# the in_features of each recipe's layers: a multiple of ConvRot's group
+ASR_WIDTHS = {"Qwen3-ASR-1.7B-hf": (2048, 6144), "Qwen3-ForcedAligner-0.6B-hf": (1024, 2048, 3072),
+              "whisper-large-v3": (1280, 5120), "Breeze-ASR-25": (1280, 5120)}
+
+
+@pytest.mark.parametrize(("folder", "keys", "language_model"), [
+    ("Qwen3-ASR-1.7B-hf", QWEN3_ASR_KEYS, True), ("Qwen3-ForcedAligner-0.6B-hf", ALIGNER_KEYS, True),
+    ("whisper-large-v3", WHISPER_KEYS, False), ("Breeze-ASR-25", WHISPER_KEYS, False)])
+def test_the_asr_recipes_quantize_the_block_linears_alone(folder, keys, language_model):
+    """Qwen3-ASR's and the aligner's: their language model's block Linears, never the audio tower's (its blocks'
+    q/k/v/out projections and fc1/fc2 too), the projector or the score head; Whisper's: every Linear of its encoder's
+    and decoder's blocks, cross-attention included, never the convolutions, tables or norms. Each from the release's
+    file under its precision name, checked against the release, made into model_int8_convrot.safetensors beside it."""
+    (entry,) = [e for e in convert.ENTRIES if e.target == f"asr/{folder}/model_int8_convrot.safetensors"]
+    assert isinstance(entry, convert.Int8) and entry.upstream[1] == "model.safetensors"
+    assert entry.source == upload.RENAMES[f"asr/{folder}/model.safetensors"] and entry.repo == convert.REPO
+    if language_model:
+        wanted = {key for key in keys
+                  if key.startswith("model.language_model.layers.") and key.endswith("_proj.weight")}
+    else:
+        wanted = {key for key in keys
+                  if ".layers." in key and key.endswith(("_proj.weight", "fc1.weight", "fc2.weight"))}
+    assert {key for key in keys if re.search(entry.layers, key)} == wanted and len(wanted) == entry.count
+    assert {key for key in keys if not re.search(convert.exclude_pattern(entry.layers), key)} == wanted
+    assert entry.count == (196 if language_model else 32 * 6 + 32 * 10)
+    assert len(keys) == {"Qwen3-ForcedAligner-0.6B-hf": 708, "Qwen3-ASR-1.7B-hf": 707}.get(folder, 1259)  # the headers'
+    assert all(width % entry.group == 0 for width in ASR_WIDTHS[folder])
 
 
 def test_the_quant_command_is_the_reference_recipe():
@@ -429,13 +495,13 @@ def test_the_quant_command_is_the_reference_recipe():
 LAYERS = r"^model\.layers\.\d+\.(self_attn\.q_proj|mlp\.down_proj)\.weight$"
 
 
-def int8_source():
+def int8_source(dtype=torch.bfloat16):
     g = torch.Generator().manual_seed(1)
-    return {"model.layers.0.self_attn.q_proj.weight": torch.randn(128, 64, generator=g).to(torch.bfloat16),
-            "model.layers.0.self_attn.q_proj.bias": torch.randn(128, generator=g).to(torch.bfloat16),
-            "model.layers.0.mlp.down_proj.weight": torch.randn(64, 128, generator=g).to(torch.bfloat16),
-            "model.embed.weight": torch.randn(100, 64, generator=g).to(torch.bfloat16),
-            "model.norm.weight": torch.ones(64, dtype=torch.bfloat16),
+    return {"model.layers.0.self_attn.q_proj.weight": torch.randn(128, 64, generator=g).to(dtype),
+            "model.layers.0.self_attn.q_proj.bias": torch.randn(128, generator=g).to(dtype),
+            "model.layers.0.mlp.down_proj.weight": torch.randn(64, 128, generator=g).to(dtype),
+            "model.embed.weight": torch.randn(100, 64, generator=g).to(dtype),
+            "model.norm.weight": torch.ones(64, dtype=dtype),
             "speaker.fc.weight": torch.randn(8, 64, generator=g)}  # float32 on purpose
 
 
@@ -448,7 +514,8 @@ def fake_ctq(state, layers=("model.layers.0.self_attn.q_proj", "model.layers.0.m
     for layer in layers:
         qdata, params = TensorWiseINT8Layout.quantize(state[f"{layer}.weight"].float(), per_channel=True,
                                                       convrot=convrot, convrot_groupsize=group)
-        conf: dict[str, object] = {"format": "int8_tensorwise", "orig_dtype": "torch.bfloat16", "per_row": True}
+        conf: dict[str, object] = {"format": "int8_tensorwise", "orig_dtype": str(state[f"{layer}.weight"].dtype),
+                                   "per_row": True}
         if convrot:
             conf |= {"convrot": True, "convrot_groupsize": group}
         out |= {f"{layer}.weight": qdata, f"{layer}.weight_scale": params.scale,
@@ -473,8 +540,10 @@ def int8_entry(count=2):
                         LAYERS, count, group=64)
 
 
-def test_an_int8_convrot_file_passes_its_checks_and_loads_through_comfyui(tmp_path):
-    src, out = write_int8(tmp_path)
+# bf16 sources (the TTS and Qwen3-ASR files, Breeze-ASR-25's) and fp16 (whisper-large-v3's): core computes each in it
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
+def test_an_int8_convrot_file_passes_its_checks_and_loads_through_comfyui(tmp_path, dtype):
+    src, out = write_int8(tmp_path, int8_source(dtype))
     checks = int8_entry().verify(src, out, None)
     assert checks["quantized"] == checks["quantized_tensors_in_comfyui"] == 2
     assert 0 < checks["worst_relative_error"] < convert.MAX_ERROR
@@ -670,10 +739,13 @@ def test_the_turkish_qwen3_files_are_where_the_engine_reads_them():
     official = next(entry for entry in convert.ENTRIES
                     if entry.target.endswith("0.6B-Base/model_int8_convrot.safetensors"))
     assert isinstance(join, convert.Join) and isinstance(int8, convert.Int8) and isinstance(official, convert.Int8)
-    copies = {entry.source for entry in entries if isinstance(entry, convert.Copy)}
-    assert (join.target, join.repo, join.dtype) == (folder + "model.safetensors", "erkamk/qwen3-0.6b-tr", "bfloat16")
-    assert set(engine.FILES) <= copies and "model.safetensors.index.json" not in copies
-    assert all(entry.target == folder + entry.source for entry in entries if isinstance(entry, convert.Copy))
+    copies = {entry.target[len(folder):]: entry.source for entry in entries if isinstance(entry, convert.Copy)}
+    assert (join.target, join.repo, join.dtype) == (folder + "model_bf16.safetensors", "erkamk/qwen3-0.6b-tr",
+                                                    "bfloat16")
+    assert set(engine.FILES) <= set(copies) and "model.safetensors.index.json" not in copies.values()
+    # each copy under its upstream path, the speech tokenizer's weights named by their precision
+    assert {name: source for name, source in copies.items() if name != source} == {
+        engine.SPEECH_TOKENIZER: "speech_tokenizer/model.safetensors"}
     assert {join.target, int8.target} == {folder + name for name in engine.PRECISIONS.values()}
     # the 0.6B recipe: the same layers as Qwen's 0.6B-Base, from the joined file this job makes first
     assert (int8.source, int8.upstream, int8.layers, int8.count) == (join.target, None, official.layers, official.count)
@@ -689,8 +761,11 @@ def test_each_lora_fine_tunes_files_are_where_its_engine_downloads_them():
         folder = f"tts/qwen3_tts/loras/{tune.folder}/"
         copies = [entry for entry in convert.ENTRIES if entry.target.startswith(folder)]
         assert [entry.target for entry in copies] == [folder + name for name in tune.lora_files]
-        assert all(isinstance(entry, convert.Copy) and entry.repo == tune.repo
-                   and entry.source == "adapter/" + entry.target[len(folder):] for entry in copies)
+        # from adapter/, its weights (adapter_model.safetensors, float32) named by their precision
+        assert all(isinstance(entry, convert.Copy) and entry.repo == tune.repo for entry in copies)
+        assert {entry.source: entry.target[len(folder):] for entry in copies} == {
+            "adapter/adapter_model.safetensors": "adapter_model_fp32.safetensors",
+            "adapter/adapter_config.json": "adapter_config.json"}
 
 
 def test_the_indextts2_files_are_the_ones_its_engine_reads_where_it_reads_them():
@@ -724,7 +799,10 @@ def test_the_fusealign_file_is_where_its_aligner_reads_it():
     aligner = fusealign.aligner
     target = f"{aligner.FOLDER}/{aligner.REPO.rsplit('/', 1)[-1]}/{aligner.FILE}"
     (entry,) = [entry for entry in convert.ENTRIES if entry.target == target]
-    assert isinstance(entry, convert.Copy) and (entry.repo, entry.source) == (aligner.REPO, aligner.FILE)
+    assert isinstance(entry, convert.Copy) and entry.repo == aligner.REPO
+    # the release's file, named by its precisions (the network fp32, the bulk; Dia's text encoder bf16)
+    assert (entry.source, aligner.FILE) == ("fusealign-multilingual-v2.safetensors",
+                                            "fusealign-multilingual-v2_fp32_bf16.safetensors")
 
 
 def test_the_emotion_matrices_are_written_named_with_emo_num_beside(tmp_path):
@@ -734,13 +812,13 @@ def test_the_emotion_matrices_are_written_named_with_emo_num_beside(tmp_path):
     for name, tensor, key, metadata in (("feat1", speakers, "spk_matrix", {}),
                                         ("feat2", emotions, "emo_matrix", {"config": '{"emo_num": [1, 3]}'})):
         src, out = write_pickle(tmp_path, f"{name}.pt", tensor, config), str(tmp_path / f"{name}.safetensors")
-        entry = indextts2_recipe(f"{name}.safetensors", None)
+        entry = indextts2_recipe(f"{name}_fp32.safetensors", None)
         assert entry.make(src, out) == {"tensors": 1, "dropped": {}}
         assert entry.verify(src, out, None) == {"identical": 1}
         written, written_metadata = read(out)
         assert list(written) == [key] and convert.same(written[key], tensor) and written_metadata == metadata
     with pytest.raises(convert.Failed, match="is a dict, not one tensor"):
-        indextts2_recipe("feat1.safetensors", None).make(write_pickle(tmp_path, "x.pt", {"a": speakers}),
+        indextts2_recipe("feat1_fp32.safetensors", None).make(write_pickle(tmp_path, "x.pt", {"a": speakers}),
                                                           str(tmp_path / "x.safetensors"))
 
 
@@ -836,45 +914,7 @@ def test_the_steering_bundle_holds_every_set_and_the_extra_ones_as_its_writer_gi
         clash.make(src, out)
 
 
-def _git(repo, *args):
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org", *args], check=True,
-                   capture_output=True)
-
-
-def _release(repo, tag, source):
-    (repo / "download.py").write_text(source)
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", tag)
-    _git(repo, "tag", tag)
-
-
-def test_the_release_check_lists_a_release_that_downloads_a_deleted_file(tmp_path):
-    repo = tmp_path / "pack"
-    repo.mkdir()
-    _git(repo, "init", "-q", "-b", "main")
-    _release(repo, "v0.9.0", 'URL = "https://example.org/files/rmvpe.pt"  # another repository\n')
-    _release(repo, "v1.0.0", 'REPO = "beycanai/tts-models"\nRMVPE = "rvc_base/" + "rmvpe.pt"\n')
-    _release(repo, "v1.1.0", 'REPO = "beycanai/tts-models"\nRMVPE = "rvc_base/rmvpe.safetensors"\n')
-    _release(repo, "v1.2.0", 'REPO = "beycanai/TTS-models"\nENGINE = "BreezyVoice"\n')
-    deletes = ["rvc_base/rmvpe.pt", "tts/breezyvoice/", "separation/htdemucs_ft/04573f0d-f3cf25b2.th"]
-    tags, conflicts = upload.release_conflicts(str(repo), deletes)
-    assert tags == ["v0.9.0", "v1.0.0", "v1.1.0", "v1.2.0"]
-    assert conflicts == ["v1.0.0:download.py names 'rmvpe.pt' (rvc_base/rmvpe.pt)",
-                         "v1.2.0:download.py names 'breezyvoice' (tts/breezyvoice/)"]
-    assert upload.needles(deletes[2]) == {"04573f0d-f3cf25b2.th", "htdemucs_ft"}
-    # a branch head is read the same way (main's is v1.2.0)
-    assert upload.downloads(str(repo), "main", deletes) == ["main:download.py names 'breezyvoice' (tts/breezyvoice/)"]
-
-
-def test_the_release_check_needs_the_tags(tmp_path):
-    repo = tmp_path / "pack"
-    repo.mkdir()
-    _git(repo, "init", "-q", "-b", "main")
-    with pytest.raises(SystemExit, match="has no v\\* tag"):
-        upload.release_conflicts(str(repo), ["rvc_base/rmvpe.pt"])
-
-
-# beycanai/tts-models' README.md as on the Hub when the job was written (the lj1995 licence row shortened)
+# beycanai/tts-models' README.md as on the Hub after the adding commit 2e1aa42 (the lj1995 licence row shortened)
 README = """---
 license: other
 tags:
@@ -897,19 +937,30 @@ Every file is copied unchanged from its source and keeps its source's licence, u
 
 ## Qwen3-TTS
 
-| Folder | Source | Licence |
+| File or folder | Source | Licence |
 |---|---|---|
 | `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-1.7B-Base/` | Qwen/Qwen3-TTS-12Hz-1.7B-Base | Apache-2.0 |
+| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-1.7B-Base/model_int8_convrot.safetensors` | Qwen/Qwen3-TTS-12Hz-1.7B-Base, `model.safetensors` (*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) | Apache-2.0 |
 | `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-1.7B-VoiceDesign/` | Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign | Apache-2.0 |
+| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-1.7B-VoiceDesign/model_int8_convrot.safetensors` | Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign, `model.safetensors` (*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) | Apache-2.0 |
 | `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-1.7B-CustomVoice/` | Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice | Apache-2.0 |
+| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-1.7B-CustomVoice/model_int8_convrot.safetensors` | Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice, `model.safetensors` (*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) | Apache-2.0 |
 | `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-0.6B-Base/` | Qwen/Qwen3-TTS-12Hz-0.6B-Base | Apache-2.0 |
+| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-0.6B-Base/model_int8_convrot.safetensors` | Qwen/Qwen3-TTS-12Hz-0.6B-Base, `model.safetensors` (*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) | Apache-2.0 |
 | `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-0.6B-CustomVoice/` | Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice | Apache-2.0 |
+| `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-0.6B-CustomVoice/model_int8_convrot.safetensors` | Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice, `model.safetensors` (*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) | Apache-2.0 |
+| `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/` | erkamk/qwen3-0.6b-tr (trained on Kiraat: Serdar I. Çağlar, *Kiraat: a Turkish read-speech corpus for text-to-speech*, Hugging Face, 2026, serdarcaglar/kiraat) | Apache-2.0 |
+| `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/model.safetensors` | erkamk/qwen3-0.6b-tr, `model-00001-of-00002.safetensors` and `model-00002-of-00002.safetensors` (*modified*: joined into one file, float32 cast to bfloat16) | Apache-2.0 |
+| `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/model_int8_convrot.safetensors` | erkamk/qwen3-0.6b-tr, `model-00001-of-00002.safetensors` and `model-00002-of-00002.safetensors` (*modified*: joined, cast to bfloat16, the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) | Apache-2.0 |
+| `tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/` | hcfk/qwen3-tts-turkish, `adapter/` (`adapter_model.safetensors`, `adapter_config.json`; a LoRA on Qwen3-TTS 0.6B-Base, trained on ISSAI's Turkish Speech Corpus, issai/Turkish_Speech_Corpus) | MIT (model card) |
 
 ## VoxCPM2
 
-| Folder | Source | Licence |
+| File or folder | Source | Licence |
 |---|---|---|
 | `tts/voxcpm2/openbmb--VoxCPM2/` | openbmb/VoxCPM2 | Apache-2.0 |
+| `tts/voxcpm2/openbmb--VoxCPM2/audiovae.safetensors` | openbmb/VoxCPM2, `audiovae.pth` (*modified*: as safetensors, tensors unchanged) | Apache-2.0 |
+| `tts/voxcpm2/openbmb--VoxCPM2/model_int8_convrot.safetensors` | openbmb/VoxCPM2, `model.safetensors` (*modified*: the Linear weights of its transformer blocks in int8 ConvRot, ComfyUI's format) | Apache-2.0 |
 
 ## BreezyVoice
 
@@ -918,6 +969,41 @@ Every file is copied unchanged from its source and keeps its source's licence, u
 | `tts/breezyvoice/MediaTek-Research--BreezyVoice-300M/` | MediaTek-Research/BreezyVoice (formerly MediaTek-Research/BreezyVoice-300M) | Apache-2.0 |
 | `tts/breezyvoice/G2PWModel/` | YC-Chen/g2pW, `G2PWModel-v2-onnx.zip` (its `G2PWModel` folder, unpacked) | Apache-2.0 |
 | `tts/breezyvoice/bert-base-chinese/` | google-bert/bert-base-chinese (config and tokenizer files) | Apache-2.0 |
+
+## ZONOS3-Mini
+
+| File or folder | Source | Licence |
+|---|---|---|
+| `tts/zonos3/Zyphra--ZONOS3-Mini-hf/model.safetensors` | Zyphra/ZONOS3-Mini-hf | Apache-2.0 |
+| `tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr.safetensors` | Zyphra/ZAC-1 | Apache-2.0 |
+| `tts/zonos3/Zyphra--ZAC-1/zac-1-encoder.safetensors` | Zyphra/ZAC-1 (its `teacher.*` tensors are facebook/w2v-bert-2.0's, MIT (model card)) | Apache-2.0 |
+| `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/tokenizer/superbpe8192.json` | Zyphra/ZONOS3-Mini | Apache-2.0 |
+| `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/text_rows/pause_tokens_s5000.safetensors` | Zyphra/ZONOS3-Mini, `lm/zonos3_mini/text_rows/pause_tokens_s5000.pt` (*modified*: its `rows` as safetensors, tensors unchanged, `pause_tokens_s5000.json` in the metadata) | Apache-2.0 |
+| `tts/zonos3/Zyphra--ZONOS3-Mini/lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.safetensors` | Zyphra/ZONOS3-Mini, `lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.pt` (*modified*: as safetensors, tensors unchanged, the rest in the metadata) | Apache-2.0 |
+| `tts/zonos3/Zyphra--ZONOS3-Mini/voices/` | Zyphra/ZONOS3-Mini, `voices/` (the 27 voices and `voices.json`) | Apache-2.0 |
+| `tts/zonos3/Zyphra--ZONOS3-Mini/assets/steering/studio_bundle_mect60k_x10.safetensors` | Zyphra/ZONOS3-Mini on GitHub (commit 9d9dfaa), `assets/steering/studio_bundle_mect60k_x10.json`, its direction sets and the sets `speaker_traits_mect60k`, `speaker_emotions_mect60k`, `ears_emotions_mect60k`, `accent_directions_mect60k` (*modified*: joined into one safetensors, each direction's vector as float32, the JSON in the metadata) | MIT |
+| `tts/zonos3/Zyphra--ZONOS3-Mini/assets/laci_heads/` | Zyphra/ZONOS3-Mini on GitHub (commit 9d9dfaa), `assets/laci_heads/` (43 files) | MIT |
+| `tts/zonos3/Zyphra--ZONOS3-Mini/model/src/zonos3/registries/short_text.json` | Zyphra/ZONOS3-Mini on GitHub (commit 9d9dfaa) | MIT |
+
+## IndexTTS-2.5
+
+| File or folder | Source | Licence |
+|---|---|---|
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/gpt.safetensors` | IndexTeam/IndexTTS-2.5, `gpt.pth` (*modified*: as safetensors in bfloat16 without its text head, the Conv1D weights of its GPT-2 blocks transposed into Linear weights, config.yaml's `gpt` section in the metadata) | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/gpt_int8_convrot.safetensors` | IndexTeam/IndexTTS-2.5, `gpt.pth` (*modified*: as `gpt.safetensors`, then the Linear weights of its GPT-2 blocks in int8 ConvRot, ComfyUI's format) | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/codec.safetensors` | IndexTeam/IndexTTS-2.5, `codec.pth` (*modified*: its `model` weights as safetensors, tensors unchanged, config.yaml's `semantic_codec` section in the metadata) | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/s2mel.safetensors` | IndexTeam/IndexTTS-2.5, `s2mel.pth` (*modified*: its `cfm` and `length_regulator` weights as safetensors, each name under its part's, tensors unchanged, config.yaml's `s2mel` section in the metadata) | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/wav2vec2bert_stats.safetensors` | IndexTeam/IndexTTS-2.5, `wav2vec2bert_stats.pt` (*modified*: as safetensors, tensors unchanged) | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/feat1.safetensors` | IndexTeam/IndexTTS-2.5, `feat1.pt` (*modified*: the tensor as safetensors, unchanged, named `spk_matrix`) | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/feat2.safetensors` | IndexTeam/IndexTTS-2.5, `feat2.pt` (*modified*: the tensor as safetensors, unchanged, named `emo_matrix`, config.yaml's `emo_num` in the metadata) | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/multilingual_zh_ja_yue_char_del.tiktoken` | IndexTeam/IndexTTS-2.5 | bilibili Model Use License Agreement |
+| `tts/indextts2/IndexTeam--IndexTTS-2.5/qwen0.6bemo4-merge/` | IndexTeam/IndexTTS-2.5, `qwen0.6bemo4-merge/` (`model.safetensors`, `config.json`, `tokenizer.json`) | bilibili Model Use License Agreement |
+| `tts/indextts2/facebook--w2v-bert-2.0/` | facebook/w2v-bert-2.0 (`model.safetensors`, `config.json`, `preprocessor_config.json`) | MIT (model card) |
+| `tts/indextts2/funasr--campplus/campplus_cn_common.safetensors` | funasr/campplus, `campplus_cn_common.bin` (*modified*: as safetensors, tensors unchanged) | Apache-2.0 (model card) |
+| `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/bigvgan_generator.safetensors` | nvidia/bigvgan_v2_22khz_80band_256x, `bigvgan_generator.pt` (*modified*: its `generator` weights as safetensors, tensors unchanged) | MIT |
+| `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/config.json` | nvidia/bigvgan_v2_22khz_80band_256x | MIT |
+
+The *modified* IndexTTS-2.5 files are a Derivative Work under the bilibili Model Use License Agreement: "Any modifications made to the original model in this Derivative Work are not endorsed, warranted, or guaranteed by the original right-holder of the original model, and the original right-holder disclaims all liability related to this Derivative Work."
 
 ## Step-Audio-EditX
 
@@ -934,29 +1020,35 @@ Every file is copied unchanged from its source and keeps its source's licence, u
 | `asr/Qwen3-ForcedAligner-0.6B-hf/` | Qwen/Qwen3-ForcedAligner-0.6B-hf | Apache-2.0 |
 | `asr/whisper-large-v3/` | openai/whisper-large-v3 | Apache-2.0 |
 | `asr/Breeze-ASR-25/` | MediaTek-Research/Breeze-ASR-25 | Apache-2.0 (its own `LICENSE` is in the folder) |
+| `asr/zyphra-fusealign-v2/fusealign-multilingual-v2.safetensors` | Zyphra/zyphra-fusealign-v2 (with the text encoder of nari-labs/Dia-1.6B-0626, Apache-2.0) | Apache-2.0 |
 
 ## RVC
 
 | File or folder | Source | Licence |
 |---|---|---|
 | `rvc_base/hubert_base/` | lj1995/VoiceConversionWebUI, `hubert_base/` | lj1995 licence |
+| `rvc_base/hubert_base/model.safetensors` | lj1995/VoiceConversionWebUI, `hubert_base/pytorch_model.bin` (*modified*: as safetensors, tensors unchanged) | lj1995 licence |
 | `rvc_base/rmvpe.pt` | lj1995/VoiceConversionWebUI | lj1995 licence |
-| `rvc_base/pretrained_v2/` | lj1995/VoiceConversionWebUI, `pretrained_v2/` (`f0G32k`, `f0D32k`, `f0G40k`, `f0D40k`, `f0G48k`, `f0D48k`) | lj1995 licence |
+| `rvc_base/rmvpe.safetensors` | lj1995/VoiceConversionWebUI, `rmvpe.pt` (*modified*: as safetensors, tensors unchanged) | lj1995 licence |
+| `rvc_base/pretrained_v2/` | lj1995/VoiceConversionWebUI, `pretrained_v2/` (`f0G32k`, `f0D32k`, `f0G40k`, `f0D40k`, `f0G48k`, `f0D48k`; *modified*: beside each `.pth`, its `model` weights as `.safetensors`, tensors unchanged) | lj1995 licence |
 
 ## Source separation
 
 | File or folder | Source | Licence |
 |---|---|---|
 | `separation/MelBandRoformer.ckpt` | KimberleyJSN/melbandroformer | MIT (model card) |
+| `separation/MelBandRoformer.safetensors` | KimberleyJSN/melbandroformer, `MelBandRoformer.ckpt` (*modified*: as safetensors, tensors unchanged) | MIT (model card) |
 | `separation/htdemucs_ft/` | the four `.th` files from Meta's Demucs release (`dl.fbaipublicfiles.com/demucs/hybrid_transformer/`), `htdemucs_ft.yaml` from adefossez/demucs (`demucs/remote/`) | weights: not stated upstream |
+| `separation/htdemucs_ft/04573f0d.safetensors` | adefossez/HTDemucs-ft | weights: not stated upstream |
 
 ## Licences
 
 | Licence | Covers | Texts |
 |---|---|---|
-| Apache-2.0 | every row marked Apache-2.0 | `licenses/Apache-2.0.txt` |
+| Apache-2.0 | every row marked Apache-2.0 | `licenses/Apache-2.0.txt`; ZONOS3-Mini-hf's notice: `licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt` |
 | lj1995 licence | the `rvc_base/` files | `licenses/lj1995_VoiceConversionWebUI_LICENSE.txt` |
-| MIT | Mel-Band-RoFormer, as its model card states; upstream ships no licence text | - |
+| MIT | Mel-Band-RoFormer, w2v-BERT 2.0 (and the ZAC-1 encoder's `teacher.*`) and hcfk/qwen3-tts-turkish's LoRA, as their model cards state (upstream ships no licence text); BigVGAN v2; ZONOS3-Mini's GitHub assets | `licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt` (BigVGAN v2's), `licenses/Zyphra_ZONOS3-Mini_LICENSE.txt` (ZONOS3-Mini's repository's) |
+| bilibili Model Use License Agreement | the `tts/indextts2/IndexTeam--IndexTTS-2.5/` files | `licenses/IndexTeam_IndexTTS-2.5_LICENSE.txt` (English), `licenses/IndexTeam_IndexTTS-2_LICENSE_ZH.txt` (Chinese, which prevails) |
 | none stated | Step-Audio-EditX and the htdemucs_ft weights: their sources state no licence for the weights; none is added or claimed here | - |
 """
 
@@ -970,60 +1062,193 @@ def _changed_lines(before, after, edits):
     return removed, added
 
 
-def test_the_adding_commit_lists_every_new_file_and_keeps_every_old_row():
-    new = upload.edit_readme(README, upload.README_ADDS)
-    removed, _ = _changed_lines(README, new, upload.README_ADDS)
-    # the old files stay until the deleting commit: their rows too (a row whose text grows is replaced, not dropped)
-    assert all(row in new for row in ("rmvpe.pt` |", "MelBandRoformer.ckpt` |", "## BreezyVoice", "the four `.th` files"))
-    assert all(line.startswith(("| Folder |", "| Apache-2.0 |", "| MIT |", "| `rvc_base/pretrained_v2/`"))
-               for line in removed)
-    for target in (entry.target for entry in convert.ENTRIES):  # every new file has its row, or a folder's above it
-        folders = [target[:i + 1] for i, char in enumerate(target) if char == "/"]
-        assert any(f"`{path}`" in new for path in (target, *folders)), target
-    assert new.index("## VoxCPM2") < new.index("## ZONOS3-Mini") < new.index("## IndexTTS-2.5") < new.index(
-        "## Step-Audio-EditX")
-    # the Turkish fine-tune's rows in the Qwen3-TTS table, with its training data's attribution its card asks to keep
-    turkish = new.index("| `tts/qwen3_tts/erkamk--qwen3-0.6b-tr/` | erkamk/qwen3-0.6b-tr (trained on Kiraat: Serdar I.")
-    assert new.index("0.6B-CustomVoice/model_int8_convrot.safetensors") < turkish < new.index("## VoxCPM2")
-    # IndexTTS-2.5's section carries the statement its agreement (4.1 a) requires, word for word as the agreement
-    # gives it (models/indextts2/LICENSE is its English text), and the agreement's row in the Licences table
-    agreement = pathlib.Path(indextts2.engine.__file__).with_name("LICENSE").read_text(encoding="utf-8")
-    assert upload.NOT_ENDORSED in agreement
-    assert upload.NOT_ENDORSED in new[new.index("## IndexTTS-2.5"):new.index("## Step-Audio-EditX")]
-    licences = new[new.index("## Licences"):]
-    assert "| bilibili Model Use License Agreement | the `tts/indextts2/IndexTeam--IndexTTS-2.5/` files |" in licences
-    assert "`licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt`" in licences
-    assert "`licenses/Zyphra_ZONOS3-Mini_LICENSE.txt`" in licences
-    # every licence text the job copies is named in the Licences table
-    texts = {entry.target for entry in convert.ENTRIES if entry.target.startswith("licenses/")}
-    assert all(f"`{text}`" in licences for text in texts)
+# the Hub's file list after the adding commit 2e1aa42: the renamed files under their old names, the files to delete
+# (a file below each folder to delete)
+HUB = {*upload.RENAMES, *(path + "model.onnx" if path.endswith("/") else path for path in upload.DELETES),
+       "README.md", "tts/zonos3/Zyphra--ZONOS3-Mini/voices/Cillian.safetensors"}
 
 
-def test_the_deleting_commit_drops_the_rows_of_the_deleted_files_alone():
-    added = upload.edit_readme(README, upload.README_ADDS)
-    final = upload.edit_readme(added, upload.README_DELETES)
-    removed, _ = _changed_lines(added, final, upload.README_DELETES)
-    assert "breezyvoice" not in final.lower() and ".ckpt` |" not in final and "rmvpe.pt` |" not in final
-    assert "the four `.th` files" not in final and "beside each `.pth`" not in final
-    # each deleted file's row goes; the rows of every file the job made stay
-    assert all(any(name in line for path in upload.DELETES for name in upload.needles(path)) or "pretrained_v2" in line
-               or not line.startswith("| `") for line in removed)
-    for target in (entry.target for entry in convert.ENTRIES):
-        folders = [target[:i + 1] for i, char in enumerate(target) if char == "/"]
-        assert any(f"`{path}`" in final for path in (target, *folders)), target
+def _named_in(line, path):
+    """Whether the README line names `path` (a file, or a folder and what is below it)."""
+    return (f"`{path}" if path.endswith("/") else f"`{path}`") in line
+
+
+def test_every_weight_file_a_loader_opens_is_named_by_its_precision():
+    """The precision names (`<stem>_<precision>.safetensors`, the bulk first) of RENAMES are the files the loaders
+    open: each file the job makes under its new name, each release copy the job does not make where its engine reads
+    it; the old names gone from the table, and the files only the job made new (the ASR int8 files) named already."""
+    precision = re.compile(r"_(bf16|fp16|fp32|int8_convrot)(_(bf16|fp16|fp32))?\.safetensors$")
+    assert all(not precision.search(old) and new == upload.named(old, upload.PRECISIONS[old]) and precision.search(new)
+               for old, new in upload.RENAMES.items())
+    targets = {entry.target for entry in convert.ENTRIES}
+    weights = {target for target in targets if target.endswith(".safetensors") and "/voices/" not in target}
+    assert all(precision.search(target) for target in weights) and not targets & set(upload.RENAMES)
+    # every weight file the job makes was on the Hub under its old name, but the int8 files (named so already; the
+    # ASR ones new)
+    int8 = {entry.target for entry in convert.ENTRIES if isinstance(entry, convert.Int8)}
+    assert weights - set(upload.RENAMES.values()) == int8
+    assert {target for target in int8 if target.startswith("asr/")} == {f"{folder}model_int8_convrot.safetensors"
+                                                                        for folder, *_ in convert.ASR_INT8}
+    # the release copies the job does not make: where their loaders read them
+    released = set(upload.RENAMES.values()) - targets
+    qwen = qwen3.engine
+    assert released == {*(f"tts/qwen3_tts/{qwen.repo(model).replace('/', '--')}/{name}" for model in qwen.BASE_MODELS
+                          for name in (qwen.PRECISIONS[qwen.BF16], qwen.SPEECH_TOKENIZER)),
+                        f"tts/voxcpm2/{loaders.voxcpm2.REPO.replace('/', '--')}/{loaders.voxcpm2.MODEL_FILES['BF16']}",
+                        *(f"asr/{repo.rsplit('/', 1)[-1]}/{loaders.qwen3_asr.WEIGHTS}"
+                          for repo in (loaders.qwen3_asr.Qwen3Asr.REPO, loaders.qwen3_asr.Qwen3Asr.ALIGNER_REPO)),
+                        *(f"asr/{engine.REPO.rsplit('/', 1)[-1]}/{engine.WEIGHTS}"
+                          for engine in (loaders.whisper.WhisperAsr, loaders.whisper.BreezeAsr))}
+    # the files the RVC and separation loaders open, as the job makes them
+    assert {f"rvc_base/{loaders.rvc.HUBERT_DIR}/{loaders.hubert.WEIGHTS}", f"rvc_base/{loaders.rvc.RMVPE_FILE}",
+            f"separation/{loaders.roformer.KIM_FILE}", "separation/htdemucs_ft/04573f0d_fp16.safetensors"} <= targets
+
+
+def test_the_moving_commit_renames_the_rows_and_drops_the_deleted_files_alone():
+    new = upload.edit_readme(README, upload.README_MOVES)
+    removed, added = _changed_lines(README, new, upload.README_MOVES)
+    # no old path is named any more: each moved file's row names its new path, each deleted file's row is gone
+    assert not [old for old in (*upload.RENAMES, *upload.DELETES) if _named_in(new, old)]
+    assert all(f"`{upload.RENAMES[old]}`" in new for old in upload.RENAMES if f"`{old}`" in README)
+    assert "breezyvoice" not in new.lower() and "the four `.th` files" not in new and "beside each `.pth`" not in new
+    # a moved file's row that named its repository alone now names its upstream file too
+    assert "| `tts/zonos3/Zyphra--ZONOS3-Mini-hf/model_bf16_fp32.safetensors` | Zyphra/ZONOS3-Mini-hf, " \
+           "`model.safetensors` | Apache-2.0 |" in new
+    # every file the job makes and every file the loaders open has its row, or a folder's above it
+    for path in (*(entry.target for entry in convert.ENTRIES if entry.target not in upload.README_ADDS),
+                 *upload.RENAMES.values()):
+        folders = [path[:i + 1] for i, char in enumerate(path) if char == "/"]
+        assert any(f"`{name}`" in new for name in (path, *folders)), path
+    # each changed row is one moved or deleted file's (or the header and folder line the moves make untrue)
+    for line in removed:
+        assert any(_named_in(line, old) for old in (*upload.RENAMES, *upload.DELETES)) or line.startswith((
+            "| Folder |", "Every file is copied", "| `rvc_base/pretrained_v2/`", "| `separation/htdemucs_ft/`", "## ")) \
+            or line in ("", "|---|---|---|") or "as `gpt.safetensors`" in line  # the int8 GPT's row names its source
+    assert len(added) < len(removed)
+
+
+def test_the_adding_commit_adds_the_rows_of_the_asr_int8_files_after_their_folders():
+    moved = upload.edit_readme(README, upload.README_MOVES)
+    targets = [entry.target for entry in convert.ENTRIES if entry.target in upload.README_ADDS]
+    assert sorted(targets) == sorted(upload.README_ADDS) and len(targets) == 4
+    new = upload.edit_readme(moved, [upload.README_ADDS[target] for target in targets])
+    _, added = _changed_lines(moved, new, list(upload.README_ADDS.values()))
+    lines = new.split("\n")
+    for target in targets:
+        (at,) = [i for i, line in enumerate(lines) if line.startswith(f"| `{target}` |")]
+        assert lines[at - 1].startswith(f"| `{target.rsplit('/', 1)[0]}/` |") and "*modified*" in lines[at]
+    assert len(added) == 4
 
 
 def test_one_row_edit_touches_only_that_row():
     row = "| `rvc_base/rmvpe.pt` | lj1995/VoiceConversionWebUI | lj1995 licence |"
-    new = upload.edit_readme(README, [(row, "| `rvc_base/rmvpe.safetensors` | lj1995/VoiceConversionWebUI | lj1995 licence |")])
+    new = upload.edit_readme(README, [(row, "")])
     changed = [line for line in difflib.ndiff(README.split("\n"), new.split("\n")) if line[:2] in ("- ", "+ ")]
-    assert changed == [f"- {row}", "+ | `rvc_base/rmvpe.safetensors` | lj1995/VoiceConversionWebUI | lj1995 licence |"]
+    assert changed == [f"- {row}"]
 
 
 @pytest.mark.parametrize("old", ["| `rvc_base/gone.pt` | x | y |", "|---|---|---|"])
 def test_a_row_that_is_missing_or_repeated_stops_the_edit(old):
-    with pytest.raises(SystemExit, match="README_ADDS / README_DELETES"):
+    with pytest.raises(SystemExit, match="README_MOVES / README_ADDS"):
         upload.edit_readme(README, [(old, "")])
+
+
+def test_the_moving_commit_fits_only_the_repository_it_was_planned_for():
+    assert upload.move_problems(HUB) == []
+    old, new = next(iter(upload.RENAMES.items()))
+    assert upload.move_problems(HUB - {old}) == [f"not in the repository: {old}"]
+    assert upload.move_problems(HUB | {new}) == [f"in the repository already: {new}"]
+    gone = HUB - {"tts/breezyvoice/model.onnx", "rvc_base/rmvpe.pt"}
+    assert upload.move_problems(gone) == ["not in the repository: rvc_base/rmvpe.pt",
+                                          "not in the repository: tts/breezyvoice/"]
+
+
+def test_the_moving_commit_copies_each_file_server_side_and_deletes_its_old_path():
+    pytest.importorskip("huggingface_hub")
+    from huggingface_hub import CommitOperationAdd, CommitOperationCopy, CommitOperationDelete
+
+    operations = upload.move_operations("abc123", "new readme")
+    copies = [op for op in operations if isinstance(op, CommitOperationCopy)]
+    deletes = [op for op in operations if isinstance(op, CommitOperationDelete)]
+    assert {(op.src_path_in_repo, op.path_in_repo) for op in copies} == set(upload.RENAMES.items())
+    assert all(op.src_revision == "abc123" and op.src_repo_id is None for op in copies)  # the planned revision's
+    assert [op.path_in_repo for op in deletes] == [*upload.RENAMES, *upload.DELETES]
+    assert [op.is_folder for op in deletes] == [path.endswith("/") for path in (*upload.RENAMES, *upload.DELETES)]
+    assert isinstance(operations[-1], CommitOperationAdd) and operations[-1].path_in_repo == "README.md"
+    assert len(operations) == 2 * len(upload.RENAMES) + len(upload.DELETES) + 1
+
+
+class FakeHub:
+    """huggingface_hub's HfApi and hf_hub_download standing in: the repository at revision "rev1" holding `files`
+    and README; create_commit records its call."""
+    commits: list = []
+
+    def __init__(self, files, readme_path):
+        self.files, self.readme_path = files, readme_path
+
+    def install(self, monkeypatch):
+        import huggingface_hub
+
+        hub, commits = self, []
+        FakeHub.commits = commits
+
+        class Api:
+            def __init__(self, token=None):
+                self.token = token
+
+            def repo_info(self, repo):
+                assert repo == upload.REPO
+                return types.SimpleNamespace(sha="rev1")
+
+            def list_repo_files(self, repo, revision):
+                assert (repo, revision) == (upload.REPO, "rev1")
+                return sorted(hub.files)
+
+            def create_commit(self, repo, operations, **kwargs):
+                commits.append((self.token, repo, operations, kwargs))
+                return types.SimpleNamespace(commit_url="https://example.org/commit/rev2")
+
+        def download(repo, name, revision, local_dir):
+            assert (repo, name, revision) == (upload.REPO, "README.md", "rev1")
+            return str(hub.readme_path)
+
+        monkeypatch.setattr(huggingface_hub, "HfApi", Api)
+        monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+
+
+def test_the_moving_commit_from_a_token_handed_to_the_command_alone(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("huggingface_hub")
+    readme = tmp_path / "README.md"
+    readme.write_text(README, encoding="utf-8")
+    FakeHub(HUB, readme).install(monkeypatch)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    upload.main(["--move"])  # the plan: the Hub read, nothing committed, no token asked for
+    plan = capsys.readouterr().out
+    assert f"move {len(upload.RENAMES)} files, delete {len(upload.DELETES)} more paths" in plan
+    assert "plan only" in plan and FakeHub.commits == []
+    monkeypatch.setenv("HF_TOKEN", "hf_given_to_this_command")
+    upload.main(["--move", "--upload"])
+    ((token, repo, operations, kwargs),) = FakeHub.commits
+    assert (token, repo, kwargs["parent_commit"]) == ("hf_given_to_this_command", upload.REPO, "rev1")
+    assert len(operations) == 2 * len(upload.RENAMES) + len(upload.DELETES) + 1
+    assert operations[-1].path_or_fileobj == upload.edit_readme(README, upload.README_MOVES).encode()
+    FakeHub(HUB - {"rvc_base/rmvpe.pt"}, readme).install(monkeypatch)  # the repository moved since the plan
+    with pytest.raises(SystemExit, match="not in the repository: rvc_base/rmvpe.pt"):
+        upload.main(["--move", "--upload"])
+    assert FakeHub.commits == []
+
+
+def test_the_offline_moving_plan_reads_nothing_from_the_hub(tmp_path, monkeypatch, capsys):
+    readme = tmp_path / "README.md"
+    readme.write_text(README, encoding="utf-8")
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)  # imported, it would raise
+    upload.main(["--move", "--offline", "--readme", str(readme)])
+    plan = capsys.readouterr().out
+    assert "(offline: the repository's files not checked)" in plan and "plan only" in plan
+    assert all(f"  {old} -> {new}" in plan for old, new in upload.RENAMES.items())
+    assert all(f"  - {path}" in plan for path in upload.DELETES)
+    with pytest.raises(SystemExit, match="--move uploads no file"):
+        upload.main(["--move", "--work", str(tmp_path)])
 
 
 def test_the_upload_takes_only_the_files_the_manifest_recorded(tmp_path):
@@ -1045,8 +1270,9 @@ def test_the_token_comes_from_hf_token_and_an_upload_without_it_stops_before_the
     monkeypatch.setenv("HF_TOKEN", "hf_given_to_this_command")
     assert upload.write_token() == "hf_given_to_this_command"
     monkeypatch.delenv("HF_TOKEN")
-    with pytest.raises(SystemExit, match="HF_TOKEN is not set"):
-        upload.main(["--work", str(tmp_path), "--pack-git", str(tmp_path), "--upload"])
+    for argv in (["--work", str(tmp_path), "--upload"], ["--move", "--upload"]):
+        with pytest.raises(SystemExit, match="HF_TOKEN is not set"):
+            upload.main(argv)
 
 
 # --- the offline trial's tiny sources ----------------------------------------------------------------------------------
@@ -1062,7 +1288,7 @@ def test_every_entry_but_the_int8_files_is_made_and_checked_from_its_tiny_source
     convert.run(str(tmp_path), entries, convert.Sources(str(tmp_path), offline=True))
     files = json.loads((tmp_path / "manifest.json").read_text())["files"]
     assert set(files) == {entry.target for entry in entries}
-    gpt = files[convert.INDEXTTS2 + "gpt.safetensors"]["checks"]
+    gpt = files[convert.INDEXTTS2 + "gpt_bf16.safetensors"]["checks"]
     assert gpt["left_out"] == ["text_head.bias", "text_head.weight"] and gpt["transposed"] == 96
     # every int8 source is there: the releases (and their copies) and the files this job makes first
     places = convert.Sources(str(tmp_path), offline=True)

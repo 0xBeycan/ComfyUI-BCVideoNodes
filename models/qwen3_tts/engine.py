@@ -70,21 +70,23 @@ KIRAAT = "Kiraat: Serdar I. Çağlar, Kiraat: a Turkish read-speech corpus for t
 FINE_TUNES = {
     "0.6B-Turkish": FineTune("0.6B-Base", "erkamk/qwen3-0.6b-tr", ("tr",), ("clone",), "Apache-2.0", KIRAAT,
                              x_vector_only=True, streaming=False),
-    "hcfk--qwen3-tts-turkish/adapter_model.safetensors": FineTune(
+    "hcfk--qwen3-tts-turkish/adapter_model_fp32.safetensors": FineTune(
         "0.6B-Base", "hcfk/qwen3-tts-turkish", ("tr",), (), "MIT",
         "trained on ISSAI's Turkish Speech Corpus (issai/Turkish_Speech_Corpus)",
-        lora_files=("adapter_model.safetensors", "adapter_config.json"), language_ids=(("tr", "turkish", 2072),),
+        lora_files=("adapter_model_fp32.safetensors", "adapter_config.json"), language_ids=(("tr", "turkish", 2072),),
         speaker=False, streaming=False),
 }
 # model -> mode: Qwen's models, then the fine-tunes with weights of their own, in their base model's mode
 MODELS = {**BASE_MODELS, **{name: BASE_MODELS[tune.base] for name, tune in FINE_TUNES.items() if not tune.lora_files}}
-# the precision widget's choices -> the talker's file: model.safetensors (as released; a sharded fine-tune's joined in
-# bfloat16 by scripts/convert_tts_models.py), or its int8 ConvRot copy
+# the precision widget's choices -> the talker's file: model_bf16.safetensors (the release's model.safetensors; a
+# sharded fine-tune's joined in bfloat16 by scripts/convert_tts_models.py), or its int8 ConvRot copy
 INT8, BF16 = "INT8 ConvRot", "BF16"
-PRECISIONS = {INT8: "model_int8_convrot.safetensors", BF16: "model.safetensors"}
+PRECISIONS = {INT8: "model_int8_convrot.safetensors", BF16: "model_bf16.safetensors"}
+# the speech tokenizer's weights: the release's speech_tokenizer/model.safetensors, float32
+SPEECH_TOKENIZER = "speech_tokenizer/model_fp32.safetensors"
 # the files every model reads besides its talker file
 FILES = ("config.json", "generation_config.json", "merges.txt", "tokenizer_config.json", "vocab.json",
-         "speech_tokenizer/config.json", "speech_tokenizer/model.safetensors")
+         "speech_tokenizer/config.json", SPEECH_TOKENIZER)
 # the loaded modules -> their tensors' prefix in the released files: a LoRA names a layer by its released name
 # (models/common/tts/lora.py); the talker and the speaker encoder keep their names below it, the codec decoder too
 LORA_PREFIXES = {"talker": "talker.", "speaker": "speaker_encoder.", "codec": "decoder."}
@@ -280,7 +282,7 @@ def _build(model, load):
     dtype = _compute_dtype(state)
     operations = speech_operations(state, dtype, engine.compute_device())
     tokenizer_config = _json(folder, "speech_tokenizer/config.json")
-    tokenizer_state, _ = weights.read(os.path.join(folder, "speech_tokenizer/model.safetensors"))
+    tokenizer_state, _ = weights.read(os.path.join(folder, SPEECH_TOKENIZER))
     tokenizer_state = {key: tensor.to(dtype) if tensor.is_floating_point() else tensor
                        for key, tensor in tokenizer_state.items()}
     modules = {

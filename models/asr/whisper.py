@@ -9,20 +9,23 @@ AutomaticSpeechRecognitionPipeline), two engines on one code path:
 Both run as Breeze-ASR-25's model card runs it, with return_timestamps=True (long-form decoding past
 30 s needs it) or "word" for the word times (both generation_configs carry Whisper's alignment heads),
 under ComfyUI's model management (models/common/engine.managed). Only the files transformers reads are downloaded,
-from the repositories' copies in beycanai/tts-models (models/asr/engine.weights_dir). Written from source reading,
-not run against the weights.
+from the repositories' copies in beycanai/tts-models (models/asr/engine.weights_dir), each release's model.safetensors
+named there by its precision (WEIGHTS), read by the pack and loaded by transformers (weights.pretrained). Written from
+source reading, not run against the weights.
 """
 from ..common.engine import default_precision, managed
+from ..common.tts import weights
 from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
-FILES = ("added_tokens.json", "config.json", "generation_config.json", "merges.txt", "model.safetensors",
-         "normalizer.json", "preprocessor_config.json", "special_tokens_map.json", "tokenizer.json",
-         "tokenizer_config.json", "vocab.json")
+# the files transformers reads, but the weights (each engine's WEIGHTS)
+FILES = ("added_tokens.json", "config.json", "generation_config.json", "merges.txt", "normalizer.json",
+         "preprocessor_config.json", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "vocab.json")
 
 
 class WhisperAsr(AsrEngine):
     name = "whisper-large-v3"
     REPO = "openai/whisper-large-v3"
+    WEIGHTS = "model_fp16.safetensors"  # its model.safetensors, float16
 
     def __init__(self, processor, model):
         """`model` a managed WhisperForConditionalGeneration, `processor` its WhisperProcessor."""
@@ -31,11 +34,11 @@ class WhisperAsr(AsrEngine):
 
     @classmethod
     def load(cls):
-        path = weights_dir(cls.REPO, FILES)
+        path = weights_dir(cls.REPO, (*FILES, cls.WEIGHTS))
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
         processor = WhisperProcessor.from_pretrained(path)
-        model = WhisperForConditionalGeneration.from_pretrained(path, dtype=compute_dtype()).eval()
+        model = weights.pretrained(WhisperForConditionalGeneration, path, cls.WEIGHTS, compute_dtype())
         return cls(processor, managed(cls.REPO, model))
 
     def held(self):
@@ -65,3 +68,4 @@ class WhisperAsr(AsrEngine):
 class BreezeAsr(WhisperAsr):
     name = "breeze-asr-25"
     REPO = "MediaTek-Research/Breeze-ASR-25"
+    WEIGHTS = "model_bf16.safetensors"  # its model.safetensors, bfloat16

@@ -17,6 +17,8 @@ import torch
 SAMPLE_RATE = 16000
 FEATURE_DIMS = {"v1": 256, "v2": 768}
 V1_LAYER = 9
+# hubert_base's weights: the release's pytorch_model.bin as safetensors, float16
+WEIGHTS = "model_fp16.safetensors"
 
 
 def feature_frames(samples):
@@ -28,9 +30,9 @@ def feature_frames(samples):
 
 
 def load_hubert(folder, dtype):
-    """The ContentVec model in `folder` (a transformers folder: config.json and model.safetensors, RVC's
-    assets/hubert_base) in `dtype`, in eval mode on the CPU, with its final projection. Safetensors only: a folder
-    with only pytorch_model.bin is refused, never unpickled."""
+    """The ContentVec model in `folder` (a transformers folder: config.json and WEIGHTS, RVC's assets/hubert_base) in
+    `dtype`, in eval mode on the CPU, with its final projection, as transformers' from_pretrained builds it
+    (weights.pretrained). Safetensors only: a folder with only pytorch_model.bin is refused, never unpickled."""
     from torch import nn
     from transformers import HubertModel
 
@@ -41,10 +43,8 @@ def load_hubert(folder, dtype):
             super().__init__(config)
             self.final_proj = nn.Linear(config.hidden_size, config.classifier_proj_size)
 
-    with weights.rng_kept():  # transformers' HuBERT draws its masked_spec_embed through torch.Tensor while it builds
-        model = HubertModelWithFinalProj.from_pretrained(folder, local_files_only=True, use_safetensors=True,
-                                                         dtype=dtype)
-    return model.eval()
+    # transformers' HuBERT draws its masked_spec_embed through torch.Tensor while it builds: pretrained keeps the RNG
+    return weights.pretrained(HubertModelWithFinalProj, folder, WEIGHTS, dtype)
 
 
 def extract_features(model, audio, version):

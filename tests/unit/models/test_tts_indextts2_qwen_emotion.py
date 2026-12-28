@@ -281,7 +281,8 @@ def test_answers_upstream_crashes_on_raise_or_have_nothing_to_swap():
 
 
 def write_classifier(folder, model):
-    """qwen0.6bemo4-merge/ as released: model.safetensors (the tied table once), config.json, tokenizer.json."""
+    """qwen0.6bemo4-merge/ as released (its model.safetensors as model_bf16.safetensors: the tied table once),
+    config.json, tokenizer.json."""
     from safetensors.torch import save_file
 
     (folder / "qwen0.6bemo4-merge").mkdir(parents=True, exist_ok=True)

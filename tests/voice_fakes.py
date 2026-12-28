@@ -16,6 +16,8 @@ voice = Names("voice", {
     **refs("models.rvc.rmvpe", "E2E", "MelSpectrogram", "CENTS_MAPPING", "decode", "to_local_average_cents"),
     **seams("models.rvc.rmvpe", "infer_from_audio"),
     **refs("models.rvc.hubert", "feature_frames", "extract_features", "FEATURE_DIMS", "V1_LAYER"),
+    "HUBERT_WEIGHTS": Ref("models.rvc.hubert", "WEIGHTS"),
+    **refs("models.rvc.loader", "RMVPE_FILE"),
     **refs("models.rvc.slicer", "get_rms", "Slicer"),
     **refs("models.rvc.convert", "SAMPLE_RATE", "WINDOW", "X_PAD", "X_MAX", "X_CENTER", "split_points", "output_bounds",
            "fill_unvoiced", "coarse_f0", "retrieve", "protect_blend", "change_rms", "convert", "pitch_track",

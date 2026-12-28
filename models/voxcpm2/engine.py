@@ -7,11 +7,11 @@ Three modes, as the official README writes them:
 - ultimate_clone: the reference and its exact transcript, the model continuing from it; the same clip also as the
   isolated reference "for better similarity" (on by default, `ultimate_reference`).
 
-The files are beycanai/tts-models' copy of openbmb/VoxCPM2: config.json, tokenizer.json, audiovae.safetensors (the
-released audiovae.pth's tensors) and the model weights of the voice's `precision`: model.safetensors (BF16, as
-released) or model_int8_convrot.safetensors (INT8 ConvRot: the LM block linears in ComfyUI's int8 ConvRot format,
-every other tensor as released). The model computes in config.json's dtype (bfloat16; float32 on MPS, as voxcpm
-picks), the AudioVAE in float32.
+The files are beycanai/tts-models' copy of openbmb/VoxCPM2: config.json, tokenizer.json, audiovae_fp32.safetensors (the
+released audiovae.pth's tensors) and the model weights of the voice's `precision`: model_bf16.safetensors (BF16: the
+release's model.safetensors) or model_int8_convrot.safetensors (INT8 ConvRot: the LM block linears in ComfyUI's int8
+ConvRot format, every other tensor as released). The model computes in config.json's dtype (bfloat16; float32 on MPS, as
+voxcpm picks), the AudioVAE in float32.
 
 The voice node encodes the reference once into latent patches, which every line's prompt reads: its channels
 averaged and resampled to 16 kHz as voxcpm reads its reference file (librosa.load: soxr's HQ resampler). A line is
@@ -45,9 +45,10 @@ ENGINE = "voxcpm2"
 REPO = "openbmb/VoxCPM2"
 INT8, BF16 = "INT8 ConvRot", "BF16"
 # the model weights each `precision` loads
-MODEL_FILES = {INT8: "model_int8_convrot.safetensors", BF16: "model.safetensors"}
+MODEL_FILES = {INT8: "model_int8_convrot.safetensors", BF16: "model_bf16.safetensors"}
 PRECISIONS = tuple(MODEL_FILES)
-FILES = ("config.json", "tokenizer.json", "audiovae.safetensors")
+AUDIOVAE = "audiovae_fp32.safetensors"
+FILES = ("config.json", "tokenizer.json", AUDIOVAE)
 DESIGN, CONTROLLED_CLONE, ULTIMATE_CLONE = "design", "controlled_clone", "ultimate_clone"
 MODES = (DESIGN, CONTROLLED_CLONE, ULTIMATE_CLONE)
 # the modes VoxCPM2 Clone picks from (design is VoxCPM2 Voice Design's)
@@ -77,15 +78,15 @@ def _build(load):
     folder = engine.fetch(ENGINE, REPO, (*FILES, model_file))
     with open(os.path.join(folder, "config.json"), encoding="utf-8") as f:
         config = json.load(f)
-    device = engine.make_room(engine.files_bytes(folder, (model_file, "audiovae.safetensors")))
+    device = engine.make_room(engine.files_bytes(folder, (model_file, AUDIOVAE)))
     dtype = torch.float32 if device.type == "mps" else getattr(torch, config.get("dtype", "bfloat16"))
     state, _ = weights.read(os.path.join(folder, model_file))
     operations = speech_operations(state, dtype, device)
     model = weights.build(lambda: lm.VoxCPM2(config, operations, dtype=dtype), state, rename=lm.rename).eval()
-    vae_state, _ = weights.read(os.path.join(folder, "audiovae.safetensors"))
+    vae_state, _ = weights.read(os.path.join(folder, AUDIOVAE))
     vae = weights.build(lambda: AudioVAE(config.get("audio_vae_config")), vae_state).eval()
     runtime = Runtime(lm.Speaker(model, device, dtype), vae, Tokenizer(os.path.join(folder, "tokenizer.json")))
-    # a LoRA names the model's layers as model.safetensors does (VoxCPM's own LoRA training saves them so)
+    # a LoRA names the model's layers as the release's model.safetensors does (VoxCPM's own LoRA training saves them so)
     loaded = engine.EngineModel(_label(load), runtime, {"model": model, "vae": vae}, lora_prefixes={"model": ""})
     loaded.on_evict(runtime.speaker.free)
     return loaded

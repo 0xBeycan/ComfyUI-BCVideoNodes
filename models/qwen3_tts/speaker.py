@@ -32,7 +32,7 @@ EPS = 1e-12
 
 
 def drop(key):
-    """True for a key of model.safetensors the encoder does not hold (the talker's)."""
+    """True for a key of model_bf16.safetensors the encoder does not hold (the talker's)."""
     return not key.startswith(PREFIX)
 
 

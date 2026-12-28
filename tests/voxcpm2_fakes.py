@@ -1,6 +1,7 @@
 """Tiny VoxCPM2 models for the tests: the `vox` Names table, and the files the engine reads (config.json,
-tokenizer.json, audiovae.safetensors, model.safetensors in bfloat16 as released and model_int8_convrot.safetensors)
-at the real architecture with random weights, written where a test points the engine, so nothing is downloaded.
+tokenizer.json, audiovae_fp32.safetensors, model_bf16.safetensors in bfloat16 as released and
+model_int8_convrot.safetensors) at the real architecture with random weights, written where a test points the engine,
+so nothing is downloaded.
 
 Standard library only at module level; torch and the pack are imported inside the functions.
 """
@@ -120,7 +121,8 @@ def place(stop="hidden"):
 
 def write_files(folder, stop="hidden", **config):
     """The files the engine reads, in `folder` (a pathlib.Path, made here): config.json (CONFIG with `config`),
-    tokenizer.json (bytes alone), audiovae.safetensors, model.safetensors and model_int8_convrot.safetensors."""
+    tokenizer.json (bytes alone), audiovae_fp32.safetensors, model_bf16.safetensors and
+    model_int8_convrot.safetensors."""
     from safetensors.torch import save_file
     from tokenizers import Tokenizer, models
 
@@ -130,8 +132,9 @@ def write_files(folder, stop="hidden", **config):
     vocab = {"<unk>": 0, "<s>": 1, "</s>": 2, **{f"<0x{i:02X}>": 3 + i for i in range(256)}, "▁": 259}
     Tokenizer(models.BPE(vocab=vocab, merges=[], unk_token="<unk>", byte_fallback=True)).save(
         str(folder / "tokenizer.json"))
-    save_file({k: v.contiguous() for k, v in tiny_vae().state_dict().items()}, str(folder / "audiovae.safetensors"))
+    save_file({k: v.contiguous() for k, v in tiny_vae().state_dict().items()},
+              str(folder / "audiovae_fp32.safetensors"))
     state = file_state(tiny_model(stop=stop, config=config))
-    save_file(state, str(folder / "model.safetensors"))
+    save_file(state, str(folder / "model_bf16.safetensors"))
     save_file(int8_convrot(state), str(folder / "model_int8_convrot.safetensors"))
     return folder

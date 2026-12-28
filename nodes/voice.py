@@ -28,7 +28,7 @@ class BCVRVCLoader:
     RETURN_NAMES = ("rvc_model",)
     FUNCTION = "load"
     CATEGORY = AUDIO
-    DESCRIPTION = "Loads an RVC voice model (.safetensors or .pth, read with torch.load(weights_only=True): v1 or v2 features, with or without pitch, 32/40/48 kHz) and its retrieval index from ComfyUI's models/rvc. The shared models (ContentVec, RMVPE) come from models/rvc_base: hubert_base/ and rmvpe.safetensors, downloaded there on first use. The weights run under ComfyUI's model management, so other models can evict them."
+    DESCRIPTION = "Loads an RVC voice model (.safetensors or .pth, read with torch.load(weights_only=True): v1 or v2 features, with or without pitch, 32/40/48 kHz) and its retrieval index from ComfyUI's models/rvc. The shared models (ContentVec, RMVPE) come from models/rvc_base: hubert_base/ and rmvpe_fp16.safetensors, downloaded there on first use. The weights run under ComfyUI's model management, so other models can evict them."
 
     def load(self, model, index):
         from ..models.rvc import loader
@@ -152,7 +152,7 @@ class BCVRVCTrain:
     FUNCTION = "train"
     CATEGORY = AUDIO
     OUTPUT_NODE = True
-    DESCRIPTION = "Trains an RVC v2 pitch-guided voice from the pretrained_v2 HiFi-GAN base at the dataset's rate (models/rvc_base/pretrained_v2/f0G<rate>.safetensors and f0D<rate>.safetensors, downloaded there on first use: it never trains from scratch), builds the retrieval index first, saves the voice as .safetensors every save_every epochs and at the end into models/rvc/<name>/ with the index, and resumes from the experiment's last checkpoint. Interrupting stops it; the saved checkpoints stay."
+    DESCRIPTION = "Trains an RVC v2 pitch-guided voice from the pretrained_v2 HiFi-GAN base at the dataset's rate (models/rvc_base/pretrained_v2/f0G<rate>_fp16.safetensors and f0D<rate>_fp16.safetensors, downloaded there on first use: it never trains from scratch), builds the retrieval index first, saves the voice as .safetensors every save_every epochs and at the end into models/rvc/<name>/ with the index, and resumes from the experiment's last checkpoint. Interrupting stops it; the saved checkpoints stay."
 
     def train(self, dataset, **values):
         from ..pipelines.rvc_train import train_voice
@@ -168,7 +168,7 @@ class BCVSeparateAudio:
         return {
             "required": {
                 "audio": ("AUDIO", {"tooltip": "The audio to split (a driving video's soundtrack, for example)."}),
-                "separator": (list(SEPARATORS), {"default": ROFORMER, "tooltip": "mel_band_roformer_kim: Kim's vocal Mel-Band-RoFormer (models/separation/MelBandRoformer.safetensors). htdemucs_ft: Demucs v4 fine-tuned, its vocals model alone (models/separation/htdemucs_ft/04573f0d.safetensors; no demucs package needed). Each is downloaded there on first use."}),
+                "separator": (list(SEPARATORS), {"default": ROFORMER, "tooltip": "mel_band_roformer_kim: Kim's vocal Mel-Band-RoFormer (models/separation/MelBandRoformer_fp32.safetensors). htdemucs_ft: Demucs v4 fine-tuned, its vocals model alone (models/separation/htdemucs_ft/04573f0d_fp16.safetensors; no demucs package needed). Each is downloaded there on first use."}),
                 "overlap": ("INT", {"default": 2, "min": 1, "max": 8, "step": 1, "tooltip": "Mel-Band-RoFormer: how many 8 s chunks cover each sample (more: smoother seams, slower). htdemucs_ft uses demucs' own 25 % overlap."}),
             }
         }

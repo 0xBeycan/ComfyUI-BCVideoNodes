@@ -1,9 +1,11 @@
 """Make the files of beycanai/tts-models that the speech nodes load: every pickle converted to safetensors (its tensors
 unchanged, or transposed and cast where its recipe says), files copied byte for byte from their official repositories,
 a sharded checkpoint joined into one file, ZONOS3-Mini's runtime exports written as safetensors by the pack's own
-readers' writers, and int8 ConvRot files of the TTS language models (ComfyUI core's format, made with convert_to_quant
-beside the bf16 originals, which stay). Each file is proven before it is kept and recorded in a manifest (sha256, size,
-its checks) that scripts/upload_tts_models.py uploads from.
+readers' writers, and int8 ConvRot files of the TTS and ASR language models (ComfyUI core's format, made with
+convert_to_quant beside the originals, which stay). Every weight file is named by the precision its tensors are in
+(`<stem>_<precision>.safetensors`: bf16, fp16, fp32, int8_convrot; a file holding two names both, its bulk first), a
+copy too. Each file is proven before it is kept and recorded in a manifest (sha256, size, its checks) that
+scripts/upload_tts_models.py uploads from.
 
 Offline and CPU only. Needs torch, numpy, safetensors, huggingface_hub, PyYAML, convert_to_quant 1.3.4 (with
 prodigy-plus-schedule-free, which it imports) and, for the int8 files' load check, a ComfyUI checkout on PYTHONPATH;
@@ -664,7 +666,7 @@ QWEN3_TR = "tts/qwen3_tts/erkamk--qwen3-0.6b-tr/"
 QWEN3_TR_FILES = ("config.json", "generation_config.json", "merges.txt", "vocab.json", "tokenizer.json",
                   "tokenizer_config.json", "added_tokens.json", "special_tokens_map.json", "training-origin.json",
                   "speech_tokenizer/config.json", "speech_tokenizer/configuration.json",
-                  "speech_tokenizer/model.safetensors", "speech_tokenizer/preprocessor_config.json")
+                  "speech_tokenizer/preprocessor_config.json")
 # hcfk/qwen3-tts-turkish (MIT): a PEFT LoRA on Qwen3-TTS 0.6B-Base's talker decoder (the Qwen3-TTS engine's LoRA
 # fine-tune), under the engine's loras/ folder: its weights (safetensors as released) and its adapter_config.json (the
 # LoRA's scale), from adapter/, the folder its card's usage loads. Its adapter/code_predictor.pt (a pickle) is not
@@ -672,7 +674,9 @@ QWEN3_TR_FILES = ("config.json", "generation_config.json", "merges.txt", "vocab.
 # predictor frozen (cp_lr 0), so the file holds 0.6B-Base's own code predictor, which its inference.py never loads.
 QWEN3_LORA_REPO = "hcfk/qwen3-tts-turkish"
 QWEN3_LORA = "tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/"
-QWEN3_LORA_FILES = ("adapter_model.safetensors", "adapter_config.json")
+# its files' names in adapter/ -> theirs here: its weights (float32) named by their precision
+QWEN3_LORA_FILES = {"adapter_model.safetensors": "adapter_model_fp32.safetensors",
+                    "adapter_config.json": "adapter_config.json"}
 
 
 # IndexTTS-2.5 (bilibili Model Use License Agreement) and the models it runs, each under tts/indextts2/<owner>--<name>/
@@ -687,64 +691,85 @@ BIGVGAN = "tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/"
 INDEXTTS2_CONV1D = r"^gpt\.h\.\d+\.(attn\.c_attn|attn\.c_proj|mlp\.c_fc|mlp\.c_proj)\.weight$"
 # the GPT's text head: trained with it, never read to speak (the runtime reads only the code head), left out
 INDEXTTS2_TEXT_HEAD = r"^text_head\."
-# QwenEmotion, the text emotion's classifier, as released: the files models/indextts2/qwen_emotion.py reads
-INDEXTTS2_QWEN_EMOTION = ("qwen0.6bemo4-merge/model.safetensors", "qwen0.6bemo4-merge/config.json",
-                          "qwen0.6bemo4-merge/tokenizer.json")
+# QwenEmotion, the text emotion's classifier, as released: the files models/indextts2/qwen_emotion.py reads (its
+# weights, bf16, named by their precision)
+INDEXTTS2_QWEN_EMOTION = {"qwen0.6bemo4-merge/model.safetensors": "model_bf16.safetensors",
+                          "qwen0.6bemo4-merge/config.json": None, "qwen0.6bemo4-merge/tokenizer.json": None}
+
+# Qwen3-ASR's and its forced aligner's language models (Qwen3 blocks): the Linears of the transformer blocks. Not
+# quantized: the audio tower (its convolutions, its transformer blocks, its output projection), the multimodal
+# projector, the token table, the norms and the aligner's score head. The released files are all bf16.
+QWEN3_ASR_LAYERS = (r"^model\.language_model\.layers\.\d+\."
+                    r"(self_attn\.[qkvo]_proj|mlp\.(gate|up|down)_proj)\.weight$")
+# Whisper's (large-v3, and Breeze-ASR-25's, a large-v2 fine-tune): the Linears of its encoder's and decoder's blocks,
+# the decoder's cross-attention included. Not quantized: the convolutional front end, the position and token tables
+# (proj_out is tied to the token table) and the LayerNorms. large-v3's file is fp16, Breeze-ASR-25's bf16.
+WHISPER_LAYERS = (r"^model\.(encoder|decoder)\.layers\.\d+\."
+                  r"((self_attn|encoder_attn)\.(q|k|v|out)_proj|fc1|fc2)\.weight$")
+# (its folder in beycanai/tts-models, its weights there, its repository, the recipe's layers, how many)
+ASR_INT8 = (("asr/Qwen3-ASR-1.7B-hf/", "model_bf16.safetensors", "Qwen/Qwen3-ASR-1.7B-hf", QWEN3_ASR_LAYERS, 196),
+            ("asr/Qwen3-ForcedAligner-0.6B-hf/", "model_bf16.safetensors", "Qwen/Qwen3-ForcedAligner-0.6B-hf",
+             QWEN3_ASR_LAYERS, 196),
+            ("asr/whisper-large-v3/", "model_fp16.safetensors", "openai/whisper-large-v3", WHISPER_LAYERS, 512),
+            ("asr/Breeze-ASR-25/", "model_bf16.safetensors", "MediaTek-Research/Breeze-ASR-25", WHISPER_LAYERS, 512))
 
 
 def qwen3(model):
     folder = f"tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-{model}/"
-    return Int8(folder + "model_int8_convrot.safetensors", folder + "model.safetensors",
+    return Int8(folder + "model_int8_convrot.safetensors", folder + "model_bf16.safetensors",
                 (f"Qwen/Qwen3-TTS-12Hz-{model}", "model.safetensors"), QWEN3_LAYERS, QWEN3_COUNT)
 
 
-def copied(engine, repo, path):
-    """The file `path` of `repo` copied under tts/<engine>/<owner>--<name>/ with its upstream path."""
-    return Copy(f"tts/{engine}/{repo.replace('/', '--')}/{path}", path, repo)
+def copied(engine, repo, path, name=None):
+    """The file `path` of `repo` copied under tts/<engine>/<owner>--<name>/ with its upstream path, a weight file's
+    name with its precision (`name`, in the same folder)."""
+    target = path if name is None else f"{os.path.dirname(path)}/{name}".lstrip("/")
+    return Copy(f"tts/{engine}/{repo.replace('/', '--')}/{target}", path, repo)
 
 
 # Every file the job makes, in the order it makes them: the conversions and copies first, the int8 files last.
 ENTRIES = [
-    # RVC: ContentVec for transformers (its config.json and preprocessor_config.json stay as they are), RMVPE, and the
-    # pretrained_v2 bases (the "model" weights of each .pth; the other entries are logged, not carried)
-    Convert("rvc_base/hubert_base/model.safetensors", "rvc_base/hubert_base/pytorch_model.bin",
+    # RVC (lj1995's files are float16): ContentVec for transformers (its config.json and preprocessor_config.json stay
+    # as they are), RMVPE, and the pretrained_v2 bases (the "model" weights of each .pth; the other entries are logged,
+    # not carried)
+    Convert("rvc_base/hubert_base/model_fp16.safetensors", "rvc_base/hubert_base/pytorch_model.bin",
             metadata={"format": "pt"}),
-    Convert("rvc_base/rmvpe.safetensors", "rvc_base/rmvpe.pt"),
-    *(Convert(f"rvc_base/pretrained_v2/f0{net}{rate}k.safetensors", f"rvc_base/pretrained_v2/f0{net}{rate}k.pth",
+    Convert("rvc_base/rmvpe_fp16.safetensors", "rvc_base/rmvpe.pt"),
+    *(Convert(f"rvc_base/pretrained_v2/f0{net}{rate}k_fp16.safetensors", f"rvc_base/pretrained_v2/f0{net}{rate}k.pth",
               pick=("model",)) for net in "GD" for rate in (32, 40, 48)),
-    # separation: Kim's Mel-Band-RoFormer, and the one htdemucs_ft model Separate Audio runs (its vocals model) from
-    # the Demucs author's official safetensors
+    # separation: Kim's Mel-Band-RoFormer (float32), and the one htdemucs_ft model Separate Audio runs (its vocals
+    # model) from the Demucs author's official safetensors (float16)
     # its time and frequency transformers share one rotary embedding each: every layer's freqs is the same buffer
-    Convert("separation/MelBandRoformer.safetensors", "separation/MelBandRoformer.ckpt", unwrap=True,
+    Convert("separation/MelBandRoformer_fp32.safetensors", "separation/MelBandRoformer.ckpt", unwrap=True,
             shared=r"\.rotary_embed\.freqs$"),
-    Copy("separation/htdemucs_ft/04573f0d.safetensors", "04573f0d.safetensors", "adefossez/HTDemucs-ft"),
+    Copy("separation/htdemucs_ft/04573f0d_fp16.safetensors", "04573f0d.safetensors", "adefossez/HTDemucs-ft"),
     # FuseAlign v2, ZONOS3-Mini Speech Edit's word timer, as released (the network fp32, Dia's text encoder bf16), where
     # the ASR engines' copies are: asr/<repository name>/
-    Copy("asr/zyphra-fusealign-v2/fusealign-multilingual-v2.safetensors", "fusealign-multilingual-v2.safetensors",
-         "Zyphra/zyphra-fusealign-v2"),
-    # VoxCPM2's AudioVAE: 312 tensors, names unchanged (an int32 buffer among them)
-    Convert(VOXCPM2 + "audiovae.safetensors", VOXCPM2 + "audiovae.pth", unwrap=True, count=312),
+    Copy("asr/zyphra-fusealign-v2/fusealign-multilingual-v2_fp32_bf16.safetensors",
+         "fusealign-multilingual-v2.safetensors", "Zyphra/zyphra-fusealign-v2"),
+    # VoxCPM2's AudioVAE: 312 tensors (float32), names unchanged (an int32 buffer among them)
+    Convert(VOXCPM2 + "audiovae_fp32.safetensors", VOXCPM2 + "audiovae.pth", unwrap=True, count=312),
     # ZONOS3-Mini, bf16 as released (no int8: most of its weights are 3-D MoE expert tensors, which core's int8 ConvRot
     # does not read): the transformers bundle (LM, MECT speaker encoder, keep2_plain decoder), the full_mr decoder,
     # the ZAC-1 encoder (raw-clip cloning; its `teacher.*` are facebook/w2v-bert-2.0's), the SuperBPE tokenizer, the
     # release voices, and the bundle's NOTICE (Apache-2.0 section 4(d))
-    copied("zonos3", "Zyphra/ZONOS3-Mini-hf", "model.safetensors"),
-    copied("zonos3", "Zyphra/ZAC-1", "zac-1-decoder-full_mr.safetensors"),
-    copied("zonos3", "Zyphra/ZAC-1", "zac-1-encoder.safetensors"),
+    copied("zonos3", "Zyphra/ZONOS3-Mini-hf", "model.safetensors", "model_bf16_fp32.safetensors"),
+    copied("zonos3", "Zyphra/ZAC-1", "zac-1-decoder-full_mr.safetensors", "zac-1-decoder-full_mr_fp32.safetensors"),
+    copied("zonos3", "Zyphra/ZAC-1", "zac-1-encoder.safetensors", "zac-1-encoder_fp32_bf16.safetensors"),
     copied("zonos3", "Zyphra/ZONOS3-Mini", "lm/zonos3_mini/tokenizer/superbpe8192.json"),
     *(copied("zonos3", "Zyphra/ZONOS3-Mini", f"voices/{name}.safetensors") for name in ZONOS3_VOICES),
     copied("zonos3", "Zyphra/ZONOS3-Mini", "voices/voices.json"),
     Copy("licenses/Zyphra_ZONOS3-Mini-hf_NOTICE.txt", "NOTICE", "Zyphra/ZONOS3-Mini-hf"),
     # the release's text rows (phoneme, start and pause rows: `rows` [143, 1024]) with their sidecar JSON as the
-    # `text_extra` metadata, and the speech-edit adapter (its LoRA factors, shifts and grown rows)
-    Convert(ZONOS3_MAIN + "lm/zonos3_mini/text_rows/pause_tokens_s5000.safetensors",
+    # `text_extra` metadata, and the speech-edit adapter (its LoRA factors, shifts and grown rows), all float32
+    Convert(ZONOS3_MAIN + "lm/zonos3_mini/text_rows/pause_tokens_s5000_fp32.safetensors",
             "lm/zonos3_mini/text_rows/pause_tokens_s5000.pt", sidecar=("pause_tokens_s5000.json", "text_extra"),
             count=1, repo="Zyphra/ZONOS3-Mini"),
-    Adapter(ZONOS3_MAIN + "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.safetensors",
+    Adapter(ZONOS3_MAIN + "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora_fp32.safetensors",
             "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora.pt", "Zyphra/ZONOS3-Mini"),
-    # from the GitHub repository (MIT): the steering bundle with every set, the LACI heads, the short-text registry,
-    # and its licence
-    Steering(ZONOS3_MAIN + "assets/steering/studio_bundle_mect60k_x10.safetensors",
+    # from the GitHub repository (MIT): the steering bundle with every set (float32 vectors), the LACI heads, the
+    # short-text registry, and its licence
+    Steering(ZONOS3_MAIN + "assets/steering/studio_bundle_mect60k_x10_fp32.safetensors",
              "assets/steering/studio_bundle_mect60k_x10.json", ZONOS3_GITHUB, STEERING_EXTRA),
     *(Copy(ZONOS3_MAIN + path, path, ZONOS3_GITHUB) for path in LACI_HEADS),
     Copy(ZONOS3_MAIN + "model/src/zonos3/registries/short_text.json", "model/src/zonos3/registries/short_text.json",
@@ -754,11 +779,12 @@ ENTRIES = [
     # computes in and Qwen's releases hold; the card says the speaker encoder was kept frozen from 0.6B-Base, whose
     # tensors are bf16: the manifest's `lossless` count shows which tensors the cast leaves exact), the other files as
     # released
-    Join(QWEN3_TR + "model.safetensors", "model.safetensors.index.json",
+    Join(QWEN3_TR + "model_bf16.safetensors", "model.safetensors.index.json",
          ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"), QWEN3_TR_REPO),
     *(Copy(QWEN3_TR + path, path, QWEN3_TR_REPO) for path in QWEN3_TR_FILES),
+    Copy(QWEN3_TR + "speech_tokenizer/model_fp32.safetensors", "speech_tokenizer/model.safetensors", QWEN3_TR_REPO),
     # the Qwen3-TTS LoRA fine-tune's files, as released
-    *(Copy(QWEN3_LORA + name, "adapter/" + name, QWEN3_LORA_REPO) for name in QWEN3_LORA_FILES),
+    *(Copy(QWEN3_LORA + name, "adapter/" + path, QWEN3_LORA_REPO) for path, name in QWEN3_LORA_FILES.items()),
     # IndexTTS-2.5: its pickles as safetensors with config.yaml's section of each model as JSON in its metadata (the
     # engine's configs; yaml reads config.yaml as the official OmegaConf.load does: it has no interpolation, and its
     # floats are written with a point). The GPT (456 float32 tensors) without its text head, its block Conv1D weights
@@ -767,24 +793,25 @@ ENTRIES = [
     # out); the S2M's "cfm" and "length_regulator" weights (278; its "gpt_layer", which IndexTTS-2.5 does not run, left
     # out); the w2v-BERT statistics; the speaker and emotion matrices (bare tensors, named as the engine reads them,
     # the emotion one with config.yaml's emo_num); the tokenizer and the QwenEmotion classifier as released
-    Convert(INDEXTTS2 + "gpt.safetensors", "gpt.pth", drop=INDEXTTS2_TEXT_HEAD, transpose=INDEXTTS2_CONV1D,
+    Convert(INDEXTTS2 + "gpt_bf16.safetensors", "gpt.pth", drop=INDEXTTS2_TEXT_HEAD, transpose=INDEXTTS2_CONV1D,
             dtype="bfloat16", config=("config.yaml", "gpt"), count=456, repo=INDEXTTS2_REPO),
-    Convert(INDEXTTS2 + "codec.safetensors", "codec.pth", pick=("model",), config=("config.yaml", "semantic_codec"),
-            count=243, repo=INDEXTTS2_REPO),
-    Convert(INDEXTTS2 + "s2mel.safetensors", "s2mel.pth", pick=("net",), flatten=("cfm", "length_regulator"),
+    Convert(INDEXTTS2 + "codec_fp32.safetensors", "codec.pth", pick=("model",),
+            config=("config.yaml", "semantic_codec"), count=243, repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "s2mel_fp32.safetensors", "s2mel.pth", pick=("net",), flatten=("cfm", "length_regulator"),
             config=("config.yaml", "s2mel"), count=278, repo=INDEXTTS2_REPO),
-    Convert(INDEXTTS2 + "wav2vec2bert_stats.safetensors", "wav2vec2bert_stats.pt", count=2, repo=INDEXTTS2_REPO),
-    Convert(INDEXTTS2 + "feat1.safetensors", "feat1.pt", wrap="spk_matrix", repo=INDEXTTS2_REPO),
-    Convert(INDEXTTS2 + "feat2.safetensors", "feat2.pt", wrap="emo_matrix", config=("config.yaml", ("emo_num",)),
+    Convert(INDEXTTS2 + "wav2vec2bert_stats_fp32.safetensors", "wav2vec2bert_stats.pt", count=2, repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "feat1_fp32.safetensors", "feat1.pt", wrap="spk_matrix", repo=INDEXTTS2_REPO),
+    Convert(INDEXTTS2 + "feat2_fp32.safetensors", "feat2.pt", wrap="emo_matrix", config=("config.yaml", ("emo_num",)),
             repo=INDEXTTS2_REPO),
     copied("indextts2", INDEXTTS2_REPO, "multilingual_zh_ja_yue_char_del.tiktoken"),
-    *(copied("indextts2", INDEXTTS2_REPO, path) for path in INDEXTTS2_QWEN_EMOTION),
-    # w2v-BERT 2.0 as released; CAMPPlus' state dict (937 tensors); BigVGAN v2's generator (783: the weight-norm pairs
-    # as released, the engine folds them) and its config
-    *(copied("indextts2", W2V_REPO, path) for path in ("model.safetensors", "config.json", "preprocessor_config.json")),
-    Convert("tts/indextts2/funasr--campplus/campplus_cn_common.safetensors", "campplus_cn_common.bin", count=937,
+    *(copied("indextts2", INDEXTTS2_REPO, path, name) for path, name in INDEXTTS2_QWEN_EMOTION.items()),
+    # w2v-BERT 2.0 as released (float32); CAMPPlus' state dict (937 tensors, float32); BigVGAN v2's generator (783,
+    # float32: the weight-norm pairs as released, the engine folds them) and its config
+    copied("indextts2", W2V_REPO, "model.safetensors", "model_fp32.safetensors"),
+    *(copied("indextts2", W2V_REPO, path) for path in ("config.json", "preprocessor_config.json")),
+    Convert("tts/indextts2/funasr--campplus/campplus_cn_common_fp32.safetensors", "campplus_cn_common.bin", count=937,
             repo="funasr/campplus"),
-    Convert(BIGVGAN + "bigvgan_generator.safetensors", "bigvgan_generator.pt", pick=("generator",), count=783,
+    Convert(BIGVGAN + "bigvgan_generator_fp32.safetensors", "bigvgan_generator.pt", pick=("generator",), count=783,
             repo=BIGVGAN_REPO),
     copied("indextts2", BIGVGAN_REPO, "config.json"),
     # the bilibili Model Use License Agreement in English (IndexTTS-2.5's) and in Chinese, the text that prevails
@@ -795,12 +822,19 @@ ENTRIES = [
     Copy("licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt", "LICENSE", BIGVGAN_REPO),
     # int8 ConvRot
     *(qwen3(model) for model in QWEN3_MODELS),
-    Int8(QWEN3_TR + "model_int8_convrot.safetensors", QWEN3_TR + "model.safetensors", None, QWEN3_LAYERS, QWEN3_COUNT),
+    Int8(QWEN3_TR + "model_int8_convrot.safetensors", QWEN3_TR + "model_bf16.safetensors", None, QWEN3_LAYERS,
+         QWEN3_COUNT),
     # 28 base LM + 8 residual LM + 12 LocEnc + 12 LocDiT blocks, 7 Linears each
-    Int8(VOXCPM2 + "model_int8_convrot.safetensors", VOXCPM2 + "model.safetensors",
+    Int8(VOXCPM2 + "model_int8_convrot.safetensors", VOXCPM2 + "model_bf16.safetensors",
          ("openbmb/VoxCPM2", "model.safetensors"), VOXCPM2_LAYERS, 420),
-    # IndexTTS-2.5's GPT, from the gpt.safetensors made above: 24 blocks, 4 Linears each (in_features 1280 and 5120)
-    Int8(INDEXTTS2 + "gpt_int8_convrot.safetensors", INDEXTTS2 + "gpt.safetensors", None, INDEXTTS2_CONV1D, 96),
+    # IndexTTS-2.5's GPT, from the gpt_bf16.safetensors made above: 24 blocks, 4 Linears each (in_features 1280, 5120)
+    Int8(INDEXTTS2 + "gpt_int8_convrot.safetensors", INDEXTTS2 + "gpt_bf16.safetensors", None, INDEXTTS2_CONV1D, 96),
+    # the ASR models' (the later ASR port loads them; their bf16 / fp16 copies stay beside them): Qwen3-ASR's and the
+    # forced aligner's language models, 28 blocks of 7 Linears each (in_features 1024, 2048, 3072 and 6144), and
+    # Whisper large-v3's and Breeze-ASR-25's encoder (32 blocks of 6) and decoder (32 blocks of 10), in_features 1280
+    # and 5120
+    *(Int8(f"{folder}model_int8_convrot.safetensors", f"{folder}{name}", (repo, "model.safetensors"), layers, count)
+      for folder, name, repo, layers, count in ASR_INT8),
 ]
 
 
@@ -909,7 +943,7 @@ def exclude_pattern(layers):
 
 def quant_command(entry, src, out):
     """The convert_to_quant command of ai-gauge's int8 ConvRot recipe for `entry`, plus a fixed seed for its bias
-    correction's random calibration (a run then gives the same file; the layers quantized here have no bias)."""
+    correction's random calibration (a run then gives the same file)."""
     ctq = shutil.which("ctq", path=os.path.dirname(sys.executable)) or "ctq"
     command = [ctq, "-i", src, "-o", out, "--int8", "--scaling_mode", "row", "--simple", "--convrot",
                "--convrot-group-size", str(entry.group), "--comfy_quant", "--save-quant-metadata",

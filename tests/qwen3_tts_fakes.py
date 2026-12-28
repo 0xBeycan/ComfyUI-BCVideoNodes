@@ -1,5 +1,5 @@
 """Tiny Qwen3-TTS models for the tests: the `qwen3` Names table, and model folders in the released layout (config.json,
-generation_config.json, the tokenizer files, model.safetensors with the talker and a Base model's speaker encoder,
+generation_config.json, the tokenizer files, model_bf16.safetensors with the talker and a Base model's speaker encoder,
 speech_tokenizer/ with the codec decoder and the Mimi encoder under their released names) at the real architecture
 with random weights, written where models/common/engine.fetch looks, so nothing is downloaded.
 
@@ -191,9 +191,9 @@ def place(model):
     return write(folder, model, names=tuple(qwen3.engine.PRECISIONS.values()))
 
 
-def write(folder, model, names=("model.safetensors",)):
+def write(folder, model, names=("model_bf16.safetensors",)):
     """The tiny `model`'s files in `folder`, its talker file under each of `names`: (the state dicts written, {file:
-    state}; the MimiModel whose tensors speech_tokenizer/model.safetensors holds)."""
+    state}; the MimiModel whose tensors speech_tokenizer/model_fp32.safetensors holds)."""
     import comfy.ops
     import torch
     from safetensors.torch import save_file
@@ -222,7 +222,7 @@ def write(folder, model, names=("model.safetensors",)):
         decoder.decoder[-1].conv.weight.mul_(0.05)  # keeps the random wave inside the final clamp
     encoder = mimi()
     tokenizer_state = {**_codec_names(decoder.state_dict()), **mimi_names(encoder.state_dict())}
-    written = {"speech_tokenizer/model.safetensors": tokenizer_state}
+    written = {"speech_tokenizer/model_fp32.safetensors": tokenizer_state}
     written.update({name: state for name in names})
     for name, tensors in written.items():
         save_file({k: v.contiguous() for k, v in tensors.items()}, os.path.join(folder, name))

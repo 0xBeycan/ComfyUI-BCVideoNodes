@@ -1010,9 +1010,9 @@ class Files:
         bundle = {**{f"lm.{k}": v for k, v in self.lm.state_dict().items()},
                   **{f"codec.{k}": v for k, v in self.decoders["keep2_plain"].state_dict().items()},
                   **{f"speaker_encoder.{k}": v for k, v in self.encoder.state_dict().items()}}
-        save(bundle, root / "Zyphra--ZONOS3-Mini-hf" / "model.safetensors")
+        save(bundle, root / "Zyphra--ZONOS3-Mini-hf" / z3.BUNDLE)
         save(zac1_names(self.decoders["full_mr"].state_dict()),
-             root / "Zyphra--ZAC-1" / "zac-1-decoder-full_mr.safetensors")
+             root / "Zyphra--ZAC-1" / "zac-1-decoder-full_mr_fp32.safetensors")
         superbpe(root / "Zyphra--ZONOS3-Mini" / "lm/zonos3_mini/tokenizer/superbpe8192.json")
         save({"embedding": torch.randn(192, generator=generator(7)), "codes": self.codes},
              root / "Zyphra--ZONOS3-Mini" / "voices/Cillian.safetensors")
@@ -1136,7 +1136,7 @@ def test_the_files_each_voice_reads(fake):
 def test_the_full_mr_decoder_loads_from_its_own_file(fake, monkeypatch):
     monkeypatch.setattr(z3, "DECODER", "full_mr")
     v = clone()
-    assert ("zonos3", z3.ZAC_REPO, ("zac-1-decoder-full_mr.safetensors",)) in fake.fetches
+    assert ("zonos3", z3.ZAC_REPO, ("zac-1-decoder-full_mr_fp32.safetensors",)) in fake.fetches
     decoder = kept().weights["decoder"]
     assert decoder.config.layers == (2, 1, 1)
     for name, tensor in fake.files.decoders["full_mr"].state_dict().items():

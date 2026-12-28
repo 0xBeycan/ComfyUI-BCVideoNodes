@@ -1,11 +1,13 @@
 """The TTS engines' model files: safetensors only (the core never unpickles), read through ComfyUI's loader, their
 config read from the file's metadata, their module built on the meta device and given the file's tensors themselves,
-so RAM holds one copy of the weights. Whoever keeps the module decides where it lives; this module holds nothing.
-Building leaves torch's global generator as it found it (rng_kept)."""
+so RAM holds one copy of the weights; a library's model (transformers') built by the library itself from its folder,
+with the tensors of the pack's file (pretrained). Whoever keeps the module decides where it lives; this module holds
+nothing. Building leaves torch's global generator as it found it (rng_kept)."""
 from collections import Counter
 import contextlib
 import itertools
 import json
+import os
 
 import torch
 
@@ -30,6 +32,27 @@ def config(metadata, key="config"):
         raise ValueError(f"the model file's metadata has no {key!r} (it has {sorted(metadata) or 'nothing'}): "
                          "use the file the node downloads.")
     return json.loads(metadata[key])
+
+
+def pretrained(model_class, folder, name, dtype=None):
+    """The transformers model `model_class` (a PreTrainedModel class) of the folder `folder` as from_pretrained(folder)
+    builds it, in eval mode: its config.json, transformers' own loading of the weights (key renames, tied weights,
+    buffers made at init) and, for a model that generates, its generation_config.json (transformers' fallback, the
+    config's, when the folder has none), but its weights read through `read` from the folder's safetensors file `name`:
+    the pack names each weight file by its precision, not by the name from_pretrained looks for. Global RNG kept."""
+    from transformers import GenerationConfig
+
+    config = model_class.config_class.from_pretrained(folder)
+    state, _ = read(os.path.join(folder, name))
+    with rng_kept():  # a model whose init draws (HuBERT's masked_spec_embed) draws on the meta device too
+        model = model_class.from_pretrained(None, config=config, state_dict=state, dtype=dtype)
+    if model.can_generate():
+        try:
+            model.generation_config = GenerationConfig.from_pretrained(folder)
+        except OSError:
+            model.generation_config = GenerationConfig.from_pretrained(folder, config_file_name="config.json",
+                                                                       _from_model_config=True)
+    return model.eval()
 
 
 def _listed(keys):

@@ -19,7 +19,8 @@ from voice_fakes import tiny_config
 rvc = Names("rvc", {
     **refs("models.rvc.loader", "read_voice", "write_voice", "build_synthesizer", "load_voice", "load_rmvpe",
            "voice_files", "VOICE_ENTRIES"),
-    **refs("models.rvc.hubert", "load_hubert", "extract_features"),
+    **refs("models.rvc.hubert", "load_hubert", "extract_features", "WEIGHTS"),
+    **refs("models.rvc.loader", "RMVPE_FILE"),
     **refs("models.rvc.loader", "voice_metadata"),
     **refs("models.rvc.synthesizer", "SYNTHESIZERS"),
     **refs("models.rvc.training", "voice_checkpoint", "build_generator", "load_generator_weights"),
@@ -139,14 +140,14 @@ def test_a_pretrained_base_reads_as_its_pth(tmp_path):
 
 
 def test_rmvpe_reads_from_safetensors_as_from_its_pt(comfy_folders):
-    # rmvpe.pt is E2E(4, 1, (2, 2))'s state dict; rmvpe.safetensors the same tensors, built on the meta device with
-    # them assigned: the same network and the same pitch (its GRU running on the assigned weights)
+    # rmvpe.pt is E2E(4, 1, (2, 2))'s state dict; rmvpe_fp16.safetensors the same tensors, built on the meta device
+    # with them assigned: the same network and the same pitch (its GRU running on the assigned weights)
     state = rvc.E2E(4, 1, (2, 2)).state_dict()
     pt = str(comfy_folders / "rmvpe.pt")
     torch.save(state, pt)
     folder = comfy_folders / "models" / "rvc_base"
     folder.mkdir(parents=True)
-    save_file(state, str(folder / "rmvpe.safetensors"))
+    save_file(state, str(folder / rvc.RMVPE_FILE))
     old = rvc.E2E(4, 1, (2, 2))
     old.load_state_dict(torch.load(pt, map_location="cpu", weights_only=True), strict=True)
     old.eval()
@@ -177,9 +178,9 @@ def contentvec(folder):
 
 
 def test_contentvec_reads_from_safetensors_as_from_pytorch_model_bin(tmp_path):
-    # hubert_base/pytorch_model.bin, its weight-norm in the old weight_g / weight_v names, and its model.safetensors
-    # copy, the same tensors under the same names (metadata format "pt"): transformers reads both into the same model;
-    # load_hubert reads only the safetensors one and never unpickles the .bin
+    # hubert_base/pytorch_model.bin, its weight-norm in the old weight_g / weight_v names, and its safetensors copy
+    # (model_fp16.safetensors, the pack's name), the same tensors under the same names (metadata format "pt"):
+    # transformers reads both into the same model; load_hubert reads only the safetensors one, never the .bin
     old_dir, new_dir = tmp_path / "bin", tmp_path / "safetensors"
     Saved = contentvec(str(old_dir))
     contentvec(str(new_dir))
@@ -189,7 +190,8 @@ def test_contentvec_reads_from_safetensors_as_from_pytorch_model_bin(tmp_path):
     assert "encoder.pos_conv_embed.conv.weight_g" in state
     os.remove(old_dir / "model.safetensors")
     torch.save(state, old_dir / "pytorch_model.bin")
-    save_file(state, str(new_dir / "model.safetensors"), metadata={"format": "pt"})
+    os.remove(new_dir / "model.safetensors")
+    save_file(state, str(new_dir / rvc.WEIGHTS), metadata={"format": "pt"})
     with pytest.raises(OSError):
         rvc.load_hubert(str(old_dir), torch.float32)
     old = Saved.from_pretrained(str(old_dir), local_files_only=True, dtype=torch.float32).eval()

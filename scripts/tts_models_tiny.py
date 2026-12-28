@@ -37,14 +37,25 @@ def _tensors(count, seed, prefix="t"):
     return {f"{prefix}{i}.weight": torch.randn(2, 3, generator=g) for i in range(count)}
 
 
+QWEN = ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj", "mlp.gate_proj", "mlp.up_proj",
+        "mlp.down_proj")
+WHISPER_ENCODER = ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.out_proj", "fc1", "fc2")
+WHISPER_DECODER = (*WHISPER_ENCODER[:4], "encoder_attn.q_proj", "encoder_attn.k_proj", "encoder_attn.v_proj",
+                   "encoder_attn.out_proj", "fc1", "fc2")
+
+
 def _layer_names(pattern, count):
-    """`count` key names the recipe regex `pattern` quantizes, from the blocks it names."""
-    stacks = {convert.QWEN3_LAYERS: (("talker.model", 28), ("talker.code_predictor.model", 5)),
-              convert.VOXCPM2_LAYERS: (("base_lm", 28), ("residual_lm", 8), ("feat_encoder.encoder", 12),
-                                       ("feat_decoder.estimator.decoder", 12))}[pattern]
-    parts = ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj", "mlp.gate_proj",
-             "mlp.up_proj", "mlp.down_proj")
-    names = [f"{stack}.layers.{i}.{part}.weight" for stack, blocks in stacks for i in range(blocks) for part in parts]
+    """`count` key names the recipe regex `pattern` quantizes, from the blocks it names: (stack, blocks, their
+    Linears)."""
+    stacks = {convert.QWEN3_LAYERS: (("talker.model", 28, QWEN), ("talker.code_predictor.model", 5, QWEN)),
+              convert.VOXCPM2_LAYERS: (("base_lm", 28, QWEN), ("residual_lm", 8, QWEN),
+                                       ("feat_encoder.encoder", 12, QWEN),
+                                       ("feat_decoder.estimator.decoder", 12, QWEN)),
+              convert.QWEN3_ASR_LAYERS: (("model.language_model", 28, QWEN),),
+              convert.WHISPER_LAYERS: (("model.encoder", 32, WHISPER_ENCODER),
+                                       ("model.decoder", 32, WHISPER_DECODER))}[pattern]
+    names = [f"{stack}.layers.{i}.{part}.weight" for stack, blocks, parts in stacks for i in range(blocks)
+             for part in parts]
     assert len(names) == count and all(re.search(pattern, name) for name in names)
     return names
 

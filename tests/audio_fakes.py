@@ -37,6 +37,10 @@ audio = Names("audio", {
     "WHISPER_FILES": Ref("models.asr.whisper", "FILES"),
     "QWEN3_ASR_FILES": Ref("models.asr.qwen3_asr", "FILES"),
     "QWEN3_ALIGNER_FILES": Ref("models.asr.qwen3_asr", "ALIGNER_FILES"),
+    "QWEN3_ASR_WEIGHTS": Ref("models.asr.qwen3_asr", "WEIGHTS"),
+    # the transformers models' load from the pack's renamed weight file (the ASR engines call it as weights.pretrained)
+    "weights_pretrained": Seam(Ref("models.common.tts.weights", "pretrained")),
+    "pretrained": Ref("models.common.tts.weights", "pretrained"),
     # the pack's downloader, where the ASR folders' missing files are fetched through
     **seams("models.common.download", "download"),
     **refs("nodes.audio", "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"),

@@ -503,9 +503,9 @@ def test_each_precision_loads_its_file_and_speaks(fake, precision):
     from comfy.quant_ops import QuantizedTensor
 
     v = voice(precision=precision)
-    assert fake.fetches == [("voxcpm2", "openbmb/VoxCPM2", ("config.json", "tokenizer.json", "audiovae.safetensors",
-                                                            vox.MODEL_FILES[precision]))]
-    assert vox.PRECISIONS == ("INT8 ConvRot", "BF16") and vox.MODEL_FILES["BF16"] == "model.safetensors"
+    assert fake.fetches == [("voxcpm2", "openbmb/VoxCPM2", ("config.json", "tokenizer.json",
+                                                            "audiovae_fp32.safetensors", vox.MODEL_FILES[precision]))]
+    assert vox.PRECISIONS == ("INT8 ConvRot", "BF16") and vox.MODEL_FILES["BF16"] == "model_bf16.safetensors"
     assert v["load"] == {"precision": precision} and v["lang"] == ""
     assert v["prompt"] == {"reference": None, "prompt_text": "", "prompt_audio": None}
     loaded = kept(precision)

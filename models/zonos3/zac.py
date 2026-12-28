@@ -19,7 +19,7 @@ receptive_field(config) frames back (keep2_plain 1044, full_mr 9105), so a windo
 decodes as the whole line does.
 
 Parameter names are those of the ZONOS3-Mini-hf bundle below `codec.` (the keep2_plain head, weight norm folded);
-`release_state` maps a Zyphra/ZAC-1 decoder file (`zac-1-decoder-<variant>.safetensors`) onto them."""
+`release_state` maps a Zyphra/ZAC-1 decoder file (`zac-1-decoder-<variant>_fp32.safetensors`) onto them."""
 import math
 from dataclasses import dataclass
 
@@ -268,10 +268,10 @@ class Decoder(torch.nn.Module):
 
 
 def release_state(state: dict) -> dict:
-    """A Zyphra/ZAC-1 decoder file's tensors (zac-1-decoder-keep2_plain / -full_mr.safetensors, below `codec.`) under
-    Decoder's names: the semantic quantizer first, then the residual ones; their output projections and the semantic
-    head's last 1x1 conv with weight norm folded (torch's weight_norm, dim 0) and squeezed to Linear weights; the
-    encoder-side input projections dropped; the resampler kernel renamed."""
+    """A Zyphra/ZAC-1 decoder file's tensors (the bundle's keep2_plain, or zac-1-decoder-full_mr_fp32.safetensors,
+    below `codec.`) under Decoder's names: the semantic quantizer first, then the residual ones; their output
+    projections and the semantic head's last 1x1 conv with weight norm folded (torch's weight_norm, dim 0) and squeezed
+    to Linear weights; the encoder-side input projections dropped; the resampler kernel renamed."""
     out, norms = {}, {}
     for key, value in state.items():
         name = key.removeprefix("codec.")

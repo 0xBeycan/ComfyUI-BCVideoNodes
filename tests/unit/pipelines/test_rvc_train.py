@@ -219,7 +219,7 @@ def test_the_pretrained_pair_at_the_rate_is_downloaded_from_the_mirror(monkeypat
 
     monkeypatch.setattr(voice, "download", download)
     folder = tmp_path / "rvc_base" / "pretrained_v2"
-    names = ("f0G40k.safetensors", "f0D40k.safetensors")
+    names = ("f0G40k_fp16.safetensors", "f0D40k_fp16.safetensors")
     assert voice.pretrained_paths("40k") == tuple(str(folder / name) for name in names)
     # beycanai/tts-models' rvc_base/ (lj1995/VoiceConversionWebUI's pretrained_v2, as safetensors)
     url = "https://huggingface.co/beycanai/tts-models/resolve/main/rvc_base/pretrained_v2/"
@@ -237,7 +237,7 @@ def test_a_failed_pretrained_download_stops_training(monkeypatch, tmp_path):
         raise RuntimeError(f"Could not download {os.path.basename(path)}")
 
     monkeypatch.setattr(voice, "download", download)
-    with pytest.raises(RuntimeError, match="f0G40k.safetensors"):
+    with pytest.raises(RuntimeError, match="f0G40k_fp16.safetensors"):
         voice.pretrained_paths("40k")
 
 
