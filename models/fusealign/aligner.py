@@ -18,9 +18,12 @@ seconds (1 ms grid) and its presence probability.
   chunk can hold are unplaced: unplaced words share the gap between their placed neighbours equally (the paper's
   fallback). There is no snapping and no order repair.
 
-The checkpoint (FILE, `fusealign-hub/1`: the network fp32 under `model.`, Dia's text encoder bf16 under
-`text_encoder.`, their configs in the metadata) is downloaded on first use into ComfyUI/models/asr/<REPO's name>/ from
-beycanai/tts-models' copy, and kept in the speech engines' cache under ComfyUI's model management. The aligner runs at
+The checkpoint (FILES, `fusealign-hub/1`: the network fp32 under `model.`, Dia's text encoder bf16 under
+`text_encoder.`, their configs in the metadata; the caller's `precision` picks the release's file or its int8 ConvRot
+file, the Linears of the network's transformer blocks and of the encoder's layers in int8 ConvRot on core's
+mixed-precision operations, each part computing in its own dtype) is downloaded on first use into
+ComfyUI/models/asr/<REPO's name>/ from beycanai/tts-models' copy, and kept in the speech engines' cache under
+ComfyUI's model management. The aligner runs at
 PyTorch's default float32 precision whatever another node's job left set (engine.default_precision)."""
 import os
 import unicodedata
@@ -28,6 +31,7 @@ import unicodedata
 import torch
 
 from ..common import engine
+from ..common.operations import speech_operations
 from ..common.tts import weights
 from . import longform
 from .net import Args, DiaConfig, FuseAlign, TextEncoder, cast_autocast_weights
@@ -39,8 +43,11 @@ BATCH = 64
 # padded samples per forward (Zyphra measured 4.4 GB of CUDA memory for 64 corpus-like spans, ~1 GB of it weights)
 BATCH_SAMPLES = 960 * SAMPLE_RATE
 REPO = "Zyphra/zyphra-fusealign-v2"
-# the release's fusealign-multilingual-v2.safetensors, named by its precisions
-FILE = "fusealign-multilingual-v2_fp32_bf16.safetensors"
+# the file each precision loads: the int8 ConvRot one (scripts/convert_tts_models.py) or the release's
+# fusealign-multilingual-v2.safetensors, named by its precisions (the TTS engines' precision names)
+INT8, BF16 = "INT8 ConvRot", "BF16"
+FILES = {INT8: "fusealign-multilingual-v2_int8_convrot.safetensors",
+         BF16: "fusealign-multilingual-v2_fp32_bf16.safetensors"}
 FORMAT = "fusealign-hub/1"
 FOLDER = "asr"  # ComfyUI's model folder, as the ASR engines' (models/asr/engine.FOLDER)
 LABEL = "FuseAlign v2"
@@ -232,34 +239,37 @@ class Aligner:
         return out
 
 
-def _build():
-    import comfy.ops
-
+def _build(precision):
     from ..common.download import TTS_MODELS, model_dir
 
-    folder = model_dir(FOLDER, REPO.rsplit("/", 1)[-1], (FILE,), TTS_MODELS)
-    state, metadata = weights.read(os.path.join(folder, FILE))
+    name = FILES[precision]
+    folder = model_dir(FOLDER, REPO.rsplit("/", 1)[-1], (name,), TTS_MODELS)
+    state, metadata = weights.read(os.path.join(folder, name))
     if metadata.get("format") != FORMAT:
-        raise ValueError(f"{FILE} is not a {FORMAT} checkpoint (its format: {metadata.get('format')!r}): use the file "
+        raise ValueError(f"{name} is not a {FORMAT} checkpoint (its format: {metadata.get('format')!r}): use the file "
                          "the node downloads.")
     parts = {"model.": {}, "text_encoder.": {}}
     for key, value in state.items():
         prefix = next((p for p in parts if key.startswith(p)), None)
         if prefix is None:
-            raise ValueError(f"{FILE} holds an unexpected tensor {key!r}: use the file the node downloads.")
+            raise ValueError(f"{name} holds an unexpected tensor {key!r}: use the file the node downloads.")
         parts[prefix][key.removeprefix(prefix)] = value
-    ops = comfy.ops.disable_weight_init
+    device = engine.compute_device()
     args, config = Args(**weights.config(metadata, "model_args")), DiaConfig.of(weights.config(metadata,
                                                                                                 "text_encoder_config"))
-    net = weights.build(lambda: FuseAlign(args, ops), parts["model."]).eval()
-    if engine.compute_device().type == "cuda":  # it computes under bf16 autocast there
+    # each part on operations computing in its own dtype: the network float32, the encoder bf16
+    net_ops = speech_operations(parts["model."], torch.float32, device)
+    net = weights.build(lambda: FuseAlign(args, net_ops), parts["model."]).eval()
+    if device.type == "cuda":  # it computes under bf16 autocast there
         cast_autocast_weights(net)
-    text_encoder = weights.build(lambda: TextEncoder(config, ops), parts["text_encoder."]).eval()
-    return engine.EngineModel(LABEL, (net, text_encoder), {"model": net, "text_encoder": text_encoder})
+    text_ops = speech_operations(parts["text_encoder."], torch.bfloat16, device)
+    text_encoder = weights.build(lambda: TextEncoder(config, text_ops), parts["text_encoder."]).eval()
+    return engine.EngineModel(f"{LABEL} ({precision})", (net, text_encoder), {"model": net, "text_encoder": text_encoder})
 
 
-def load():
-    """The Aligner of FuseAlign v2, its weights on the compute device (built and downloaded the first time)."""
-    loaded = engine.loaded(("fusealign", REPO), LABEL, _build)
+def load(precision):
+    """The Aligner of FuseAlign v2 from `precision`'s file (FILES), its weights on the compute device (built and
+    downloaded the first time)."""
+    loaded = engine.loaded(("fusealign", REPO, precision), f"{LABEL} ({precision})", lambda: _build(precision))
     net, text_encoder = loaded.load()
     return Aligner(net, text_encoder, loaded.device)

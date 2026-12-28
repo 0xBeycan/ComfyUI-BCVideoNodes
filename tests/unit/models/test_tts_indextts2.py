@@ -24,6 +24,7 @@ import base64
 import functools
 import json
 import math
+import re
 import sys
 import types
 from typing import Any
@@ -43,7 +44,7 @@ ix = Names("indextts2", {
     **refs("models.indextts2.gpt", "GPT", "Speaker", "generate", "MAX_CODES"),
     "gpt": Ref("models.indextts2.gpt"),
     **refs("models.indextts2.engine", "IndexTTS2Engine", "ENGINE", "MODEL", "GPT_FILES", "PRECISIONS", "INT8", "BF16",
-           "PER_LINE", "LANGUAGE_LABELS", "SAMPLE_RATE", "REPO", "FILES", "W2V_REPO", "W2V_FILES", "CAMPPLUS_REPO",
+           "PER_LINE", "LANGUAGE_LABELS", "SAMPLE_RATE", "REPO", "FILES", "W2V_REPO", "W2V_WEIGHTS", "W2V_CONFIGS", "CAMPPLUS_REPO",
            "CAMPPLUS_FILE", "BIGVGAN_REPO", "BIGVGAN_FILES", "max_codes", "fade_out_tail", "language_code"),
     "CODEC_FILE": Ref("models.indextts2.engine", "CODEC"),
     "S2MEL_FILE": Ref("models.indextts2.engine", "S2MEL"),
@@ -591,8 +592,10 @@ def write_files(root, stop_bias=-1.0):
     (main / "multilingual_zh_ja_yue_char_del.tiktoken").write_text(
         "".join(f"{base64.b64encode(bytes([i])).decode()} {i}\n" for i in range(256)), encoding="utf-8")
     w2v = folders[ix.W2V_REPO]
-    save(randomize(Wav2Vec2BertModel(Wav2Vec2BertConfig.from_dict(W2V)), 10, scale=0.2).state_dict(),
-         w2v / ix.W2V_FILES[0])
+    semantic = randomize(Wav2Vec2BertModel(Wav2Vec2BertConfig.from_dict(W2V)), 10, scale=0.2).state_dict()
+    save(semantic, w2v / ix.W2V_WEIGHTS["BF16"])
+    # its int8 ConvRot file: the layers' attention and feed-forward Linears (scripts/convert_tts_models.py)
+    save(tts_fakes.int8_convrot(semantic, W2V_LINEARS.search), w2v / ix.W2V_WEIGHTS["INT8 ConvRot"])
     (w2v / "config.json").write_text(json.dumps(W2V))
     (w2v / "preprocessor_config.json").write_text(json.dumps(PREPROCESSOR))
     save(randomize(ix.CAMPPlus(OPS), 11, scale=0.02).state_dict(), folders[ix.CAMPPLUS_REPO] / ix.CAMPPLUS_FILE)
@@ -682,15 +685,19 @@ def recorded(monkeypatch, owner, name):
     return calls
 
 
+W2V_LINEARS = re.compile(r"^encoder\.layers\.\d+\.(ffn[12]\.(intermediate|output)_dense|self_attn\.linear_(q|k|v|out))"
+                         r"\.weight$")
+
+
 @pytest.mark.parametrize("precision", ["INT8 ConvRot", "BF16"])
-def test_each_precision_loads_its_gpt_file_and_speaks(fake, precision):
+def test_each_precision_loads_its_gpt_and_w2v_bert_files_and_speaks(fake, precision):
     from comfy.quant_ops import QuantizedTensor
 
     v = voice(precision=precision)
     assert ix.PRECISIONS == ("INT8 ConvRot", "BF16") and ix.GPT_FILES[precision] in ("gpt_int8_convrot.safetensors",
                                                                                       "gpt_bf16.safetensors")
     assert fake.fetches == [("indextts2", "IndexTeam/IndexTTS-2.5", (ix.GPT_FILES[precision], *ix.FILES)),
-                            ("indextts2", "facebook/w2v-bert-2.0", ix.W2V_FILES),
+                            ("indextts2", "facebook/w2v-bert-2.0", (ix.W2V_WEIGHTS[precision], *ix.W2V_CONFIGS)),
                             ("indextts2", "funasr/campplus", (ix.CAMPPLUS_FILE,)),
                             ("indextts2", "nvidia/bigvgan_v2_22khz_80band_256x", ix.BIGVGAN_FILES)]
     assert v["load"] == {"precision": precision} and v["lang"] == "" and v["model"] == "IndexTTS-2.5"
@@ -701,6 +708,12 @@ def test_each_precision_loads_its_gpt_file_and_speaks(fake, precision):
     blocks = [gpt.gpt.h[0].attn.c_attn, gpt.gpt.h[1].mlp.c_proj]
     assert all(isinstance(layer.weight, QuantizedTensor) == (precision == "INT8 ConvRot") for layer in blocks)
     assert not isinstance(gpt.mel_head.weight, QuantizedTensor) and not hasattr(gpt, "text_head")
+    # w2v-BERT: its layers' Linears on core's mixed-precision Linear (transformers builds the rest), float32 compute
+    layer = loaded.weights["semantic"].model.encoder.layers[0]
+    linears = [layer.ffn1.intermediate_dense, layer.ffn2.output_dense, layer.self_attn.linear_q]
+    assert all(isinstance(lin.weight, QuantizedTensor) == (precision == "INT8 ConvRot") for lin in linears)
+    projection = loaded.weights["semantic"].model.feature_projection.projection
+    assert not isinstance(projection.weight, QuantizedTensor) and projection.weight.dtype == torch.float32
     samples, rate = speak(v)
     assert rate == 22050 and samples.dtype == torch.float32 and samples.dim() == 1
     assert torch.isfinite(samples).all() and len(samples) % 256 == 0

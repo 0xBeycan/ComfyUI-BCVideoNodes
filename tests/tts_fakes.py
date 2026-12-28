@@ -156,3 +156,27 @@ def voice(kind, reference=None, **changes):
 def speaker(name):
     """The Qwen3-TTS Custom Voice speaker widget's label of the speaker `name`."""
     return next(label for label, speaker in tts.qwen3.SPEAKER_LABELS.items() if speaker == name)
+
+
+def int8_convrot(state, quantized, group=16):
+    """`state` with each 2-D weight `quantized(key)` picks in int8 ConvRot (row scales, ConvRot of `group`), as
+    convert_to_quant --int8 --scaling_mode row --convrot --comfy_quant writes it (orig_dtype the label it is told:
+    bfloat16, float16 for a float16 layer); every other tensor as it is."""
+    import json
+
+    import torch
+    from comfy_kitchen.tensor import TensorWiseINT8Layout
+
+    out = dict(state)
+    for key, tensor in state.items():
+        if not (key.endswith(".weight") and tensor.dim() == 2 and quantized(key)):
+            continue
+        told = "torch.float16" if tensor.dtype == torch.float16 else "torch.bfloat16"
+        conf = {"format": "int8_tensorwise", "orig_dtype": told, "convrot": True, "convrot_groupsize": group,
+                "per_row": True}
+        qdata, params = TensorWiseINT8Layout.quantize(tensor.float(), per_channel=True, convrot=True,
+                                                      convrot_groupsize=group)
+        layer = key.removesuffix(".weight")
+        out |= {key: qdata, f"{layer}.weight_scale": params.scale,
+                f"{layer}.comfy_quant": torch.tensor(list(json.dumps(conf).encode()), dtype=torch.uint8)}
+    return out

@@ -458,56 +458,144 @@ ASR_WIDTHS = {"Qwen3-ASR-1.7B-hf": (2048, 6144), "Qwen3-ForcedAligner-0.6B-hf": 
               "whisper-large-v3": (1280, 5120), "Breeze-ASR-25": (1280, 5120)}
 
 
-@pytest.mark.parametrize(("folder", "keys", "language_model"), [
-    ("Qwen3-ASR-1.7B-hf", QWEN3_ASR_KEYS, True), ("Qwen3-ForcedAligner-0.6B-hf", ALIGNER_KEYS, True),
-    ("whisper-large-v3", WHISPER_KEYS, False), ("Breeze-ASR-25", WHISPER_KEYS, False)])
-def test_the_asr_recipes_quantize_the_block_linears_alone(folder, keys, language_model):
-    """Qwen3-ASR's and the aligner's: their language model's block Linears, never the audio tower's (its blocks'
-    q/k/v/out projections and fc1/fc2 too), the projector or the score head; Whisper's: every Linear of its encoder's
-    and decoder's blocks, cross-attention included, never the convolutions, tables or norms. Each from the release's
-    file under its precision name, checked against the release, made into model_int8_convrot.safetensors beside it."""
+@pytest.mark.parametrize(("folder", "keys", "count"), [
+    ("Qwen3-ASR-1.7B-hf", QWEN3_ASR_KEYS, 28 * 7 + 24 * 6), ("Qwen3-ForcedAligner-0.6B-hf", ALIGNER_KEYS, 28 * 7 + 24 * 6),
+    ("whisper-large-v3", WHISPER_KEYS, 32 * 6 + 32 * 10), ("Breeze-ASR-25", WHISPER_KEYS, 32 * 6 + 32 * 10)])
+def test_the_asr_recipes_quantize_the_block_linears_alone(folder, keys, count):
+    """Qwen3-ASR's and the aligner's: the Linears of their language model's blocks and of their audio tower's (its
+    blocks' q/k/v/out projections and fc1/fc2), never the tower's convolutions or output projection, the projector,
+    the tables or the score head; Whisper's: every Linear of its encoder's and decoder's blocks, cross-attention
+    included, never the convolutions, tables or norms. Each from the release's file under its precision name, checked
+    against the release, made into model_int8_convrot.safetensors beside it."""
     (entry,) = [e for e in convert.ENTRIES if e.target == f"asr/{folder}/model_int8_convrot.safetensors"]
-    assert isinstance(entry, convert.Int8) and entry.upstream[1] == "model.safetensors"
+    assert isinstance(entry, convert.Int8) and entry.upstream is not None and entry.upstream[1] == "model.safetensors"
     assert entry.source == upload.RENAMES[f"asr/{folder}/model.safetensors"] and entry.repo == convert.REPO
-    if language_model:
-        wanted = {key for key in keys
-                  if key.startswith("model.language_model.layers.") and key.endswith("_proj.weight")}
-    else:
-        wanted = {key for key in keys
-                  if ".layers." in key and key.endswith(("_proj.weight", "fc1.weight", "fc2.weight"))}
-    assert {key for key in keys if re.search(entry.layers, key)} == wanted and len(wanted) == entry.count
+    wanted = {key for key in keys if ".layers." in key and key.endswith(("_proj.weight", "fc1.weight", "fc2.weight"))}
+    assert {key for key in keys if re.search(entry.layers, key)} == wanted and len(wanted) == entry.count == count
     assert {key for key in keys if not re.search(convert.exclude_pattern(entry.layers), key)} == wanted
-    assert entry.count == (196 if language_model else 32 * 6 + 32 * 10)
     assert len(keys) == {"Qwen3-ForcedAligner-0.6B-hf": 708, "Qwen3-ASR-1.7B-hf": 707}.get(folder, 1259)  # the headers'
     assert all(width % entry.group == 0 for width in ASR_WIDTHS[folder])
 
 
+def _zac_layers(prefix, stages):
+    """A ZAC-1 file's transformer layers' tensors, as its header names them: {stage index: layers}."""
+    parts = ("qkv.weight", "attention_out.weight", "ffn.0.weight", "ffn.3.weight", "attention_scale", "ffn_scale",
+             "norm1.weight", "norm1.bias", "norm2.weight", "norm2.bias")
+    return [f"{prefix}.{stage}.layers.{i}.{part}" for stage, layers in stages.items() for i in range(layers)
+            for part in parts]
+
+
+def _w2v_layers(prefix, layers):
+    """w2v-BERT 2.0's Conformer layers' tensors, as its header names them."""
+    parts = (*(f"{ffn}.{dense}.{t}" for ffn in ("ffn1", "ffn2") for dense in ("intermediate_dense", "output_dense")
+               for t in ("weight", "bias")),
+             *(f"self_attn.linear_{x}.{t}" for x in ("q", "k", "v", "out") for t in ("weight", "bias")),
+             "self_attn.distance_embedding.weight", "conv_module.pointwise_conv1.weight",
+             "conv_module.pointwise_conv2.weight", "conv_module.depthwise_conv.weight", "conv_module.layer_norm.weight",
+             "ffn1_layer_norm.weight", "self_attn_layer_norm.weight", "final_layer_norm.weight")
+    return [f"{prefix}.{i}.{part}" for i in range(layers) for part in parts]
+
+
+# the released key names (the files' safetensors headers): ZAC-1's full_mr decoder (5 stages of 32, 12, 12, 12, 12
+# layers) and encoder (5 stages, and its teacher's 16 layers), w2v-BERT 2.0 (24 layers), QwenEmotion (28 blocks),
+# FuseAlign v2 (12 blocks) with Dia's text encoder (12 layers); each with one tensor of every other kind
+ZAC_DECODER_KEYS = [
+    *_zac_layers("codec.stages", {0: 32, 2: 12, 4: 12, 6: 12, 8: 12}),
+    *(f"codec.stages.{s}.input_proj.weight" for s in (0, 2, 4, 6, 8)),
+    *(f"codec.stages.{s}.output_proj.weight" for s in (0, 2, 4, 6)), "codec.head.blocks.0.pwconv1.weight",
+    "codec.head.blocks.0.pwconv2.weight", "codec.head.blocks.0.dwconv.weight", "codec.head.outs.0.weight",
+    "codec.head.mixer.weight", "codec.semantic_head.0.pwconv1.weight", "codec.semantic_head.4.weight_v",
+    "codec.quantizer.quantizer.quantizers.0.codebook.weight", "codec.quantizer.quantizer.quantizers.0.out_proj.weight_v",
+    "codec.to_external.kernel"]
+ZAC_ENCODER_KEYS = [
+    *_zac_layers("codec.encoder", {4: 12, 6: 12, 8: 12, 10: 12, 12: 32}),
+    *(f"codec.encoder.{s}.{p}.weight" for s in (4, 6, 8, 10, 12) for p in ("input_proj", "output_proj")),
+    "codec.encoder.0.conv.parametrizations.weight.original1", "codec.semantic_encoder.0.pwconv1.weight",
+    "codec.semantic_head.0.pwconv2.weight", "codec.quantizer.semantic_quantizer.quantizers.0.codebook.weight",
+    *_w2v_layers("teacher.encoder.layers", 16), "teacher.feature_projection.projection.weight",
+    "teacher.feature_projection.layer_norm.weight", "teacher.masked_spec_embed"]
+W2V_BERT_KEYS = [*_w2v_layers("encoder.layers", 24), "feature_projection.projection.weight",
+                 "feature_projection.layer_norm.weight", "masked_spec_embed"]
+QWEN_EMOTION_KEYS = [*_layer_keys("model.layers", 28), "model.embed_tokens.weight", "model.norm.weight"]
+FUSEALIGN_KEYS = [
+    *(f"model.blocks.{i}.{part}.weight" for i in range(12)
+      for part in ("attn.qkv", "attn.out", "ffn.w1", "ffn.w2", "ffn.w3", "norm1", "norm2")),
+    *(f"model.{mlp}.{i}.weight" for mlp in ("start_mlp", "end_mlp", "presence_mlp") for i in (0, 2)),
+    "model.text_proj.weight",
+    *(f"text_encoder.layers.{i}.{part}.weight" for i in range(12)
+      for part in ("self_attention.q_proj", "self_attention.k_proj", "self_attention.v_proj", "self_attention.o_proj",
+                   "mlp.gate_up_proj", "mlp.down_proj", "pre_sa_norm", "post_sa_norm")),
+    "text_encoder.embedding.weight", "text_encoder.norm.weight"]
+_ZAC_LINEARS = ("qkv.weight", "attention_out.weight", "ffn.0.weight", "ffn.3.weight")
+_W2V_LINEARS = (*(f"{ffn}.{dense}.weight" for ffn in ("ffn1", "ffn2") for dense in ("intermediate_dense", "output_dense")),
+                *(f"self_attn.linear_{x}.weight" for x in ("q", "k", "v", "out")))
+_PROJECTIONS = ("_proj.weight",)
+SPEECH_PARTS = {
+    "tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr_int8_convrot.safetensors":
+        (ZAC_DECODER_KEYS, lambda k: ".layers." in k and k.endswith(_ZAC_LINEARS), 320, (768, 1280, 3072, 5120)),
+    "tts/zonos3/Zyphra--ZAC-1/zac-1-encoder_int8_convrot.safetensors":
+        (ZAC_ENCODER_KEYS, lambda k: ".layers." in k and k.endswith((*_ZAC_LINEARS, *_W2V_LINEARS)), 448,
+         (768, 1024, 1280, 3072, 4096, 5120)),
+    "tts/indextts2/facebook--w2v-bert-2.0/model_int8_convrot.safetensors":
+        (W2V_BERT_KEYS, lambda k: k.endswith(_W2V_LINEARS), 192, (1024, 4096)),
+    "tts/indextts2/IndexTeam--IndexTTS-2.5/qwen0.6bemo4-merge/model_int8_convrot.safetensors":
+        (QWEN_EMOTION_KEYS, lambda k: ".layers." in k and k.endswith(_PROJECTIONS), 196, (1024, 2048, 3072)),
+    "asr/zyphra-fusealign-v2/fusealign-multilingual-v2_int8_convrot.safetensors":
+        (FUSEALIGN_KEYS, lambda k: (".blocks." in k and not k.endswith(("norm1.weight", "norm2.weight")))
+         or (".layers." in k and k.endswith(_PROJECTIONS)), 132, (1024, 2048, 4096)),
+}
+
+
+@pytest.mark.parametrize("target", SPEECH_PARTS)
+def test_the_speech_part_recipes_quantize_their_block_linears_alone(target):
+    """ZAC-1's (its transformer layers' Linears; its encoder's teacher's too), w2v-BERT 2.0's (its Conformer layers'
+    attention and feed-forward Linears), QwenEmotion's and FuseAlign's (their blocks' Linears, Dia's encoder layers'
+    too): never a projection in or out, a head, a table, a codebook, a convolution or a norm. Each from a release copy
+    the job makes, checked against the release, with a ConvRot group that divides every in_features."""
+    keys, quantized, count, widths = SPEECH_PARTS[target]
+    (entry,) = [e for e in convert.ENTRIES if e.target == target]
+    assert isinstance(entry, convert.Int8)
+    wanted = {key for key in keys if quantized(key)}
+    assert {key for key in keys if re.search(entry.layers, key)} == wanted and len(wanted) == entry.count == count
+    assert {key for key in keys if not re.search(convert.exclude_pattern(entry.layers), key)} == wanted
+    (copy,) = [e for e in convert.ENTRIES if e.target == entry.source]
+    assert isinstance(copy, convert.Copy) and (copy.repo, copy.source) == entry.upstream
+    assert all(width % entry.group == 0 for width in widths)
+    assert convert.ENTRIES.index(copy) < convert.ENTRIES.index(entry)
+
+
 def test_the_quant_command_is_the_reference_recipe():
+    """ai-gauge's recipe, every layer it leaves out kept at its source's dtype (--preserve-layers: convert_to_quant casts
+    them to the output dtype otherwise)."""
     entry = convert.Int8("a/model_int8_convrot.safetensors", "a/model.safetensors", ("o/a", "model.safetensors"),
-                         r"^x\.weight$", 1, preserve=r"^speaker\.")
+                         r"^x\.weight$", 1)
     command = convert.quant_command(entry, "in.safetensors", "out.safetensors", "float16")
     assert command[1:] == ["-i", "in.safetensors", "-o", "out.safetensors", "--int8", "--scaling_mode", "row", "--simple",
                            "--convrot", "--convrot-group-size", "256", "--comfy_quant", "--save-quant-metadata",
                            "--manual_seed", "0", "--exclude-layers", r"^(?!(?:^x\.weight$))", "--output-dtype", "float16",
-                           "--preserve-layers", r"^speaker\."]
+                           "--preserve-layers", r"^(?!(?:^x\.weight$))"]
 
 
 # convert_to_quant writes bfloat16 unless told the source's dtype: whisper-large-v3's float16 file came out with its
-# layers' orig_dtype and its embeddings in bfloat16 and failed its check (the ASR int8 job, 2026-12-28)
-@pytest.mark.parametrize("dtype, name", [(torch.bfloat16, "bfloat16"), (torch.float16, "float16")])
-def test_the_output_dtype_is_the_source_layers_dtype(tmp_path, dtype, name):
+# layers' orig_dtype and its embeddings in bfloat16 and failed its check (the ASR int8 job, 2026-12-28); it takes
+# bfloat16 and float16 alone, so float32 layers (ZAC-1's, w2v-BERT's, FuseAlign's) and two dtypes in one file are told
+# bfloat16, a label: core computes each layer in its loader's dtype
+@pytest.mark.parametrize("dtypes, name", [((torch.bfloat16,), "bfloat16"), ((torch.float16,), "float16"),
+                                          ((torch.float32,), "bfloat16"), ((torch.float32, torch.bfloat16), "bfloat16")])
+def test_the_output_dtype_is_the_source_layers_dtype_or_bfloat16(tmp_path, dtypes, name):
     src = str(tmp_path / "model.safetensors")
-    save_file(int8_source(dtype), src)
-    assert convert.layers_dtype(int8_entry(), src) == name
-    mixed = {**int8_source(dtype), "model.layers.0.mlp.down_proj.weight": torch.ones(64, 128)}
-    save_file(mixed, src)
-    with pytest.raises(convert.Failed):
-        convert.layers_dtype(int8_entry(), src)
+    state = {**int8_source(dtypes[0]),
+             "model.layers.0.mlp.down_proj.weight": int8_source(dtypes[-1])["model.layers.0.mlp.down_proj.weight"]}
+    save_file(state, src)
+    assert convert.output_dtype(int8_entry(), src) == name
+    nothing = convert.Int8("t/x_int8_convrot.safetensors", "t/x.safetensors", None, r"^nothing\.weight$", 1)
+    with pytest.raises(convert.Failed, match="the recipe matches no layer"):
+        convert.output_dtype(nothing, src)
 
 
 def test_a_float16_source_written_as_bfloat16_fails_its_check(tmp_path):
     src, out = write_int8(tmp_path, int8_source(torch.float16), orig_dtype=torch.bfloat16)
-    with pytest.raises(convert.Failed, match=r"\(source torch.float16\)"):
+    with pytest.raises(convert.Failed, match=r"\(source torch.float16, told float16\)"):
         int8_entry().verify(src, out, None)
 
 
@@ -561,10 +649,16 @@ def int8_entry(count=2):
                         LAYERS, count, group=64)
 
 
-# bf16 sources (the TTS and Qwen3-ASR files, Breeze-ASR-25's) and fp16 (whisper-large-v3's): core computes each in it
-@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
-def test_an_int8_convrot_file_passes_its_checks_and_loads_through_comfyui(tmp_path, dtype):
-    src, out = write_int8(tmp_path, int8_source(dtype))
+# bf16 sources (the TTS and Qwen3-ASR files, Breeze-ASR-25's), fp16 (whisper-large-v3's), fp32 (ZAC-1's, w2v-BERT's),
+# both (FuseAlign's network fp32, its text encoder bf16): told the dtype output_dtype gives, each layer computed in its
+# source's dtype, as the loaders compute it
+@pytest.mark.parametrize("dtypes", [(torch.bfloat16,), (torch.float16,), (torch.float32,),
+                                    (torch.float32, torch.bfloat16)])
+def test_an_int8_convrot_file_passes_its_checks_and_loads_through_comfyui(tmp_path, dtypes):
+    source = {**int8_source(dtypes[0]),
+              "model.layers.0.mlp.down_proj.weight": int8_source(dtypes[-1])["model.layers.0.mlp.down_proj.weight"]}
+    told = {torch.float16: torch.float16}.get(dtypes[0], torch.bfloat16) if len(dtypes) == 1 else torch.bfloat16
+    src, out = write_int8(tmp_path, source, orig_dtype=told)
     checks = int8_entry().verify(src, out, None)
     assert checks["quantized"] == checks["quantized_tensors_in_comfyui"] == 2
     assert 0 < checks["worst_relative_error"] < convert.MAX_ERROR
@@ -792,8 +886,9 @@ def test_each_lora_fine_tunes_files_are_where_its_engine_downloads_them():
 def test_the_indextts2_files_are_the_ones_its_engine_reads_where_it_reads_them():
     engine = indextts2.engine
     fetched = [(engine.REPO, name) for name in (*engine.GPT_FILES.values(), *engine.FILES, *engine.MATRIX_FILES,
-                                                *indextts2.qwen_emotion.FILES)]
-    fetched += [(engine.W2V_REPO, name) for name in engine.W2V_FILES] + [(engine.CAMPPLUS_REPO, engine.CAMPPLUS_FILE)]
+                                                *{name for files in engine.CLASSIFIER_FILES.values() for name in files})]
+    fetched += [(engine.W2V_REPO, name) for name in (*engine.W2V_WEIGHTS.values(), *engine.W2V_CONFIGS)]
+    fetched += [(engine.CAMPPLUS_REPO, engine.CAMPPLUS_FILE)]
     fetched += [(engine.BIGVGAN_REPO, name) for name in engine.BIGVGAN_FILES]
     made = {entry.target for entry in convert.ENTRIES if entry.target.startswith(f"tts/{engine.ENGINE}/")}
     assert made == {f"tts/{engine.ENGINE}/{repo.replace('/', '--')}/{name}" for repo, name in fetched}
@@ -806,8 +901,9 @@ def test_the_zonos3_runtime_files_are_where_its_engine_reads_them():
             *(laci.heads_file(code) for code in engine.LANGUAGES)}
     made = {entry.target for entry in convert.ENTRIES}
     assert {main + name for name in read} <= made and len(convert.LACI_HEADS) == len(engine.LANGUAGES) == 43
-    encoder = f"tts/{engine.ENGINE}/{engine.ZAC_REPO.replace('/', '--')}/{engine.ENCODER}"
-    assert encoder in made
+    zac = f"tts/{engine.ENGINE}/{engine.ZAC_REPO.replace('/', '--')}/"
+    assert {zac + name for name in engine.ENCODERS.values()} <= made
+    assert {f"{zac}zac-1-decoder-full_mr_{precision}.safetensors" for precision in engine.DECODER_PRECISIONS.values()} <= made
     # the GitHub files come from the commit the pack's port follows, the extra steering sets under the names it reads
     github = {entry.repo for entry in convert.ENTRIES if entry.repo.startswith(convert.GITHUB)}
     assert github == {convert.ZONOS3_GITHUB} and convert.ZONOS3_GITHUB.endswith("@9d9dfaae33f8b8303f22966e7b047fb976f261b2")
@@ -816,14 +912,17 @@ def test_the_zonos3_runtime_files_are_where_its_engine_reads_them():
                                                             "accent_directions"}
 
 
-def test_the_fusealign_file_is_where_its_aligner_reads_it():
+def test_the_fusealign_files_are_where_its_aligner_reads_them():
     aligner = fusealign.aligner
-    target = f"{aligner.FOLDER}/{aligner.REPO.rsplit('/', 1)[-1]}/{aligner.FILE}"
-    (entry,) = [entry for entry in convert.ENTRIES if entry.target == target]
-    assert isinstance(entry, convert.Copy) and entry.repo == aligner.REPO
-    # the release's file, named by its precisions (the network fp32, the bulk; Dia's text encoder bf16)
-    assert (entry.source, aligner.FILE) == ("fusealign-multilingual-v2.safetensors",
-                                            "fusealign-multilingual-v2_fp32_bf16.safetensors")
+    folder = f"{aligner.FOLDER}/{aligner.REPO.rsplit('/', 1)[-1]}/"
+    (copy,) = [entry for entry in convert.ENTRIES if entry.target == folder + aligner.FILES[aligner.BF16]]
+    assert isinstance(copy, convert.Copy) and copy.repo == aligner.REPO
+    # the release's file, named by its precisions (the network fp32, the bulk; Dia's text encoder bf16), and its int8
+    # ConvRot file, made from it
+    assert (copy.source, aligner.FILES[aligner.BF16]) == ("fusealign-multilingual-v2.safetensors",
+                                                         "fusealign-multilingual-v2_fp32_bf16.safetensors")
+    (int8,) = [entry for entry in convert.ENTRIES if entry.target == folder + aligner.FILES[aligner.INT8]]
+    assert isinstance(int8, convert.Int8) and int8.source == copy.target
 
 
 def test_the_emotion_matrices_are_written_named_with_emo_num_beside(tmp_path):
@@ -1108,8 +1207,9 @@ def test_every_weight_file_a_loader_opens_is_named_by_its_precision():
     # ASR ones new)
     int8 = {entry.target for entry in convert.ENTRIES if isinstance(entry, convert.Int8)}
     assert weights - set(upload.RENAMES.values()) == int8
-    assert {target for target in int8 if target.startswith("asr/")} == {f"{folder}model_int8_convrot.safetensors"
-                                                                        for folder, *_ in convert.ASR_INT8}
+    assert {target for target in int8 if target.startswith("asr/")} == {
+        *(f"{folder}model_int8_convrot.safetensors" for folder, *_ in convert.ASR_INT8),
+        f"asr/zyphra-fusealign-v2/{fusealign.aligner.FILES[fusealign.aligner.INT8]}"}
     # the release copies the job does not make: where their loaders read them
     released = set(upload.RENAMES.values()) - targets
     qwen = qwen3.engine
@@ -1149,17 +1249,29 @@ def test_the_moving_commit_renames_the_rows_and_drops_the_deleted_files_alone():
     assert len(added) < len(removed)
 
 
-def test_the_adding_commit_adds_the_rows_of_the_asr_int8_files_after_their_folders():
-    moved = upload.edit_readme(README, upload.README_MOVES)
+def test_the_adding_commit_adds_the_int8_rows_after_their_sources_and_rewrites_the_asr_ones():
+    """On the README as the Hub holds it (the moves, then the ASR int8 rows): each speech part's int8 file gets its row
+    right after its source's row, Qwen3-ASR's and the aligner's rows say they hold their audio tower's blocks now, and
+    nothing else changes."""
+    hub = upload.edit_readme(README, upload.README_MOVES)
+    for folder, repo in (("asr/Qwen3-ASR-1.7B-hf/", "Qwen/Qwen3-ASR-1.7B-hf"),
+                         ("asr/Qwen3-ForcedAligner-0.6B-hf/", "Qwen/Qwen3-ForcedAligner-0.6B-hf")):
+        row = f"| `{folder}` | {repo} | Apache-2.0 |"
+        asr = upload._int8_row(f"{folder}model_int8_convrot.safetensors", f"{repo}, `model.safetensors`", "Apache-2.0",
+                               upload.QWEN3_ASR_LM)
+        hub = upload.edit_readme(hub, [(row, f"{row}\n{asr}")])
     targets = [entry.target for entry in convert.ENTRIES if entry.target in upload.README_ADDS]
-    assert sorted(targets) == sorted(upload.README_ADDS) and len(targets) == 4
-    new = upload.edit_readme(moved, [upload.README_ADDS[target] for target in targets])
-    _, added = _changed_lines(moved, new, list(upload.README_ADDS.values()))
+    assert sorted(targets) == sorted(upload.README_ADDS) and len(targets) == 7
+    new = upload.edit_readme(hub, [upload.README_ADDS[target] for target in targets])
+    removed, added = _changed_lines(hub, new, list(upload.README_ADDS.values()))
     lines = new.split("\n")
     for target in targets:
+        old, _ = upload.README_ADDS[target]
         (at,) = [i for i, line in enumerate(lines) if line.startswith(f"| `{target}` |")]
-        assert lines[at - 1].startswith(f"| `{target.rsplit('/', 1)[0]}/` |") and "*modified*" in lines[at]
-    assert len(added) == 4
+        assert "*modified*" in lines[at] and "int8 ConvRot" in lines[at]
+        assert lines[at - 1] == old or old.startswith(f"| `{target}` |")
+    assert len(added) == 7 and len(removed) == 2 and all(upload.QWEN3_ASR_BOTH in line for line in added
+                                                          if "Qwen3" in line)
 
 
 def test_one_row_edit_touches_only_that_row():

@@ -36,7 +36,8 @@ from ..models.voxcpm2.engine import (CLONE_MODES as VOXCPM2_CLONE_MODES, CONTROL
                                      INT8 as VOXCPM2_INT8, LANGUAGES as VOXCPM2_LANGUAGES,
                                      PRECISIONS as VOXCPM2_PRECISIONS)
 from ..models.zonos3 import steering as zonos3_steering
-from ..models.zonos3.engine import (EMBEDDING as ZONOS3_EMBEDDING, LANGUAGES as ZONOS3_LANGUAGES,
+from ..models.zonos3.engine import (EMBEDDING as ZONOS3_EMBEDDING, INT8 as ZONOS3_INT8, LANGUAGES as ZONOS3_LANGUAGES,
+                                    PRECISIONS as ZONOS3_PRECISIONS,
                                     PER_LINE as ZONOS3_PER_LINE, REFERENCE as ZONOS3_REFERENCE,
                                     SHORT_TEXT_MODES as ZONOS3_SHORT_TEXT, SPAN_FOLLOW_MODES as ZONOS3_SPAN_FOLLOW,
                                     SPEAKER_LABELS as ZONOS3_SPEAKERS)
@@ -77,8 +78,8 @@ def _reference_text(what):
     return widget("", f"The reference's exact words. {what}")
 
 
-def _precision(default, choices):
-    return choice(default, choices, "INT8 ConvRot: the language model's block linears in ComfyUI core's int8 ConvRot "
+def _precision(default, choices, models="the language model's"):
+    return choice(default, choices, f"INT8 ConvRot: {models} transformer block linears in ComfyUI core's int8 ConvRot "
                                     "format (smaller, on core's int8 kernels), every other layer as released. BF16: "
                                     "the weights as released.")
 
@@ -289,6 +290,8 @@ class Zonos3Options:
                                                            "reading is this many tokens before its first token.")
     control_span_lag: float = number(0.0, 0.0, 10.0, 0.5, "control_span_follow reading: a span ramps out this many "
                                                           "tokens after its last token.")
+    precision: str = _precision(ZONOS3_INT8, ZONOS3_PRECISIONS, "the ZAC-1 codec's (its encoder's, its teacher's and "
+                                                                "the full_mr decoder's)")
 
 
 def _design_slider(name):
@@ -481,7 +484,7 @@ class IndexTTS2Options:
                                "(upstream's glossary).")
     emotion_random: bool = widget(False, "vector and text emotions: the emotion rows drawn at random (once per voice, "
                                          "from its seed) instead of the ones nearest the speaker's style.")
-    precision: str = _precision(INDEXTTS2_INT8, INDEXTTS2_PRECISIONS)
+    precision: str = _precision(INDEXTTS2_INT8, INDEXTTS2_PRECISIONS, "the GPT's, w2v-BERT's and QwenEmotion's")
 
 
 # each voice node, by its kind: its engine (tts_engine registry name), its configs in widget order, its Options

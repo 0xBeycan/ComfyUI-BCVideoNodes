@@ -31,8 +31,12 @@ Several model files are pickles (`.pth`, `.pt`, `.ckpt`, `.bin`, `.th`).
 - Two new engines on the core: ZONOS3-Mini (Zyphra) and IndexTTS-2.5 (bilibili IndexTeam).
 - Every model file safetensors: RVC (ContentVec, RMVPE, pretrained_v2), Mel-RoFormer, VoxCPM2's
   AudioVAE converted; htdemucs_ft from the author's official safetensors; IndexTTS-2.5's pickles converted.
-- int8 ConvRot (ComfyUI core's format) for the four engines' LM blocks; every other layer at the precision
-  its official runtime computes it in (bf16 or fp32).
+- int8 ConvRot (ComfyUI core's format) for the transformer block Linears of the speech models: Qwen3-TTS's and
+  VoxCPM2's LMs, IndexTTS-2.5's GPT, w2v-BERT and QwenEmotion, ZONOS3-Mini's ZAC-1 codec (its encoder and teacher,
+  the `full_mr` decoder), FuseAlign with Dia's encoder, and the ASR models'; every critical layer (embeddings,
+  projections in and out, heads, codebooks, convolutions, norms) at the precision its source holds it in (bf16 or
+  fp32). Left out: ZONOS3-Mini's model file (mostly 3-D MoE expert tensors), and parts whose gain is small or whose
+  bulk is a head (s2mel, IndexTTS-2.5's semantic codec, Mel-RoFormer, ContentVec).
 - RVC Train writes safetensors; RVC voices from users are read as `.safetensors` or `.pth`
   (`weights_only=True`).
 - Separate Audio runs only the htdemucs_ft model that yields vocals: the bag's vocals weights are one-hot, so the
@@ -240,12 +244,20 @@ data, named by the voice). Config, tokenizer and other non-weight files keep the
   own code predictor, which its inference.py never loads.
 - FuseAlign v2 (Apache-2.0; its text encoder nari-labs/Dia-1.6B-0626's, Apache-2.0), ZONOS3-Mini Speech Edit's word
   timer, copied as released: `asr/zyphra-fusealign-v2/fusealign-multilingual-v2_fp32_bf16.safetensors` (FuseAlign
-  fp32, the text encoder bf16).
+  fp32, the text encoder bf16), and `fusealign-multilingual-v2_int8_convrot.safetensors` beside it (the Linears of
+  FuseAlign's 12 blocks and of the encoder's 12 layers, 132).
+- int8 ConvRot beside the released files of the other speech parts: `tts/zonos3/Zyphra--ZAC-1/
+  zac-1-decoder-full_mr_int8_convrot.safetensors` (its 80 layers' Linears, 320) and `zac-1-encoder_int8_convrot.safetensors`
+  (its 80 layers' and its teacher's 16 layers' Linears, 448), `tts/indextts2/facebook--w2v-bert-2.0/
+  model_int8_convrot.safetensors` (its 24 layers' attention and feed-forward Linears, 192) and
+  `tts/indextts2/IndexTeam--IndexTTS-2.5/qwen0.6bemo4-merge/model_int8_convrot.safetensors` (QwenEmotion's 28 blocks,
+  196). The fp32 sources are told bfloat16 (convert_to_quant 1.3.4 writes no float32 label; core computes each layer
+  in its loader's dtype) and every layer the recipe leaves out keeps its source's dtype and bytes.
 - The ASR engines' weights, each loaded by transformers from the pack's read of the file (`weights.pretrained`):
   `asr/Qwen3-ASR-1.7B-hf/model_bf16.safetensors`, `asr/Qwen3-ForcedAligner-0.6B-hf/model_bf16.safetensors`,
   `asr/whisper-large-v3/model_fp16.safetensors`, `asr/Breeze-ASR-25/model_bf16.safetensors`; and their int8 ConvRot
   files, `model_int8_convrot.safetensors` beside each, for the ASR port that follows this work (no engine here loads
-  them): Qwen3-ASR's and the aligner's language-model block Linears (196 each), Whisper large-v3's and
+  them): Qwen3-ASR's and the aligner's language-model and audio-tower block Linears (340 each), Whisper large-v3's and
   Breeze-ASR-25's encoder and decoder block Linears (512 each).
 - `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in `scripts/convert_tts_models.py`;
   `--only` makes and adds some) in a commit that only adds. No released version of the pack has the speech nodes, so
@@ -289,8 +301,9 @@ measurement picks the default), Voice `reference` (Zyphra's, its precomputed cod
 New, ZONOS3-Mini (Zyphra; weights Apache-2.0, code MIT), 43 languages, 44.1 kHz:
 
 - `BCVZonos3Clone` — ZONOS3-Mini Clone. In: `reference_audio`; optional `design`, `blend_audio`, `options`. Widgets:
-  `speaker_mode` (`embedding` / `reference`), `language`, `speaking_rate`, `blend` 0.5, `seed`. Out: `voice`. No
-  `precision`: BF16 alone (most of its weights are 3-D MoE expert tensors, which int8 ConvRot does not hold).
+  `speaker_mode` (`embedding` / `reference`), `language`, `speaking_rate`, `blend` 0.5, `seed`. Out: `voice`. Its
+  Options' `precision` picks the ZAC-1 codec's files (and FuseAlign's for Speech Edit); the model file (most of its
+  weights 3-D MoE expert tensors) is the same in both.
 - `BCVZonos3Voice` — ZONOS3-Mini Voice: one of Zyphra's released voices (`speaker`), `speaker_mode` `reference`, the
   same widgets and inputs without `reference_audio`. Out: `voice`.
 - `BCVZonos3VoiceDesign` — ZONOS3-Mini Voice Design: the studio's 25 sliders in its groups (Who, accent + strength,
@@ -392,7 +405,11 @@ Failure modes:
       `pyproject.toml`; `transformers` stays (ASR, RVC HuBERT).
 - [ ] Every model file the speech nodes load is safetensors; `weights.read` refuses anything else.
 - [ ] Converted files hold bit-identical tensors to their sources (ai-gauge tensor bytes).
-- [ ] int8 ConvRot files load through ComfyUI core and quantise only the LM block linears.
+- [ ] int8 ConvRot files load through ComfyUI core and quantise only the transformer block linears, every critical
+      layer at its source's precision.
+- [ ] BF16 against INT8 ConvRot for each engine, several seeds per arm beside BF16's own seed-to-seed spread, the
+      ZAC-1 codec's int8 in an arm of its own: no audible difference (A/B listening), CER/WER and speaker similarity
+      within BF16's own spread.
 - [ ] Each ported engine against its alpha baseline on the same inputs: no measurable loss in WER/CER and
       speaker similarity (ai-gauge), bf16 and int8 ConvRot.
 - [ ] ZONOS3-Mini and IndexTTS-2.5 voice nodes produce speech in their languages; their nodes are

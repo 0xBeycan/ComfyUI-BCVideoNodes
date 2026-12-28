@@ -145,11 +145,13 @@ Two settings several Options nodes hold:
   rate (at least 2 s), only guards against one that never stops. A line that
   reaches its cap raises instead of coming out cut; lower `chars_per_second`
   to raise the cap.
-- `precision` (Qwen3-TTS, VoxCPM2, IndexTTS-2.5): `INT8 ConvRot` (the
-  default: the language model's block linears in ComfyUI core's int8 ConvRot
-  format, on core's int8 kernels, every other layer as released) or `BF16`
-  (the weights as released). Each choice is its own file ([Models](#models)).
-  ZONOS3-Mini runs in BF16 alone.
+- `precision`: `INT8 ConvRot` (the default: the transformer block linears in
+  ComfyUI core's int8 ConvRot format, on core's int8 kernels, every other
+  layer as released) or `BF16` (the weights as released). Each choice is its
+  own file ([Models](#models)): Qwen3-TTS's and VoxCPM2's language model,
+  IndexTTS-2.5's GPT, w2v-BERT and QwenEmotion, ZONOS3-Mini's ZAC-1 codec
+  (its encoder, and the `full_mr` decoder) and Speech Edit's FuseAlign; the
+  ZONOS3-Mini model file is the same in both.
 
 ### Qwen3-TTS
 
@@ -267,9 +269,9 @@ ZONOS3-Mini (Zyphra; its weights Apache-2.0, its code MIT): 43 languages,
 44.1 kHz. The model takes no language token: a line's language picks its text
 normalisation (numbers, dates, currencies and units written out, as the model
 was trained; zyphra-textnorm, an optional install the nodes need for every
-line). It runs in BF16 alone (most of its weights are mixture-of-experts
-tensors, which ComfyUI's int8 ConvRot does not hold), so it has no
-`precision`. Its two voice nodes share these widgets, Zyphra's defaults:
+line). Its model file is the same in both precisions (most of its weights
+are mixture-of-experts tensors); its Options' `precision` picks the ZAC-1
+codec's files. Its two voice nodes share these widgets, Zyphra's defaults:
 
 - `speaker_mode` (each node's own default, below): `embedding` puts the
   speaker's 192-d embedding in the prompt's speaker row; `reference` places
@@ -420,6 +422,8 @@ is downloaded the first time a voice is steered.
   per character), `control_span_follow` `rate` (by that rate) / `reading`
   (following the model's reading position), `control_span_lead` 1 and
   `control_span_lag` 0 (tokens, `reading` only)
+- widget: `precision` `INT8 ConvRot` (the ZAC-1 codec's and FuseAlign's int8
+  ConvRot files) / `BF16` (as released)
 - out: `options`, for ZONOS3-Mini Clone and Voice
 
 The text markers ZONOS3-Mini reads in a line's text (pronunciation groups,

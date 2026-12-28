@@ -39,7 +39,8 @@ from names import Names, Ref, refs
 
 fa = Names("fusealign", {
     **refs("models.fusealign.net", "FuseAlign", "Args", "TextEncoder", "DiaConfig"),
-    **refs("models.fusealign.aligner", "Aligner", "load", "long_form", "REPO", "FILE", "LABEL", "SAMPLE_RATE"),
+    **refs("models.fusealign.aligner", "Aligner", "load", "long_form", "REPO", "FILES", "INT8", "BF16", "LABEL",
+           "SAMPLE_RATE"),
     "longform": Ref("models.fusealign.longform"),
     "engine": Ref("models.common.engine"),
     "download": Ref("models.common.download"),
@@ -966,38 +967,67 @@ def asr_folders(monkeypatch, tmp_path):
     return tmp_path
 
 
-def write_checkpoint(path, net, state, fmt="fusealign-hub/1", extra=None):
+# the int8 ConvRot file's layers (scripts/convert_tts_models.py): the network's blocks' and the encoder's layers'
+BLOCK_LINEARS = re.compile(r"^(model\.blocks\.\d+\.(attn\.(qkv|out)|ffn\.w[123])"
+                           r"|text_encoder\.layers\.\d+\.(self_attention\.[qkvo]_proj|mlp\.(gate_up|down)_proj))\.weight$")
+
+
+def write_checkpoint(path, net, state, fmt="fusealign-hub/1", extra=None, int8=False):
     from safetensors.torch import save_file
+
+    import tts_fakes
 
     tensors = {f"model.{k}": v.contiguous() for k, v in net.state_dict().items()}
     tensors |= {f"text_encoder.{k}": v.contiguous() for k, v in state.items()} | (extra or {})
+    if int8:
+        tensors = tts_fakes.int8_convrot(tensors, BLOCK_LINEARS.search)
     save_file(tensors, str(path), metadata={
         "format": fmt, "model_args": json.dumps(asdict(FuseAlignArgs(**TINY))), "step": "0",
         "text_encoder_config": json.dumps({**DIA, "model_type": "dia_encoder", "initializer_range": 0.02}),
         "text_encoder_repo": "nari-labs/Dia-1.6B-0626"})
 
 
-def checkpoint_path(root):
+def checkpoint_path(root, precision="BF16"):
     folder = root / "asr" / "zyphra-fusealign-v2"
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / fa.FILE
+    return folder / fa.FILES[precision]
 
 
 def test_the_checkpoint_is_built_kept_and_dropped(monkeypatch, asr_folders):
     net, state = reference_net(), dia_state()
     write_checkpoint(checkpoint_path(asr_folders), net, state)
     monkeypatch.setattr(fa.download, "download", lambda url, path: pytest.fail(f"downloaded {url}"))
-    aligner = fa.load()
+    aligner = fa.load(fa.BF16)
     assert torch.equal(aligner.net.text_proj.weight, net.text_proj.weight)
     assert aligner.text_encoder.embedding.weight.dtype == torch.bfloat16
     clips, texts, anchors, regions = clips_and_texts()
     reference = FuseAlignAligner(net, DiaTextEncoder(DIA, state))
     assert aligner.words(clips, [t.split() for t in texts], anchors, regions) == words_of(
         reference.align_batch(clips, texts, anchors, regions))
-    assert fa.load().net is aligner.net  # kept between runs
+    assert fa.load(fa.BF16).net is aligner.net  # kept between runs
     held = fa.engine.unload()
-    assert list(held) == [fa.LABEL] and held[fa.LABEL] > 0
-    assert fa.load().net is not aligner.net
+    label = f"{fa.LABEL} ({fa.BF16})"
+    assert list(held) == [label] and held[label] > 0
+    assert fa.load(fa.BF16).net is not aligner.net
+
+
+def test_the_int8_file_runs_its_block_linears_on_cores_int8_layers(monkeypatch, asr_folders):
+    """The int8 ConvRot file: the network's block Linears on core's mixed-precision Linear computing in float32, the
+    encoder's in bf16, the word heads and the text projection float32 as released; every word placed."""
+    from comfy.quant_ops import QuantizedTensor
+
+    net, state = reference_net(), dia_state()
+    write_checkpoint(checkpoint_path(asr_folders, fa.INT8), net, state, int8=True)
+    monkeypatch.setattr(fa.download, "download", lambda url, path: pytest.fail(f"downloaded {url}"))
+    aligner = fa.load(fa.INT8)
+    block = aligner.net.blocks[0]
+    assert all(isinstance(layer.weight, QuantizedTensor) for layer in (block.attn.qkv, block.ffn.w2))
+    assert isinstance(aligner.text_encoder.layers[0].mlp.gate_up_proj.weight, QuantizedTensor)
+    assert aligner.net.text_proj.weight.dtype == aligner.net.start_mlp[0].weight.dtype == torch.float32
+    clips, texts, anchors, regions = clips_and_texts()
+    words = aligner.words(clips, [t.split() for t in texts], anchors, regions)
+    assert [[w["word"] for w in line] for line in words] == [t.split() for t in texts]
+    assert fa.load(fa.INT8) is not None and list(fa.engine.unload()) == [f"{fa.LABEL} ({fa.INT8})"]
 
 
 def cast_autocast_weights(net):
@@ -1012,7 +1042,7 @@ def test_on_cuda_the_autocast_layers_are_kept_in_bf16(monkeypatch, asr_folders):
     net, state = reference_net(), dia_state()
     write_checkpoint(checkpoint_path(asr_folders), net, state)
     monkeypatch.setattr(fa.engine, "compute_device", lambda: torch.device("cuda"))
-    built = fa.load().net  # its weights stay on the CPU: only the build reads the compute device
+    built = fa.load(fa.BF16).net  # its weights stay on the CPU: only the build reads the compute device
     cast_autocast_weights(net)
     want = net.state_dict()
     got = built.state_dict()
@@ -1030,8 +1060,8 @@ def test_the_checkpoint_downloads_from_the_mirror(monkeypatch, asr_folders):
         write_checkpoint(path, net, state)
 
     monkeypatch.setattr(fa.download, "download", download)
-    fa.load()
-    assert fetched == [f"https://huggingface.co/beycanai/tts-models/resolve/main/asr/zyphra-fusealign-v2/{fa.FILE}"]
+    fa.load(fa.BF16)
+    assert fetched == [f"https://huggingface.co/beycanai/tts-models/resolve/main/asr/zyphra-fusealign-v2/{fa.FILES[fa.BF16]}"]
 
 
 @pytest.mark.parametrize("fmt, extra, message", [
@@ -1040,4 +1070,4 @@ def test_the_checkpoint_downloads_from_the_mirror(monkeypatch, asr_folders):
 def test_a_wrong_checkpoint_is_refused(asr_folders, fmt, extra, message):
     write_checkpoint(checkpoint_path(asr_folders), reference_net(), dia_state(), fmt, extra)
     with pytest.raises(ValueError, match=message):
-        fa.load()
+        fa.load(fa.BF16)

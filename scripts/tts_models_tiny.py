@@ -42,20 +42,33 @@ QWEN = ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o
 WHISPER_ENCODER = ("self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.out_proj", "fc1", "fc2")
 WHISPER_DECODER = (*WHISPER_ENCODER[:4], "encoder_attn.q_proj", "encoder_attn.k_proj", "encoder_attn.v_proj",
                    "encoder_attn.out_proj", "fc1", "fc2")
+ZAC = ("qkv", "attention_out", "ffn.0", "ffn.3")
+W2V = ("ffn1.intermediate_dense", "ffn1.output_dense", "ffn2.intermediate_dense", "ffn2.output_dense",
+       "self_attn.linear_q", "self_attn.linear_k", "self_attn.linear_v", "self_attn.linear_out")
+FUSEALIGN = ("attn.qkv", "attn.out", "ffn.w1", "ffn.w2", "ffn.w3")
+DIA = ("self_attention.q_proj", "self_attention.k_proj", "self_attention.v_proj", "self_attention.o_proj",
+       "mlp.gate_up_proj", "mlp.down_proj")
 
 
 def _layer_names(pattern, count):
     """`count` key names the recipe regex `pattern` quantizes, from the blocks it names: (stack, blocks, their
-    Linears)."""
+    Linears, the blocks' container: `layers` unless named)."""
+    zac_stages = {0: 32, 2: 12, 4: 12, 6: 12, 8: 12}
     stacks = {convert.QWEN3_LAYERS: (("talker.model", 28, QWEN), ("talker.code_predictor.model", 5, QWEN)),
               convert.VOXCPM2_LAYERS: (("base_lm", 28, QWEN), ("residual_lm", 8, QWEN),
                                        ("feat_encoder.encoder", 12, QWEN),
                                        ("feat_decoder.estimator.decoder", 12, QWEN)),
-              convert.QWEN3_ASR_LAYERS: (("model.language_model", 28, QWEN),),
+              convert.QWEN3_ASR_LAYERS: (("model.language_model", 28, QWEN), ("model.audio_tower", 24, WHISPER_ENCODER)),
               convert.WHISPER_LAYERS: (("model.encoder", 32, WHISPER_ENCODER),
-                                       ("model.decoder", 32, WHISPER_DECODER))}[pattern]
-    names = [f"{stack}.layers.{i}.{part}.weight" for stack, blocks, parts in stacks for i in range(blocks)
-             for part in parts]
+                                       ("model.decoder", 32, WHISPER_DECODER)),
+              convert.ZAC_DECODER_LAYERS: tuple((f"codec.stages.{s}", n, ZAC) for s, n in zac_stages.items()),
+              convert.ZAC_ENCODER_LAYERS: (*((f"codec.encoder.{s + 4}", n, ZAC) for s, n in zac_stages.items()),
+                                           ("teacher.encoder", 16, W2V)),
+              convert.W2V_ENCODER_LAYERS: (("encoder", 24, W2V),),
+              convert.QWEN_EMOTION_LAYERS: (("model", 28, QWEN),),
+              convert.FUSEALIGN_LAYERS: (("model", 12, FUSEALIGN, "blocks"), ("text_encoder", 12, DIA))}[pattern]
+    names = [f"{stack}.{container[0] if container else 'layers'}.{i}.{part}.weight"
+             for stack, blocks, parts, *container in stacks for i in range(blocks) for part in parts]
     assert len(names) == count and all(re.search(pattern, name) for name in names)
     return names
 

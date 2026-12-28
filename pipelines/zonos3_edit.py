@@ -166,9 +166,10 @@ def _flags(result):
     return capped, off
 
 
-def _words(speech, words, langs, kept):
-    """{line_id: words} of the speech: Speech QA's metrics when connected; else, kept for the speech, FuseAlign's of each
-    line with a text in a language ZONOS3-Mini speaks (its edit language `langs[position]`), the ASR's of the others."""
+def _words(speech, words, langs, kept, precision):
+    """{line_id: words} of the speech: Speech QA's metrics when connected; else, kept for the speech, FuseAlign's (of
+    the voice's `precision`) of each line with a text in a language ZONOS3-Mini speaks (its edit language
+    `langs[position]`), the ASR's of the others."""
     from ..models.zonos3.text import GRAMMARS
     from . import fusealign, speech_qa
 
@@ -181,7 +182,8 @@ def _words(speech, words, langs, kept):
         heard = [p for p in timed if p not in known]
         with log.step(f"ZONOS3-Mini Speech Edit: the words of {len(timed)} line(s)"):
             kept["words"] = {**(speech_qa.line_words(speech, heard) if heard else {}),
-                             **(fusealign.text_words(speech, known, [langs[p] for p in known]) if known else {})}
+                             **(fusealign.text_words(speech, known, [langs[p] for p in known], precision)
+                                if known else {})}
     return kept["words"]
 
 
@@ -277,13 +279,15 @@ def edit(speech, config, voice=None, words=None, kept=None):
         _fail(f"voice must be a ZONOS3-Mini voice (Clone or Voice), not a {voice.get('engine')} voice.")
     waveform = speech["audio"]["waveform"]
     langs = [(voice or {}).get("lang") or line["lang"] for line in lines]  # each line's edit language
-    decides = (tuple(langs), tuple(line["text"] for line in lines))  # the words, besides the waveform
+    # FuseAlign's precision: the voice's, else Options' default
+    precision = voice["load"]["precision"] if voice is not None else Zonos3Options().precision
+    decides = (tuple(langs), tuple(line["text"] for line in lines), precision)  # the words, besides the waveform
     store: dict[str, Any] | None = None if kept is None else kept.reused(waveform, decides)
     if store is None:
         store = {"words": None, "takes": {}}
         if kept is not None:
             kept.keep(waveform, decides, store)
-    heard = _words(speech, words, langs, store)
+    heard = _words(speech, words, langs, store, precision)
     original = speech_view_payload(speech, PREVIEW_PREFIX)
     payload: dict[str, Any] = {"original": original, "output": original, "takes": [], "lines": [],
                                "words": {str(line_id): w for line_id, w in heard.items()}}

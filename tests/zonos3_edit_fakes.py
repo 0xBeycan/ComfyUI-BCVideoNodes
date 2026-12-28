@@ -63,11 +63,11 @@ def metrics(line_ids=(0, 1)):
 
 def install(monkeypatch):
     """The fake engine registered as zonos3 and the word timers stood in for; returns a namespace of the calls:
-    `edits` (each edit call's arguments), `asr` (each line_words call's positions) and `aligned` (each text_words
-    call's (positions, languages))."""
+    `edits` (each edit call's arguments), `asr` (each line_words call's positions), `aligned` (each text_words call's
+    (positions, languages)) and `precisions` (each text_words call's precision)."""
     import torch
 
-    calls = types.SimpleNamespace(edits=[], asr=[], aligned=[])
+    calls = types.SimpleNamespace(edits=[], asr=[], aligned=[], precisions=[])
 
     class Engine(edit.Zonos3Engine):
         def edit(self, voice, audio, target_text, lang, seed, **request):
@@ -94,8 +94,9 @@ def install(monkeypatch):
         calls.asr.append(list(positions))
         return timed(speech, positions)
 
-    def text_words(speech, positions, langs):
+    def text_words(speech, positions, langs, precision):
         calls.aligned.append((list(positions), list(langs)))
+        calls.precisions.append(precision)
         return timed(speech, positions)
 
     monkeypatch.setattr(edit, "line_words", line_words)

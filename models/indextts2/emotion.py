@@ -54,13 +54,15 @@ def _layer(key):
     return int(parts[2]) if parts[:2] == ["encoder", "layers"] else -1
 
 
-def build_semantic(state, stats, config):
+def build_semantic(state, stats, config, operations):
     """SemanticEncoder holding w2v-bert-2.0's state dict `state` (its first 17 layers) and wav2vec2bert_stats'
-    `stats` ({mean, var}), in eval mode."""
+    `stats` ({mean, var}), in eval mode; each Linear an int8 file quantizes is `operations`' (core's mixed-precision
+    Linear: models/common/operations.speech_operations), the rest transformers' own."""
+    from ..common.operations import quantized_linears
     from ..common.tts import weights
 
     state = {f"model.{key}": tensor for key, tensor in state.items() if _layer(key) < LAYER} | stats
-    return weights.build(lambda: SemanticEncoder(config), state).eval()
+    return weights.build(lambda: quantized_linears(SemanticEncoder(config), state, operations), state).eval()
 
 
 def extractor(config):

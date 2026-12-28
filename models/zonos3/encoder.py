@@ -350,15 +350,17 @@ class Codec(torch.nn.Module):
 
 
 class ZacEncoder(torch.nn.Module):
-    """The ZAC-1 encoder: `codec` (the codec modules) and `teacher` (w2vbert.Teacher). `autocast` False runs
-    every stage in the weights' dtype (the tests' float32 parity)."""
+    """The ZAC-1 encoder: `codec` (the codec modules, on `operations`) and `teacher` (w2vbert.Teacher, on
+    `teacher_operations`, by default the same). `autocast` False runs every stage in the weights' dtype (the tests'
+    float32 parity)."""
 
-    def __init__(self, config: EncoderConfig, teacher: w2vbert.TeacherConfig, operations, *, autocast: bool = True):
+    def __init__(self, config: EncoderConfig, teacher: w2vbert.TeacherConfig, operations, teacher_operations=None, *,
+                 autocast: bool = True):
         super().__init__()
         self.config = config
         self.autocast = autocast
         self.codec = Codec(config, operations)
-        self.teacher = w2vbert.Teacher(teacher, operations)
+        self.teacher = w2vbert.Teacher(teacher, teacher_operations or operations)
 
     def pack(self, wave: torch.Tensor) -> torch.Tensor:
         """The clip `wave` [1, N] (prepare's) as the batcher's two channels [1, 2, frames * 2944] on the CPU: the

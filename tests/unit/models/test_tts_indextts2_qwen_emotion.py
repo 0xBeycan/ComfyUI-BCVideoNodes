@@ -23,8 +23,8 @@ import torch
 from names import Names, refs, seams
 
 qe = Names("qwen_emotion", {
-    **refs("models.indextts2.qwen_emotion", "build", "prompt", "answer", "weights", "FILES", "SYSTEM", "LABELS",
-           "MAX_SCORE", "CONTEXT"),
+    **refs("models.indextts2.qwen_emotion", "build", "prompt", "answer", "weights", "FILES", "INT8_WEIGHTS", "SYSTEM",
+           "LABELS", "MAX_SCORE", "CONTEXT"),
     **seams("models.indextts2.qwen_emotion", "THINK_END", "MAX_NEW"),
     **refs("models.indextts2.emotion", "EMOTIONS"),
 })
@@ -282,11 +282,17 @@ def test_answers_upstream_crashes_on_raise_or_have_nothing_to_swap():
 
 def write_classifier(folder, model):
     """qwen0.6bemo4-merge/ as released (its model.safetensors as model_bf16.safetensors: the tied table once),
-    config.json, tokenizer.json."""
+    config.json, tokenizer.json, and its int8 ConvRot file (the blocks' Linears; scripts/convert_tts_models.py)."""
+    import re
+
     from safetensors.torch import save_file
+
+    import tts_fakes
 
     (folder / "qwen0.6bemo4-merge").mkdir(parents=True, exist_ok=True)
     state = {k: v.contiguous() for k, v in model.state_dict().items() if k != "lm_head.weight"}
     save_file(state, str(folder / qe.FILES[0]))
+    blocks = re.compile(r"^model\.layers\.\d+\.(self_attn\.[qkvo]_proj|mlp\.(gate|up|down)_proj)\.weight$")
+    save_file(tts_fakes.int8_convrot(state, blocks.search), str(folder / qe.INT8_WEIGHTS))
     (folder / qe.FILES[1]).write_text(json.dumps(CONFIG))
     write_tokenizer(folder / qe.FILES[2])

@@ -15,15 +15,20 @@ its precision:
   prefix per part), wav2vec2bert_stats_fp32.safetensors and the tiktoken vocabulary; config.yaml's gpt,
   semantic_codec and s2mel sections are the three files' configs; for the vector and text emotions
   feat1_fp32.safetensors and feat2_fp32.safetensors (MATRIX_FILES), for the text emotion qwen0.6bemo4-merge/
-  (qwen_emotion.FILES, as released, its weights as model_bf16.safetensors);
+  (qwen_emotion.FILES, as released, its weights as model_bf16.safetensors; with INT8 ConvRot
+  model_int8_convrot.safetensors: its 28 blocks' Linears in int8 ConvRot, its token table and norms as released);
 - facebook/w2v-bert-2.0: model_fp32.safetensors (the release's model.safetensors; only its first 17 layers are
-  built), config.json, preprocessor_config.json;
+  built) or, with INT8 ConvRot, model_int8_convrot.safetensors (its layers' attention and feed-forward Linears in
+  int8 ConvRot, every other tensor as released), config.json, preprocessor_config.json;
 - funasr/campplus: campplus_cn_common_fp32.safetensors; nvidia/bigvgan_v2_22khz_80band_256x:
   bigvgan_generator_fp32.safetensors (the checkpoint's generator) and config.json.
 
 Precision as upstream picks it: the GPT (and the emotion encoder, part of gpt.pth) computes in bfloat16 on a CUDA
 device that has it (use_bf16) and in float32 elsewhere (upstream turns bf16 off on the CPU and MPS); QwenEmotion in
-float16 as upstream loads it, but in float32 on the CPU; every other model in float32, as upstream runs it. The voice,
+float16 as upstream loads it, but in float32 on the CPU; every other model in float32, as upstream runs it. The
+voice's `precision` picks the GPT's, w2v-BERT's and QwenEmotion's files (INT8 ConvRot: their int8 files, whose
+quantized Linears core's mixed-precision operations run in those same compute dtypes; BF16: the GPT's bf16 file and
+the other two as released). The voice,
 its lines and its LoRAs compute at PyTorch's default float32 precision, upstream's, whatever another node's job left
 set (engine.default_precision).
 
@@ -80,7 +85,10 @@ PRECISIONS = tuple(GPT_FILES)
 TOKENIZER = "multilingual_zh_ja_yue_char_del.tiktoken"
 CODEC, S2MEL, STATS = "codec_fp32.safetensors", "s2mel_fp32.safetensors", "wav2vec2bert_stats_fp32.safetensors"
 FILES = (CODEC, S2MEL, STATS, TOKENIZER)
-W2V_REPO, W2V_FILES = "facebook/w2v-bert-2.0", ("model_fp32.safetensors", "config.json", "preprocessor_config.json")
+W2V_REPO, W2V_CONFIGS = "facebook/w2v-bert-2.0", ("config.json", "preprocessor_config.json")
+# w2v-BERT's weights and QwenEmotion's files each `precision` loads
+W2V_WEIGHTS = {INT8: "model_int8_convrot.safetensors", BF16: "model_fp32.safetensors"}
+CLASSIFIER_FILES = {INT8: (qwen_emotion.INT8_WEIGHTS, *qwen_emotion.FILES[1:]), BF16: qwen_emotion.FILES}
 CAMPPLUS_REPO, CAMPPLUS_FILE = "funasr/campplus", "campplus_cn_common_fp32.safetensors"
 BIGVGAN_REPO, BIGVGAN_FILES = "nvidia/bigvgan_v2_22khz_80band_256x", ("bigvgan_generator_fp32.safetensors",
                                                                        "config.json")
@@ -140,13 +148,13 @@ def _json(folder, name):
 def _build(load):
     import comfy.ops
 
-    gpt_file = GPT_FILES[load["precision"]]
+    gpt_file, w2v_file = GPT_FILES[load["precision"]], W2V_WEIGHTS[load["precision"]]
     main = engine.fetch(ENGINE, REPO, (gpt_file, *FILES))
-    w2v = engine.fetch(ENGINE, W2V_REPO, W2V_FILES)
+    w2v = engine.fetch(ENGINE, W2V_REPO, (w2v_file, *W2V_CONFIGS))
     campplus_dir = engine.fetch(ENGINE, CAMPPLUS_REPO, (CAMPPLUS_FILE,))
     bigvgan_dir = engine.fetch(ENGINE, BIGVGAN_REPO, BIGVGAN_FILES)
     encoder = text.encoding(os.path.join(main, TOKENIZER))
-    device = engine.make_room(engine.files_bytes(main, (gpt_file, *FILES[:3])) + engine.files_bytes(w2v, W2V_FILES[:1])
+    device = engine.make_room(engine.files_bytes(main, (gpt_file, *FILES[:3])) + engine.files_bytes(w2v, (w2v_file,))
                               + engine.files_bytes(campplus_dir, (CAMPPLUS_FILE,))
                               + engine.files_bytes(bigvgan_dir, BIGVGAN_FILES[:1]))
     dtype = compute_dtype(device)
@@ -161,7 +169,8 @@ def _build(load):
     w2v_config = _json(w2v, "config.json")
     emotion_encoder = emotion.build_encoder(state, config, ops, semantic=w2v_config["hidden_size"])
     stats, _ = weights.read(os.path.join(main, STATS))
-    semantic = emotion.build_semantic(weights.read(os.path.join(w2v, W2V_FILES[0]))[0], stats, w2v_config)
+    w2v_state = weights.read(os.path.join(w2v, w2v_file))[0]
+    semantic = emotion.build_semantic(w2v_state, stats, w2v_config, speech_operations(w2v_state, torch.float32, device))
     plain = comfy.ops.disable_weight_init  # the float32 models, computed in their files' float32
     codec_state, codec_metadata = weights.read(os.path.join(main, CODEC))
     semantic_codec = codec.build(codec_state, weights.config(codec_metadata), plain)
@@ -193,24 +202,25 @@ class Classifier(NamedTuple):
     tokenizer: Any  # tokenizers.Tokenizer
 
 
-def _build_classifier():
-    import comfy.ops
+def _build_classifier(precision):
     from tokenizers import Tokenizer
 
-    files = qwen_emotion.FILES
+    files = CLASSIFIER_FILES[precision]
     folder = engine.fetch(ENGINE, REPO, files)
     device = engine.make_room(engine.files_bytes(folder, files[:1]))
     # upstream's float16, but on the CPU (no float16 arithmetic there)
     dtype = torch.float32 if device.type == "cpu" else torch.float16
-    model = qwen_emotion.build(weights.read(os.path.join(folder, files[0]))[0], _json(folder, files[1]),
-                               comfy.ops.disable_weight_init, dtype)
+    state = qwen_emotion.cast(weights.read(os.path.join(folder, files[0]))[0], dtype)
+    model = qwen_emotion.build(state, _json(folder, files[1]), speech_operations(state, dtype, device), dtype)
     tokenizer = Tokenizer.from_file(os.path.join(folder, files[2]))
-    return engine.EngineModel(CLASSIFIER, Classifier(model, tokenizer), {"qwen_emotion": model})
+    return engine.EngineModel(f"{CLASSIFIER} ({precision})", Classifier(model, tokenizer), {"qwen_emotion": model})
 
 
-def classify(words):
-    """The eight emotion weights (emotion.EMOTIONS) QwenEmotion reads in `words`, its model loaded."""
-    loaded = engine.loaded((ENGINE, "QwenEmotion"), CLASSIFIER, _build_classifier)
+def classify(words, precision):
+    """The eight emotion weights (emotion.EMOTIONS) QwenEmotion reads in `words`, its model of the voice's
+    `precision` loaded."""
+    loaded = engine.loaded((ENGINE, "QwenEmotion", precision), f"{CLASSIFIER} ({precision})",
+                           lambda: _build_classifier(precision))
     classifier = loaded.load()
     with torch.inference_mode():
         content = qwen_emotion.answer(classifier.model, classifier.tokenizer, words, loaded.device)
@@ -354,7 +364,7 @@ class IndexTTS2Engine:
                                            "chars_per_second", "do_sample", "length_penalty", "duration_factor",
                                            "text_normalization", "emotion_alpha")}
         params |= {"max_codes": ceiling, "emotion": mode, "glossary": readings,
-                   "emotion_vector": classify(words) if mode == FROM_TEXT and words else None}
+                   "emotion_vector": classify(words, load["precision"]) if mode == FROM_TEXT and words else None}
         return {"engine": ENGINE, "model": MODEL, "load": load, "lang": lang, "params": params,
                 "seed": settings["seed"], "prompt": prompt}
 
@@ -382,9 +392,10 @@ class IndexTTS2Engine:
                 log.warning(f"IndexTTS-2.5 takes no style but as its emotion text, and this voice's emotion is "
                             f"{p['emotion']}: the line's style {style!r} is not used")
             return None
+        precision = voice["load"]["precision"]
         if style:
-            return classify(style)
-        return p["emotion_vector"] if p["emotion_vector"] is not None else classify(line)
+            return classify(style, precision)
+        return p["emotion_vector"] if p["emotion_vector"] is not None else classify(line, precision)
 
     @engine.default_precision()
     def speak(self, voice, line, lang, style, seed):

@@ -29,8 +29,10 @@ The files are beycanai/tts-models' copies, as released, each weight file's name 
 Zyphra/ZONOS3-Mini-hf's model.safetensors (model_bf16_fp32.safetensors: the LM in bf16, the MECT speaker encoder and the
 keep2_plain decoder in float32), Zyphra/ZONOS3-Mini's SuperBPE tokenizer and voices, Zyphra/ZAC-1's full_mr decoder when
 DECODER picks it and its encoder for the reference mode and editing; converted to safetensors from Zyphra's pickles and
-JSON: the text rows, the speech-edit LoRA and the steering bundle (the models job). The LM is BF16 only: most of its
-weights are 3-D MoE expert tensors, which ComfyUI's int8 ConvRot does not hold.
+JSON: the text rows, the speech-edit LoRA and the steering bundle (the models job). The voice's `precision` picks
+ZAC-1's files (PRECISIONS): INT8 ConvRot their int8 ConvRot files (the Linears of their transformer layers, and of the
+encoder's teacher, in int8 ConvRot; every other tensor as released), BF16 the released ones; the bundle is the same in
+both (the LM's weights are mostly 3-D MoE expert tensors, which the job's int8 ConvRot does not make).
 
 A line is normalised (text.normalize: zyphra-textnorm, an optional dependency), tokenised and laid out as Zyphra's
 prompt (text.prompt) and generated (line.generate): the rows end 10 after the first EOA; the frames before the
@@ -55,6 +57,7 @@ import torch
 from ...libs import log
 from ...libs.audio import resample_samples
 from ..common import engine
+from ..common.operations import speech_operations
 from ..common.tts import sampling, weights
 from . import adapter, edit, laci, line, lm, mect, probe, short_text, span_follow, steering, text, w2vbert, zac
 from . import encoder as zac_encoder
@@ -66,12 +69,15 @@ MAIN_REPO, TOKENIZER = "Zyphra/ZONOS3-Mini", "lm/zonos3_mini/tokenizer/superbpe8
 TEXT_ROWS = "lm/zonos3_mini/text_rows/pause_tokens_s5000_fp32.safetensors"  # converted from the release .pt
 EDIT_LORA = "lm/zonos3_mini/edit_lora/z3m_omni3b_edit_lora_fp32.safetensors"  # converted from the release .pt
 STEERING = "assets/steering/studio_bundle_mect60k_x10_fp32.safetensors"  # converted from the GitHub repo's assets
-ZAC_REPO, ENCODER = zac_encoder.REPO, zac_encoder.FILE
+ZAC_REPO = zac_encoder.REPO
 # the decoder head (zac.VARIANTS): keep2_plain (in the bundle, ~3x faster) or full_mr (its own file); the pod's
 # listening comparison settles which one stays
 DECODER = "keep2_plain"
-# the one precision: most of the LM's weights are 3-D MoE expert tensors, which ComfyUI's int8 ConvRot does not hold
-BF16 = "BF16"
+# the voice's `precision`: the ZAC-1 files it loads (the encoder's, and the decoder's when DECODER is not in the bundle)
+INT8, BF16 = "INT8 ConvRot", "BF16"
+PRECISIONS = (INT8, BF16)
+ENCODERS = {INT8: "zac-1-encoder_int8_convrot.safetensors", BF16: zac_encoder.FILE}
+DECODER_PRECISIONS = {INT8: "int8_convrot", BF16: "fp32"}
 # the sizes of what the files hold (they carry no config): the release's; the tests stand tiny ones in
 LM = lm.LMConfig()
 DECODERS = {name: zac.ZacConfig(layers=layers) for name, layers in zac.VARIANTS.items()}
@@ -165,7 +171,7 @@ def _build(load):
     tokenizer = _main_file(TOKENIZER)
     files = [bundle]
     if DECODER != "keep2_plain":
-        name = f"zac-1-decoder-{DECODER}_fp32.safetensors"
+        name = f"zac-1-decoder-{DECODER}_{DECODER_PRECISIONS[load['precision']]}.safetensors"
         files.append(os.path.join(engine.fetch(ENGINE, ZAC_REPO, (name,)), name))
     device = engine.make_room(sum(os.path.getsize(path) for path in files))
     ops = comfy.ops.disable_weight_init
@@ -175,7 +181,9 @@ def _build(load):
     model.extend(text.EDIT_MARKERS, torch.zeros(text.TEXT_ROWS, LM.dim))
     encoder = weights.build(lambda: mect.SpeakerEncoder(SPEAKER_ENCODER, ops), _below(state, "speaker_encoder.")).eval()
     codes = _below(state, "codec.") if len(files) == 1 else zac.release_state(weights.read(files[1])[0])
-    decoder = weights.build(lambda: zac.Decoder(DECODERS[DECODER], ops), codes).eval()
+    # in float32, as released (an int8 file's quantized Linears on core's mixed-precision operations)
+    decoder = weights.build(lambda: zac.Decoder(DECODERS[DECODER], speech_operations(codes, torch.float32, device)),
+                            codes).eval()
     runtime = Runtime(lm.Speaker(model, device, CAPACITY), decoder, encoder, text.tokenizer(tokenizer), {})
     loaded = engine.EngineModel(_label(load), runtime, {"lm": model, "decoder": decoder, "encoder": encoder},
                                 lora_prefixes={"lm": "lm."})
@@ -259,27 +267,31 @@ def _log_laci(record, line_text):
                  f"take ends by {record['end']}.")
 
 
-def _encoder_model():
-    """The ZAC-1 encoder (encoder.py) under ComfyUI's model management, built the first time a clip is encoded."""
-    import comfy.ops
+def _encoder_model(precision):
+    """The ZAC-1 encoder (encoder.py) of `precision`'s file under ComfyUI's model management, built the first time a
+    clip is encoded: the codec on operations computing in its float32, the teacher on ones computing in its bf16 (an
+    int8 file's quantized Linears on core's mixed-precision operations, each part in its own dtype)."""
+    label = f"ZAC-1 encoder ({precision})"
 
     def build():
-        path = os.path.join(engine.fetch(ENGINE, ZAC_REPO, (ENCODER,)), ENCODER)
-        engine.make_room(os.path.getsize(path))
-        state, _ = weights.read(path)
-        model = weights.build(lambda: zac_encoder.ZacEncoder(ENCODER_CONFIG, TEACHER_CONFIG,
-                                                             comfy.ops.disable_weight_init),
-                              zac_encoder.release_state(state)).eval()
-        return engine.managed("ZAC-1 encoder", model)
+        name = ENCODERS[precision]
+        path = os.path.join(engine.fetch(ENGINE, ZAC_REPO, (name,)), name)
+        device = engine.make_room(os.path.getsize(path))
+        state = zac_encoder.release_state(weights.read(path)[0])
+        codec = speech_operations(_below(state, "codec."), torch.float32, device)
+        teacher = speech_operations(_below(state, "teacher."), torch.bfloat16, device)
+        model = weights.build(lambda: zac_encoder.ZacEncoder(ENCODER_CONFIG, TEACHER_CONFIG, codec, teacher), state)
+        return engine.managed(label, model.eval())
 
-    loaded = engine.loaded((ENGINE, "ZAC-1 encoder"), "ZAC-1 encoder", build)
+    loaded = engine.loaded((ENGINE, "ZAC-1 encoder", precision), label, build)
     return loaded, loaded.load()
 
 
-def encode(audio, max_seconds: float) -> torch.Tensor:
-    """The ZAC-1 codec frames [frames, 10] int32 of the clip AUDIO `audio` (its first max_seconds)."""
+def encode(audio, max_seconds: float, precision: str) -> torch.Tensor:
+    """The ZAC-1 codec frames [frames, 10] int32 of the clip AUDIO `audio` (its first max_seconds), by the encoder of
+    `precision`."""
     samples, rate = engine.mono_samples(audio)
-    loaded, model = _encoder_model()
+    loaded, model = _encoder_model(precision)
     wave = zac_encoder.prepare(torch.from_numpy(samples), rate, max_seconds)
     with torch.inference_mode():
         return model.encode(wave.to(loaded.device)).cpu()
@@ -291,6 +303,14 @@ def embed(runtime, device, audio) -> torch.Tensor:
     wave = resample_samples(torch.from_numpy(samples), rate, mect.SAMPLE_RATE)
     with torch.inference_mode():
         return runtime.encoder(wave.to(device)).cpu()
+
+
+def precision_of(settings):
+    """The voice's precision (PRECISIONS): settings' `precision` (Options')."""
+    if settings["precision"] not in PRECISIONS:
+        raise ValueError(f"unknown ZONOS3-Mini precision {settings['precision']!r}; expected one of "
+                         f"{', '.join(PRECISIONS)}.")
+    return settings["precision"]
 
 
 def language_code(choice):
@@ -402,9 +422,9 @@ class Zonos3Engine:
     @engine.default_precision()
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the ZONOS3-Mini configs in pipelines/tts.py: the generation
-        settings, `language`, the Voice node's `speaker`, and Options' keys), its model loaded in BF16, the one
-        precision (no widget picks it): a clone's speaker embedding or reference codes are computed from `reference`
-        (AUDIO) here, a released voice's read from its file."""
+        settings, `language`, the Voice node's `speaker`, and Options' keys), its model loaded in Options'
+        `precision`: a clone's speaker embedding or reference codes are computed from `reference` (AUDIO) here, a
+        released voice's read from its file."""
         speaker = settings.get("speaker")
         if (reference is None) == (speaker is None):
             raise ValueError("A ZONOS3-Mini voice is either a clone of reference_audio or one of Zyphra's voices "
@@ -420,7 +440,7 @@ class Zonos3Engine:
         if options.laci and (float(settings["cfg_scale"]) != 1.0 or float(options.controls_cfg_scale) != 1.0):
             raise ValueError("LACI runs without CFG: set cfg_scale and controls_cfg_scale to 1, or turn laci off.")
         lang = language_code(settings["language"])
-        load = {"precision": BF16}
+        load = {"precision": precision_of(settings)}
         loaded, runtime = _model(load)
         prompt = {"embedding": None, "codes": None}
         frames = int(options.reference_seconds * FRAME_RATE)
@@ -430,7 +450,7 @@ class Zonos3Engine:
             if mode == EMBEDDING:
                 prompt["embedding"] = embed(runtime, loaded.device, reference)
             else:
-                prompt["codes"] = encode(reference, frames * HOP / SAMPLE_RATE)[:frames]
+                prompt["codes"] = encode(reference, frames * HOP / SAMPLE_RATE, load["precision"])[:frames]
         else:
             voice = released_voice(speaker)
             prompt["embedding" if mode == EMBEDDING else "codes"] = (
@@ -561,8 +581,9 @@ class Zonos3Engine:
         """The voice an edit runs with when no voice node gives one: `settings`' sampling settings and Options keys;
         no speaker (an edit's speaker row is the clip's own embedding), no steering, no LoRA."""
         params = {k: settings[k] for k in ("temperature", "top_k", "top_p", "repetition_penalty")}
-        return {"engine": ENGINE, "model": MODEL, "load": {"precision": BF16}, "lang": "", "params": params, "seed": 0,
-                "prompt": None, "mode": None, "options": Options.of(settings), "controls": {}}
+        return {"engine": ENGINE, "model": MODEL, "load": {"precision": precision_of(settings)}, "lang": "",
+                "params": params, "seed": 0, "prompt": None, "mode": None, "options": Options.of(settings),
+                "controls": {}}
 
     def edit(self, voice, audio, target_text, lang, seed, **request):
         """Speech editing: `audio` (AUDIO, one clip) regenerated where it must change to say `target_text` in `lang`
@@ -622,7 +643,7 @@ def edit_speech(voice, audio, target_text, lang, seed, *, spans=None, words=None
     duration = len(samples) / rate
     if duration > EDIT_MAX_SECONDS:
         raise ValueError(f"The clip is {duration:.1f} s long; ZONOS3-Mini edits at most {EDIT_MAX_SECONDS:.0f} s.")
-    codes = encode(audio, EDIT_MAX_SECONDS).long()
+    codes = encode(audio, EDIT_MAX_SECONDS, voice["load"]["precision"]).long()
     embedding = embed(runtime, loaded.device, audio) if speaker_row else None
     aligned = None
     if words is not None:

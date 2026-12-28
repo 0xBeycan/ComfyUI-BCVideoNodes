@@ -2,7 +2,8 @@
 removed changes only its own row):
 
 - the adding commit (the default): the files scripts/convert_tts_models.py made and checked (every entry of its
-  ENTRIES, or the --only targets), uploaded with the README rows of the files new to the repository (README_ADDS);
+  ENTRIES, or the --only targets), uploaded with the README rows of the files new to the repository, or of a file
+  made again with more in it (README_ADDS);
 - the moving commit (--move): no bytes uploaded. Every weight file of RENAMES is copied server-side to its precision
   name and its old path deleted (huggingface_hub's CommitOperationCopy and CommitOperationDelete, a rename of an LFS
   file), and every path of DELETES is deleted: the pickles the safetensors files replaced, the htdemucs_ft files the
@@ -231,24 +232,58 @@ README_MOVES = [
 ]
 
 
-def _asr_int8(folder, repo, licence, what):
-    """(its target, the adding commit's edit) of the int8 ConvRot file of the ASR model in the folder `folder`, a copy
-    of `repo` under `licence`: its row after the folder's."""
+def _int8_row(target, source, licence, what, note=""):
+    """The README row of the int8 ConvRot file `target`, made from `source` (its repository and file) under `licence`:
+    the Linear weights of `what` in int8 ConvRot, `note` (a source's own note) after it."""
+    return (f"| `{target}` | {source} (*modified*: the Linear weights of {what} in int8 ConvRot, ComfyUI's format{note}) "
+            f"| {licence} |")
+
+
+def _added(after, target, source, licence, what, note=""):
+    """(its target, the adding commit's edit) of an int8 ConvRot file new to the repository: its row after the row
+    `after` (its source file's or folder's, as the README holds it)."""
+    return target, (after, f"{after}\n{_int8_row(target, source, licence, what, note)}")
+
+
+def _requantized(folder, repo, licence, old, new):
+    """(its target, the adding commit's edit) of an ASR model's int8 ConvRot file made again with more layers: its row
+    saying what it quantizes now."""
     target = f"{folder}model_int8_convrot.safetensors"
-    row = f"| `{folder}` | {repo} | {licence} |"
-    return target, (row, f"{row}\n| `{target}` | {repo}, `model.safetensors` (*modified*: the Linear weights of {what} "
-                         f"in int8 ConvRot, ComfyUI's format) | {licence} |")
+    source = f"{repo}, `model.safetensors`"
+    return target, (_int8_row(target, source, licence, old), _int8_row(target, source, licence, new))
 
 
+ZAC = "tts/zonos3/Zyphra--ZAC-1/"
+W2V_BERT_MIT = "facebook/w2v-bert-2.0's, MIT (model card)"
+FUSEALIGN = ("asr/zyphra-fusealign-v2/fusealign-multilingual-v2_fp32_bf16.safetensors",
+             "Zyphra/zyphra-fusealign-v2, `fusealign-multilingual-v2.safetensors`")
 QWEN3_ASR_LM = "its language model's transformer blocks"
-WHISPER_BLOCKS = "its encoder's and decoder's transformer blocks"
-# The adding commit's README edits, by the target each adds the row of (a target re-uploaded has its row already).
+QWEN3_ASR_BOTH = "its language model's and its audio tower's transformer blocks"
+# The adding commit's README edits, by the target each adds or changes the row of (a target re-uploaded unchanged has
+# its row already): the speech parts' int8 ConvRot files, and Qwen3-ASR's and its aligner's made again with their
+# audio tower's blocks.
 README_ADDS = dict((
-    _asr_int8("asr/Qwen3-ASR-1.7B-hf/", "Qwen/Qwen3-ASR-1.7B-hf", "Apache-2.0", QWEN3_ASR_LM),
-    _asr_int8("asr/Qwen3-ForcedAligner-0.6B-hf/", "Qwen/Qwen3-ForcedAligner-0.6B-hf", "Apache-2.0", QWEN3_ASR_LM),
-    _asr_int8("asr/whisper-large-v3/", "openai/whisper-large-v3", "Apache-2.0", WHISPER_BLOCKS),
-    _asr_int8("asr/Breeze-ASR-25/", "MediaTek-Research/Breeze-ASR-25",
-              "Apache-2.0 (its own `LICENSE` is in the folder)", WHISPER_BLOCKS),
+    _added(f"| `{ZAC}zac-1-decoder-full_mr_fp32.safetensors` | Zyphra/ZAC-1, `zac-1-decoder-full_mr.safetensors` | "
+           "Apache-2.0 |", f"{ZAC}zac-1-decoder-full_mr_int8_convrot.safetensors",
+           "Zyphra/ZAC-1, `zac-1-decoder-full_mr.safetensors`", "Apache-2.0", "its transformer layers"),
+    _added(f"| `{ZAC}zac-1-encoder_fp32_bf16.safetensors` | Zyphra/ZAC-1, `zac-1-encoder.safetensors` (its `teacher.*` "
+           f"tensors are {W2V_BERT_MIT}) | Apache-2.0 |", f"{ZAC}zac-1-encoder_int8_convrot.safetensors",
+           "Zyphra/ZAC-1, `zac-1-encoder.safetensors`", "Apache-2.0", "its and its teacher's transformer layers",
+           f"; its `teacher.*` tensors are {W2V_BERT_MIT}"),
+    _added(f"| `{INDEXTTS2}qwen0.6bemo4-merge/` | IndexTeam/IndexTTS-2.5, `qwen0.6bemo4-merge/` (`model.safetensors`, "
+           f"`config.json`, `tokenizer.json`) | {BILIBILI} |", f"{INDEXTTS2}qwen0.6bemo4-merge/model_int8_convrot.safetensors",
+           "IndexTeam/IndexTTS-2.5, `qwen0.6bemo4-merge/model.safetensors`", BILIBILI, "its transformer blocks"),
+    _added("| `tts/indextts2/facebook--w2v-bert-2.0/` | facebook/w2v-bert-2.0 (`model.safetensors`, `config.json`, "
+           "`preprocessor_config.json`) | MIT (model card) |",
+           "tts/indextts2/facebook--w2v-bert-2.0/model_int8_convrot.safetensors", "facebook/w2v-bert-2.0, "
+           "`model.safetensors`", "MIT (model card)", "its Conformer layers"),
+    _added(f"| `{FUSEALIGN[0]}` | {FUSEALIGN[1]} (with the text encoder of nari-labs/Dia-1.6B-0626, Apache-2.0) | "
+           "Apache-2.0 |", "asr/zyphra-fusealign-v2/fusealign-multilingual-v2_int8_convrot.safetensors", FUSEALIGN[1],
+           "Apache-2.0", "its transformer blocks and its text encoder's layers",
+           "; the text encoder is nari-labs/Dia-1.6B-0626's, Apache-2.0"),
+    _requantized("asr/Qwen3-ASR-1.7B-hf/", "Qwen/Qwen3-ASR-1.7B-hf", "Apache-2.0", QWEN3_ASR_LM, QWEN3_ASR_BOTH),
+    _requantized("asr/Qwen3-ForcedAligner-0.6B-hf/", "Qwen/Qwen3-ForcedAligner-0.6B-hf", "Apache-2.0", QWEN3_ASR_LM,
+                 QWEN3_ASR_BOTH),
 ))
 
 

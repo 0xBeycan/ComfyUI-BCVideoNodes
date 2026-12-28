@@ -5,7 +5,8 @@
   mixed-precision ones computing in core's manual-cast dtype; a plain file the dtype core picks for its weights.
 - A speech model's (the TTS engines'), computing in the dtype its engine picks as its upstream does: the plain ones,
   casting when the file's weights are in another dtype, with the mixed-precision Linear and Embedding where the file
-  quantizes layers, an unquantized layer among them running as the plain ones run it.
+  quantizes layers, an unquantized layer among them running as the plain ones run it; in a model another library
+  builds, its quantized Linears replaced by those (quantized_linears).
 """
 
 
@@ -50,6 +51,27 @@ def speech_operations(state, dtype, device):
     mixed = comfy.ops.pick_operations(comfy.utils.weight_dtype(state), dtype, load_device=device,
                                       disable_fast_fp8=True, model_config=types.SimpleNamespace(quant_config=quant))
     return _quantized_on_mixed(mixed, plain)
+
+
+def quantized_linears(module, state, operations):
+    """`module` with each Linear the state dict `state` quantizes (a `<name>.comfy_quant` key) replaced by an
+    `operations.Linear` of its shape, so core's mixed-precision Linear loads it: for a model whose layers another
+    library builds (transformers' Wav2Vec2BertModel). Called where the module is made (on the meta device, before its
+    weights are assigned); a file without quantized layers leaves it as it is. ValueError when a quantized name is not
+    a torch Linear of the module."""
+    import torch
+
+    for key in state:
+        if not key.endswith(".comfy_quant"):
+            continue
+        name = key.removesuffix(".comfy_quant")
+        parent, _, child = name.rpartition(".")
+        layer = getattr(module.get_submodule(parent), child, None)
+        if type(layer) is not torch.nn.Linear:
+            raise ValueError(f"the file quantizes {name}, which is not a Linear of {type(module).__name__}")
+        setattr(module.get_submodule(parent), child,
+                operations.Linear(layer.in_features, layer.out_features, bias=layer.bias is not None))
+    return module
 
 
 def _quantized_on_mixed(mixed, plain):

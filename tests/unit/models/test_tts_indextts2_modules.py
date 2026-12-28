@@ -440,7 +440,7 @@ def test_semantic_features_are_hidden_states_17_normalised():
     """IndexTTS2.get_emb: the full model's hidden_states[17], (x - mean) / sqrt(var); built from the first 17 layers
     of the full state dict, a padded last frame masked."""
     full, statistics = w2v_bert(10), stats(11)
-    ours = ix.emotion.build_semantic(full.state_dict(), statistics, W2V)
+    ours = ix.emotion.build_semantic(full.state_dict(), statistics, W2V, OPS)
     assert len(ours.model.encoder.layers) == 17
     features = torch.randn(1, 13, 160, generator=torch.Generator().manual_seed(12))
     mask = torch.ones(1, 13, dtype=torch.long)
@@ -457,7 +457,7 @@ def test_semantic_features_of_a_wave_are_those_of_upstreams_batch_of_one():
     from transformers import SeamlessM4TFeatureExtractor
 
     full, statistics = w2v_bert(13), stats(14)
-    ours = ix.emotion.build_semantic(full.state_dict(), statistics, W2V)
+    ours = ix.emotion.build_semantic(full.state_dict(), statistics, W2V, OPS)
     wave = torch.randn(16450, generator=torch.Generator().manual_seed(15)) * 0.1  # 101 frames of 25 ms every 10 ms
     extract = SeamlessM4TFeatureExtractor(**PREPROCESSOR)
     inputs = extract(wave.unsqueeze(0), sampling_rate=16000, return_tensors="pt")  # ty: ignore[invalid-argument-type]  upstream's tensor on purpose; the extractor takes torch tensors too (its docstring), its annotation lists numpy and lists only

@@ -227,7 +227,7 @@ def test_the_official_defaults():
     # GENERATE_DEFAULTS; ZONOS3-Mini-hf generate), which leaves its short texts and LACI on (R14, R17)
     assert (zonos3["cfg_scale"], zonos3["temperature"], zonos3["top_k"], zonos3["top_p"],
             zonos3["repetition_penalty"]) == (1.0, 0.75, 80, 0.69, 2.4)
-    assert "precision" not in zonos3
+    assert zonos3["precision"] == "INT8 ConvRot"
     for node_id, mode in (("BCVZonos3Clone", "embedding"), ("BCVZonos3Voice", "reference")):
         assert defaults(node_id)["speaking_rate"] == 0.0 and defaults(node_id)["speaker_mode"] == mode
         assert defaults(node_id)["blend"] == 0.5

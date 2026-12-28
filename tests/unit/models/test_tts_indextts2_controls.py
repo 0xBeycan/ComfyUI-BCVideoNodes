@@ -483,7 +483,7 @@ def test_the_text_emotion_reads_the_lines_style_the_emotion_text_or_the_line(fil
     read = []
     vectors = {"anger": [0.0, 0.9, 0, 0, 0, 0, 0, 0], "whispering, sad": [0, 0, 1.1, 0, 0, 0, 0, 0.2]}
 
-    def classify(words):
+    def classify(words, precision):
         read.append(words)
         return vectors.get(words, [0, 0, 0, 0, 0, 0, 0, 1.0])
 
@@ -514,18 +514,26 @@ def test_the_text_emotion_reads_the_lines_style_the_emotion_text_or_the_line(fil
     assert read[-1] == "whispering, sad" and len(read) == 4
 
 
-def test_classify_loads_qwen_emotion_from_its_files_and_reads_eight_weights(files, monkeypatch):
+@pytest.mark.parametrize("precision", ["INT8 ConvRot", "BF16"])
+def test_classify_loads_qwen_emotion_from_its_files_and_reads_eight_weights(files, monkeypatch, precision):
+    from comfy.quant_ops import QuantizedTensor
+
     qwen.write_classifier(files.folders[ix.REPO], qwen.reference())
     answers = []
     real = ix.qwen_emotion.answer
     monkeypatch.setattr(ix.qwen_emotion, "answer", lambda *args: answers.append(real(*args)) or answers[-1])
-    vector = ix.engine.classify("a happy line")
-    assert files.fetches == [(ix.ENGINE, ix.REPO, ix.qwen_emotion.FILES)]
+    vector = ix.engine.classify("a happy line", precision)
+    files_of = {"INT8 ConvRot": (ix.qwen_emotion.INT8_WEIGHTS, *ix.qwen_emotion.FILES[1:]), "BF16": ix.qwen_emotion.FILES}
+    assert files.fetches == [(ix.ENGINE, ix.REPO, files_of[precision])]
     assert len(vector) == 8 and vector == ix.qwen_emotion.weights(answers[0], "a happy line")
-    loaded = tts._loaded[(ix.ENGINE, "QwenEmotion")]
-    assert loaded.label == ix.CLASSIFIER and list(loaded.weights) == ["qwen_emotion"]
-    assert all(t.dtype == torch.float32 for t in loaded.weights["qwen_emotion"].state_dict().values())  # the CPU's
-    assert ix.engine.classify("a happy line") == vector and len(files.fetches) == 1  # kept: built once
+    loaded = tts._loaded[(ix.ENGINE, "QwenEmotion", precision)]
+    assert loaded.label == f"{ix.CLASSIFIER} ({precision})" and list(loaded.weights) == ["qwen_emotion"]
+    model = loaded.weights["qwen_emotion"]
+    # the CPU's float32; an int8 file's block Linears on core's mixed-precision Linear, the token table as released
+    blocks = [model.model.layers[0].self_attn.q_proj, model.model.layers[-1].mlp.down_proj]
+    assert all(isinstance(layer.weight, QuantizedTensor) == (precision == "INT8 ConvRot") for layer in blocks)
+    assert model.embed_tokens.weight.dtype == torch.float32
+    assert ix.engine.classify("a happy line", precision) == vector and len(files.fetches) == 1  # kept: built once
 
 
 def test_the_line_controls_reach_the_gpt_the_s2m_and_the_text(files, monkeypatch):

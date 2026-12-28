@@ -81,7 +81,8 @@ def test_without_edits_the_speech_passes_with_its_words(calls):
     out, payload = edit.edit(speech, fakes.config(), kept=kept)
     # every line has a text in a language ZONOS3-Mini speaks: FuseAlign times them, each in its own language
     assert out is speech and calls.edits == [] and calls.aligned == [([0, 1, 2], ["en", "en", "tr"])]
-    assert calls.asr == []
+    # without a voice, FuseAlign runs in the Options' default precision
+    assert calls.asr == [] and calls.precisions == ["INT8 ConvRot"]
     assert payload["output"] is payload["original"] and payload["takes"] == [] and payload["lines"] == []
     assert payload["original"]["lines"] == speech["lines"] and payload["original"]["sample_rate"] == fakes.RATE
     assert payload["words"] == {str(i): w for i, w in fakes.heard().items()}
@@ -103,7 +104,7 @@ def test_lines_without_a_text_or_outside_zonos3s_languages_are_heard_by_the_asr(
 
 def test_the_voices_language_decides_and_its_change_times_the_words_again(calls):
     voice = edit.registry.get("tts_engine", "zonos3").implementation().edit_voice({
-        "temperature": 0.5, "top_k": 10, "top_p": 0.9, "repetition_penalty": 1.5})
+        "temperature": 0.5, "top_k": 10, "top_p": 0.9, "repetition_penalty": 1.5, "precision": "BF16"})
     speech, kept = fakes.speech(), edit.LastResult()
     voice["lang"] = "de"
     edit.edit(speech, fakes.config(), voice=voice, kept=kept)
@@ -208,7 +209,7 @@ def test_an_edit_that_cannot_run_raises(calls, changes, message):
 
 def test_the_voice_is_a_zonos3_voice(calls):
     voice = edit.registry.get("tts_engine", "zonos3").implementation().edit_voice(
-        {"temperature": 0.5, "top_k": 10, "top_p": 0.9, "repetition_penalty": 1.5, "min_p": 0.1})
+        {"temperature": 0.5, "top_k": 10, "top_p": 0.9, "repetition_penalty": 1.5, "min_p": 0.1, "precision": "BF16"})
     voice["lang"] = "de"
     edit.edit(fakes.speech(), fakes.config(edits=edits(words_entry(0))), voice=voice)
     assert calls.edits[0].voice is voice and calls.edits[0].lang == "de"

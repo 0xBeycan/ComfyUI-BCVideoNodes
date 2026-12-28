@@ -215,7 +215,7 @@ def test_a_clone_in_reference_mode_encodes_its_clip_and_cuts_it_to_the_reference
     codes = torch.randint(0, 4096, (40, N), generator=generator(2), dtype=torch.int32)
     seen = []
 
-    def encode(audio, max_seconds):
+    def encode(audio, max_seconds, precision):
         seen.append(max_seconds)
         return codes
 
@@ -315,7 +315,7 @@ def edit_codes(frames=45):
 def editing(fake, monkeypatch):
     write_edit_lora(fake)
     fake.codes = edit_codes()
-    monkeypatch.setattr(eo, "encode", lambda audio, max_seconds: fake.codes)
+    monkeypatch.setattr(eo, "encode", lambda audio, max_seconds, precision: fake.codes)
     return fake
 
 

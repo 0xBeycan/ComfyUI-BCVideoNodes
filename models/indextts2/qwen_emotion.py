@@ -37,6 +37,8 @@ from .emotion import EMOTIONS
 FOLDER = "qwen0.6bemo4-merge"
 # the release's qwen0.6bemo4-merge/model.safetensors (bfloat16) as model_bf16.safetensors
 FILES = tuple(f"{FOLDER}/{name}" for name in ("model_bf16.safetensors", "config.json", "tokenizer.json"))
+# its int8 ConvRot weights (the blocks' Linears; scripts/convert_tts_models.py), beside the release's
+INT8_WEIGHTS = f"{FOLDER}/model_int8_convrot.safetensors"
 # upstream's system prompt: "text emotion classification"
 SYSTEM = "\u6587\u672c\u60c5\u611f\u5206\u7c7b"
 # the model's label of each emotion, in EMOTIONS order: happy, angry, sad, afraid, disgusted, melancholic, surprised,
@@ -85,12 +87,20 @@ class QwenEmotion(torch.nn.Module):
         return F.linear(hidden, self.embed_tokens.weight.to(hidden.device, hidden.dtype))
 
 
+def cast(state, dtype):
+    """The weights `state` in `dtype`, as upstream's torch_dtype casts them: every floating tensor but an int8 layer's
+    row scales (float32, as core reads them); its int8 weights and markers as they are."""
+    return {key: tensor.to(dtype) if tensor.is_floating_point() and not key.endswith(".weight_scale") else tensor
+            for key, tensor in state.items()}
+
+
 def build(state, config, operations, dtype):
-    """QwenEmotion holding model_bf16.safetensors' `state`, cast to `dtype` as upstream's torch_dtype casts it (a tied
-    `lm_head.weight`, if the file holds one, is the token table's), in eval mode."""
+    """QwenEmotion holding the weights `state` (model_bf16.safetensors' or model_int8_convrot.safetensors'), cast to
+    `dtype` (cast; a tied `lm_head.weight`, if the file holds one, is the token table's), its Linears from
+    `operations` (an int8 file's: models/common/operations.speech_operations), in eval mode."""
     from ..common.tts import weights
 
-    state = {key: tensor.to(dtype) for key, tensor in state.items() if key != "lm_head.weight"}
+    state = {key: tensor for key, tensor in cast(state, dtype).items() if key != "lm_head.weight"}
     return weights.build(lambda: QwenEmotion(config, operations, dtype), state,
                          rename=lambda key: key.removeprefix("model.") if key == "model.embed_tokens.weight" else key
                          ).eval()

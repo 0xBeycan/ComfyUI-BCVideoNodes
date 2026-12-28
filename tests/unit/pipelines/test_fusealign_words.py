@@ -50,8 +50,9 @@ def calls(monkeypatch):
             return [[{"word": t, "start": 0.1 * k, "end": 0.1 * k + 0.15, "presence": 0.9, "placed": True}
                      for k, t in enumerate(tokens)] for tokens in token_lists]
 
-    def load():
+    def load(precision):
         calls.loads += 1
+        calls.precision = precision
         return Aligner()
 
     def line_words(speech, positions):
@@ -73,7 +74,7 @@ def calls(monkeypatch):
 
 
 def test_each_lines_text_is_aligned_in_its_language(calls):
-    words = fw.text_words(speech(), [0, 1, 2, 3, 4], ["en", "ja", "en", "en", "de"])
+    words = fw.text_words(speech(), [0, 1, 2, 3, 4], ["en", "ja", "en", "en", "de"], "INT8 ConvRot")
     ((clips, tokens, anchors, regions),) = calls.words
     assert tokens == [["Hello,", "world", "—", "again."], ["東京", "タワ", "ー。"], [],
                       [f"w{i}" for i in range(40)], ["—", "…"]]
@@ -98,6 +99,6 @@ def test_each_lines_text_is_aligned_in_its_language(calls):
 
 
 def test_lines_without_a_word_to_place_load_no_aligner(calls):
-    assert fw.text_words(speech(), [2, 4], ["en", "de"]) == {} and calls.loads == 0 and calls.words == []
-    fw.text_words(speech(), [0], ["en"])
+    assert fw.text_words(speech(), [2, 4], ["en", "de"], "INT8 ConvRot") == {} and calls.loads == 0 and calls.words == []
+    fw.text_words(speech(), [0], ["en"], "BF16")
     assert calls.loads == 1 and calls.asr == [] and calls.vad == []  # a short line: no anchors, no VAD

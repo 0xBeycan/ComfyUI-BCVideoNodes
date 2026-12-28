@@ -1,8 +1,9 @@
 """Make the files of beycanai/tts-models that the speech nodes load: every pickle converted to safetensors (its tensors
 unchanged, or transposed and cast where its recipe says), files copied byte for byte from their official repositories,
 a sharded checkpoint joined into one file, ZONOS3-Mini's runtime exports written as safetensors by the pack's own
-readers' writers, and int8 ConvRot files of the TTS and ASR language models (ComfyUI core's format, made with
-convert_to_quant beside the originals, which stay). Every weight file is named by the precision its tensors are in
+readers' writers, and int8 ConvRot files of the TTS and ASR models (ComfyUI core's format, made with convert_to_quant
+beside the originals, which stay): the Linears of their transformer blocks, every critical layer (embeddings, input
+and output projections, heads, codebooks, convolutions, norms) kept at its source's precision. Every weight file is named by the precision its tensors are in
 (`<stem>_<precision>.safetensors`: bf16, fp16, fp32, int8_convrot; a file holding two names both, its bulk first), a
 copy too. Each file is proven before it is kept and recorded in a manifest (sha256, size, its checks) that
 scripts/upload_tts_models.py uploads from.
@@ -41,10 +42,10 @@ The checks:
   as the upstream repository's file), or a file this job converted and checked first; its keys are the source's
   plus `.comfy_quant` and `.weight_scale` for each quantized layer; the quantized layers are exactly the recipe's
   (and as many as it expects), each int8 with a float32 row scale, ConvRot at the recipe's group size and the
-  source's dtype as orig_dtype; every other tensor keeps its source dtype and bytes (a quantized layer's bias may
-  move: convert_to_quant's bias correction); the metadata is the source's plus the quantization metadata of those
+  dtype convert_to_quant was told as orig_dtype (output_dtype); every other tensor keeps its source dtype and bytes
+  (a quantized layer's bias may move: convert_to_quant's bias correction); the metadata is the source's plus the quantization metadata of those
   layers; ComfyUI core's mixed-precision operations load every quantized layer as a QuantizedTensor, and its output
-  on a random input stays within MAX_ERROR of the source layer's.
+  on a random input, computed in the source layer's dtype, stays within MAX_ERROR of the source layer's.
 """
 import argparse
 import collections
@@ -595,7 +596,6 @@ class Int8:
     upstream: tuple[str, str] | None
     layers: str  # regex over the source's keys: the 2-D `.weight` tensors quantized
     count: int
-    preserve: str | None = None  # layers the source keeps in float32 on purpose (convert_to_quant --preserve-layers)
     group: int = GROUP
     repo: str = REPO
 
@@ -603,7 +603,7 @@ class Int8:
         return (self.source,)
 
     def make(self, src, out):
-        command = quant_command(self, src, out, layers_dtype(self, src))
+        command = quant_command(self, src, out, output_dtype(self, src))
         print(f"  {' '.join(command)}", flush=True)
         subprocess.run(command, check=True)
         if not os.path.isfile(out):  # convert_to_quant reports some failures and still exits 0
@@ -696,22 +696,53 @@ INDEXTTS2_TEXT_HEAD = r"^text_head\."
 INDEXTTS2_QWEN_EMOTION = {"qwen0.6bemo4-merge/model.safetensors": "model_bf16.safetensors",
                           "qwen0.6bemo4-merge/config.json": None, "qwen0.6bemo4-merge/tokenizer.json": None}
 
-# Qwen3-ASR's and its forced aligner's language models (Qwen3 blocks): the Linears of the transformer blocks. Not
-# quantized: the audio tower (its convolutions, its transformer blocks, its output projection), the multimodal
-# projector, the token table, the norms and the aligner's score head. The released files are all bf16.
-QWEN3_ASR_LAYERS = (r"^model\.language_model\.layers\.\d+\."
-                    r"(self_attn\.[qkvo]_proj|mlp\.(gate|up|down)_proj)\.weight$")
+# Qwen3-ASR's and its forced aligner's: the Linears of their language model's transformer blocks (Qwen3 blocks) and
+# of their audio tower's (attention projections, fc1, fc2). Not quantized: the tower's convolutions, its output
+# projection (conv_out) and final norm, the multimodal projector, the token table, the norms and the aligner's score
+# head. The released files are all bf16.
+QWEN3_ASR_LAYERS = (r"^model\.(language_model\.layers\.\d+\.(self_attn\.[qkvo]_proj|mlp\.(gate|up|down)_proj)"
+                    r"|audio_tower\.layers\.\d+\.(self_attn\.(q|k|v|out)_proj|fc[12]))\.weight$")
+# 28 language-model blocks of 7 Linears and 24 tower blocks of 6, in both models
+QWEN3_ASR_COUNT = 28 * 7 + 24 * 6
 # Whisper's (large-v3, and Breeze-ASR-25's, a large-v2 fine-tune): the Linears of its encoder's and decoder's blocks,
 # the decoder's cross-attention included. Not quantized: the convolutional front end, the position and token tables
 # (proj_out is tied to the token table) and the LayerNorms. large-v3's file is fp16, Breeze-ASR-25's bf16.
 WHISPER_LAYERS = (r"^model\.(encoder|decoder)\.layers\.\d+\."
                   r"((self_attn|encoder_attn)\.(q|k|v|out)_proj|fc1|fc2)\.weight$")
 # (its folder in beycanai/tts-models, its weights there, its repository, the recipe's layers, how many)
-ASR_INT8 = (("asr/Qwen3-ASR-1.7B-hf/", "model_bf16.safetensors", "Qwen/Qwen3-ASR-1.7B-hf", QWEN3_ASR_LAYERS, 196),
+ASR_INT8 = (("asr/Qwen3-ASR-1.7B-hf/", "model_bf16.safetensors", "Qwen/Qwen3-ASR-1.7B-hf", QWEN3_ASR_LAYERS,
+             QWEN3_ASR_COUNT),
             ("asr/Qwen3-ForcedAligner-0.6B-hf/", "model_bf16.safetensors", "Qwen/Qwen3-ForcedAligner-0.6B-hf",
-             QWEN3_ASR_LAYERS, 196),
+             QWEN3_ASR_LAYERS, QWEN3_ASR_COUNT),
             ("asr/whisper-large-v3/", "model_fp16.safetensors", "openai/whisper-large-v3", WHISPER_LAYERS, 512),
             ("asr/Breeze-ASR-25/", "model_bf16.safetensors", "MediaTek-Research/Breeze-ASR-25", WHISPER_LAYERS, 512))
+
+
+# ZAC-1, ZONOS3-Mini's codec (float32 as released): the Linears of its transformer stages' layers (qkv,
+# attention_out and the two FFN Linears). Not quantized: the stages' input and output projections, the ConvNeXt heads
+# (the decoder's waveform and semantic heads, the encoder's semantic encoder), the quantizers' codebooks and
+# projections, the convolutions and the resampler kernels.
+ZAC_LAYERS = r"\.layers\.\d+\.(qkv|attention_out|ffn\.\d+)\.weight$"
+# w2v-BERT 2.0's Conformer layers (IndexTTS-2.5's semantic features, float32 as released; ZAC-1's encoder's teacher,
+# its first 16 layers, bf16): each layer's attention projections and its two feed-forward modules' Linears. Not
+# quantized: the feature projection, the relative position table (distance_embedding), the convolution modules, the
+# norms.
+W2V_BERT_LAYERS = r"layers\.\d+\.(ffn[12]\.(intermediate|output)_dense|self_attn\.linear_(q|k|v|out))\.weight$"
+# the full_mr decoder's stages; the encoder's stages and its teacher; IndexTTS-2.5's w2v-BERT
+ZAC_DECODER_LAYERS = r"^codec\.stages\.\d+" + ZAC_LAYERS
+ZAC_ENCODER_LAYERS = rf"^(codec\.encoder\.\d+{ZAC_LAYERS}|teacher\.encoder\.{W2V_BERT_LAYERS})"
+W2V_ENCODER_LAYERS = r"^encoder\." + W2V_BERT_LAYERS
+ZAC = "tts/zonos3/Zyphra--ZAC-1/"
+W2V = "tts/indextts2/facebook--w2v-bert-2.0/"
+FUSEALIGN = "asr/zyphra-fusealign-v2/"
+# FuseAlign v2 (float32) and Dia's text encoder (bf16) in one file: the Linears of FuseAlign's 12 transformer blocks
+# (qkv, out, the SwiGLU's w1 / w2 / w3) and of the encoder's 12 layers (q / k / v / o, gate_up, down). Not quantized:
+# the word-boundary heads (start, end and presence MLPs), the text projection, the encoder's embedding, the norms.
+FUSEALIGN_LAYERS = (r"^(model\.blocks\.\d+\.(attn\.(qkv|out)|ffn\.w[123])"
+                    r"|text_encoder\.layers\.\d+\.(self_attention\.[qkvo]_proj|mlp\.(gate_up|down)_proj))\.weight$")
+# QwenEmotion (Qwen3 0.6B blocks, bf16): the Linears of its 28 blocks; its token table (tied to its head) and norms
+# are not quantized
+QWEN_EMOTION_LAYERS = r"^model\.layers\.\d+\.(self_attn\.[qkvo]_proj|mlp\.(gate|up|down)_proj)\.weight$"
 
 
 def qwen3(model):
@@ -835,6 +866,23 @@ ENTRIES = [
     # and 5120
     *(Int8(f"{folder}model_int8_convrot.safetensors", f"{folder}{name}", (repo, "model.safetensors"), layers, count)
       for folder, name, repo, layers, count in ASR_INT8),
+    # ZAC-1's full_mr decoder (5 stages, 80 layers of 4 Linears) and its encoder (80 layers, and its teacher's 16
+    # layers of 8 Linears), from their release copies
+    Int8(ZAC + "zac-1-decoder-full_mr_int8_convrot.safetensors", ZAC + "zac-1-decoder-full_mr_fp32.safetensors",
+         ("Zyphra/ZAC-1", "zac-1-decoder-full_mr.safetensors"), ZAC_DECODER_LAYERS, 320),
+    Int8(ZAC + "zac-1-encoder_int8_convrot.safetensors", ZAC + "zac-1-encoder_fp32_bf16.safetensors",
+         ("Zyphra/ZAC-1", "zac-1-encoder.safetensors"), ZAC_ENCODER_LAYERS, 448),
+    # IndexTTS-2.5's w2v-BERT 2.0 (24 layers of 8 Linears; the engine builds the first 17) and QwenEmotion (28 blocks
+    # of 7), from their release copies
+    Int8(W2V + "model_int8_convrot.safetensors", W2V + "model_fp32.safetensors", (W2V_REPO, "model.safetensors"),
+         W2V_ENCODER_LAYERS, 192),
+    Int8(INDEXTTS2 + "qwen0.6bemo4-merge/model_int8_convrot.safetensors",
+         INDEXTTS2 + "qwen0.6bemo4-merge/model_bf16.safetensors", (INDEXTTS2_REPO, "qwen0.6bemo4-merge/model.safetensors"),
+         QWEN_EMOTION_LAYERS, 196),
+    # FuseAlign v2 with Dia's text encoder (12 blocks of 5 Linears, 12 layers of 6), from its release copy
+    Int8(FUSEALIGN + "fusealign-multilingual-v2_int8_convrot.safetensors",
+         FUSEALIGN + "fusealign-multilingual-v2_fp32_bf16.safetensors",
+         ("Zyphra/zyphra-fusealign-v2", "fusealign-multilingual-v2.safetensors"), FUSEALIGN_LAYERS, 132),
 ]
 
 
@@ -941,36 +989,37 @@ def exclude_pattern(layers):
     return f"^(?!(?:{layers}))"
 
 
-# safetensors' dtype names -> convert_to_quant's --output-dtype choices
-CTQ_DTYPES = {"BF16": "bfloat16", "F16": "float16", "F32": "float32"}
+# safetensors' dtype names -> convert_to_quant's --output-dtype choices (1.3.4 takes these two alone)
+CTQ_DTYPES = {"BF16": "bfloat16", "F16": "float16"}
 
 
-def layers_dtype(entry, src):
-    """The dtype of the layers `entry` quantizes in the source file `src`, as convert_to_quant's --output-dtype names
-    it: one dtype for all of them, else Failed."""
+def output_dtype(entry, src):
+    """convert_to_quant's --output-dtype for `entry`'s layers in the source file `src`: their dtype when it is one of
+    CTQ_DTYPES; bfloat16 for float32 layers or layers in two dtypes (a float32 network beside a bf16 encoder).
+    convert_to_quant records it as each quantized layer's orig_dtype, a label core does not read: ComfyUI's
+    mixed-precision operations compute a quantized layer in the dtype its loader picks (comfy.ops builds its
+    QuantizedTensor with orig_dtype=compute_dtype). Failed when the recipe matches no layer."""
     from safetensors import safe_open
 
     with safe_open(src, framework="pt") as s:
         dtypes = {s.get_slice(key).get_dtype() for key in s.keys()
                   if key.endswith(".weight") and len(s.get_slice(key).get_shape()) == 2 and re.search(entry.layers, key)}
-    if len(dtypes) != 1 or not dtypes <= set(CTQ_DTYPES):
-        raise Failed(entry.target, [f"the layers to quantize are {sorted(dtypes) or 'none'} in the source: one of "
-                                    f"{', '.join(CTQ_DTYPES)} expected"])
-    return CTQ_DTYPES[dtypes.pop()]
+    if not dtypes:
+        raise Failed(entry.target, ["the recipe matches no layer of the source"])
+    return CTQ_DTYPES[dtypes.pop()] if len(dtypes) == 1 and dtypes <= set(CTQ_DTYPES) else "bfloat16"
 
 
 def quant_command(entry, src, out, dtype):
     """The convert_to_quant command of ai-gauge's int8 ConvRot recipe for `entry`, plus a fixed seed for its bias
-    correction's random calibration (a run then gives the same file), and `dtype`, the source layers' dtype, as its
-    --output-dtype: convert_to_quant records bfloat16 as a quantized layer's orig_dtype, and casts every unquantized
-    2-D weight to it, unless told otherwise (a float16 source, whisper-large-v3's, kept float16)."""
+    correction's random calibration (a run then gives the same file), `dtype` (output_dtype) as its --output-dtype,
+    and every layer the recipe leaves out as its --preserve-layers: convert_to_quant casts each unquantized 2-D weight
+    to the output dtype otherwise (a float32 projection or head to bfloat16), and each keeps its source's dtype and
+    bytes."""
     ctq = shutil.which("ctq", path=os.path.dirname(sys.executable)) or "ctq"
-    command = [ctq, "-i", src, "-o", out, "--int8", "--scaling_mode", "row", "--simple", "--convrot",
-               "--convrot-group-size", str(entry.group), "--comfy_quant", "--save-quant-metadata",
-               "--manual_seed", "0", "--exclude-layers", exclude_pattern(entry.layers), "--output-dtype", dtype]
-    if entry.preserve:
-        command += ["--preserve-layers", entry.preserve]
-    return command
+    keep = exclude_pattern(entry.layers)
+    return [ctq, "-i", src, "-o", out, "--int8", "--scaling_mode", "row", "--simple", "--convrot",
+            "--convrot-group-size", str(entry.group), "--comfy_quant", "--save-quant-metadata",
+            "--manual_seed", "0", "--exclude-layers", keep, "--output-dtype", dtype, "--preserve-layers", keep]
 
 
 def _dtype_name(dtype):
@@ -982,7 +1031,7 @@ def check_int8(entry, src, out):
     docstring says, but for the ComfyUI load (comfy_load). Failed when a check does not hold."""
     from safetensors import safe_open
 
-    problems, moved = [], {}
+    problems, moved, told = [], {}, output_dtype(entry, src)
     with safe_open(src, framework="pt") as s, safe_open(out, framework="pt") as o:
         source_keys, keys = set(s.keys()), set(o.keys())
         wanted = {key[:-len(".weight")] for key in source_keys
@@ -1004,9 +1053,9 @@ def check_int8(entry, src, out):
             if not (weight.dtype == torch.int8 and weight.shape == source.shape and scale.dtype == torch.float32
                     and list(scale.shape) == [weight.shape[0], 1] and conf.get("format") == "int8_tensorwise"
                     and conf.get("convrot") is True and conf.get("convrot_groupsize") == entry.group
-                    and conf.get("per_row") is True and _dtype_name(conf.get("orig_dtype")) == _dtype_name(source.dtype)):
+                    and conf.get("per_row") is True and _dtype_name(conf.get("orig_dtype")) == told):
                 problems.append(f"{layer}: weight {weight.dtype} {list(weight.shape)}, scale {scale.dtype} "
-                                f"{list(scale.shape)}, {conf} (source {source.dtype})")
+                                f"{list(scale.shape)}, {conf} (source {source.dtype}, told {told})")
         for key in sorted((source_keys & keys) - {layer + ".weight" for layer in quantized}):
             a, b = s.get_tensor(key), o.get_tensor(key)
             if same(a, b):
@@ -1029,7 +1078,8 @@ def check_int8(entry, src, out):
 def comfy_load(src, out, layers):
     """(QuantizedTensor count, worst relative error): each quantized layer of `out` loaded into a Linear of ComfyUI
     core's mixed-precision operations (comfy.ops.pick_operations with the quant config core detects from a file with
-    .comfy_quant tensors), computing in its orig_dtype, and run on a random input next to the source's layer."""
+    .comfy_quant tensors), computing in the source layer's dtype (as the pack's loaders compute it: orig_dtype is a
+    label core does not read), and run on a random input next to the source's layer."""
     import types
 
     from comfy.cli_args import args
@@ -1046,11 +1096,10 @@ def comfy_load(src, out, layers):
         keys = set(o.keys())
         quant_config = comfy.utils.detect_layer_quantization(dict.fromkeys(keys), "")
         for layer in layers:
-            conf = json.loads(o.get_tensor(layer + ".comfy_quant").numpy().tobytes())
-            compute = getattr(torch, _dtype_name(conf["orig_dtype"]))
+            weight = s.get_tensor(layer + ".weight")
+            compute = weight.dtype
             ops = comfy.ops.pick_operations(None, compute, load_device=torch.device("cpu"),
                                             model_config=types.SimpleNamespace(quant_config=quant_config))
-            weight = s.get_tensor(layer + ".weight")
             bias = s.get_tensor(layer + ".bias") if layer + ".bias" in keys else None
             linear = ops.Linear(weight.shape[1], weight.shape[0], bias=bias is not None)
             linear.load_state_dict({name: o.get_tensor(f"{layer}.{name}") for name in

@@ -16,9 +16,10 @@ from ..models.zonos3.edit import align_tokens, aligned_words
 from . import speech_qa
 
 
-def text_words(speech, positions, langs):
+def text_words(speech, positions, langs, precision):
     """{line_id: [{word, start_s, end_s}] in the speech's seconds} of the lines of `speech` at `positions`, each the
-    words of its text in the language code of the same index of `langs`; a line with no word to place is left out."""
+    words of its text in the language code of the same index of `langs`, by FuseAlign of `precision`
+    (aligner.FILES); a line with no word to place is left out."""
     lines = [speech["lines"][p] for p in positions]
     tokens = [align_tokens(line["text"], lang) for line, lang in zip(lines, langs)]
     if not any(aligner.wordy(token) for words in tokens for token in words):
@@ -34,7 +35,7 @@ def text_words(speech, positions, langs):
                           for w in heard.get(lines[i]["line_id"], [])]
             regions[i] = vad.speech_timestamps(clips[i], return_seconds=True)
     out = {}
-    for line, words in zip(lines, aligner.load().words(clips, tokens, anchors, regions)):
+    for line, words in zip(lines, aligner.load(precision).words(clips, tokens, anchors, regions)):
         placed = aligned_words(words)
         if placed:
             out[line["line_id"]] = [{"word": w["word"], "start_s": line["start_s"] + w["start"],

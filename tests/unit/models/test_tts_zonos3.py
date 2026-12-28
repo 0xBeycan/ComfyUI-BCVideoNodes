@@ -18,6 +18,7 @@ here, on the CPU, with no download:
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_zonos3.py
 """
 import math
+import re
 from dataclasses import dataclass, field, replace
 from typing import Optional
 
@@ -35,8 +36,9 @@ z3 = Names("zonos3", {
     **refs("models.zonos3.lm", "LMConfig", "Zonos3LM", "Speaker", "Line", "release_state", "sample"),
     **refs("models.zonos3.engine", "Zonos3Engine", "frames_to_decode", "output_stage", "max_frames", "language_code",
            "speaker_name", "SPEAKER_LABELS", "PER_LINE", "LANGUAGES", "BUNDLE_REPO", "BUNDLE", "MAIN_REPO",
-           "TOKENIZER", "ZAC_REPO"),
-    **seams("models.zonos3.engine", "LM", "DECODERS", "SPEAKER_ENCODER", "CAPACITY", "DECODER"),
+           "TOKENIZER", "ZAC_REPO", "ENCODERS", "encode", "_encoder_model"),
+    **seams("models.zonos3.engine", "LM", "DECODERS", "SPEAKER_ENCODER", "CAPACITY", "DECODER", "ENCODER_CONFIG",
+            "TEACHER_CONFIG"),
     **refs("models.zonos3.text", "prompt", "condition_ids"),
     **seams("models.zonos3.text", "_normalizer"),
     **refs("models.zonos3.zac", "Decoder", "ZacConfig"),
@@ -1011,8 +1013,11 @@ class Files:
                   **{f"codec.{k}": v for k, v in self.decoders["keep2_plain"].state_dict().items()},
                   **{f"speaker_encoder.{k}": v for k, v in self.encoder.state_dict().items()}}
         save(bundle, root / "Zyphra--ZONOS3-Mini-hf" / z3.BUNDLE)
-        save(zac1_names(self.decoders["full_mr"].state_dict()),
-             root / "Zyphra--ZAC-1" / "zac-1-decoder-full_mr_fp32.safetensors")
+        full_mr = zac1_names(self.decoders["full_mr"].state_dict())
+        save(full_mr, root / "Zyphra--ZAC-1" / "zac-1-decoder-full_mr_fp32.safetensors")
+        # its int8 ConvRot file: the stages' layer Linears (scripts/convert_tts_models.py; ConvRot of 4: the tiny widths)
+        save(tts_fakes.int8_convrot(full_mr, ZAC_LINEARS.search, group=4),
+             root / "Zyphra--ZAC-1" / "zac-1-decoder-full_mr_int8_convrot.safetensors")
         superbpe(root / "Zyphra--ZONOS3-Mini" / "lm/zonos3_mini/tokenizer/superbpe8192.json")
         save({"embedding": torch.randn(192, generator=generator(7)), "codes": self.codes},
              root / "Zyphra--ZONOS3-Mini" / "voices/Cillian.safetensors")
@@ -1054,7 +1059,8 @@ def fake(monkeypatch, tmp_path):
 
 
 VOICE_SETTINGS = dict(language="per line — each line's own language", speaking_rate=0.0, cfg_scale=1.5,
-                      temperature=0.75, top_k=80, top_p=0.69, repetition_penalty=2.4, chars_per_second=2.0, seed=3)
+                      temperature=0.75, top_k=80, top_p=0.69, repetition_penalty=2.4, chars_per_second=2.0, seed=3,
+                      precision="BF16")
 CLIP_RATE = 24000
 LINE = "w7 w12 w3"
 
@@ -1077,8 +1083,8 @@ def speak(voice, line=LINE, lang="en", style="", seed=5):
     return z3.Zonos3Engine().speak(voice, line, lang, style, seed)
 
 
-def kept():
-    return tts._loaded[("zonos3", "ZONOS3-Mini", "BF16", z3.DECODER)]
+def kept(precision="BF16"):
+    return tts._loaded[("zonos3", "ZONOS3-Mini", precision, z3.DECODER)]
 
 
 def reference_speech(files, laid, embedding, cfg, seed, frames, rate=None):
@@ -1133,16 +1139,57 @@ def test_the_files_each_voice_reads(fake):
                                                          "top_p", "repetition_penalty", "chars_per_second")}
 
 
-def test_the_full_mr_decoder_loads_from_its_own_file(fake, monkeypatch):
+@pytest.mark.parametrize("precision, name", [("BF16", "zac-1-decoder-full_mr_fp32.safetensors"),
+                                             ("INT8 ConvRot", "zac-1-decoder-full_mr_int8_convrot.safetensors")])
+def test_the_full_mr_decoder_loads_from_its_own_file(fake, monkeypatch, precision, name):
+    from comfy.quant_ops import QuantizedTensor
+
     monkeypatch.setattr(z3, "DECODER", "full_mr")
-    v = clone()
-    assert ("zonos3", z3.ZAC_REPO, ("zac-1-decoder-full_mr_fp32.safetensors",)) in fake.fetches
-    decoder = kept().weights["decoder"]
+    v = clone(precision=precision)
+    assert ("zonos3", z3.ZAC_REPO, (name,)) in fake.fetches and v["load"] == {"precision": precision}
+    decoder = kept(precision).weights["decoder"]
     assert decoder.config.layers == (2, 1, 1)
-    for name, tensor in fake.files.decoders["full_mr"].state_dict().items():
-        torch.testing.assert_close(decoder.state_dict()[name], tensor, rtol=1e-6, atol=1e-7)  # weight norm folded
+    # the stages' layer Linears on core's int8 layers in the int8 file, the projections and heads float32 in both
+    layers = [decoder.stages[0].layers[0].qkv, decoder.stages[0].layers[1].ffn[0]]
+    assert all(isinstance(layer.weight, QuantizedTensor) == (precision == "INT8 ConvRot") for layer in layers)
+    assert decoder.stages[0].input_proj.weight.dtype == torch.float32
+    if precision == "BF16":
+        for key, tensor in fake.files.decoders["full_mr"].state_dict().items():
+            torch.testing.assert_close(decoder.state_dict()[key], tensor, rtol=1e-6, atol=1e-7)  # weight norm folded
     samples, _ = speak(v)
     assert len(samples) % HOP == 0 and torch.isfinite(samples).all()
+
+
+ZAC_LINEARS = re.compile(r"\.layers\.\d+\.(qkv|attention_out|ffn\.\d+|ffn[12]\.(intermediate|output)_dense"
+                         r"|self_attn\.linear_(q|k|v|out))\.weight$")
+
+
+@pytest.mark.parametrize("precision", ["INT8 ConvRot", "BF16"])
+def test_the_zac1_encoder_of_each_precision_encodes_a_clip(fake, monkeypatch, precision):
+    """The ZAC-1 encoder from the file of the voice's precision: the release's (the codec float32, its teacher bf16) or
+    its int8 ConvRot file (the codec's and the teacher's layer Linears): the codec on operations computing in float32,
+    the teacher in bf16, each critical layer as released; a clip's codes under bf16 autocast."""
+    from comfy.quant_ops import QuantizedTensor
+
+    import test_tts_zonos3_encoder as enc
+
+    codec = enc.randomize(enc.EncoderModel(enc.TINY_REFERENCE).eval(), 0)
+    teacher = enc.reference_teacher(1, torch.bfloat16)
+    state = ({f"codec.{k}": v for k, v in codec.state_dict().items()}
+             | {f"teacher.{k}": v for k, v in teacher.model.state_dict().items()})
+    if precision == "INT8 ConvRot":
+        state = tts_fakes.int8_convrot(state, ZAC_LINEARS.search, group=4)
+    save(state, fake.files.root / "Zyphra--ZAC-1" / z3.ENCODERS[precision])
+    monkeypatch.setattr(z3, "ENCODER_CONFIG", enc.tiny_config(8, 4))
+    monkeypatch.setattr(z3, "TEACHER_CONFIG", enc.tiny_teacher_config())
+    codes = z3.encode(clip(0.8), 0.8, precision)
+    assert fake.fetches[-1] == ("zonos3", z3.ZAC_REPO, (z3.ENCODERS[precision],))
+    assert codes.shape == (math.ceil(0.8 * 44100 / enc.z3e.HOP), 10) and codes.dtype == torch.int32
+    _, model = z3._encoder_model(precision)
+    quantized = [model.codec.encoder[4].layers[0].qkv, model.teacher.encoder.layers[0].ffn1.intermediate_dense]
+    assert all(isinstance(layer.weight, QuantizedTensor) == (precision == "INT8 ConvRot") for layer in quantized)
+    assert model.codec.encoder[4].input_proj.weight.dtype == torch.float32
+    assert model.teacher.feature_projection.projection.weight.dtype == torch.bfloat16
 
 
 def test_one_generator_per_line_and_nothing_from_the_global_one(fake):
