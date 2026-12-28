@@ -75,7 +75,7 @@ run() {
         [ "$first" = 1 ] || kit=(--no-kit)
         "$pods/push.sh" --host "$HOST" --port "$PORT" --key "$KEY" --results "$RES" --run "$run" --repo "$REPO" \
             --commit "$commit" --name ComfyUI-BCVideoNodes --comfy-root "$root" --jobs "$RES/queues/$run/pending" \
-            --queue "/workspace/ai-gauge-queue/$run" "${kit[@]}"
+            --queue "/workspace/ai-gauge-queue/$run" ${kit[@]+"${kit[@]}"}  # macOS bash 3.2: an empty array is unset
         first=0
     done
     "${SSH[@]}" bash -s -- "$(git -C "$REPO" rev-parse "$TTS")" "$(git -C "$REPO" rev-parse "$ALPHA")" <<'EOF'
