@@ -220,7 +220,7 @@ def zonos3_recipes(lab, lang):
            extra_nodes={"design": {"class": "BCVZonos3VoiceDesign", "inputs": {"age": 1.0, "deep": 2.0,
                                                                                 "lively": 4.0}}}, reference=False)
     zonos3("zonos3_laci", "ZONOS3-Mini Voice with LACI", "BCVZonos3Voice", {"speaker_mode": "reference"},
-           options={"laci": True}, reference=False)
+           options={"laci": True, "cfg_scale": 1.0}, reference=False)  # LACI runs without CFG (zonos3/engine.py)
     if lang == "en":
         zonos3("zonos3_short", "ZONOS3-Mini Voice on one- and two-word lines (short_text auto)", "BCVZonos3Voice",
                {"speaker_mode": "reference"}, reference=False, params=("text",))
@@ -370,7 +370,9 @@ def setup_hook(kind):
     lines = ["#!/usr/bin/env bash", f"# The TTS pod run's {kind} setup hook (scripts/tts_pod_plan.py writes it).",
              "set -euo pipefail", 'PIP=(uv pip install --python "$AI_GAUGE_PYTHON" -c "$AI_GAUGE_TORCH_CONSTRAINTS")',
              "# AIGaugeSpeakerSim's ECAPA (speechbrain 1.1 reads torchaudio 2.9+, which has no list_audio_backends)",
-             '"${PIP[@]}" speechbrain==1.1.2']
+             '"${PIP[@]}" speechbrain==1.1.2',
+             "# Silero VAD: the RVC Convert arms' speech segments (docs/guide/audio-mix-and-qa.md)",
+             '"${PIP[@]}" --no-deps silero-vad==6.2.3']
     if kind in ("core", "eager"):
         verdict = "graphs-off.json" if kind == "eager" else "graphs.json"
         lines += ["# the text normalisers (docs/guide/speech-nodes.md, Installing the text normalisers)",
@@ -396,6 +398,9 @@ def setup_hook(kind):
                   "audioread==3.1.0 pooch==1.9.0 platformdirs msgpack decorator scikit-learn==1.9.1 "
                   "threadpoolctl==3.7.0 narwhals==2.26.0 joblib==1.6.0 cloudpickle==3.1.2 soundfile==0.14.0 cffi "
                   "pycparser",
+                  "# audioread's raw reader imports aifc, sunau and audioop, which Python 3.13 removed: their PyPI "
+                  "backports (voxcpm's reference load goes through librosa.load)",
+                  '"${PIP[@]}" standard-aifc==3.13.0 standard-chunk==3.13.0 standard-sunau==3.13.0 audioop-lts==0.3.1',
                   '"${PIP[@]}" --no-deps qwen-tts-hf==0.1.1.post1 accelerate==1.12.0 einops onnxruntime==1.30.0 '
                   "flatbuffers==25.12.19 protobuf==7.36.2 sox==1.5.0 faster-qwen3-tts==0.5.3",
                   '"${PIP[@]}" --no-deps voxcpm==2.0.3 inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0 '
