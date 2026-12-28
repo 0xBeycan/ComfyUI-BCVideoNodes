@@ -43,6 +43,19 @@ def test_the_preflight_passes_a_fit_pod_and_names_what_a_wrong_one_lacks():
                           "ram_gib": 8.0, "cpus": 4}, tiny=True)
     assert {check["check"]: check["ok"] for check in trial} == {"gpu": None, "disk_free_gib": True, "ram_gib": True,
                                                                 "cpus": True}
+    # a resumed run: what an earlier start downloaded and made under the root counts as room
+    disk = {**FACTS, "disk_free_gib": 171.3}
+    assert not [c for c in checks.judge(disk) if c["check"] == "disk_free_gib"][0]["ok"]
+    assert [c for c in checks.judge({**disk, "disk_reused_gib": 49.0}) if c["check"] == "disk_free_gib"][0]["ok"]
+
+
+def test_the_reused_folders_are_measured_by_their_files(tmp_path):
+    (tmp_path / ".cache" / "uv").mkdir(parents=True)
+    (tmp_path / ".cache" / "uv" / "wheel").write_bytes(b"x" * 1000)
+    (tmp_path / "tts-pod").mkdir()
+    (tmp_path / "tts-pod" / "made").write_bytes(b"y" * 24)
+    assert sum(checks._tree_bytes(str(tmp_path / name)) for name in checks.REUSED) == 1024
+    assert checks._tree_bytes(str(tmp_path / "absent")) == 0
 
 
 @pytest.mark.parametrize(("child", "async_graphs"), [

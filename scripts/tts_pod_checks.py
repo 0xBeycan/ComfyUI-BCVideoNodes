@@ -45,6 +45,21 @@ def bind():
             sys.modules[name] = package
 
 
+REUSED = (".cache", "tts-pod")  # under the run's root: uv's and Hugging Face's caches, the run's own folder
+
+
+def _tree_bytes(path):
+    """The bytes of the files under `path` (links not followed); 0 when it is absent."""
+    total = 0
+    for folder, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
 def _run(command):
     try:
         return subprocess.run(command, capture_output=True, text=True, timeout=60).stdout
@@ -92,7 +107,9 @@ def facts(root, revisions):
                "capability": f"{props.major}.{props.minor}", "count": torch.cuda.device_count()}
     return {"gpu": gpu, "nvidia_smi": smi.strip() or None, "driver_cuda": cuda.group(1) if cuda else None,
             "torch": torch.__version__, "torch_cuda": torch.version.cuda,
-            "disk_free_gib": round(shutil.disk_usage(root).free / GIB, 1), "ram_gib": round(ram_bytes() / GIB, 1),
+            "disk_free_gib": round(shutil.disk_usage(root).free / GIB, 1),
+            "disk_reused_gib": round(sum(_tree_bytes(os.path.join(root, name)) for name in REUSED) / GIB, 1),
+            "ram_gib": round(ram_bytes() / GIB, 1),
             "cpus": cpu_count(), "python": sys.version.split()[0], "revisions": revisions}
 
 
@@ -113,7 +130,9 @@ def judge(found, tiny=False):
         major = int(found["driver_cuda"].split(".")[0]) if found["driver_cuda"] else 0
         add("driver_cuda", major >= need["cuda_major"], found["driver_cuda"], f"{need['cuda_major']}.x or newer")
         add("torch", found["torch"] == TORCH, found["torch"], TORCH)
-    add("disk_free_gib", found["disk_free_gib"] >= need["disk_gib"], found["disk_free_gib"], need["disk_gib"])
+    # a resumed run reuses what an earlier start downloaded and made (its caches and its folder): that counts as room
+    room = found["disk_free_gib"] + found.get("disk_reused_gib", 0)
+    add("disk_free_gib", room >= need["disk_gib"], found["disk_free_gib"], need["disk_gib"])
     add("ram_gib", found["ram_gib"] >= need["ram_gib"], found["ram_gib"], need["ram_gib"])
     add("cpus", found["cpus"] >= need["cpus"], found["cpus"], need["cpus"])
     return checks
