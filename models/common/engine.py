@@ -232,7 +232,8 @@ def mono_samples(audio, what="reference_audio"):
 def output_samples(wav):
     """An engine's output waveform (a tensor or numpy array, [samples] or [1, samples]) as a 1-D
     float32 CPU tensor."""
-    samples = torch.as_tensor(np.asarray(wav.detach().cpu() if isinstance(wav, torch.Tensor) else wav))
+    # a tensor stays one (numpy has no bfloat16, which a decoder run in BF16 returns)
+    samples = wav.detach().cpu() if isinstance(wav, torch.Tensor) else torch.as_tensor(np.asarray(wav))
     samples = samples.reshape(-1) if samples.dim() == 2 and samples.shape[0] == 1 else samples
     if samples.dim() != 1:
         raise ValueError(f"the engine returned audio of shape {tuple(samples.shape)}, expected one mono waveform.")

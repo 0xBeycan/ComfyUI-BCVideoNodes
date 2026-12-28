@@ -383,7 +383,12 @@ def setup_hook(kind):
                   f'echo "import tts_pod_switch; tts_pod_switch.install(\'$AI_GAUGE_ROOT/tts-pod/{verdict}\')" '
                   '> "$SITE/tts_pod_switch.pth"']
     else:
-        lines += ["# the transformers alpha's engines were verified on (its docs/guide/speech-nodes.md): qwen-tts-hf "
+        lines += ["# torch 2.15's native Triton bmm override takes a CPU tensor in alpha's qwen_tts (\"Pointer argument",
+                  "# cannot be accessed from Triton\"): alpha's python runs with torch's native JIT ops off, set at start",
+                  'SITE=$("$AI_GAUGE_PYTHON" -c "import sysconfig; print(sysconfig.get_paths()[\'purelib\'])")',
+                  "echo 'import os; os.environ.setdefault(\"TORCH_DISABLE_NATIVE_JIT\", \"1\")' "
+                  '> "$SITE/tts_alpha_env.pth"',
+                  "# the transformers alpha's engines were verified on (its docs/guide/speech-nodes.md): qwen-tts-hf "
                   "0.1.1.post1 breaks on later ones (AutoConfig's _from_auto)",
                   '"${PIP[@]}" transformers==5.18.0',
                   "# alpha's engines, as its docs/guide/speech-nodes.md installs them (Installing the engines)",

@@ -94,6 +94,9 @@ def test_mono_samples():
 def test_output_samples():
     assert tts.output_samples(torch.ones(1, 5, dtype=torch.float64)).dtype == torch.float32
     assert tts.output_samples(np.ones(4)).shape == (4,)
+    # a decoder run in BF16 returns bfloat16, which numpy cannot hold (the pod's first Qwen3-TTS line)
+    bf16 = tts.output_samples(torch.full((1, 3), 0.5, dtype=torch.bfloat16))
+    assert bf16.dtype == torch.float32 and bf16.tolist() == [0.5, 0.5, 0.5]
     with pytest.raises(ValueError, match="one mono waveform"):
         tts.output_samples(torch.ones(2, 5))
 

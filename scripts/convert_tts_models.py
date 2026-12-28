@@ -87,6 +87,25 @@ def _github(repo):
     return name, commit
 
 
+def _git_tree(url, commit, folder):
+    """{path: git blob id} of `commit` at `url`, from git itself (the commit's tree, no file contents fetched): GitHub's
+    REST API caps an address at 60 requests an hour without a token, which a shared pod host can spend."""
+    shutil.rmtree(folder, ignore_errors=True)
+    git = ["git", "-C", folder]
+    subprocess.run(["git", "init", "--quiet", folder], check=True)
+    subprocess.run([*git, "fetch", "--quiet", "--depth", "1", "--filter=blob:none", url, commit], check=True)
+    listing = subprocess.run([*git, "ls-tree", "-r", "-z", "--full-tree", commit], check=True, capture_output=True,
+                             text=True).stdout
+    shutil.rmtree(folder, ignore_errors=True)
+    tree = {}
+    for line in filter(None, listing.split("\0")):
+        meta, _, path = line.partition("\t")
+        mode, kind, blob = meta.split()
+        if kind == "blob":
+            tree[path] = blob
+    return tree
+
+
 def _write_json(path, data):
     with open(path + ".part", "w") as f:
         json.dump(data, f, indent=1, sort_keys=True)
@@ -120,14 +139,9 @@ class Sources:
             cached = os.path.join(self.folder(repo), ".tree.json")
             if not os.path.isfile(cached):
                 name, commit = _github(repo)
-                request = urllib.request.Request(f"https://api.github.com/repos/{name}/git/trees/{commit}?recursive=1",
-                                                 headers={"Accept": "application/vnd.github+json"})
-                with urllib.request.urlopen(request, timeout=60) as response:
-                    listing = json.load(response)
-                if listing.get("truncated"):
-                    raise SystemExit(f"{repo}: GitHub returned a truncated tree")
                 os.makedirs(self.folder(repo), exist_ok=True)
-                _write_json(cached, {item["path"]: item["sha"] for item in listing["tree"] if item["type"] == "blob"})
+                _write_json(cached, _git_tree(f"https://github.com/{name}.git", commit,
+                                              os.path.join(self.folder(repo), ".git-tree")))
             with open(cached) as f:
                 self._trees[repo] = json.load(f)
         return self._trees[repo]

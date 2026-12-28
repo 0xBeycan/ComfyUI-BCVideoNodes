@@ -112,6 +112,22 @@ def test_a_buffer_shared_between_layers_is_written_once_per_name_only_where_the_
     assert convert.same(written["layers.1.rotary_embed.freqs"], freqs)
 
 
+def test_a_github_commits_tree_comes_from_git_with_each_files_blob_id(tmp_path):
+    repo = tmp_path / "repo"
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+    (repo / "model").mkdir()
+    (repo / "model" / "a b.py").write_text("x = 1\n")
+    (repo / "LICENSE").write_text("MIT\n")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "--quiet", "-m", "c"], check=True)
+    commit = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    blob = subprocess.run([*git, "hash-object", "model/a b.py"], check=True, capture_output=True, text=True).stdout
+    tree = convert._git_tree(f"file://{repo}", commit, str(tmp_path / "work" / ".git-tree"))
+    assert tree == {"LICENSE": tree["LICENSE"], "model/a b.py": blob.strip()}
+    assert not (tmp_path / "work" / ".git-tree").exists()
+
+
 def _rewrite(path, change):
     tensors, metadata = read(path)
     save_file(change(tensors), path, metadata=metadata or None)
