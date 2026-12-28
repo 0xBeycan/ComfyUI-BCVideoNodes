@@ -48,8 +48,8 @@ card, its code unchanged).
 
 ## The two commands
 
-Before the pod: commit, then prepare the runs (references: one public clip per language, `ref_<lang>.wav` and its
-words in `ref_<lang>.txt`, for en, zh and tr):
+Before the pod: commit, then prepare the runs (references: one clip per language of a voice you may use,
+`ref_<lang>.wav` and its words in `ref_<lang>.txt`, for en, zh and tr):
 
 ```
 docker compose -f <ComfyUI-Docker>/dev/compose.yaml run --rm --no-deps -T -v <ai-gauge skill>:/ai-gauge:ro comfyui \

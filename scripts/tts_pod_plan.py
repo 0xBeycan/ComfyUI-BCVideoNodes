@@ -21,8 +21,9 @@ Every speech arm writes <arm>/<clip>/speech.wav (the Speech Router's audio), qa_
 per line, ai-gauge's per-line JSON) and speaker_sim.json (AIGaugeSpeakerSim against the clip's reference) where a
 reference voice exists.
 
---references holds one clip per language: ref_<lang>.wav (a speaker alone, 5-15 s; public material, never anyone's
-private recording) and ref_<lang>.txt (its exact words), for en, zh and tr. --tiny writes synthetic ones.
+--references holds one clip per language: ref_<lang>.wav (a speaker alone, 5-15 s, a voice you may use; it goes to the
+results folder, never into the repository) and ref_<lang>.txt (its exact words), for en, zh and tr. --tiny writes
+synthetic ones.
 Needs the pack's dependencies (it reads the node surface's choices): run it in the dev image.
 """
 import argparse
