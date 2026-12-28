@@ -7,7 +7,7 @@ from ..libs.config_widgets import config_inputs
 from .common import AUDIO, _config
 
 STEM_TOOLTIP = "An other stem (music, ambience, V2A foley), mixed under the speech with its stem_{n}_* widgets: resampled to the master rate, cut at the mix's end or ended in silence, gained, faded, ducked under the speech."
-SPEECH_TOOLTIP = "The speech: from Speech Router, Step-Audio-EditX Edit or RVC Convert; a plain recording goes through Speech Segments first. Its timing and its level are never changed on their own: resampled to the master rate, into the mix as it is, then the one gain of the whole mix."
+SPEECH_TOOLTIP = "The speech: from Speech Router or RVC Convert; a plain recording goes through Speech Segments first. Its timing and its level are never changed on their own: resampled to the master rate, into the mix as it is, then the one gain of the whole mix."
 
 
 def _stem_prefix(index):

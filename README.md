@@ -131,9 +131,7 @@ Apache-2.0 and keep their copyright header (`libs/pose_utils/LICENSE`):
 - `models/vitpose/decode.py`
 
 The TTS engines are not shipped: each is installed separately under its own
-licence (qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT). Neither is
-Step-Audio-EditX: the user clones its code (Apache-2.0), which runs in its own
-venv; `models/step_audio_editx/worker.py` is this package's own code.
+licence (qwen-tts and VoxCPM Apache-2.0, faster-qwen3-tts MIT).
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
 (`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
 its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
@@ -175,8 +173,6 @@ The model weights keep their own licences:
 | SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | `google/siglip2-base-patch16-512`, `laion/larger_clap_general` | Apache-2.0 |
 | LTX-2.3, LTX-2.5 (LTX Foley) | `Lightricks/LTX-2.3`, `Lightricks/LTX-2.5` | LTX-2 / LTX-2.x Community License: a paid licence from USD 10M annual revenue |
 | LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
-| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | none stated for the weights (the model card names none; its README's "License Agreement" covers the code, Apache-2.0) |
-| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
 | Wan 2.2 S2V module (Wan S2V Model Loader) | `drozbay/Wan2.2-S2V-14B-module` `wan22_s2v_module_bf16.safetensors` | Apache-2.0 (model card; extracted from `Wan-AI/Wan2.2-S2V-14B`, Apache-2.0) |
 | CoInteract (on Wan 2.2 S2V 14B) | `georgexin/cointeract` `checkpoint.safetensors`, `checkpoint_pose.safetensors` | Apache-2.0 (model card) |
 | wav2vec2 XLSR-53 zh-cn (CoInteract's audio encoder) | `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted | Apache-2.0 |

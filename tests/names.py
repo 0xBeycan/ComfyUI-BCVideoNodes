@@ -169,7 +169,6 @@ nodes = Names("nodes", {
     **refs("nodes.stand_in", "BCVStandInPreprocess"),
     **refs("nodes.prompt_timeline", "BCVPromptTimeline"),
     **refs("nodes.v2a", "BCVHunyuanFoleyLoader", "BCVHunyuanFoley", "BCVLTXFoley"),
-    **refs("nodes.speech_edit", "BCVStepAudioEdit"),
     **refs("nodes.cointeract", "BCVCoInteractLongVideoSampler", "BCVCoInteractConfig"),
     **refs("nodes.speech_io", "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech"),
     **refs("nodes.ab", "ab_switches"),

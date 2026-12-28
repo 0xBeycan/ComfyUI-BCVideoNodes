@@ -24,8 +24,6 @@ downloaded: you load them with core's loader nodes ([Models you load yourself](#
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `vae/` | `ComfyUI/models/vae/` | bf16 | Apache-2.0 (Wan-AI) |
 | Qwen3-TTS | the model, its tokenizer and `speech_tokenizer/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` (`Qwen/Qwen3-TTS-12Hz-<model>`) | `ComfyUI/models/tts/qwen3_tts/Qwen--Qwen3-TTS-12Hz-<model>/` | as released | Apache-2.0 |
 | VoxCPM2 | `model.safetensors`, `audiovae.pth`, config and tokenizer | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/voxcpm2/openbmb--VoxCPM2/` (`openbmb/VoxCPM2`) | `ComfyUI/models/tts/voxcpm2/openbmb--VoxCPM2/` | as released | Apache-2.0 |
-| Step-Audio-EditX | the model, its tokenizer and `CosyVoice-300M-25Hz/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` (`stepfun-ai/Step-Audio-EditX`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | as released | none stated for the weights |
-| Step-Audio-Tokenizer | `linguistic_tokenizer.npy`, `speech_tokenizer_v1.onnx` and its Paraformer ASR model | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` (`stepfun-ai/Step-Audio-Tokenizer`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | as released | Apache-2.0 (model card) |
 | Qwen3-ASR-1.7B | safetensors, transformers' native Qwen3-ASR | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ASR-1.7B-hf/` (`Qwen/Qwen3-ASR-1.7B-hf`) | `ComfyUI/models/asr/Qwen3-ASR-1.7B-hf/` | as released | Apache-2.0 |
 | Qwen3-ForcedAligner-0.6B | safetensors | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ForcedAligner-0.6B-hf/` (`Qwen/Qwen3-ForcedAligner-0.6B-hf`) | `ComfyUI/models/asr/Qwen3-ForcedAligner-0.6B-hf/` | as released | Apache-2.0 |
 | Whisper large-v3 | `model.safetensors` and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/whisper-large-v3/` (`openai/whisper-large-v3`) | `ComfyUI/models/asr/whisper-large-v3/` | as released | Apache-2.0 (model card) |
@@ -69,9 +67,6 @@ Which node fetches which:
 - The TTS engines' weights: the voice nodes of that engine, the first time one needs them (the
   files of the chosen model only, and only those not there yet); the repositories and files are
   in [Speech nodes](speech-nodes.md#models).
-- Step-Audio-EditX and its tokenizer: Step-Audio-EditX Edit with `model_dir` or `tokenizer_dir`
-  empty, once its checkout and venv are found (the checkout and the venv are set up by hand:
-  [Speech nodes](speech-nodes.md#the-worker)); a folder typed there is used as it is.
 - The ASR engines: Speech QA, when its engine first runs (Qwen3-ForcedAligner with
   `word_timestamps`); only the files the engine reads.
 - ContentVec and RMVPE: RVC Convert and RVC Dataset Prep (RMVPE with the `rmvpe` f0 method); the

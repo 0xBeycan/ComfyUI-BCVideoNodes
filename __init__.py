@@ -23,7 +23,6 @@ from .nodes.prompt_timeline import BCVPromptTimeline, register_timeline_routes
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateAudio)
 from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
-from .nodes.speech_edit import BCVStepAudioEdit
 from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
 from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
 from .nodes.sigmas import BCVDynamicSigmas
@@ -85,7 +84,6 @@ NODE_CLASS_MAPPINGS = {
     "BCVHunyuanFoleyLoader": BCVHunyuanFoleyLoader,
     "BCVHunyuanFoley": BCVHunyuanFoley,
     "BCVLTXFoley": BCVLTXFoley,
-    "BCVStepAudioEdit": BCVStepAudioEdit,
     "BCVCoInteractLongVideoSampler": BCVCoInteractLongVideoSampler,
     "BCVCoInteractConfig": BCVCoInteractConfig,
     "BCVSpeechPreview": BCVSpeechPreview,
@@ -151,7 +149,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVHunyuanFoleyLoader": "HunyuanVideo-Foley Loader",
     "BCVHunyuanFoley": "HunyuanVideo-Foley",
     "BCVLTXFoley": "LTX Foley",
-    "BCVStepAudioEdit": "Step-Audio-EditX Edit",
     "BCVCoInteractLongVideoSampler": "CoInteract Long Video Sampler",
     "BCVCoInteractConfig": "CoInteract Config",
     "BCVSpeechPreview": "Speech Preview",

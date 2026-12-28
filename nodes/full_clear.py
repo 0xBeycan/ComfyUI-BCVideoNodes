@@ -19,9 +19,8 @@ def drop_cached_models():
     (models/flashvsr_plus/loader.py), what the optional engines built (the TTS and ASR engines'
     models, Silero VAD: models/common/engine.py), the RVC voices, ContentVec and RMVPE
     (models/rvc/loader.py), the speech separators (models/mel_roformer/loader.py,
-    models/demucs/loader.py), HunyuanVideo-Foley (models/hunyuan_foley/loader.py), the Step-Audio-EditX
-    worker (models/step_audio_editx/engine.py, its process stopped) and CoInteract's audio encoder
-    (models/cointeract/audio_encoder.py); {model name: bytes of its weights}."""
+    models/demucs/loader.py), HunyuanVideo-Foley (models/hunyuan_foley/loader.py) and CoInteract's audio
+    encoder (models/cointeract/audio_encoder.py); {model name: bytes of its weights}."""
     from ..models.cointeract import audio_encoder as cointeract_audio_encoder
     from ..models.common import engine, loader
     from ..models.demucs import loader as demucs
@@ -31,11 +30,10 @@ def drop_cached_models():
     from ..models.mel_roformer import loader as mel_roformer
     from ..models.rvc import loader as rvc
     from ..models.sam3_1_multiplex import loader as sam3_1_multiplex
-    from ..models.step_audio_editx import engine as step_audio_editx
 
     return {**loader.unload(), **sam3_1_multiplex.unload(), **kandinsky6_vsr.unload(), **flashvsr_plus.unload(),
             **engine.unload(), **rvc.unload(), **mel_roformer.unload(), **demucs.unload(), **hunyuan_foley.unload(),
-            **step_audio_editx.unload(), **cointeract_audio_encoder.unload()}
+            **cointeract_audio_encoder.unload()}
 
 
 def register_full_clear_hook():
