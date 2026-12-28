@@ -485,11 +485,30 @@ def test_the_asr_recipes_quantize_the_block_linears_alone(folder, keys, language
 def test_the_quant_command_is_the_reference_recipe():
     entry = convert.Int8("a/model_int8_convrot.safetensors", "a/model.safetensors", ("o/a", "model.safetensors"),
                          r"^x\.weight$", 1, preserve=r"^speaker\.")
-    command = convert.quant_command(entry, "in.safetensors", "out.safetensors")
+    command = convert.quant_command(entry, "in.safetensors", "out.safetensors", "float16")
     assert command[1:] == ["-i", "in.safetensors", "-o", "out.safetensors", "--int8", "--scaling_mode", "row", "--simple",
                            "--convrot", "--convrot-group-size", "256", "--comfy_quant", "--save-quant-metadata",
-                           "--manual_seed", "0", "--exclude-layers", r"^(?!(?:^x\.weight$))",
+                           "--manual_seed", "0", "--exclude-layers", r"^(?!(?:^x\.weight$))", "--output-dtype", "float16",
                            "--preserve-layers", r"^speaker\."]
+
+
+# convert_to_quant writes bfloat16 unless told the source's dtype: whisper-large-v3's float16 file came out with its
+# layers' orig_dtype and its embeddings in bfloat16 and failed its check (the ASR int8 job, 2026-12-28)
+@pytest.mark.parametrize("dtype, name", [(torch.bfloat16, "bfloat16"), (torch.float16, "float16")])
+def test_the_output_dtype_is_the_source_layers_dtype(tmp_path, dtype, name):
+    src = str(tmp_path / "model.safetensors")
+    save_file(int8_source(dtype), src)
+    assert convert.layers_dtype(int8_entry(), src) == name
+    mixed = {**int8_source(dtype), "model.layers.0.mlp.down_proj.weight": torch.ones(64, 128)}
+    save_file(mixed, src)
+    with pytest.raises(convert.Failed):
+        convert.layers_dtype(int8_entry(), src)
+
+
+def test_a_float16_source_written_as_bfloat16_fails_its_check(tmp_path):
+    src, out = write_int8(tmp_path, int8_source(torch.float16), orig_dtype=torch.bfloat16)
+    with pytest.raises(convert.Failed, match=r"\(source torch.float16\)"):
+        int8_entry().verify(src, out, None)
 
 
 LAYERS = r"^model\.layers\.\d+\.(self_attn\.q_proj|mlp\.down_proj)\.weight$"
@@ -505,7 +524,8 @@ def int8_source(dtype=torch.bfloat16):
             "speaker.fc.weight": torch.randn(8, 64, generator=g)}  # float32 on purpose
 
 
-def fake_ctq(state, layers=("model.layers.0.self_attn.q_proj", "model.layers.0.mlp.down_proj"), group=64, convrot=True):
+def fake_ctq(state, layers=("model.layers.0.self_attn.q_proj", "model.layers.0.mlp.down_proj"), group=64, convrot=True,
+             orig_dtype=None):
     """`state` as convert_to_quant --int8 --scaling_mode row --convrot --comfy_quant --save-quant-metadata writes it:
     each layer row-scaled int8 with ConvRot, its bias corrected a little, the metadata kept plus the layers'."""
     from comfy_kitchen.tensor import TensorWiseINT8Layout
@@ -514,7 +534,8 @@ def fake_ctq(state, layers=("model.layers.0.self_attn.q_proj", "model.layers.0.m
     for layer in layers:
         qdata, params = TensorWiseINT8Layout.quantize(state[f"{layer}.weight"].float(), per_channel=True,
                                                       convrot=convrot, convrot_groupsize=group)
-        conf: dict[str, object] = {"format": "int8_tensorwise", "orig_dtype": str(state[f"{layer}.weight"].dtype),
+        conf: dict[str, object] = {"format": "int8_tensorwise",
+                                   "orig_dtype": str(orig_dtype or state[f"{layer}.weight"].dtype),
                                    "per_row": True}
         if convrot:
             conf |= {"convrot": True, "convrot_groupsize": group}

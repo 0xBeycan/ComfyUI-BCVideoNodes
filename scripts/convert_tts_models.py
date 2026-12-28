@@ -603,7 +603,7 @@ class Int8:
         return (self.source,)
 
     def make(self, src, out):
-        command = quant_command(self, src, out)
+        command = quant_command(self, src, out, layers_dtype(self, src))
         print(f"  {' '.join(command)}", flush=True)
         subprocess.run(command, check=True)
         if not os.path.isfile(out):  # convert_to_quant reports some failures and still exits 0
@@ -941,13 +941,33 @@ def exclude_pattern(layers):
     return f"^(?!(?:{layers}))"
 
 
-def quant_command(entry, src, out):
+# safetensors' dtype names -> convert_to_quant's --output-dtype choices
+CTQ_DTYPES = {"BF16": "bfloat16", "F16": "float16", "F32": "float32"}
+
+
+def layers_dtype(entry, src):
+    """The dtype of the layers `entry` quantizes in the source file `src`, as convert_to_quant's --output-dtype names
+    it: one dtype for all of them, else Failed."""
+    from safetensors import safe_open
+
+    with safe_open(src, framework="pt") as s:
+        dtypes = {s.get_slice(key).get_dtype() for key in s.keys()
+                  if key.endswith(".weight") and len(s.get_slice(key).get_shape()) == 2 and re.search(entry.layers, key)}
+    if len(dtypes) != 1 or not dtypes <= set(CTQ_DTYPES):
+        raise Failed(entry.target, [f"the layers to quantize are {sorted(dtypes) or 'none'} in the source: one of "
+                                    f"{', '.join(CTQ_DTYPES)} expected"])
+    return CTQ_DTYPES[dtypes.pop()]
+
+
+def quant_command(entry, src, out, dtype):
     """The convert_to_quant command of ai-gauge's int8 ConvRot recipe for `entry`, plus a fixed seed for its bias
-    correction's random calibration (a run then gives the same file)."""
+    correction's random calibration (a run then gives the same file), and `dtype`, the source layers' dtype, as its
+    --output-dtype: convert_to_quant records bfloat16 as a quantized layer's orig_dtype, and casts every unquantized
+    2-D weight to it, unless told otherwise (a float16 source, whisper-large-v3's, kept float16)."""
     ctq = shutil.which("ctq", path=os.path.dirname(sys.executable)) or "ctq"
     command = [ctq, "-i", src, "-o", out, "--int8", "--scaling_mode", "row", "--simple", "--convrot",
                "--convrot-group-size", str(entry.group), "--comfy_quant", "--save-quant-metadata",
-               "--manual_seed", "0", "--exclude-layers", exclude_pattern(entry.layers)]
+               "--manual_seed", "0", "--exclude-layers", exclude_pattern(entry.layers), "--output-dtype", dtype]
     if entry.preserve:
         command += ["--preserve-layers", entry.preserve]
     return command
