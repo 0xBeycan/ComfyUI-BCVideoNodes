@@ -96,8 +96,8 @@ link or fewer cores lengthens it first.
 
 | Run | Pack | Arms |
 |---|---|---|
-| tts-alpha | alpha | Qwen3-TTS Clone 1.7B / 0.6B, Custom Voice 1.7B / 0.6B, Voice Design; VoxCPM2 Clone, Voice Design; RVC Convert; Separate Audio (htdemucs_ft) |
-| tts-core-bf16 | this pack | the same arms, ZONOS3-Mini (Voice and Clone in both speaker modes, Voice Design, LACI, short texts, Speech Edit with its words timed by FuseAlign v2 from the models job's file), IndexTTS-2.5 (audio, vector, text emotions), Qwen3-TTS 0.6B-Turkish and hcfk/qwen3-tts-turkish's LoRA |
+| tts-alpha | alpha | Qwen3-TTS Clone 1.7B / 0.6B, Custom Voice 1.7B / 0.6B, Voice Design; VoxCPM2 Clone, Voice Design (also in Turkish); RVC Convert; Separate Audio (htdemucs_ft) |
+| tts-core-bf16 | this pack | the same arms, ZONOS3-Mini (Voice and Clone in both speaker modes, Voice Design, LACI, short texts, Speech Edit with its words timed by FuseAlign v2 from the models job's file; all in Turkish too, short texts aside), IndexTTS-2.5 (audio, vector, text emotions), Qwen3-TTS 0.6B-Turkish and hcfk/qwen3-tts-turkish's LoRA |
 | tts-core-int8 | this pack | the INT8 ConvRot arms, English and Turkish |
 | tts-core-eager | this pack | one arm of each engine with the graphs off |
 | tts-upstream | this pack (measuring) | ZONOS3-Mini's clones and IndexTTS-2.5's emotion modes, spoken by their upstream runtimes |

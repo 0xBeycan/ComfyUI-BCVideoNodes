@@ -63,8 +63,11 @@ LINES = {
            "Bundan sonra her g\u00fcn o yoldan gidece\u011fim."),
 }
 SHORT_LINES = ("Yes.", "Thank you.", "Good morning, everyone.")  # ZONOS3-Mini's short-text path (one or two words)
-EDITED_LINE = "Halfway there, the snow stopped and the whole town smelled of wet stone."  # en line 1, two words changed
-CLIPS = ("en", "zh")
+# ZONOS3-Mini Speech Edit's target: line 1 of the clip's lines with two words changed
+EDITED_LINES = {"en": "Halfway there, the snow stopped and the whole town smelled of wet stone.",
+                "tr": "Yolun yar\u0131s\u0131nda kar dindi ve b\u00fct\u00fcn kasaba \u0131slak ta\u015f kokuyordu."}
+CLIPS = ("en", "zh")  # the languages alpha and the upstream runtimes are compared on
+LANGS = ("en", "zh", "tr")  # this pack's languages: the engines that speak Turkish speak it too, for listening
 # a recipe serves every clip: the language its script is labelled with is a param, set per clip (_params)
 LANG = "${lang}"
 
@@ -170,17 +173,18 @@ def core_recipes(lab, lang):
                                                           "options": ["opts", 0]}}))
         recipes[-1]["nodes"]["opts"] = options
         recipes[-1]["params"].append("precision")
-        vox = {"class": "BCVVoxCPM2Options", "inputs": {"precision": "${precision}"}}
-        recipes.append(_voice_recipe("voxcpm2_clone", "VoxCPM2 Clone (controlled_clone)", {
-            "opts": vox, "voice": {"class": "BCVVoxCPM2Clone", "inputs": {"reference_audio": ["ref", 0], "seed": SEED,
-                                                                          "options": ["opts", 0]}}},
-            "voice", label, ("text", "precision")))
-        recipes.append(_design_recipe("voxcpm2_design", "VoxCPM2 Voice Design", {
-            "class": "BCVVoxCPM2VoiceDesign", "inputs": {"control": "a calm middle-aged man, warm low voice",
-                                                         "sample_text": "${sample}", "seed": SEED,
-                                                         "options": ["opts", 0]}}))
-        recipes[-1]["nodes"]["opts"] = vox
-        recipes[-1]["params"].append("precision")
+    vox = {"class": "BCVVoxCPM2Options", "inputs": {"precision": "${precision}"}}
+    recipes.append(_voice_recipe("voxcpm2_clone", "VoxCPM2 Clone (controlled_clone)", {
+        "opts": vox, "voice": {"class": "BCVVoxCPM2Clone", "inputs": {"reference_audio": ["ref", 0], "seed": SEED,
+                                                                      "options": ["opts", 0]}}},
+        "voice", label, ("text", "precision")))
+    recipes.append(_design_recipe("voxcpm2_design", "VoxCPM2 Voice Design", {
+        "class": "BCVVoxCPM2VoiceDesign", "inputs": {"control": "a calm middle-aged man, warm low voice",
+                                                     "sample_text": "${sample}", "seed": SEED,
+                                                     "options": ["opts", 0]}}))
+    recipes[-1]["nodes"]["opts"] = vox
+    recipes[-1]["params"].append("precision")
+    if lang in ("en", "zh"):
         index = {"class": "BCVIndexTTSOptions", "inputs": {"precision": "${precision}"}}
         for arm, inputs in (("indextts_audio", {"emotion": "audio"}),
                             ("indextts_vector", {"emotion": "vector", "happy": 0.6, "surprised": 0.2}),
@@ -220,12 +224,13 @@ def zonos3_recipes(lab, lang):
     if lang == "en":
         zonos3("zonos3_short", "ZONOS3-Mini Voice on one- and two-word lines (short_text auto)", "BCVZonos3Voice",
                {"speaker_mode": "reference"}, reference=False, params=("text",))
+    if lang in EDITED_LINES:
         # the speech edit: a line spoken, two of its words changed by ZONOS3-Mini Speech Edit, the edit heard back
         nodes, save = _speech({**REF, "opts": opts, "voice": {"class": "BCVZonos3Voice", "inputs": {
             "speaker_mode": "reference", "seed": SEED, "options": ["opts", 0]}}}, "voice", "zonos3_edit", label,
             reference=False, qa=False)
         nodes["edit"] = {"class": "BCVZonos3SpeechEdit", "inputs": {"speech": ["router", 0], "voice": ["voice", 0],
-                                                                    "target_text": f"1: {EDITED_LINE}", "seed": SEED}}
+                                                                    "target_text": "${edit_target}", "seed": SEED}}
         nodes["edited_script"] = {"class": "BCVScriptParse", "inputs": {"text": "${edited_text}",
                                                                         "default_lang": label, "pause_s": 0.4}}
         nodes["qa"] = {"class": "BCVSpeechQA", "inputs": {"speech": ["edit", 0], "script": ["edited_script", 0],
@@ -233,7 +238,7 @@ def zonos3_recipes(lab, lang):
         save = [{"from": ["edit", 1], "as": "audio", "to": "zonos3_edit/${CLIP}/speech.wav"},
                 {"from": ["qa", 1], "as": "json", "to": "zonos3_edit/${CLIP}/qa_metrics.json"}]
         recipes.append(_recipe("zonos3_edit", "ZONOS3-Mini Speech Edit of a spoken line",
-                               ["reference", "text", "edited_text"], nodes, save))
+                               ["reference", "text", "edited_text", "edit_target"], nodes, save))
     return recipes
 
 
@@ -336,10 +341,11 @@ def _params(precision, references, langs):
     Script Parse's label), the precision, the reference's words, the upstream speech file."""
     def params_of(recipe, clip):
         lines = SHORT_LINES if recipe["name"].endswith("zonos3_short") else LINES[clip]
+        edited = EDITED_LINES.get(clip, LINES[clip][1])
         values = {"text": "\n".join(lines), "sample": " ".join(LINES[clip]), "precision": precision,
                   "lang": langs[clip],
                   "reference_text": references.get(clip, ""),
-                  "edited_text": "\n".join((LINES[clip][0], EDITED_LINE, *LINES[clip][2:])),
+                  "edited_text": "\n".join((LINES[clip][0], edited, *LINES[clip][2:])), "edit_target": f"1: {edited}",
                   "speech_file": f"upstream_{recipe['name'].removeprefix('upstream_')}_{clip}.flac [input]"}
         return {key: value for key, value in values.items() if key in recipe["params"] and key != "reference"}
     return params_of
@@ -464,10 +470,12 @@ def plan(args):
             _yaml(os.path.join(recipes_dir, f"{recipe['name']}.yaml"), recipe)
         return recipes
 
-    core = {clip: written(core_recipes(lab, clip)) for clip in ("en", "zh", "tr")}
-    zonos = {clip: written(zonos3_recipes(lab, clip)) for clip in CLIPS}
+    core = {clip: written(core_recipes(lab, clip)) for clip in LANGS}
+    zonos = {clip: written(zonos3_recipes(lab, clip)) for clip in LANGS}
     other = {"en": written(other_recipes(f"{RVC_VOICE}.safetensors"))}
     alpha = {clip: written(alpha_recipes(lab, clip)) for clip in CLIPS}
+    # Turkish: alpha's one engine that speaks it (Qwen3-TTS's released models do not), against this pack's
+    alpha["tr"] = [recipe for recipe in alpha_recipes(lab, "tr") if recipe["name"].startswith("alpha_voxcpm2")]
     alpha["en"] += written([{**recipe, "name": "alpha_" + recipe["name"]}
                             for recipe in other_recipes(f"{RVC_VOICE}.pth")])
     upstream = {clip: written(upstream_recipes(lab, clip, [arm for arms in UPSTREAM_ARMS.values() for arm in arms]))
@@ -479,10 +487,10 @@ def plan(args):
                     if r["name"] in ("qwen3_clone_1.7b", "voxcpm2_clone", "indextts_audio", "zonos3_voice_ref")]}
     runs = {
         "tts-alpha": _job("tts-alpha", None, {"repo": ".", "commit": args.alpha_commit},
-                          {**stack, "extra_setup": hooks["alpha"]}, CLIPS, _entries(alpha, plain), models),
-        "tts-core-bf16": _job("tts-core-bf16", "tts-alpha", core_code, core_stack, ("en", "zh", "tr"),
+                          {**stack, "extra_setup": hooks["alpha"]}, LANGS, _entries(alpha, plain), models),
+        "tts-core-bf16": _job("tts-core-bf16", "tts-alpha", core_code, core_stack, LANGS,
                               _entries(core, bf16) + _entries(zonos, plain) + _entries(other, plain), models),
-        # int8 against bf16 on English and the Turkish fine-tunes (Chinese adds time, not another kind of line)
+        # int8 against bf16 on English and Turkish (Chinese adds time, not another kind of line)
         "tts-core-int8": _job("tts-core-int8", "tts-core-bf16", core_code, core_stack, ("en", "tr"),
                               _entries({clip: core[clip] for clip in ("en", "tr")}, int8), models),
         "tts-core-eager": _job("tts-core-eager", "tts-core-bf16", core_code, {**stack, "extra_setup": hooks["eager"]},

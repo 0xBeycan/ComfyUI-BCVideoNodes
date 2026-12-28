@@ -93,8 +93,8 @@ def test_the_switch_sets_the_verdict_on_a_packs_decode_module_as_it_is_imported(
 
 def _recipes():
     lab = plan.labels()
-    sets = {"core": {clip: plan.core_recipes(lab, clip) for clip in ("en", "zh", "tr")},
-            "zonos3": {clip: plan.zonos3_recipes(lab, clip) for clip in plan.CLIPS},
+    sets = {"core": {clip: plan.core_recipes(lab, clip) for clip in plan.LANGS},
+            "zonos3": {clip: plan.zonos3_recipes(lab, clip) for clip in plan.LANGS},
             "other": {"en": plan.other_recipes("voice.safetensors")},
             "upstream": {clip: plan.upstream_recipes(lab, clip, [a for arms in plan.UPSTREAM_ARMS.values()
                                                                  for a in arms]) for clip in plan.CLIPS},
