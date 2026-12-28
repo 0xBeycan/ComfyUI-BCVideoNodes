@@ -220,6 +220,9 @@ class Convert:
     drop: str | None = None  # regex over the keys: tensors left out (a head the runtime never reads)
     transpose: str | None = None  # regex over the keys: the 2-D tensors written transposed
     dtype: str | None = None  # every floating tensor cast to it (torch's Tensor.to: round to nearest even)
+    # regex over the keys: tensors the source holds as one buffer under several names (a module shared between layers),
+    # each written as its own copy of the same values, as the source's own state dict lists them
+    shared: str | None = None
     # the file's metadata; entries of the state dict that are not tensors are added as JSON under "config"
     metadata: dict[str, str] | None = None
     # (a YAML file beside the source in `repo`, a section): added as JSON under "config"; the section is a key (its
@@ -262,8 +265,13 @@ class Convert:
         from safetensors.torch import save_file
 
         tensors, others, dropped = read_pickle(self, src)
-        # save_file refuses tensors that share memory: such a file needs a look, not a copy that breaks the tie
-        save_file({key: tensor.contiguous() for key, tensor in self.transform(tensors).items()}, out,
+        # save_file refuses tensors that share memory: such a file needs a look, not a copy that breaks the tie; the
+        # recipe's `shared` names the ties that were looked at
+        def own(key, tensor):
+            tensor = tensor.contiguous()
+            return tensor.clone() if self.shared and re.search(self.shared, key) else tensor
+
+        save_file({key: own(key, tensor) for key, tensor in self.transform(tensors).items()}, out,
                   metadata=self.file_metadata(others, src) or None)
         if dropped:
             print(f"  not carried (beside the state dict): {dropped}", flush=True)
@@ -692,7 +700,9 @@ ENTRIES = [
               pick=("model",)) for net in "GD" for rate in (32, 40, 48)),
     # separation: Kim's Mel-Band-RoFormer, and the one htdemucs_ft model Separate Audio runs (its vocals model) from
     # the Demucs author's official safetensors
-    Convert("separation/MelBandRoformer.safetensors", "separation/MelBandRoformer.ckpt", unwrap=True),
+    # its time and frequency transformers share one rotary embedding each: every layer's freqs is the same buffer
+    Convert("separation/MelBandRoformer.safetensors", "separation/MelBandRoformer.ckpt", unwrap=True,
+            shared=r"\.rotary_embed\.freqs$"),
     Copy("separation/htdemucs_ft/04573f0d.safetensors", "04573f0d.safetensors", "adefossez/HTDemucs-ft"),
     # FuseAlign v2, ZONOS3-Mini Speech Edit's word timer, as released (the network fp32, Dia's text encoder bf16), where
     # the ASR engines' copies are: asr/<repository name>/

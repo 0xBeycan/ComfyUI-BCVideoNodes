@@ -95,6 +95,23 @@ def test_entries_beside_the_tensors_go_to_the_config_metadata(tmp_path):
     assert read(out)[1] == {"config": '{"names": ["a", "b"], "version": 2}'}
 
 
+def test_a_buffer_shared_between_layers_is_written_once_per_name_only_where_the_recipe_says(tmp_path):
+    """Mel-Band-RoFormer's layers share one rotary embedding: its freqs is one tensor under every layer's name."""
+    freqs = torch.arange(8, dtype=torch.float32)
+    state = {**tiny_state(), "layers.0.rotary_embed.freqs": freqs, "layers.1.rotary_embed.freqs": freqs}
+    src, out = str(tmp_path / "MelBandRoformer.ckpt"), str(tmp_path / "MelBandRoformer.safetensors")
+    torch.save({"state_dict": state}, src)
+    plain = convert.Convert("separation/MelBandRoformer.safetensors", "separation/MelBandRoformer.ckpt", unwrap=True)
+    with pytest.raises(RuntimeError, match="share memory"):
+        plain.make(src, out)
+    entry = dataclasses.replace(plain, shared=r"\.rotary_embed\.freqs$")
+    entry.make(src, out)
+    assert entry.verify(src, out, None) == {"identical": 9}
+    written = read(out)[0]
+    assert convert.same(written["layers.0.rotary_embed.freqs"], freqs)
+    assert convert.same(written["layers.1.rotary_embed.freqs"], freqs)
+
+
 def _rewrite(path, change):
     tensors, metadata = read(path)
     save_file(change(tensors), path, metadata=metadata or None)
