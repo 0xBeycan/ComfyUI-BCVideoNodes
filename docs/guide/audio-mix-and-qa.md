@@ -22,7 +22,7 @@ The speech and up to four other stems (music, ambience, V2A foley) into one
 AUDIO at the master rate. Not core's Audio Merge, which cuts the second input
 to the first and peak-normalises the sum.
 
-- in: `speech` (`BCV_SPEECH`: Speech Router, Step-Audio-EditX Edit, RVC Convert;
+- in: `speech` (`BCV_SPEECH`: Speech Router, ZONOS3-Mini Speech Edit, RVC Convert;
   a plain recording goes through Speech Segments first), `stem_1` .. `stem_4`
   (AUDIO, optional)
 - widgets: `sample_rate` 48000, `length_s` -1 (the speech's length),

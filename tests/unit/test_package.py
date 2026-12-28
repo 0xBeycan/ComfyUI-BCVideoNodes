@@ -78,7 +78,6 @@ AV = {
     "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
     "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVSeparateAudio": ("Separate Audio", "BCVideoNodes/Audio", ("vocals", "background")),
-    "BCVStepAudioEdit": ("Step-Audio-EditX Edit", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVZonos3SpeechEdit": ("ZONOS3-Mini Speech Edit", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVLoadSpeech": ("Load Speech", "BCVideoNodes/Audio", ("speech", "audio")),
 }

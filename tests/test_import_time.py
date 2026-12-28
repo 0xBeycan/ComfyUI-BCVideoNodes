@@ -59,8 +59,6 @@ HEAVY = [
     "librosa", "soundfile",
     # the voice nodes' optional engine (RVC retrieval)
     "faiss",
-    # Step-Audio-EditX's, never imported in ComfyUI's process: it runs in a worker of its own venv
-    "vllm",
 ]
 NODE_KEYS = [
     "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVPoseDetection", "BCVPoseConfig",
@@ -77,7 +75,7 @@ NODE_KEYS = [
     "BCVTTSLoRA",
     "BCVSpeechRouter",
     "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain", "BCVSeparateAudio",
-    "BCVStepAudioEdit", "BCVZonos3SpeechEdit",
+    "BCVZonos3SpeechEdit",
     "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech",
     "BCVDynamicSigmas",
     "BCVFlashVSRPlusUpscale", "BCVFlashVSRPlusOptions", "BCVColorMatch",
@@ -291,10 +289,6 @@ CHECK3_MODULES = [
     "pipelines.rvc_train",
     "pipelines.golden_pack",
     "pipelines.separation",
-    "models.step_audio_editx",
-    "models.step_audio_editx.worker",
-    "models.step_audio_editx.session",
-    "models.step_audio_editx.engine",
     "pipelines.speech_edit",
     "pipelines.zonos3_edit",
     "pipelines.speech_io",
@@ -325,7 +319,7 @@ ALLOWED = {
 # helpers: core's resampler is imported inside the function), the QA's error rates and the script parser are
 # ComfyUI-free; so are the voice types, the mel banks, the vendored voice and separation networks (an
 # offline conversion script can build them) and the TTS core (the engines pass ComfyUI's layer operations
-# in); the Step-Audio-EditX worker runs under another Python, without ComfyUI.
+# in).
 CHECK4_MODULES = [
     "models",
     "models.common.registry",
@@ -365,7 +359,6 @@ CHECK4_MODULES = [
     "models.common.tts.flow",
     "models.common.tts.lora",
     "models.common.fine_tunes",
-    "models.step_audio_editx.worker",
 ]
 COMFYUI = ("comfy", "folder_paths", "nodes")
 

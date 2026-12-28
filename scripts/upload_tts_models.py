@@ -92,7 +92,8 @@ PRECISIONS = {
 RENAMES = {path: named(path, precision) for path, precision in PRECISIONS.items()}
 
 # Files and folders (ending in /) the moving commit deletes beside the old names: the pickles the safetensors files
-# replace, the htdemucs_ft files the one official safetensors replaces, and BreezyVoice, which left the pack.
+# replace, the htdemucs_ft files the one official safetensors replaces, and BreezyVoice and Step-Audio-EditX, which
+# left the pack.
 DELETES = [
     "rvc_base/hubert_base/pytorch_model.bin",
     "rvc_base/rmvpe.pt",
@@ -103,6 +104,7 @@ DELETES = [
     "separation/htdemucs_ft/htdemucs_ft.yaml",
     "tts/voxcpm2/openbmb--VoxCPM2/audiovae.pth",
     "tts/breezyvoice/",
+    "tts/step_audio_editx/",
 ]
 
 SAFETENSORS = "*modified*: as safetensors, tensors unchanged"
@@ -117,6 +119,16 @@ BREEZYVOICE = ("## BreezyVoice\n\n| Folder | Source | Licence |\n|---|---|---|\n
                "| Apache-2.0 |\n"
                "| `tts/breezyvoice/bert-base-chinese/` | google-bert/bert-base-chinese (config and tokenizer files) "
                "| Apache-2.0 |\n")
+STEP_AUDIO_EDITX = ("## Step-Audio-EditX\n\n| Folder | Source | Licence |\n|---|---|---|\n"
+                    "| `tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | stepfun-ai/Step-Audio-EditX | "
+                    "not stated upstream |\n"
+                    "| `tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | stepfun-ai/Step-Audio-Tokenizer "
+                    "| Apache-2.0 (model card) |\n")
+# the licence table's row of the weights no licence covers, which named Step-Audio-EditX
+NONE_STATED = ("| none stated | Step-Audio-EditX and the htdemucs_ft weights: their sources state no licence "
+               "for the weights; none is added or claimed here | - |",
+               "| none stated | the htdemucs_ft weights: their source states no licence for the weights; "
+               "none is added or claimed here | - |")
 FOLDERS = ("Every file is copied unchanged from its source and keeps its source's licence, unless its row says "
            "*modified*. A folder named after a Hugging Face repository (`Owner--Name`, or the repository name) holds "
            "that repository's files with their upstream names and subfolders{} Licence texts and notices are in "
@@ -139,8 +151,9 @@ def _indextts2(name, source):
 # on the Hub, found exactly once; `new` replaces them ("" deletes them). Each edit is the row of one file or folder (a
 # file change edits only its own row), a section of files deleted, or a general line a change makes untrue.
 # The moving commit: the moved files' rows under their new paths (each source column naming the upstream file), the
-# rows of the deleted files gone, BreezyVoice's section with them, the folder line saying how a weight file is named,
-# and the speech recognition table's header naming files too (FuseAlign's row is a file's).
+# rows of the deleted files gone, BreezyVoice's and Step-Audio-EditX's sections with them (and Step-Audio-EditX from
+# the licence table's "none stated" row), the folder line saying how a weight file is named, and the speech
+# recognition table's header naming files too (FuseAlign's row is a file's).
 README_MOVES = [
     (FOLDERS.format("."), FOLDERS.format(", but a weight file's name carries the precision of its tensors "
                                          "(`model.safetensors` is `model_bf16.safetensors`).")),
@@ -150,6 +163,8 @@ README_MOVES = [
     _moved("tts/voxcpm2/openbmb--VoxCPM2/audiovae.safetensors", f"openbmb/VoxCPM2, `audiovae.pth` ({SAFETENSORS})",
            "Apache-2.0"),
     (BREEZYVOICE, ""),
+    (STEP_AUDIO_EDITX, ""),
+    NONE_STATED,
     _moved("tts/zonos3/Zyphra--ZONOS3-Mini-hf/model.safetensors", "Zyphra/ZONOS3-Mini-hf, `model.safetensors`",
            "Apache-2.0", "Zyphra/ZONOS3-Mini-hf"),
     _moved("tts/zonos3/Zyphra--ZAC-1/zac-1-decoder-full_mr.safetensors",

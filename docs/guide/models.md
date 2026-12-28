@@ -33,8 +33,6 @@ models are not downloaded: you load them with core's loader nodes ([Models you l
 | w2v-BERT 2.0 (IndexTTS-2.5) | `model_fp32.safetensors` (the release's `model.safetensors`), `config.json`, `preprocessor_config.json` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/indextts2/facebook--w2v-bert-2.0/` (`facebook/w2v-bert-2.0`) | `ComfyUI/models/tts/indextts2/facebook--w2v-bert-2.0/` | fp32 | MIT |
 | CAMPPlus (IndexTTS-2.5) | `campplus_cn_common_fp32.safetensors` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/indextts2/funasr--campplus/` (`funasr/campplus`) | `ComfyUI/models/tts/indextts2/funasr--campplus/` | fp32 | Apache-2.0 |
 | BigVGAN v2 22 kHz (IndexTTS-2.5) | `bigvgan_generator_fp32.safetensors` (the checkpoint's generator), `config.json` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` (`nvidia/bigvgan_v2_22khz_80band_256x`) | `ComfyUI/models/tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` | fp32 | MIT |
-| Step-Audio-EditX | the model, its tokenizer and `CosyVoice-300M-25Hz/` | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` (`stepfun-ai/Step-Audio-EditX`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-EditX/` | as released | none stated for the weights |
-| Step-Audio-Tokenizer | `linguistic_tokenizer.npy`, `speech_tokenizer_v1.onnx` and its Paraformer ASR model | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` (`stepfun-ai/Step-Audio-Tokenizer`) | `ComfyUI/models/tts/step_audio_editx/stepfun-ai--Step-Audio-Tokenizer/` | as released | Apache-2.0 (model card) |
 | Qwen3-ASR-1.7B | `model_bf16.safetensors` (the release's `model.safetensors`, loaded by transformers' native Qwen3-ASR) and the config, processor and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ASR-1.7B-hf/` (`Qwen/Qwen3-ASR-1.7B-hf`) | `ComfyUI/models/asr/Qwen3-ASR-1.7B-hf/` | bf16 | Apache-2.0 |
 | Qwen3-ForcedAligner-0.6B | `model_bf16.safetensors` (the release's `model.safetensors`) and the config, processor and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/Qwen3-ForcedAligner-0.6B-hf/` (`Qwen/Qwen3-ForcedAligner-0.6B-hf`) | `ComfyUI/models/asr/Qwen3-ForcedAligner-0.6B-hf/` | bf16 | Apache-2.0 |
 | Whisper large-v3 | `model_fp16.safetensors` (the release's `model.safetensors`) and the config and tokenizer files | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `asr/whisper-large-v3/` (`openai/whisper-large-v3`) | `ComfyUI/models/asr/whisper-large-v3/` | fp16 | Apache-2.0 (model card) |
@@ -76,9 +74,6 @@ Which node fetches which:
   QwenEmotion for `text`.
 - ZONOS3-Mini Speech Edit without `words`: FuseAlign v2 for its lines with a text in a language ZONOS3-Mini
   speaks, the ASR engines that time its other lines' words (below), and those of a line over 30 s, which route it.
-- Step-Audio-EditX and its tokenizer: Step-Audio-EditX Edit with `model_dir` or `tokenizer_dir`
-  empty, once its checkout and venv are found (the checkout and the venv are set up by hand:
-  [Speech nodes](speech-nodes.md#the-worker)); a folder typed there is used as it is.
 - The ASR engines: Speech QA, when its engine first runs (Qwen3-ForcedAligner with
   `word_timestamps`); only the files the engine reads.
 - ContentVec and RMVPE: RVC Convert (RMVPE for a pitch-guided voice) and RVC Dataset Prep; the

@@ -1111,6 +1111,7 @@ def test_the_moving_commit_renames_the_rows_and_drops_the_deleted_files_alone():
     assert not [old for old in (*upload.RENAMES, *upload.DELETES) if _named_in(new, old)]
     assert all(f"`{upload.RENAMES[old]}`" in new for old in upload.RENAMES if f"`{old}`" in README)
     assert "breezyvoice" not in new.lower() and "the four `.th` files" not in new and "beside each `.pth`" not in new
+    assert "step_audio_editx" not in new and "Step-Audio" not in new
     # a moved file's row that named its repository alone now names its upstream file too
     assert "| `tts/zonos3/Zyphra--ZONOS3-Mini-hf/model_bf16_fp32.safetensors` | Zyphra/ZONOS3-Mini-hf, " \
            "`model.safetensors` | Apache-2.0 |" in new
@@ -1122,7 +1123,7 @@ def test_the_moving_commit_renames_the_rows_and_drops_the_deleted_files_alone():
     # each changed row is one moved or deleted file's (or the header and folder line the moves make untrue)
     for line in removed:
         assert any(_named_in(line, old) for old in (*upload.RENAMES, *upload.DELETES)) or line.startswith((
-            "| Folder |", "Every file is copied", "| `rvc_base/pretrained_v2/`", "| `separation/htdemucs_ft/`", "## ")) \
+            "| Folder |", "Every file is copied", "| `rvc_base/pretrained_v2/`", "| `separation/htdemucs_ft/`", "| none stated |", "## ")) \
             or line in ("", "|---|---|---|") or "as `gpt.safetensors`" in line  # the int8 GPT's row names its source
     assert len(added) < len(removed)
 

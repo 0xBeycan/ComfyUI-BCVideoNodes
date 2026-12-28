@@ -162,9 +162,6 @@ header; within it gpt_fast is BSD-3-Clause, CosyVoice's length regulator
 Apache-2.0, VITS' WaveNet and encodec's SConv1d MIT); the rest of the pack stays
 MIT. ComfyUI itself is GPL-3.0.
 
-Step-Audio-EditX is not shipped: the user clones its code (Apache-2.0), which
-runs in its own venv; `models/step_audio_editx/worker.py` is this package's own
-code.
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
 (`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
 its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
@@ -203,8 +200,6 @@ The model weights keep their own licences:
 | RMVPE | `rmvpe_fp16.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
 | Mel-Band-RoFormer (Kim) | `MelBandRoformer_fp32.safetensors` | MIT |
 | htdemucs_ft (its vocals model) | `htdemucs_ft/04573f0d_fp16.safetensors` | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
-| Step-Audio-EditX | `stepfun-ai/Step-Audio-EditX` | none stated for the weights (the model card names none; its README's "License Agreement" covers the code, Apache-2.0) |
-| Step-Audio-Tokenizer | `stepfun-ai/Step-Audio-Tokenizer` | Apache-2.0 (model card) |
 | FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | Apache-2.0 (Wan-AI) |
 

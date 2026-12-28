@@ -49,7 +49,7 @@ Several model files are pickles (`.pth`, `.pt`, `.ckpt`, `.bin`, `.th`).
 
 **Out of scope:**
 
-- Step-Audio-EditX: stays in its own venv and worker, untouched.
+- Step-Audio-EditX: removed from the pack ([ADR](../architecture/adr/2026-12-28-step-audio-editx-removed.md)).
 - V2A / Foley and every video node.
 - Live streaming; splitting a line into segments; ZONOS3-Mini's phonemize endpoint (a private lexicon or GPL
   espeak-ng) and its servers and studio.

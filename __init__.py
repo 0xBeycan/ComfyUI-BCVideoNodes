@@ -20,7 +20,7 @@ from .nodes.tts import (BCVIndexTTSClone, BCVIndexTTSOptions, BCVQwen3TTSClone, 
 from .nodes.tts_lora import BCVTTSLoRA
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeparateAudio)
-from .nodes.speech_edit import BCVStepAudioEdit, BCVZonos3SpeechEdit
+from .nodes.speech_edit import BCVZonos3SpeechEdit
 from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
 from .nodes.sigmas import BCVDynamicSigmas
 from .nodes.color_match import BCVColorMatch
@@ -79,7 +79,6 @@ NODE_CLASS_MAPPINGS = {
     "BCVRVCDatasetPrep": BCVRVCDatasetPrep,
     "BCVRVCTrain": BCVRVCTrain,
     "BCVSeparateAudio": BCVSeparateAudio,
-    "BCVStepAudioEdit": BCVStepAudioEdit,
     "BCVZonos3SpeechEdit": BCVZonos3SpeechEdit,
     "BCVSpeechPreview": BCVSpeechPreview,
     "BCVSaveSpeech": BCVSaveSpeech,
@@ -142,7 +141,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVRVCDatasetPrep": "RVC Dataset Prep",
     "BCVRVCTrain": "RVC Train",
     "BCVSeparateAudio": "Separate Audio",
-    "BCVStepAudioEdit": "Step-Audio-EditX Edit",
     "BCVZonos3SpeechEdit": "ZONOS3-Mini Speech Edit",
     "BCVSpeechPreview": "Speech Preview",
     "BCVSaveSpeech": "Save Speech",

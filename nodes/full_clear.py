@@ -18,9 +18,8 @@ def drop_cached_models():
     (models/kandinsky6_vsr/loader.py), the FlashVSR+ models
     (models/flashvsr_plus/loader.py), what the optional engines built (the TTS and ASR engines'
     models, Silero VAD: models/common/engine.py), the RVC voices, ContentVec and RMVPE
-    (models/rvc/loader.py), the speech separators (models/mel_roformer/loader.py,
-    models/demucs/loader.py) and the Step-Audio-EditX worker (models/step_audio_editx/engine.py, its
-    process stopped); {model name: bytes of its weights}."""
+    (models/rvc/loader.py) and the speech separators (models/mel_roformer/loader.py,
+    models/demucs/loader.py); {model name: bytes of its weights}."""
     from ..models.common import engine, loader
     from ..models.demucs import loader as demucs
     from ..models.flashvsr_plus import loader as flashvsr_plus
@@ -28,11 +27,9 @@ def drop_cached_models():
     from ..models.mel_roformer import loader as mel_roformer
     from ..models.rvc import loader as rvc
     from ..models.sam3_1_multiplex import loader as sam3_1_multiplex
-    from ..models.step_audio_editx import engine as step_audio_editx
 
     return {**loader.unload(), **sam3_1_multiplex.unload(), **kandinsky6_vsr.unload(), **flashvsr_plus.unload(),
-            **engine.unload(), **rvc.unload(), **mel_roformer.unload(), **demucs.unload(),
-            **step_audio_editx.unload()}
+            **engine.unload(), **rvc.unload(), **mel_roformer.unload(), **demucs.unload()}
 
 
 def register_full_clear_hook():
