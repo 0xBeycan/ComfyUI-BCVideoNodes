@@ -82,15 +82,15 @@ release downloads them.
 | graphs | - | 1 min | a tiny GraphedStep captured under cudaMallocAsync in a child process; a failure turns the graphs off for every ComfyUI of the run |
 | models | every stage below | 45-60 min | the models job: 46 GB down, the conversions and copies checked, eight int8 ConvRot files on the CPU; its files linked into the store |
 | packages, setup-core, alpha-venv, setup-alpha, prefetch, upstream setups | models | 10-15 min | ai-gauge's comfy_setup for both ComfyUIs (core in the image's venv, alpha in its own), the ECAPA files, the upstream venvs |
-| run-alpha | models | 20 min | 16 jobs on alpha's surface (the first downloads the ASR models) |
+| run-alpha | models | 20 min | 18 jobs on alpha's surface (the first downloads the ASR models) |
 | upstream-zonos3, upstream-indextts2 | models | 15 min | the upstream runtimes speak their arms' lines |
-| rvc-voice, run-core-bf16, run-core-int8 | - | 40 min | 38 and 12 jobs once the models job's files are there |
+| rvc-voice, run-core-bf16, run-core-int8 | - | 50 min | 47 and 14 jobs once the models job's files are there |
 | run-upstream | - | 5 min | the upstream speech heard back and measured |
 | run-core-eager | - | 5 min | four arms with the graphs off (the core ComfyUI set up again with its eager hook) |
 | summary, pull | - | 3 min | |
 
-About 1 h 55 min of pod time with the overlaps, inside the 2 h bound; the models job is the long pole, and a slower
-link or fewer cores lengthens it first.
+About 2 h 05 min of pod time with the overlaps (the Turkish arms add about 10 min); the models job is the long pole,
+and a slower link or fewer cores lengthens it first.
 
 ## The runs and what they measure
 
