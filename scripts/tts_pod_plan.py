@@ -382,7 +382,10 @@ def setup_hook(kind):
                   f'echo "import tts_pod_switch; tts_pod_switch.install(\'$AI_GAUGE_ROOT/tts-pod/{verdict}\')" '
                   '> "$SITE/tts_pod_switch.pth"']
     else:
-        lines += ["# alpha's engines, as its docs/guide/speech-nodes.md installs them (Installing the engines)",
+        lines += ["# the transformers alpha's engines were verified on (its docs/guide/speech-nodes.md): qwen-tts-hf "
+                  "0.1.1.post1 breaks on later ones (AutoConfig's _from_auto)",
+                  '"${PIP[@]}" transformers==5.18.0',
+                  "# alpha's engines, as its docs/guide/speech-nodes.md installs them (Installing the engines)",
                   '"${PIP[@]}" --no-deps librosa==0.11.0 soxr==1.1.0 lazy_loader==0.6 numba==0.68.0 llvmlite==0.50.0 '
                   "audioread==3.1.0 pooch==1.9.0 platformdirs msgpack decorator scikit-learn==1.9.1 "
                   "threadpoolctl==3.7.0 narwhals==2.26.0 joblib==1.6.0 cloudpickle==3.1.2 soundfile==0.14.0 cffi "
