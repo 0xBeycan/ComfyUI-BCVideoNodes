@@ -393,7 +393,10 @@ def setup_hook(kind):
                   "addict==2.4.0 wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 "
                   "anyascii==0.3.3 pyahocorasick==2.3.1 simplejson==4.2.0 sortedcontainers==2.4.0 pydantic "
                   "argbind==0.3.9 docstring-parser==0.18.0 safetensors",
-                  "# alpha's voice extra (RVC Convert, Separate Audio)",
+                  "# alpha's voice extra (RVC Convert, Separate Audio); pyworld has no wheel for the image's Python, so"
+                  " it builds from source with a C++ compiler the image does not carry",
+                  "command -v c++ > /dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends "
+                  "g++ > /dev/null; }",
                   '"${PIP[@]}" faiss-cpu pyworld praat-parselmouth demucs scikit-learn==1.9.1']
     return "\n".join(lines) + "\n"
 

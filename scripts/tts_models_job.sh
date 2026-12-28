@@ -41,6 +41,8 @@ echo "== $(date -u +%FT%TZ) tts_models_job ${UPLOAD:-(plan only)}"
 
 export UV_CACHE_DIR="$WORK/uv-cache" UV_PYTHON_INSTALL_DIR="$WORK/python" HF_HOME="$WORK/hf-home"
 export HF_XET_HIGH_PERFORMANCE=1
+# its own CPU venv: a ComfyUI-Docker image's constraints (UV_CONSTRAINT, PIP_CONSTRAINT) pin that image's torch build
+unset UV_CONSTRAINT PIP_CONSTRAINT
 if ! command -v uv > /dev/null; then
     curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | env UV_INSTALL_DIR="$WORK/bin" UV_NO_MODIFY_PATH=1 sh
     export PATH="$WORK/bin:$PATH"

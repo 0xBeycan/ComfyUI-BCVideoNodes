@@ -158,10 +158,12 @@ setup_core() {
         --extra-setup "$RES/recipes/tts_core_setup.sh" --results "$RES" --cache-none
 }
 
-alpha_venv() {  # alpha's own venv: the image's torch build, then setup installs ComfyUI's and alpha's requirements
+alpha_venv() {  # alpha's own venv: the image's torch build from its index, as ComfyUI-Docker's Dockerfile installs it
+    # (the image's uv knows no --torch-backend cu134); then setup installs ComfyUI's and alpha's requirements, torchaudio
+    # with them, under the image's constraints (the same torch)
     uv venv --quiet --allow-existing --python 3.14 "$ROOT/alpha/venv" &&
-        uv pip install --quiet --python "$ROOT/alpha/venv/bin/python" --torch-backend cu134 torch==2.15.0 \
-            torchvision==0.29.2 torchaudio==2.15.0
+        uv pip install --quiet --python "$ROOT/alpha/venv/bin/python" --index https://download.pytorch.org/whl/cu134 \
+            "torch==${TORCH}" torchvision==0.29.2+cu134
 }
 
 setup_alpha() {

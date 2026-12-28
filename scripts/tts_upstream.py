@@ -29,6 +29,9 @@ REPOS = {
     "zonos3": ("https://github.com/Zyphra/ZONOS3-Mini.git", "9d9dfaae33f8b8303f22966e7b047fb976f261b2"),
     "indextts2": ("https://github.com/index-tts/index-tts.git", "d9e41aa"),
 }
+# the submodules each checkout's install needs (ZONOS3-Mini's model package depends on two by path; its ggml server's
+# submodule is not used here)
+SUBMODULES = {"zonos3": ("third_party/fusealign-multilingual", "third_party/zyphra-textnorm"), "indextts2": ()}
 ARMS = {"zonos3": ("zonos3_clone_ref", "zonos3_clone_emb"),
         "indextts2": ("indextts_audio", "indextts_vector", "indextts_text")}
 ZONOS3_LANGUAGES = {"en": "en_us", "zh": "cmn"}  # Zyphra's server codes (registries/languages.json)
@@ -59,14 +62,18 @@ def setup(engine, directory):
     if not os.path.isdir(os.path.join(repo, ".git")):
         _run(["git", "clone", "--quiet", "--filter=blob:none", url, repo])
     _run(["git", "-C", repo, "-c", "advice.detachedHead=false", "checkout", "--quiet", commit])
+    if SUBMODULES[engine]:
+        _run(["git", "-C", repo, "submodule", "update", "--init", "--quiet", "--", *SUBMODULES[engine]])
+    # its own venv: a ComfyUI-Docker image's constraints (UV_CONSTRAINT, PIP_CONSTRAINT) pin that image's torch build
+    env = {key: value for key, value in os.environ.items() if key not in ("UV_CONSTRAINT", "PIP_CONSTRAINT")}
     if engine == "indextts2":  # a uv project with its lock: its python, torch and CUDA build
-        _run(["uv", "sync", "--locked", "--project", repo])
+        _run(["uv", "sync", "--locked", "--project", repo], env=env)
     else:  # the model package and the repository's constraints
         venv = os.path.join(directory, engine, "venv")
-        _run(["uv", "venv", "--quiet", "--allow-existing", "--python", "3.12", venv])
+        _run(["uv", "venv", "--quiet", "--allow-existing", "--python", "3.12", venv], env=env)
         constraints = os.path.join(repo, "constraints.txt")
         _run(["uv", "pip", "install", "--quiet", "--python", os.path.join(venv, "bin", "python"), "-e",
-              os.path.join(repo, "model"), *(["-c", constraints] if os.path.isfile(constraints) else [])])
+              os.path.join(repo, "model"), *(["-c", constraints] if os.path.isfile(constraints) else [])], env=env)
     with open(done, "w") as f:
         f.write(commit + "\n")
 
