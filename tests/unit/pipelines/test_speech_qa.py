@@ -1,6 +1,7 @@
-"""pipelines/speech_qa.py: Speech Segments on a fake Silero VAD (the lines on the audio's own sample grid,
-torch's thread count kept), and Speech QA on fake ASR engines (the engine per line language, each
-line's clip, the reference texts, CER and WER per line and overall, the word times in the speech).
+"""pipelines/speech_qa.py: Speech Segments on a fake Silero VAD (the lines on the audio's own sample grid, torch's
+thread count kept, PyTorch's default float32 precision whatever another node left set), and Speech QA on fake ASR
+engines (the engine per line language, each line's clip, the reference texts, CER and WER per line and overall, the
+word times in the speech).
 """
 import json
 import math
@@ -99,6 +100,17 @@ def test_silero_gets_the_16k_mono_copy_and_the_widgets(silero):
     assert kwargs == {"threshold": 0.6, "sampling_rate": 16000, "min_speech_duration_ms": 120,
                       "min_silence_duration_ms": 400, "speech_pad_ms": 10}
     assert [kept.model for kept in audio.engines._loaded.values()] == [model]
+
+
+def test_silero_runs_at_pytorchs_default_precision(silero, float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered (on a CPU with bfloat16 it moves Silero's speech probabilities):
+    get_speech_timestamps runs at PyTorch's defaults; the node's setting is back after it."""
+    seen = float32_precision.watch(monkeypatch, (silero, "get_speech_timestamps"))
+    monkeypatch.setitem(sys.modules, "silero_vad", silero.module())
+    theirs = float32_precision.lower()
+    audio.speech_segments(tone(1.0, 16000), segments_config())
+    assert len(seen) == 1 and float32_precision.at_defaults(seen[0][1])
+    assert float32_precision.read() == theirs
 
 
 def test_the_model_is_built_once_and_dropped_by_unload(silero):

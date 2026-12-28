@@ -241,8 +241,9 @@ class Zonos3Settings:
 class Zonos3Options:
     """ZONOS3-Mini Options: what the ZONOS3-Mini nodes rarely change (models/zonos3/engine.py Options and the
     sampler), Zyphra's defaults. 0 (or -1) on the condition and silence widgets is Zyphra's unknown / automatic."""
-    cfg_scale: float = number(1.5, 1.0, 5.0, 0.05, "Speaker guidance: how strongly the line follows the voice; 1: "
-                                                   "off (no second pass).")
+    cfg_scale: float = number(1.0, 1.0, 5.0, 0.05, "Speaker guidance: how strongly the line follows the voice; 1: "
+                                                   "off (no second pass), Zyphra's default. Above 1, short_text is "
+                                                   "skipped and laci refused.")
     temperature: float = number(0.75, 0.05, 2.0, 0.05, "Sampling temperature.")
     top_k: int = number(80, 1, 4098, 1, "Top-k sampling.")
     top_p: float = number(0.69, 0.0, 1.0, 0.01, "Nucleus sampling (0 or 1: off).")

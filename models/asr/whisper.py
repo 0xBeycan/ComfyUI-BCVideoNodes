@@ -12,7 +12,7 @@ under ComfyUI's model management (models/common/engine.managed). Only the files 
 from the repositories' copies in beycanai/tts-models (models/asr/engine.weights_dir). Written from source reading,
 not run against the weights.
 """
-from ..common.engine import managed
+from ..common.engine import default_precision, managed
 from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
 FILES = ("added_tokens.json", "config.json", "generation_config.json", "merges.txt", "model.safetensors",
@@ -41,6 +41,7 @@ class WhisperAsr(AsrEngine):
     def held(self):
         return self.whisper.held()
 
+    @default_precision()
     def transcribe(self, clips, languages, word_timestamps):
         from transformers import AutomaticSpeechRecognitionPipeline
 

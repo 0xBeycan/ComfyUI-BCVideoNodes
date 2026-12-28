@@ -1,7 +1,8 @@
-"""models/asr: the three ASR engines on fake libraries (the transformers objects of Qwen3-ASR and
-Whisper: whisper-large-v3 and Breeze-ASR-25), the weights folder, a transformers model under the
-ModelPatcher ComfyUI moves, the engines kept in the engines' cache and its unload. The calls each
-engine makes are the ones its library's source and model card give; nothing here loads a real model."""
+"""models/asr: the three ASR engines on fake libraries (the transformers objects of Qwen3-ASR and Whisper:
+whisper-large-v3 and Breeze-ASR-25), the weights folder, a transformers model under the ModelPatcher ComfyUI moves,
+the engines kept in the engines' cache and its unload, each transcribing at PyTorch's default float32 precision
+whatever another node left set. The calls each engine makes are the ones its library's source and model card give;
+nothing here loads a real model."""
 import sys
 import types
 
@@ -195,6 +196,18 @@ def test_qwen3_without_native_transformers_support_says_so(monkeypatch):
         audio.Qwen3Asr.load()
 
 
+def test_qwen3_transcribes_and_aligns_at_pytorchs_default_precision(loaded, float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered: the ASR's generate and the aligner's forward run at PyTorch's
+    defaults; the node's setting is back after them."""
+    engine = qwen_engine()
+    seen = float32_precision.watch(monkeypatch, (QwenModel, "generate"), (AlignerModel, "__call__"))
+    theirs = float32_precision.lower()
+    engine.transcribe([clip(1600)], ["en"], True)
+    assert [name for name, _ in seen] == ["generate", "__call__"]
+    assert all(float32_precision.at_defaults(state) for _, state in seen)
+    assert float32_precision.read() == theirs
+
+
 # --- Whisper: whisper-large-v3 and breeze-asr-25 ----------------------------------------------------------
 
 class Pipeline:
@@ -237,6 +250,16 @@ def test_whisper_word_times(whisper, loaded):
     assert call[1] == "word" and call[2]["language"] == "zh"
     # an open last chunk ends at the clip's end (8000 / 16000 s); blank chunks are dropped
     assert out[0]["words"] == [{"word": "你", "start_s": 0.0, "end_s": 0.2}, {"word": "好", "start_s": 0.2, "end_s": 0.5}]
+
+
+def test_whisper_transcribes_at_pytorchs_default_precision(whisper, loaded, float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered: the pipeline runs at PyTorch's defaults; the node's setting is
+    back after it."""
+    seen = float32_precision.watch(monkeypatch, (Pipeline, "__call__"))
+    theirs = float32_precision.lower()
+    whisper.transcribe([clip(8000)], ["zh-TW"], True)
+    assert len(seen) == 1 and float32_precision.at_defaults(seen[0][1])
+    assert float32_precision.read() == theirs
 
 
 @pytest.mark.parametrize("engine, repo", [("WhisperAsr", "openai/whisper-large-v3"),

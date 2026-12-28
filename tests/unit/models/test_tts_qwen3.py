@@ -1,10 +1,11 @@
 """models/qwen3_tts: the Qwen3-TTS engine on the TTS core (engine.py, talker.py), on tiny random-weight models written
-where the engine reads them (tests/qwen3_tts_fakes.py): the files and the load, each mode end to end on the CPU
-(design, a clone from the speaker embedding and in context, custom voice, the Turkish fine-tune's one trained way),
-the cap and the end of the talker's cache that raise, a line's seed, ComfyUI's eviction and moved weights, the CUDA-graph steps through a stand-in capture; the
-talker's loop against qwen_tts's generate written out on the same weights (transformers' own logits processors, the
-global generator's draws), bit for bit, greedy and sampling; the talker's and the Mimi encoder's names and shapes
-against the released files' headers; the languages, speakers and cap arithmetic.
+where the engine reads them (tests/qwen3_tts_fakes.py): the files and the load, each mode end to end on the CPU (design,
+a clone from the speaker embedding and in context, custom voice, the Turkish fine-tune's one trained way), the cap and
+the end of the talker's cache that raise, a line's seed, the float32 precision another node left set (PyTorch's defaults
+while a voice, a line and a LoRA compute), ComfyUI's eviction and moved weights, the CUDA-graph steps through a stand-in
+capture; the talker's loop against qwen_tts's generate written out on the same weights (transformers' own logits
+processors, the global generator's draws), bit for bit, greedy and sampling; the talker's and the Mimi encoder's names
+and shapes against the released files' headers; the languages, speakers and cap arithmetic.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_qwen3.py
 """
@@ -306,6 +307,34 @@ def test_a_line_draws_from_its_own_generator(models):
     again, _ = engine().speak(voice, "Hello there.", "en", "", 11)
     other, _ = engine().speak(voice, "Hello there.", "en", "", 12)
     assert torch.equal(first, again) and not torch.equal(first, other)
+
+
+def test_building_a_base_model_leaves_the_global_generator_as_it_found_it(models, keeps_global_rng):
+    """The Base model's build (its talker, codec decoder and speaker encoder on the meta device, transformers' Mimi
+    encoder with its own init) leaves torch's global generator as it was."""
+    models("1.7B-Base")
+    keeps_global_rng(lambda: engine().make_voice(settings("clone", reference_text="Hello", x_vector_only=True),
+                                                 reference_audio()))
+    assert ("qwen3_tts", "1.7B-Base", "BF16") in tts._loaded
+
+
+def test_what_another_node_left_set_changes_no_voice_line_or_lora(models, float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered (float32_precision.lower): a clone's voice, its line and a LoRA
+    load compute at PyTorch's defaults and give what a fresh process gives; the node's setting is back after them."""
+    models("1.7B-Base")
+    clone = settings("clone", reference_text="Hello", x_vector_only=True)
+    fresh = engine().make_voice(clone, reference_audio())
+    first, _ = engine().speak(fresh, "Hello world.", "en", "", 3)
+    seen = float32_precision.watch(monkeypatch, (tts.EngineModel, "load"), (tts.qwen3, "_clone_prompt"),
+                                   (tts.qwen3, "_speak"))
+    theirs = float32_precision.lower()
+    later = engine().make_voice(clone, reference_audio())
+    again, _ = engine().speak(later, "Hello world.", "en", "", 3)
+    engine().lora({**later, "loras": ()})
+    assert torch.equal(fresh["prompt"]["speaker"], later["prompt"]["speaker"]) and torch.equal(first, again)
+    assert [name for name, _ in seen] == ["load", "_clone_prompt", "load", "_speak", "load"]
+    assert all(float32_precision.at_defaults(state) for _, state in seen)
+    assert float32_precision.read() == theirs
 
 
 def test_an_evicted_model_frees_its_caches_and_makes_them_again(models):

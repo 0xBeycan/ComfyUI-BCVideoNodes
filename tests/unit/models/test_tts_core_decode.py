@@ -11,8 +11,9 @@ position entering it):
   ends the line without a frame of its own.
 
 Both stop silently at their cap; `generate` reports it (`capped`) for the adapter to raise with its engine's message.
-GraphedStep's bookkeeping runs on the CPU with a fake capture standing in for the CUDA graph (it replays the step on
-the static buffers, as a graph does); its CUDA functions are measured on a pod.
+GraphedStep's bookkeeping, and GraphedCall's for a call of several inputs and a tuple out, runs on the CPU with a fake
+capture standing in for the CUDA graph (it replays the call on the static buffers, as a graph does); its CUDA functions
+are measured on a pod.
 """
 import logging
 
@@ -259,6 +260,67 @@ def test_a_step_that_cannot_be_captured_runs_eager_and_says_so_once(caplog):
     lines = [r.getMessage() for r in caplog.records if "runs eager" in r.getMessage()]
     assert len(lines) == 1 and "operation not permitted when stream is capturing" in lines[0]
     assert not step.valid()
+
+
+class FakeTupleGraphs:
+    """FakeGraphs for a call with a tuple out: the capture's buffers shaped (and strided) as the warm-up's result."""
+
+    def __init__(self, fail=False):
+        self.fail, self.captures, self.warmed = fail, 0, None
+
+    def warm_up(self, run):
+        self.warmed = run()
+        return self.warmed
+
+    def capture(self, run):
+        if self.fail:
+            raise RuntimeError("operation not permitted when stream is capturing")
+        self.captures += 1
+        output = tuple(torch.empty_like(t) for t in self.warmed)
+
+        def replay():
+            for buffer, value in zip(output, run()):
+                buffer.copy_(value)
+
+        return replay, output
+
+
+def frame_call(layer, x, cond, noise):
+    """A frame-like call: several inputs of their own shapes, a tuple out (a view among them, as a transposed patch)."""
+    h = layer(x + noise.sum(-1, keepdim=True).transpose(0, 1))
+    return h.t(), h * cond, (h.sum(-1) > 0)
+
+
+def test_a_graphed_call_copies_each_input_and_replays_a_tuple_into_its_buffers():
+    layer, graphs = Toy(head_script(set()), "head").weights.requires_grad_(False), FakeTupleGraphs()
+    examples = (torch.zeros(2, HIDDEN), torch.zeros(1), torch.zeros(HIDDEN, 3))
+    call = decode.GraphedCall(lambda *inputs: frame_call(layer, *inputs), examples, layer, warm_up=graphs.warm_up,
+                              capture=graphs.capture)
+    generator = torch.Generator().manual_seed(1)
+    for i in range(4):
+        inputs = (torch.randn(2, HIDDEN, generator=generator), torch.tensor([0.5 + i]),
+                  torch.randn(HIDDEN, 3, generator=generator))
+        got = call(*inputs)
+        want = frame_call(layer, *inputs)
+        assert all(torch.equal(g, w) and g.stride() == w.stride() for g, w in zip(got, want, strict=True))
+        assert (got is graphs.warmed) == (i == 0)  # the warm-up's result first, the graph's buffers after it
+    assert call.valid() and graphs.captures == 1
+    with pytest.raises(ValueError):
+        call(torch.zeros(2, HIDDEN), torch.zeros(1))  # one input short
+
+
+def test_a_graphed_call_that_cannot_be_captured_runs_eager(caplog):
+    layer = Toy(head_script(set()), "head").weights.requires_grad_(False)
+    examples = (torch.zeros(2, HIDDEN), torch.zeros(1), torch.zeros(HIDDEN, 3))
+    graphs = FakeTupleGraphs(fail=True)
+    call = decode.GraphedCall(lambda *inputs: frame_call(layer, *inputs), examples, layer, warm_up=graphs.warm_up,
+                              capture=graphs.capture)
+    inputs = (torch.ones(2, HIDDEN), torch.tensor([2.0]), torch.ones(HIDDEN, 3))
+    with caplog.at_level(logging.INFO, logger="BCVideoNodes"):
+        for _ in range(2):
+            assert all(torch.equal(g, w) for g, w in zip(call(*inputs), frame_call(layer, *inputs), strict=True))
+    lines = [r.getMessage() for r in caplog.records if "runs eager" in r.getMessage()]
+    assert len(lines) == 1 and "could not be captured" in lines[0] and not call.valid()
 
 
 @pytest.mark.parametrize("graphs, backend, eager", [(True, "cudaMallocAsync", False), (False, "cudaMallocAsync", True),

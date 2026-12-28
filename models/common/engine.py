@@ -16,11 +16,15 @@ libs/optional.missing_package's ImportError, which names the install command, wh
 - What the engines build is kept in one cache with a slot per key (engine, model, load options), so a
   graph that alternates two models never reloads either; every kept object names what it holds
   (held(): {name: bytes of its weights}), and the full clear drops them all (unload).
-- A voice's LoRAs (the TTS LoRA node's, files in ComfyUI/models/tts/<engine>/loras/: lora_files, lora_path) patch
-  its model's weights while its lines run: EngineModel.load(loras), through ComfyUI's patches
+- A voice's LoRAs (the TTS LoRA node's, files in ComfyUI/models/tts/<engine>/loras/: lora_files, lora_path) run
+  beside its model's weights while its lines run: EngineModel.load(loras), on a clone of its ModelPatcher
   (models/common/tts/lora.py).
+- torch's float32 precision is the process's, and another node's job may leave it lowered: an engine that computes
+  under default_precision() gives the same output for the same inputs and seed whatever ran before it.
 """
+import contextlib
 import os
+from typing import Any
 
 import numpy as np
 import torch
@@ -34,8 +38,8 @@ from . import wrapper
 TTS_FOLDER = "tts"
 # each engine's folder of LoRA files: ComfyUI/models/tts/<engine>/loras/
 LORAS = "loras"
-# the LoRA sets a loaded model keeps a patcher clone for (each holds its LoRAs' tensors): the most recent ones, so a
-# strength tried again and again holds no more than this
+# the LoRA sets a loaded model keeps a patcher clone for (each holds its LoRAs' factors, on the compute device once
+# attached): the most recent ones, so a strength tried again and again holds no more than this
 LORA_SETS = 4
 
 _loaded = {}
@@ -155,10 +159,10 @@ class EngineModel:
         return self.patcher.load_device
 
     def load(self, loras=()):
-        """The runtime, its weights on the compute device (brought back when ComfyUI evicted them), patched with the
-        LoRAs `loras` (models/common/tts/lora.Lora, in order; none: the weights as loaded). Each LoRA set has its own
-        clone of the patcher, made once; ComfyUI unpatches one set's weights before it patches another's, and a
-        CUDA graph that read the old weights is captured again (decode.GraphedStep.valid)."""
+        """The runtime, its weights on the compute device (brought back when ComfyUI evicted them), running the LoRAs
+        `loras` (models/common/tts/lora.Lora, in order; none: the model as loaded). Each LoRA set has its own clone of
+        the patcher, made once; ComfyUI takes one set's branches off (and restores any weight it merged) before it puts
+        another's on, and a CUDA graph that read the old set is captured again (decode.GraphedStep.valid)."""
         loras = tuple(loras)
         if not loras:
             wrapper.load_models(self)
@@ -167,10 +171,12 @@ class EngineModel:
             from .tts import lora
 
             names = ", ".join(f"{item.name} at {item.strength:g}" for item in loras)
-            with log.step(f"{self.label}: patching LoRA {names}"):
+            with log.step(f"{self.label}: adding LoRA {names}"):
                 patched = _Patched(f"{self.label} + {names}", lora.patched(self.patcher, loras, self.lora_prefixes))
-            if len(self._patched) >= LORA_SETS:  # the oldest set's clone goes; ComfyUI hands its weights to the base
-                del self._patched[next(iter(self._patched))]
+            if len(self._patched) >= LORA_SETS:
+                # the oldest set's clone goes, its branches taken off now rather than whenever the clone is collected
+                # (ModelPatcher.__del__ detaches it); ComfyUI hands the weights the clone merged to the base
+                self._patched.pop(next(iter(self._patched))).patcher.eject_model()
             self._patched[loras] = patched
         wrapper.load_models(self._patched[loras])
         return self.runtime
@@ -238,3 +244,55 @@ def output_samples(wav):
     if samples.dim() != 1:
         raise ValueError(f"the engine returned audio of shape {tuple(samples.shape)}, expected one mono waveform.")
     return samples.float().contiguous()
+
+
+def _precision_settings():
+    """(torch's per-op fp32_precision setting, its PyTorch default) of the float32 ops the engines run: matmuls in
+    IEEE float32 (cuBLAS, oneDNN), cuDNN's convolutions and RNNs in TF32, oneDNN's in IEEE float32; () on a torch
+    older than 2.9, which has only the legacy flags."""
+    backends: Any = torch.backends  # its cudnn and mkldnn modules become objects when imported, out of ty's sight
+    if not hasattr(backends.cudnn, "conv"):
+        return ()
+    return ((backends.cuda.matmul, "ieee"), (backends.mkldnn.matmul, "ieee"), (backends.cudnn.conv, "tf32"),
+            (backends.cudnn.rnn, "tf32"), (backends.mkldnn.conv, "ieee"), (backends.mkldnn.rnn, "ieee"))
+
+
+def _is_default(value, default):
+    # "none" follows the backend's, then the global setting, IEEE float32 when nothing set them
+    return value == default or (default == "ieee" and value == "none")
+
+
+@contextlib.contextmanager
+def default_precision():
+    """Runs the block with torch's float32 math at PyTorch's defaults (matmuls in IEEE float32, cuDNN in TF32), what a
+    runtime that sets none of its own computes with, whatever another node left set: speechbrain's import turns TF32
+    on for every CUDA matmul, pyannote's inference turns it off for cuDNN, torch.set_float32_matmul_precision("medium")
+    computes the CPU's oneDNN matmuls in bfloat16. The process's settings are put back after it; a setting already at
+    its default is not written.
+
+    The legacy flags (get_float32_matmul_precision, cudnn.allow_tf32) are set beside the per-op ones, so that a reader
+    of them inside the block (comfy_kitchen's triton adapter) finds the two agreeing; where they already disagreed
+    (torch refuses to read them then), only the per-op settings are."""
+    settings = [(setting, setting.fp32_precision, default) for setting, default in _precision_settings()]
+    try:
+        legacy = torch.get_float32_matmul_precision(), torch.backends.cudnn.allow_tf32
+    except RuntimeError:
+        legacy = None
+    if legacy == ("highest", True) and all(_is_default(now, default) for _, now, default in settings):
+        yield
+        return
+    try:
+        if legacy is not None:
+            torch.set_float32_matmul_precision("highest")
+            torch.backends.cudnn.allow_tf32 = True
+        for setting, _, default in settings:
+            if not _is_default(setting.fp32_precision, default):
+                setting.fp32_precision = default
+        yield
+    finally:
+        if legacy is not None:
+            torch.set_float32_matmul_precision(legacy[0])
+            torch.backends.cudnn.allow_tf32 = legacy[1]
+        for setting, before, _ in settings:
+            if setting.fp32_precision != before:
+                setting.fp32_precision = before

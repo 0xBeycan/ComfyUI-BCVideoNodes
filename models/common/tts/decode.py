@@ -1,6 +1,7 @@
 """The autoregressive loop the TTS engines share, on embeddings: the engine's adapter is a StepModel (its prompt, one new
 position, and what one hidden state makes: the frame's codes, the next input, the end of the line); `generate` runs it
-between ComfyUI's interrupt and progress bar; `GraphedStep` replays the one-position step as a CUDA graph."""
+between ComfyUI's interrupt and progress bar; `GraphedStep` replays the one-position step as a CUDA graph, and
+`GraphedCall` any other fixed-shape call an adapter makes every frame (VoxCPM2's diffusion of a patch)."""
 import itertools
 from typing import NamedTuple, Protocol
 
@@ -53,7 +54,8 @@ def generate(model, prompt, limits, graphed=None):
     """The frames of one line: `model.prefill(prompt)`, then a frame and a step until a frame stops the line (not
     before frame `limits.min_frames`) or `limits.max_frames` frames are made (`capped`; no step after the last).
     `graphed`: a GraphedStep of `model.step` to step with (None: `model.step`, eager), captured again first when
-    ComfyUI has moved a weight it holds (ComfyUI moves weights only between nodes, so once per line is enough).
+    ComfyUI has moved a weight it holds or switched its LoRA branches (GraphedStep.valid; both happen only between
+    nodes and before a line, so once per line is enough).
     ComfyUI's interrupt is checked before every frame; its progress bar counts frames out of max_frames, full at the
     stop."""
     import comfy.model_management
@@ -101,6 +103,11 @@ def _eager_reason(device):
     return None
 
 
+def _tensors(result):
+    """The tensors of a call's result: the tensor itself, or a tuple's."""
+    return result if isinstance(result, tuple) else (result,)
+
+
 def _warm_up(run):
     """run() on a side stream, as PyTorch asks before a capture; its result, safe to read on the current stream."""
     stream = torch.cuda.Stream()
@@ -108,7 +115,8 @@ def _warm_up(run):
     with torch.cuda.stream(stream):
         result = run()
     torch.cuda.current_stream().wait_stream(stream)
-    result.record_stream(torch.cuda.current_stream())
+    for tensor in _tensors(result):
+        tensor.record_stream(torch.cuda.current_stream())
     return result
 
 
@@ -120,32 +128,34 @@ def _capture(run):
     return graph.replay, output
 
 
-class GraphedStep:
-    """`step(embeds, pos)` captured as one CUDA graph at its first call and replayed at the next ones: the input copied
-    into the graph's buffers (`example`: an input of the step's shape, dtype and device), the output in the graph's
-    buffer (read it before the next call). The first call runs the step for real once (the warm-up PyTorch asks for)
-    and captures it without running it, so a step that advances a state does so once per call.
+class GraphedCall:
+    """`run(*inputs)` captured as one CUDA graph at its first call and replayed at the next ones: the inputs copied into
+    the graph's buffers (`examples`: one input of each shape, dtype and device, in order), the output (a tensor or a
+    tuple of tensors) in the graph's buffers (read it before the next call). The first call runs `run` for real once
+    (the warm-up PyTorch asks for) and captures it without running it, so a call that advances a state does so once
+    per call.
 
-    The graph holds the addresses of what the step reads: valid() is False once ComfyUI has moved one of `weights`
-    (an nn.Module) since the capture (a partial eviction moves some modules out and back); `generate` checks it and
-    captures again. Whoever frees a cache the graph holds (on ComfyUI's eviction) calls reset().
+    The graph holds the addresses of what `run` reads: valid() is False once ComfyUI has moved one of `weights` (an
+    nn.Module) since the capture (a partial eviction moves some modules out and back), or a LoRA set's branches were
+    put on or taken off one of its Linears (their factors are its buffers then: models/common/tts/lora.Branches); the
+    caller checks it before a line and captures again (reset). Whoever frees memory the graph reads (a cache, on
+    ComfyUI's eviction) calls reset().
 
-    The step must be graph-safe: one tensor out, no host read of a device value (`.item()`, `pos` as an int), the same
-    kernels at every position. Off CUDA, or when the capture fails, the step runs eager and the log says so once.
-    `warm_up` and `capture` stand in for the CUDA functions in the tests."""
+    `run` must be graph-safe: tensors out, no host read of a device value (`.item()`, a tensor as an int), the same
+    kernels at every call. Off CUDA, or when the capture fails, it runs eager and the log says so once. `warm_up` and
+    `capture` stand in for the CUDA functions in the tests."""
 
-    def __init__(self, step, example, weights, warm_up=None, capture=None):
-        self.step = step
+    def __init__(self, run, examples, weights, warm_up=None, capture=None):
+        self.run = run
         self.weights = weights
-        self._name = getattr(step, "__qualname__", repr(step))
+        self._name = getattr(run, "__qualname__", repr(run))
         self._warm_up, self._capture = warm_up or _warm_up, capture or _capture
-        self._embeds = torch.empty_like(example)
-        self._pos = torch.zeros(1, dtype=torch.long, device=example.device)
+        self._inputs = tuple(torch.empty_like(example) for example in examples)
         self._replay = self._output = self._placed = None
-        reason = None if capture else _eager_reason(example.device)
+        reason = None if capture else _eager_reason(examples[0].device)
         self._eager = reason is not None
         if reason:
-            log.info(f"{self._name}: {reason}; the step runs eager")
+            log.info(f"{self._name}: {reason}; it runs eager")
 
     def valid(self):
         """Whether a graph is captured and every weight is where it was then."""
@@ -155,21 +165,31 @@ class GraphedStep:
         """Drops the graph and its memory; the next call captures again."""
         self._replay = self._output = self._placed = None
 
-    def __call__(self, embeds, pos):
+    def __call__(self, *inputs):
         if self._eager:
-            return self.step(embeds, pos)
-        self._embeds.copy_(embeds)
-        self._pos.copy_(pos)
+            return self.run(*inputs)
+        for buffer, value in zip(self._inputs, inputs, strict=True):
+            buffer.copy_(value)
         if self._replay is not None:
             self._replay()
             return self._output
-        run = lambda: self.step(self._embeds, self._pos)
+        run = lambda: self.run(*self._inputs)
         result = self._warm_up(run)
         try:
             self._replay, self._output = self._capture(run)
         except RuntimeError as error:
             self._eager = True
-            log.warning(f"{self._name}: the CUDA graph could not be captured ({error}); the step runs eager")
+            log.warning(f"{self._name}: the CUDA graph could not be captured ({error}); it runs eager")
             return result
         self._placed = _addresses(self.weights)
         return result
+
+
+class GraphedStep(GraphedCall):
+    """`step(embeds, pos)` as a GraphedCall: `example` is an input of the step's shape, dtype and device, `pos` a long
+    tensor [1]; `generate` checks valid() before a line. The step must be graph-safe: one tensor out, `pos` never read
+    on the host, the same kernels at every position."""
+
+    def __init__(self, step, example, weights, warm_up=None, capture=None):
+        super().__init__(step, (example, torch.zeros(1, dtype=torch.long, device=example.device)), weights,
+                         warm_up=warm_up, capture=capture)

@@ -4,7 +4,8 @@ model management (models/common/engine.managed).
 
 An engine transcribes a list of clips, 16 kHz mono float32 numpy arrays, one per script line, each in
 its line's language (a BCP-47 code, "" for unknown), and returns one Transcript per clip, its word
-times in seconds from the clip's start.
+times in seconds from the clip's start; it transcribes at PyTorch's default float32 precision whatever another
+node's job left set (models/common/engine.default_precision).
 """
 from typing import List, Optional, TypedDict
 

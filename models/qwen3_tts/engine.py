@@ -26,6 +26,8 @@ tokenizer encodes them.
   freed when ComfyUI evicts the model and made again at the next line; once ComfyUI has moved a weight (a partial
   eviction), the graph that read it is captured again.
 - Every random number of a line comes from one generator seeded with the line's seed.
+- The voice, its lines and its LoRAs compute at PyTorch's default float32 precision whatever another node's job
+  left set (engine.default_precision).
 """
 import json
 import math
@@ -247,9 +249,12 @@ def _mimi(config, state):
     quantizer beside the encoder."""
     from transformers import MimiConfig, MimiModel
 
+    from ..common.tts import weights
+
     mimi_config = MimiConfig(**config)
     mimi_config.decoder_config = None  # no decoder (MimiConfig's documented switch)
-    model = MimiModel(mimi_config)
+    with weights.rng_kept():  # built as before, off the meta device: its default init draws
+        model = MimiModel(mimi_config)
     renamed = {}
     for key, tensor in state.items():
         if key.startswith("encoder.quantizer."):
@@ -366,6 +371,7 @@ class Qwen3TTSEngine:
     MODELS = tuple(MODELS)
     FINE_TUNES = FINE_TUNES
 
+    @engine.default_precision()
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the Qwen3-TTS configs in pipelines/tts.py: the load and sampling
         settings, plus each mode's own), its model loaded; a Base model's voice clone prompt is computed from
@@ -416,6 +422,7 @@ class Qwen3TTSEngine:
         """The Qwen3-TTS language `voice` speaks a `lang` line in; raises when it cannot speak it."""
         return language(lang, voice["model"], _lora_tune(voice))
 
+    @engine.default_precision()
     def lora(self, voice):
         """Loads the voice's model patched with its LoRAs (voice["loras"], models/common/tts/lora.Lora) now: raises for
         one that does not fit the model before a line runs. A LoRA fine-tune (FINE_TUNES) runs its card's way: its
@@ -429,6 +436,7 @@ class Qwen3TTSEngine:
                             f"(the one way its card trained it); reference_audio is not used")
         _model(voice["model"], voice["load"], voice["loras"])
 
+    @engine.default_precision()
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text` in `lang`, a 1-D float32 tensor; its sample rate)."""
         from ..common.tts.sampling import Sampling

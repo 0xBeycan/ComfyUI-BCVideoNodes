@@ -1,9 +1,15 @@
-"""LoRA on a TTS engine's model, through ComfyUI's own weight patches: the LoRA file's layers mapped onto the modules of
-the engine's ModelPatcher (models/common/engine.EngineModel), read into core's patch objects (comfy.lora.load_lora) and
-added to a clone of that patcher at the LoRA's strength. Loading the clone patches the weights as core patches any
-model's: the weight plus strength x scale x up @ down, computed in core's LoRA dtype and rounded to the weight's dtype;
-an int8 ConvRot weight is dequantized, patched and quantized again (core's mixed-precision set_weight: its own int8
-rounding); unloading restores the weights. The one place the pack reaches core's LoRA internals.
+"""LoRA on a TTS engine's model, run beside the weights as the adapter's own runtime runs it: the LoRA file's layers
+mapped onto the modules of the engine's ModelPatcher (models/common/engine.EngineModel), read into core's patch objects
+(comfy.lora.load_lora), and put on a clone of that patcher (patched) as unmerged branches (Branches): a Linear's output
+plus, for each LoRA on it, strength x alpha / rank x up @ (down @ x) computed in float32, added in float32 and rounded
+once to the output's dtype, as PEFT's LoRA Linear computes it. The weights stay as loaded: a bf16 weight is not
+rounded again with the LoRA's small change merged in, an int8 ConvRot weight is not dequantized and quantized again,
+and a LoRA set switches without moving a weight. Core merges a LoRA into the weight in its LoRA dtype (float16 on a GPU
+of compute capability 8 or newer: comfy/model_management.lora_compute_dtype) and rounds it to the weight's dtype
+(comfy/model_patcher.ModelPatcher.patch_weight_to_device), which keeps only part of a small change; core's own bypass
+mode (comfy/weight_adapter/bypass.py) computes the branch in the Linear's dtype. A LoRA on another layer (a
+convolution's or an embedding's weight), and a DoRA or LoCon one, is merged by core's patches as core merges any
+model's (ModelPatcher.add_patches), and the log says so. The one place the pack reaches core's LoRA internals.
 
 The file is safetensors (weights.read). Its formats, by the names of its tensors:
 - PEFT: `<module>.lora_A.weight` / `.lora_B.weight` (also `.default.`), names under `base_model.model.`; its scale
@@ -19,16 +25,21 @@ the model (PEFT on a submodule) names its modules below that part: the part unde
 weight of the model whose shape its factors fit, the shortest such part, then the one of the engine's first module
 (its prefixes' order: the language model first). A tensor that no format names, a module no weight matches, or
 factors of another shape raise naming them."""
+import functools
 import json
 import os
 import re
 from typing import NamedTuple
 
 import torch
+import torch.nn.functional as F
 
 from ....libs import log
 from . import weights
 
+# the key of a LoRA set's branches among its clone's injections (ModelPatcher.set_injections), and the prefix of the
+# buffers an attached branch puts on its Linear
+INJECTION = "tts_lora"
 PEFT_ROOT = "base_model.model."
 KOHYA = ("lora_unet_", "lora_te_", "lora_")
 # the files PEFT and VoxCPM write beside the LoRA weights: its alpha and rank
@@ -214,13 +225,136 @@ def _numel(shape):
     return out
 
 
+class Branch(NamedTuple):
+    """One LoRA's branch on a Linear: its factors in float32, down [rank, in] and up [out, rank], and its scale
+    (strength x alpha / rank, core's scale)."""
+    down: torch.Tensor
+    up: torch.Tensor
+    scale: float
+
+
+def _linear(module):
+    """Whether `module` is a Linear, out = x @ weight^T + bias: torch's and comfy.ops' Linear, and the mixed-precision
+    ops' (an int8 / fp8 weight), whose weight is [out_features, in_features]."""
+    import comfy.ops
+
+    if not isinstance(module, (torch.nn.Linear, comfy.ops.MixedPrecisionOp)):
+        return False
+    weight = getattr(module, "weight", None)
+    return weight is not None and tuple(weight.shape) == (getattr(module, "out_features", None),
+                                                          getattr(module, "in_features", None))
+
+
+def _branch(model, key, patch, strength):
+    """(the Linear, its Branch) of core's patch `patch` (patches()) on the weight `key` of `model` at `strength`; None
+    for a patch that is no plain LoRA on a Linear's weight (a convolution's or an embedding's, DoRA, LoCon's mid)."""
+    import comfy.weight_adapter
+
+    if not key.endswith(".weight") or not isinstance(patch, comfy.weight_adapter.LoRAAdapter):
+        return None
+    up, down, alpha, mid, dora_scale, reshape = patch.weights
+    if mid is not None or dora_scale is not None or reshape is not None:
+        return None
+    module = model.get_submodule(key[:-len(".weight")])
+    if not _linear(module):
+        return None
+    rank = down.shape[0]
+    scale = strength * (1.0 if alpha is None else float(alpha) / rank)
+    return module, Branch(down.reshape(rank, -1).float(), up.reshape(up.shape[0], -1).float(), scale)
+
+
+def _branched(placed, module, args, kwargs, output):
+    """The Linear `module`'s `output` plus its branches `placed` ([(down, up, scale)]) of its input, as PEFT's LoRA
+    Linear adds them (peft.tuners.lora.layer.Linear.forward): the input cast to the factors' float32, result +
+    up(down(x)) x scale for each in turn (float32 from the first), cast back to the output's dtype."""
+    x = (args[0] if args else kwargs["input"]).to(torch.float32)
+    result = output
+    for down, up, scale in placed:
+        result = result + F.linear(F.linear(x, down), up) * scale
+    return result.to(output.dtype)
+
+
+_UNSET = object()
+
+
+class Branches:
+    """A LoRA set's branches ({Linear: [Branch], in the set's order}) as core's PatcherInjection on its patcher clone
+    (comfy/patcher_extension.py): ModelPatcher attaches them (inject_model) when it has loaded the clone and takes them
+    off (eject_model) when it lets the clone go for another one, evicts the model, moves its weights or the clone is
+    collected (comfy/model_patcher.py; comfy/model_management.load_models_gpu detaches every other clone of the model
+    first).
+
+    Attached, a Linear runs its own forward, then a forward hook adds its branches (_branched). The factors and scales
+    are on the patcher's compute device, placed there once and kept with the set, and while attached they are buffers
+    of their Linear (out of its state dict), so a CUDA graph that read the Linear is captured again once a set is put
+    on or taken off (decode.GraphedStep.valid compares the addresses of its weights' parameters and buffers; the scale
+    is read from memory, so a set placed where a dropped one was replays right). `comfy_force_forward` is set, as core's
+    bypass hooks set it, so that core's fused linear paths call the Linear rather than read its weight."""
+
+    def __init__(self, modules):
+        self.modules = modules
+        self._placed = {}  # {device: {Linear: [(down, up, scale)]}}
+        self._attached = []  # [(Linear, its hook's handle, its buffers' names, its own comfy_force_forward)]
+
+    def injection(self):
+        from comfy.patcher_extension import PatcherInjection
+
+        return PatcherInjection(inject=self.attach, eject=self.detach)
+
+    def _on(self, device):
+        if device not in self._placed:
+            self._placed[device] = {
+                module: [(b.down.to(device), b.up.to(device), torch.tensor(b.scale, dtype=torch.float32, device=device))
+                         for b in branches] for module, branches in self.modules.items()}
+        return self._placed[device]
+
+    def attach(self, patcher):
+        self.detach(patcher)
+        for module, placed in self._on(patcher.load_device).items():
+            names = []
+            for i, tensors in enumerate(placed):
+                for part, tensor in zip(("down", "up", "scale"), tensors):
+                    names.append(f"{INJECTION}_{i}_{part}")
+                    module.register_buffer(names[-1], tensor, persistent=False)
+            hook = module.register_forward_hook(functools.partial(_branched, placed), with_kwargs=True)
+            self._attached.append((module, hook, names, module.__dict__.get("comfy_force_forward", _UNSET)))
+            module.comfy_force_forward = True
+
+    def detach(self, patcher):
+        while self._attached:
+            module, hook, names, forced = self._attached.pop()
+            hook.remove()
+            for name in names:
+                delattr(module, name)
+            if forced is _UNSET:
+                module.__dict__.pop("comfy_force_forward", None)
+            else:
+                module.comfy_force_forward = forced
+
+
 def patched(patcher, loras, prefixes):
-    """A clone of the ModelPatcher `patcher` with the patches of `loras` (Lora, in order) at their strengths; the
-    engine's `prefixes` name its modules' released checkpoint prefixes (names)."""
-    state = patcher.model.state_dict()
+    """A clone of the ModelPatcher `patcher` running `loras` (Lora, in order) at their strengths: their branches on its
+    Linears (Branches), core's merged patches on any other layer; the engine's `prefixes` name its modules' released
+    checkpoint prefixes (names). A LoRA at strength 0 is read (a misfit raises) and adds nothing."""
+    model = patcher.model
+    state = model.state_dict()
     keys = list(state)
     shapes = {key: tuple(tensor.shape) for key, tensor in state.items()}
     clone = patcher.clone()
+    branches = {}
     for lora in loras:
-        clone.add_patches(patches(lora.path, keys, prefixes, shapes), float(lora.strength))
+        strength, merged = float(lora.strength), {}
+        for key, patch in patches(lora.path, keys, prefixes, shapes).items():
+            found = _branch(model, key, patch, strength)
+            if found is None:
+                merged[key] = patch
+            elif found[1].scale:
+                branches.setdefault(found[0], []).append(found[1])
+        if merged and strength:
+            log.warning(f"{os.path.basename(lora.path)}: {len(merged)} of its layers ({', '.join(sorted(merged)[:3])}"
+                        f"{' ...' if len(merged) > 3 else ''}) are no plain LoRA on a Linear (a convolution's or an "
+                        f"embedding's, DoRA, LoCon): merged into their weights as ComfyUI merges any model's")
+            clone.add_patches(merged, strength)
+    if branches:
+        clone.set_injections(INJECTION, [Branches(branches).injection()])
     return clone

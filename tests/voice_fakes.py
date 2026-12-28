@@ -103,14 +103,17 @@ class FakeHubert:
 
 class FakeSynth:
     """A synthesizer as convert calls net.infer: frame i of the output is feats[i, 0] repeated `upp`
-    samples (upp = rate / 100), so the output's envelope is the input's at its own time."""
+    samples (upp = rate / 100), so the output's envelope is the input's at its own time; the generator each
+    call is given in `generators`."""
 
     def __init__(self, upp=400):
         self.upp = upp
         self.calls = []
+        self.generators = []
 
-    def infer(self, phone, lengths, *rest):
+    def infer(self, phone, lengths, *rest, generator=None):
         self.calls.append((phone.shape[1], int(lengths[0]), len(rest)))
+        self.generators.append(generator)
         frames = int(lengths[0])
         return (phone[:, :frames, 0].repeat_interleave(self.upp, dim=1).unsqueeze(1).float(),)
 

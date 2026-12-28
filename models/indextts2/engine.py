@@ -21,7 +21,9 @@ The files are beycanai/tts-models' safetensors copies (tts/indextts2/<owner>--<n
 
 Precision as upstream picks it: the GPT (and the emotion encoder, part of gpt.pth) computes in bfloat16 on a CUDA
 device that has it (use_bf16) and in float32 elsewhere (upstream turns bf16 off on the CPU and MPS); QwenEmotion in
-float16 as upstream loads it, but in float32 on the CPU; every other model in float32, as upstream runs it.
+float16 as upstream loads it, but in float32 on the CPU; every other model in float32, as upstream runs it. The voice,
+its lines and its LoRAs compute at PyTorch's default float32 precision, upstream's, whatever another node's job left
+set (engine.default_precision).
 
 The voice node computes the voice's prompt once (infer_generator's reference steps): the reference's channels
 averaged and its first 15 s at 22.05 kHz as librosa.load reads its file (soxr's HQ resampler), then at 16 kHz by
@@ -310,6 +312,7 @@ class IndexTTS2Engine:
     MODELS = (MODEL,)
     FINE_TUNES: dict = {}
 
+    @engine.default_precision()
     def make_voice(self, settings, reference):
         """The voice of `settings` (the IndexTTS-2.5 config's fields in pipelines/tts.py, and `emotion_audio`: an
         AUDIO or None; the settings DEFAULTS lists may be left out), its model loaded; the voice's prompt is
@@ -359,6 +362,7 @@ class IndexTTS2Engine:
                              "these lines to another voice.")
         return code
 
+    @engine.default_precision()
     def lora(self, voice):
         """Loads the model patched with the voice's LoRAs (voice["loras"], models/common/tts/lora.Lora) now: raises for
         one that does not fit it before a line runs."""
@@ -378,6 +382,7 @@ class IndexTTS2Engine:
             return classify(style)
         return p["emotion_vector"] if p["emotion_vector"] is not None else classify(line)
 
+    @engine.default_precision()
     def speak(self, voice, line, lang, style, seed):
         """(the speech of `line` in `lang`, a 1-D float32 tensor; 22.05 kHz)."""
         p = voice["params"]

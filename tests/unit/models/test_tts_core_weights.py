@@ -1,8 +1,9 @@
 """The TTS core's model files (models/common/tts/weights.py): a tiny module written to a safetensors file with its config
 in the metadata, read back through ComfyUI's load_torch_file and built on the meta device with the file's tensors
 assigned (no second copy, no meta tensor left); any other file refused before it is opened; released key names
-renamed or dropped; a strict build naming every key that does not fit. One module is built from ComfyUI's own
-comfy.ops layers, as the core's blocks are.
+renamed or dropped; a strict build naming every key that does not fit; torch's global generator as it was after a
+build, a module drawing through torch.Tensor included. One module is built from ComfyUI's own comfy.ops layers, as the
+core's blocks are.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_core_weights.py
 """
@@ -108,6 +109,31 @@ def test_a_loose_build_leaves_missing_tensors_for_the_caller():
 def test_a_strict_build_names_a_tensor_the_file_cannot_fill():
     with pytest.raises(ValueError, match="table"):
         weights.build(lambda: WithTable(4), tiny_state())
+
+
+class DrawsOffTheMeta(Tiny):
+    """A parameter made through torch.Tensor, which ignores the meta device and draws from torch's global generator:
+    transformers' w2v-BERT and HuBERT make their masked_spec_embed so."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.embed = torch.nn.Parameter(torch.Tensor(width).uniform_())
+
+
+def test_building_leaves_the_global_generator_as_it_found_it(keeps_global_rng):
+    state = {**tiny_state(), "embed": torch.zeros(4, dtype=torch.bfloat16)}
+    module = keeps_global_rng(lambda: weights.build(lambda: DrawsOffTheMeta(4), state))
+    assert torch.equal(module.embed, state["embed"]) and left_on_meta(module) == []
+
+
+def test_rng_kept_puts_the_global_generator_back_after_an_error():
+    torch.manual_seed(5)
+    expected = torch.rand(4)
+    torch.manual_seed(5)
+    with pytest.raises(RuntimeError, match="the build failed"), weights.rng_kept():
+        torch.rand(8)
+        raise RuntimeError("the build failed")
+    assert torch.equal(torch.rand(4), expected)
 
 
 def test_two_names_renamed_onto_one_are_refused():

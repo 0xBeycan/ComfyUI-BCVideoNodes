@@ -101,11 +101,14 @@ Core modules (`models/common/tts/`):
     the loop on embeddings, ComfyUI interrupt and progress; a stop before `min_frames` is ignored; `capped`
     is True when `max_frames` frames were made without a stop. The adapter raises its own cap message
     (Qwen3) or retries (VoxCPM2 `retry_badcase`).
-  - `GraphedStep(step, example, weights, warm_up=None, capture=None)` with `.valid()` and `.reset()`: the
-    one-position step captured as a CUDA graph; `weights` is the module whose parameter addresses `valid()`
-    compares, so it is captured again when ComfyUI has moved a weight; `reset()` wherever a cache the graph
-    holds is freed; eager off CUDA or when capture fails (logged once). `ASYNC_ALLOCATOR_GRAPHS` decides
-    capture under cudaMallocAsync (the pod test sets it).
+  - `GraphedCall(run, examples, weights, warm_up=None, capture=None)` with `.valid()` and `.reset()`: a
+    fixed-shape call (inputs shaped as `examples`, a tensor or a tuple of tensors out) captured as a CUDA graph;
+    `weights` is the module whose parameter addresses `valid()` compares, so it is captured again when ComfyUI has
+    moved a weight; `reset()` wherever memory the graph reads is freed; eager off CUDA or when capture fails
+    (logged once). `GraphedStep(step, example, weights, ...)` is the one-position step on it (`pos` a long tensor
+    `[1]`), which `generate` checks before a line; VoxCPM2's frame (the LocDiT solve, LocEnc, the stop head) is a
+    GraphedCall its adapter checks. `ASYNC_ALLOCATOR_GRAPHS` decides capture under cudaMallocAsync (the pod test
+    sets it).
 - `blocks.py`
   - `LlamaConfig(hidden, layers, heads, kv_heads, head_dim, ffn, eps, qk_norm, rope, causal,
     residual_scale)`, `Rope(kind, head_dim, theta, capacity, **params).at(pos)` (default, longrope,
@@ -124,9 +127,11 @@ Core modules (`models/common/tts/`):
 - `libs/mel.py`: `hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor)`,
   `kaldi_fbank(wave, rate, n_mels=80, ...)`.
 - Shared by the engines outside the core: `models/common/operations.speech_operations(state, dtype, device)`, the
-  layer operations of a model file computing in `dtype` (core's mixed-precision ones for an int8 ConvRot file), the
-  one place the engines reach `comfy.ops` for them; `libs/audio.soxr_resample(samples, rate, sample_rate)`, a
-  reference resampled as librosa.load reads it (soxr HQ, fixed to librosa's length), as Qwen3-TTS, VoxCPM2 and
+  layer operations of a model file computing in `dtype` (comfy.ops' plain ones for its unquantized tensors; for an
+  int8 ConvRot file core's mixed-precision Linear and Embedding among them, an unquantized layer running as the plain
+  ones run it, without core's per-call cast), the one place the engines reach `comfy.ops` for them;
+  `libs/audio.soxr_resample(samples, rate, sample_rate)`, a reference resampled as librosa.load reads it (soxr HQ,
+  fixed to librosa's length), as Qwen3-TTS, VoxCPM2 and
   IndexTTS-2.5's 22.05 kHz clip upstream read theirs; ZONOS3-Mini's MECT input and IndexTTS-2.5's 16 kHz features go
   through core's resampler, as their upstreams' torchaudio.
 
@@ -134,7 +139,7 @@ Which engine uses which part:
 
 - Qwen3-TTS: weights, kv_cache (talker, code predictor), sampling (both), decode (+ its code-predictor
   inner loop in its adapter), blocks, codec, hifigan_mel.
-- VoxCPM2: weights, kv_cache (base and residual LM), decode (stop head), blocks, flow.
+- VoxCPM2: weights, kv_cache (base and residual LM), decode (stop head, its frame a GraphedCall), blocks, flow.
 - ZONOS3-Mini: weights, kv_cache (its two attention layers), sampling (10 heads, CFG), decode, codec,
   kaldi_fbank. Its Gated DeltaNet state, AttnRes, MoE, delay pattern, MECT and ZAC decoder stay in its
   adapter.
@@ -146,6 +151,22 @@ Seeding: `speak(..., seed)` draws every random number of a line (sampling, CFM n
 `torch.Generator` seeded for that line, not from the global seed. Qwen3-TTS draws inside its captured code-predictor
 graph, so its `talker.Runner` keeps one generator at a fixed address and reseeds it per line; the others make one per
 line. A seed gives different audio than today (pre-release: accepted).
+
+Precision: torch's float32 precision is the process's, and another node's job may leave it lowered (speechbrain's
+import turns TF32 on for every CUDA matmul, pyannote's inference turns it off for cuDNN, `set_float32_matmul_precision`
+takes the CPU's oneDNN matmuls to bfloat16). Every network of the speech nodes computes under
+`engine.default_precision()`, at PyTorch's defaults, so the same inputs and seed give the same output whatever ran
+before it in the process: the four TTS engines' voices, lines and LoRAs (Qwen3-TTS, VoxCPM2, ZONOS3-Mini with its
+Speech Edit, IndexTTS-2.5), the ASR engines' transcripts (Qwen3-ASR with its aligner, Whisper, Breeze-ASR-25), Silero
+VAD, FuseAlign's word times, Separate Audio (Mel-Band-RoFormer, htdemucs_ft), RVC Convert (ContentVec, RMVPE, the
+synthesizer) and RVC Dataset Prep and Train. Neither RVC node leaves a seed in torch's global generators: RVC
+Convert draws its noise from a generator of its own, seeded with its seed; RVC Train seeds the global generators of the
+CPU and its device with its config's seed (its dropout draws from them) and puts both back after training. Building a
+network leaves torch's global generator as it found it (`weights.rng_kept`): every `weights.build` (transformers'
+w2v-BERT draws its masked_spec_embed through `torch.Tensor` even on the meta device), Qwen3-TTS's Mimi encoder,
+ContentVec, htdemucs_ft and Mel-Band-RoFormer, which are built with their default init. The ASR engines'
+`from_pretrained` draws nothing from it (measured with transformers 5.27.1 on tiny Qwen3-ASR, aligner and Whisper
+checkpoints).
 
 As built, where an engine departs from the core's defaults (each tested against its upstream on tiny weights;
 the pod measures the rest):
@@ -224,7 +245,7 @@ Changed (approved by the maintainer):
 - Qwen3-TTS Clone: `model` adds `0.6B-Turkish` (erkamk/qwen3-0.6b-tr); `language` adds `tr — Turkish` after the
   ten, which only that model speaks (the others raise). That model speaks Turkish alone and clones from the speaker
   embedding alone: it reads neither `reference_text` nor `x_vector_only`.
-- VoxCPM2 Voice Design / Clone: `optimize` (torch.compile) removed, replaced by the core's graphed step.
+- VoxCPM2 Voice Design / Clone: `optimize` (torch.compile) removed, replaced by the core's graphed step and frame.
   New `precision`: `INT8 ConvRot` (default) / `BF16`. `normalize` stays (optional dependency).
 - Every engine: `seed` seeds one generator per line.
 
@@ -287,8 +308,8 @@ New, every engine:
 
 - `BCVTTSLoRA` — TTS LoRA. In: `voice`. Widgets: `lora` (`<engine>/<file>` of every engine's
   `ComfyUI/models/tts/<engine>/loras/`, and the LoRA fine-tunes before their download), `strength` 1.0 (-10 to 10).
-  Out: `voice`, its lines run on its model patched with the LoRA; several chain; a LoRA of another engine, or one that
-  fits no layer of the voice's model, raises at the node. No voice node has a `lora` widget.
+  Out: `voice`, its lines run on its model with the LoRA beside its weights; several chain; a LoRA of another engine,
+  or one that fits no layer of the voice's model, raises at the node. No voice node has a `lora` widget.
 
 ## Fine-tunes and LoRA
 
@@ -311,17 +332,22 @@ New, every engine:
   file, else scale 1, logged), `names(keys, prefixes)` (each patcher weight by its own name and its released name),
   `resolve(modules, names, fits, order)` (the part of the model under which every module matches and its factors
   fit: the shortest, then the engine's first module; kohya's flat names),
-  `patches(...)` (`comfy.lora.load_lora`; shapes checked), `patched(patcher, loras, prefixes)` (a clone with
-  `add_patches` at each strength). `EngineModel(..., lora_prefixes)` and `.load(loras=())`: one clone per LoRA set,
-  made once; ComfyUI unpatches one set before patching another; an int8 ConvRot weight goes through core's
-  mixed-precision `set_weight` (dequantize, patch, quantize again). Each engine's `_model(load, loras)`; engine hook
-  `lora(voice)` (the TTS LoRA node loads the patched model there, so a misfit raises before any line). ZONOS3-Mini: a
-  Zyphra adapter file (metadata format `zonos-accent-lora/*`) runs through adapter.attach for the line (one per voice),
-  any other through the patches; `Options.adapter` / `adapter_strength` are gone.
+  `patches(...)` (`comfy.lora.load_lora`; shapes checked), `patched(patcher, loras, prefixes)` (a clone with the
+  LoRAs' unmerged branches on its Linears, `Branches`, core's PatcherInjection under the `tts_lora` key: each Linear's
+  output plus strength x alpha / rank x up(down(x)) in float32, rounded once to the output's dtype, as PEFT's LoRA
+  Linear runs it; the weights as loaded, bf16 or int8 ConvRot, never merged or quantized again; a LoRA on another
+  layer, DoRA or LoCon, merged by core's `add_patches`, logged). `EngineModel(..., lora_prefixes)` and
+  `.load(loras=())`: one clone per LoRA set, made once; ComfyUI takes one set's branches off before it puts another's
+  on (`load_models_gpu` detaches the model's other clones; a weight-free switch). Each engine's `_model(load, loras)`;
+  engine hook `lora(voice)` (the TTS LoRA node loads the model with its LoRAs there, so a misfit raises before any
+  line). ZONOS3-Mini: a Zyphra adapter file (metadata format `zonos-accent-lora/*`) runs through adapter.attach for
+  the line (one per voice), any other through `patched`; `Options.adapter` / `adapter_strength` are gone. ADR:
+  `docs/architecture/adr/2026-12-28-tts-lora-unmerged-branches.md`.
 - Voice keys (libs/script.TtsVoice, optional): `source` ({settings, reference}) and `loras` (tuple of
   `lora.Lora(name, path, strength)`, in order).
-- Graph safety: a patched weight is a new tensor, so `GraphedStep.valid()` turns False and `decode.generate` captures
-  again; unpatching restores the weights as loaded, at their old addresses.
+- Graph safety: an attached set's factors are buffers of its Linears, so putting a set on or taking it off turns
+  `GraphedStep.valid()` False and `decode.generate` captures again with the branches inside the graph; the same set
+  put back on for the next line keeps the graph (its factors stay where they were placed).
 
 ## Flow
 
@@ -337,7 +363,7 @@ New, every engine:
 Failure modes:
 
 - A file that is not safetensors: `weights.read` raises naming the file.
-- A CUDA graph that cannot be captured under ComfyUI's allocator: the step runs eager and the log says so
+- A CUDA graph that cannot be captured under ComfyUI's allocator: the step (or frame) runs eager and the log says so
   once (the pod run decides whether graphs stay on by default).
 - A missing optional dependency (VoxCPM2 `normalize`, IndexTTS's text normalisers): the node raises naming
   the package and its install line, as the pack does today.
@@ -366,11 +392,14 @@ Failure modes:
       text encoder bit for bit, the words of short and long-form clips (tests/unit/models/test_fusealign.py).
 - [ ] FuseAlign v2 on real weights in the Speech Edit (the pod run): its words' boundaries on the pack's speech against
       Zyphra's fusealign_hub on the same clips, its time and peak VRAM.
-- [x] A LoRA patched through core's ModelPatcher equals the merged-weight reference bit for bit (bf16), an int8
-      ConvRot weight within its int8 step; unpatching restores the bytes; PEFT (hcfk's shape), kohya, ComfyUI's and
-      VoxCPM's formats map onto the engine's layers (tests/unit/models/test_tts_core_lora.py).
+- [x] A Linear with a LoRA equals PEFT's LoRA Linear written out bit for bit (bf16 talker, int8 ConvRot), its weight
+      as loaded; on bf16 weights computed in float32 its error is under 0.1% of the LoRA's change (rms), core's
+      float16 merge's over 30% (a change 0.15% of the weight, as hcfk's); strength 0 and the model as loaded give its
+      output bit for bit; a set put on or taken off makes a captured step capture again; a convolution's LoRA is
+      merged; PEFT (hcfk's shape), kohya, ComfyUI's and VoxCPM's formats map onto the engine's layers
+      (tests/unit/models/test_tts_core_lora.py).
 - [x] The Speech Router gives a per-line Qwen3-TTS Clone voice's Turkish lines to 0.6B-Turkish; every other input
       routes as before (tests/unit/pipelines/test_tts_lora.py, test_speech_router.py).
 - [ ] On the pod: a real LoRA on real weights (hcfk/qwen3-tts-turkish on 0.6B-Base, bf16 and int8 ConvRot: WER/CER and
-      speaker similarity against its card's own runtime), CUDA graphs captured with a patch and after switching voices,
-      the time a LoRA switch between two voices costs.
+      speaker similarity against its card's own runtime and against the merged path of ea5e67f), CUDA graphs captured
+      with the branches and after switching voices, the time a step with the branches and a LoRA switch cost.

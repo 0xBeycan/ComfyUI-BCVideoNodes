@@ -172,9 +172,9 @@ def change_rms(source, source_rate, output, output_rate, rate):
     return output * gain.numpy()
 
 
-def _synthesize(voice, hubert, segment, pitch, pitchf, sid, settings):
+def _synthesize(voice, hubert, segment, pitch, pitchf, sid, settings, generator):
     """The synthesizer's output (float32 numpy at the voice's rate) for one padded 16 kHz segment and
-    its pitch frames (None for a voice without pitch)."""
+    its pitch frames (None for a voice without pitch), its noise drawn from `generator`."""
     device, dtype = voice.device, voice.dtype
     source = torch.from_numpy(segment).to(device=device, dtype=dtype).view(1, -1)
     feats = hubert_features.extract_features(hubert, source, voice.version)
@@ -192,20 +192,21 @@ def _synthesize(voice, hubert, segment, pitch, pitchf, sid, settings):
     lengths = torch.tensor([p_len], device=device).long()
     with torch.no_grad():
         if pitch is None:
-            audio = voice.net.infer(feats, lengths, sid)[0]
+            audio = voice.net.infer(feats, lengths, sid, generator=generator)[0]
         else:
             pitch, pitchf = pitch[:, :p_len], pitchf[:, :p_len]
             if protect:
                 feats = protect_blend(feats, feats0, pitchf, settings["protect"])
-            audio = voice.net.infer(feats, lengths, pitch, pitchf, sid)[0]
+            audio = voice.net.infer(feats, lengths, pitch, pitchf, sid, generator=generator)[0]
     return audio[0, 0].float().cpu().numpy()
 
 
-def convert(voice, hubert, rmvpe_model, audio, samples_out, settings):
+def convert(voice, hubert, rmvpe_model, audio, samples_out, settings, generator=None):
     """`audio` (16 kHz mono float numpy) converted by `voice`: exactly `samples_out` float32 samples at
     voice.sample_rate, aligned with the input. rmvpe_model: loader.prepare's RMVPE, which a
     pitch-guided voice reads its pitch with. settings: pitch_shift, index_rate, protect,
-    rms_mix_rate, speaker_id, unvoiced_f0. An input under 2 samples converts to silence."""
+    rms_mix_rate, speaker_id, unvoiced_f0. The synthesizer's noise comes from `generator` (a torch.Generator on
+    voice.device; None: torch's global one, as upstream). An input under 2 samples converts to silence."""
     if audio.shape[0] < 2:
         return np.zeros(samples_out, dtype=np.float32)
     t_pad = SAMPLE_RATE * X_PAD
@@ -230,7 +231,7 @@ def convert(voice, hubert, rmvpe_model, audio, samples_out, settings):
         frames = slice(start // WINDOW, None if k == last else (stop + 2 * t_pad) // WINDOW)
         synthesized = _synthesize(voice, hubert, segment,
                                   None if pitch is None else pitch[:, frames],
-                                  None if pitchf is None else pitchf[:, frames], sid, settings)
+                                  None if pitchf is None else pitchf[:, frames], sid, settings, generator)
         need = out_bounds[k + 1] - out_bounds[k]
         piece = synthesized[t_pad_tgt:t_pad_tgt + need]
         if piece.shape[0] != need:

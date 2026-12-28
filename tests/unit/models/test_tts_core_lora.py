@@ -1,10 +1,12 @@
 """models/common/tts/lora.py and EngineModel.load(loras) (models/common/engine.py): a LoRA file's layers mapped onto a
-tiny Qwen3-TTS talker's (tests/qwen3_tts_fakes.py, the real architecture) and a tiny int8 ConvRot layer, patched
-through core's real ModelPatcher and load_models_gpu on the CPU. The patched weight against the merged-weight
-reference written out (W + strength x alpha / rank x up @ down, computed in float32 as core's LoRA dtype on the CPU,
-rounded to the weight's dtype): bit for bit; an int8 ConvRot weight within its own int8 rounding; switching back to
-the weights as loaded restores their bytes; a captured step is captured again after a patch. The formats (PEFT with
-its adapter_config.json, kohya / ComfyUI's, VoxCPM's with its lora_config.json) and the errors.
+tiny Qwen3-TTS talker's (tests/qwen3_tts_fakes.py, the real architecture), a tiny bf16 layer computed in float32 and a
+tiny int8 ConvRot layer, run through core's real ModelPatcher and load_models_gpu on the CPU. A Linear with a LoRA
+against PEFT's LoRA Linear written out (its own output plus strength x alpha / rank x up(down(x)), computed in float32
+on the input cast to float32, cast back to the output's dtype): bit for bit, its weight untouched; in float32 compute
+on bf16 weights, close to the exact output where core's merged weight is not; an int8 ConvRot weight never quantized
+again; strength 0, and switching back to the model as loaded, give its output bit for bit; a captured step is captured
+again once a LoRA set is put on or taken off. A LoRA on a convolution is merged by core's patches. The formats (PEFT
+with its adapter_config.json, kohya / ComfyUI's, VoxCPM's with its lora_config.json) and the errors.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_core_lora.py
 """
@@ -13,13 +15,14 @@ import math
 
 import pytest
 import torch
+import torch.nn.functional as F
 from safetensors.torch import save_file
 
 import qwen3_tts_fakes
 from names import Names, Ref, refs
 
 lo = Names("tts_lora", {
-    **refs("models.common.tts.lora", "Lora", "read", "names", "resolve", "patches"),
+    **refs("models.common.tts.lora", "Lora", "read", "names", "resolve", "patches", "INJECTION"),
     **refs("models.common.engine", "EngineModel"),
     **refs("models.common.tts.decode", "GraphedStep"),
     **refs("models.common.operations", "speech_operations"),
@@ -89,45 +92,64 @@ def write(path, state, config=None, config_name="adapter_config.json"):
     return str(path)
 
 
-def merged(weight, *patches):
-    """The merged-weight reference of core's patch on `weight`: each (strength, scale, up, down) added in float32 (core's
-    LoRA dtype on the CPU) as core adds it, then rounded once to the weight's dtype."""
-    out = weight.float()
-    for strength, scale, up, down in patches:
-        out += ((strength * scale) * torch.mm(up.float(), down.float())).type(out.dtype)
-    return out.to(weight.dtype)
+def peft(module, x, *branches):
+    """PEFT's LoRA Linear (peft.tuners.lora.layer.Linear.forward) on the Linear `module` for the input `x`: its own
+    output (forward(), which runs no hook), then each (scale, up, down) added as result + lora_B(lora_A(x)) x scaling
+    on the input cast to the factors' float32, the result cast back to the output's dtype."""
+    result = module.forward(x)
+    dtype, x = result.dtype, x.float()
+    for scale, up, down in branches:
+        result = result + F.linear(F.linear(x, down.float()), up.float()) * scale
+    return result.to(dtype)
+
+
+def attached(module):
+    """Whether a LoRA set's branches are on the module `module`: its forward hooks, the buffers and the flag they put
+    there (lora.Branches)."""
+    return bool(module._forward_hooks or any(name.startswith(lo.INJECTION) for name, _ in module.named_buffers())
+                or "comfy_force_forward" in module.__dict__)
 
 
 def decoder_names(module):
     return [f"model.layers.{i}.{p}" for i in range(len(module.model.layers)) for p in PROJECTIONS]
 
 
-def test_a_peft_lora_on_the_talker_decoder_patches_it_as_the_merged_weights_and_unpatches_to_its_bytes(
-        tmp_path, cpu_models):
+def inputs(module, name, seed=7):
+    return torch.randn(1, 3, module.get_submodule(name).in_features,
+                       generator=torch.Generator().manual_seed(seed)).bfloat16()
+
+
+def test_a_peft_lora_on_the_talker_decoder_runs_as_peft_runs_it_and_leaves_the_weights_as_loaded(tmp_path, cpu_models):
     """Shaped like hcfk/qwen3-tts-turkish: PEFT on talker.model (its decoder) of every projection, lora_alpha / r from
     its adapter_config.json; the code predictor's decoder, whose layers have the same names below it, untouched."""
     module = talker()
     before = {k: v.clone() for k, v in module.state_dict().items()}
-    made = factors(module, decoder_names(module))
+    names = decoder_names(module)
+    predictor = [f"code_predictor.{name}" for name in names]
+    plain = {name: module.get_submodule(name)(inputs(module, name)) for name in names + predictor}
+    made = factors(module, names)
     relative = {name.removeprefix("model."): pair for name, pair in made.items()}  # PEFT wrapped talker.model
     path = write(tmp_path / "turkish" / "adapter_model.safetensors", peft_state(relative),
                  {"lora_alpha": 8, "r": RANK, "peft_type": "LORA"})
     loaded = engine_model(module)
     loaded.load([lo.Lora("turkish/adapter_model.safetensors", path, 0.75)])
+    assert all(torch.equal(module.state_dict()[k], v) for k, v in before.items())  # every weight as loaded
     for name, (up, down) in made.items():
-        key = f"{name}.weight"
-        assert torch.equal(module.state_dict()[key], merged(before[key], (0.75, 8 / RANK, up, down))), key
-    for key, tensor in module.state_dict().items():
-        if not any(key == f"{name}.weight" for name in made):
-            assert torch.equal(tensor, before[key]), key  # the code predictor, the norms, the heads
-    loaded.load()  # the weights as loaded again: ComfyUI unpatches the LoRA set's
+        layer, x = module.get_submodule(name), inputs(module, name)
+        out = layer(x)
+        assert torch.equal(out, peft(layer, x, (0.75 * 8 / RANK, up, down))) and not torch.equal(out, plain[name]), name
+    for name in predictor:
+        assert not attached(module.get_submodule(name)), name
+    loaded.load()  # the model as loaded again: ComfyUI takes the set's branches off
+    for name in names + predictor:
+        layer = module.get_submodule(name)
+        assert not attached(layer) and torch.equal(layer(inputs(module, name)), plain[name]), name
     assert all(torch.equal(module.state_dict()[k], v) for k, v in before.items())
 
 
-def test_two_loras_chain_at_their_strengths_on_one_rounding(tmp_path, cpu_models):
+def test_two_loras_chain_at_their_strengths_in_their_order(tmp_path, cpu_models):
     module = talker()
     name = "model.layers.1.mlp.up_proj"
-    weight = module.get_submodule(name).weight.clone()
     (up1, down1), = factors(module, [name], seed=1).values()
     (up2, down2), = factors(module, [name], seed=2).values()
     first = write(tmp_path / "a" / "a.safetensors", {f"talker.{name}.lora_up.weight": up1,
@@ -135,28 +157,86 @@ def test_two_loras_chain_at_their_strengths_on_one_rounding(tmp_path, cpu_models
                                                      f"talker.{name}.alpha": torch.tensor(2.0)})
     second = write(tmp_path / "b" / "b.safetensors", {f"talker.{name}.lora_up.weight": up2,
                                                       f"talker.{name}.lora_down.weight": down2})
-    engine_model(module).load([lo.Lora("a.safetensors", first, 1.0), lo.Lora("b.safetensors", second, -0.5)])
-    want = merged(weight, (1.0, 2.0 / RANK, up1, down1), (-0.5, 1.0, up2, down2))
-    assert torch.equal(module.get_submodule(name).weight, want)
+    loaded = engine_model(module)  # kept, as the engines' cache keeps it: a collected clone takes its branches off
+    loaded.load([lo.Lora("a.safetensors", first, 1.0), lo.Lora("b.safetensors", second, -0.5)])
+    layer, x = module.get_submodule(name), inputs(module, name)
+    assert torch.equal(layer(x), peft(layer, x, (1.0 * 2.0 / RANK, up1, down1), (-0.5 * 1.0, up2, down2)))
+
+
+def test_a_lora_at_strength_zero_leaves_the_model_as_loaded(tmp_path, cpu_models):
+    module = talker()
+    name = "model.layers.0.self_attn.v_proj"
+    layer, x = module.get_submodule(name), inputs(module, name)
+    plain = layer(x)
+    (up, down), = factors(module, [name]).values()
+    path = write(tmp_path / "z" / "lora.safetensors", keyed(name, up, down, "comfy"))
+    loaded = engine_model(module)
+    loaded.load([lo.Lora("lora.safetensors", path, 0.0)])
+    assert not attached(layer) and torch.equal(layer(x), plain)
 
 
 def test_a_model_keeps_the_patchers_of_its_most_recent_lora_sets_only(tmp_path, cpu_models):
-    """Each strength is a LoRA set of its own: a strength tried again and again keeps LORA_SETS clones; a dropped
-    clone's patched weights pass to the base patcher, which restores them when the weights as loaded run again."""
+    """Each strength is a LoRA set of its own: a strength tried again and again keeps LORA_SETS clones. A dropped
+    clone's branches come off with it, also when it is the one loaded."""
     module = talker()
     name = "model.layers.0.self_attn.v_proj"
-    before = module.get_submodule(name).weight.clone()
+    layer, x = module.get_submodule(name), inputs(module, name)
+    plain = layer(x)
     (up, down), = factors(module, [name]).values()
     path = write(tmp_path / "s" / "lora.safetensors", keyed(name, up, down, "comfy"))
     loaded = engine_model(module)
     for strength in (0.2, 0.4, 0.6, 0.8, 1.0):
         loaded.load([lo.Lora("lora.safetensors", path, strength)])
-        assert torch.equal(module.get_submodule(name).weight, merged(before, (strength, 1.0, up, down)))
+        assert torch.equal(layer(x), peft(layer, x, (strength, up, down)))
     assert [loras[0].strength for loras in loaded._patched] == [0.4, 0.6, 0.8, 1.0]
-    loaded.load([lo.Lora("lora.safetensors", path, 0.2)])  # made again; the oldest kept one (0.4) goes
-    assert torch.equal(module.get_submodule(name).weight, merged(before, (0.2, 1.0, up, down)))
+    loaded.load([lo.Lora("lora.safetensors", path, 0.4)])  # the oldest kept set, loaded
+    loaded.load([lo.Lora("lora.safetensors", path, 0.2)])  # made again: the loaded 0.4 set goes
+    assert [loras[0].strength for loras in loaded._patched] == [0.6, 0.8, 1.0, 0.2]
+    assert len(layer._forward_hooks) == 1 and torch.equal(layer(x), peft(layer, x, (0.2, up, down)))
     loaded.load()
-    assert torch.equal(module.get_submodule(name).weight, before)
+    assert not attached(layer) and torch.equal(layer(x), plain)
+
+
+class _Net(torch.nn.Module):
+    def __init__(self, operations, width=256):
+        super().__init__()
+        self.proj = operations.Linear(width, width, bias=False)
+
+
+def test_bf16_weights_computed_in_float32_keep_the_loras_change_that_a_merged_weight_loses(tmp_path, cpu_models,
+                                                                                         monkeypatch):
+    """A bf16 file computed in float32 (core's manual cast), a LoRA whose change is as small next to the weight as
+    hcfk's (rms 0.15%): with its branch the output is the exact one, the base weight plus the change, to float32's
+    rounding; core's merged weight (float16, its LoRA dtype on a GPU of compute capability 8 or newer, rounded to bf16)
+    keeps only part of the change, and its error is a large share of it."""
+    generator = torch.Generator().manual_seed(3)
+    width = 256
+    weight = (torch.randn(width, width, generator=generator) / math.sqrt(width)).bfloat16()
+    up = torch.randn(width, RANK, generator=generator)
+    down = torch.randn(RANK, width, generator=generator) / math.sqrt(width)
+    scale = 8 / RANK
+    up *= 0.0015 * weight.float().norm() / (scale * up @ down).norm()
+    operations = lo.speech_operations({"proj.weight": weight}, torch.float32, torch.device("cpu"))
+    net = lo.build(lambda: _Net(operations), {"proj.weight": weight})
+    path = write(tmp_path / "f" / "lora.safetensors", {"net.proj.lora_up.weight": up, "net.proj.lora_down.weight": down,
+                                                       "net.proj.alpha": torch.tensor(8.0)})
+    x = torch.randn(64, width, generator=generator)
+    change = (scale * x.double() @ (up @ down).double().T)
+    exact = x.double() @ weight.double().T + change
+    loaded = lo.EngineModel("tiny bf16", None, {"net": net})
+    loaded.load([lo.Lora("lora.safetensors", path, 1.0)])
+    unmerged = (net.proj(x).double() - exact).norm() / change.norm()
+    loaded.load()
+    plain = net.proj(x)
+    monkeypatch.setattr(cpu_models, "lora_compute_dtype", lambda device: torch.float16)
+    merged_patcher = loaded.patcher.clone()
+    state = loaded.weights.state_dict()
+    merged_patcher.add_patches(lo.patches(path, list(state), {}, {k: tuple(v.shape) for k, v in state.items()}), 1.0)
+    cpu_models.load_models_gpu([merged_patcher], force_full_load=True)
+    merged = (net.proj(x).double() - exact).norm() / change.norm()
+    assert unmerged < 1e-3 and merged > 0.3, (unmerged, merged)
+    loaded.load()
+    assert torch.equal(net.proj.weight, weight) and torch.equal(net.proj(x), plain)
 
 
 def keyed(name, up, down, fmt):
@@ -265,10 +345,9 @@ class _Int8Net(torch.nn.Module):
         self.proj = operations.Linear(32, 48, bias=False)
 
 
-def test_an_int8_convrot_weight_is_patched_within_its_own_rounding_and_unpatched_to_its_bytes(tmp_path, cpu_models):
-    """core's mixed-precision Linear: dequantized, patched in float32, quantized again (its row scales recalculated,
-    stochastic rounding): each row of the result within its int8 step of the merged reference, in the rotated basis
-    and so in the weight's (the Hadamard rotation is orthogonal)."""
+def test_an_int8_convrot_weight_runs_its_branch_beside_it_and_is_never_quantized_again(tmp_path, cpu_models):
+    """core's mixed-precision Linear: its int8 kernel's output plus the branch, the weight's codes and row scales as
+    loaded throughout (core's merge would dequantize it, add the change and quantize it again)."""
     from comfy_kitchen.tensor import QuantizedTensor, TensorWiseINT8Layout
 
     generator = torch.Generator().manual_seed(4)
@@ -279,42 +358,93 @@ def test_an_int8_convrot_weight_is_patched_within_its_own_rounding_and_unpatched
     state = {"proj.weight": qdata, "proj.weight_scale": params.scale, "proj.comfy_quant": conf}
     operations = lo.speech_operations(state, torch.bfloat16, torch.device("cpu"))
     net = lo.build(lambda: _Int8Net(operations), dict(state))
-    original = net.proj.weight
-    assert isinstance(original, QuantizedTensor)
-    source = original.dequantize().float()
-    before = TensorWiseINT8Layout.get_plain_tensors(original)[0].clone()
+    assert isinstance(net.proj.weight, QuantizedTensor)
+    loaded_as = [t.clone() for t in TensorWiseINT8Layout.get_plain_tensors(net.proj.weight)]
+
+    def as_loaded():
+        weight = net.proj.weight
+        return isinstance(weight, QuantizedTensor) and all(
+            torch.equal(t, before) for t, before in zip(TensorWiseINT8Layout.get_plain_tensors(weight), loaded_as))
+
+    x = torch.randn(2, 3, 32, generator=generator).bfloat16()
+    plain = net.proj(x)
     up = torch.randn(48, RANK, generator=generator) * 0.05
     down = torch.randn(RANK, 32, generator=generator) * 0.05
     path = write(tmp_path / "q" / "lora.safetensors", {"net.proj.lora_up.weight": up, "net.proj.lora_down.weight": down})
     loaded = lo.EngineModel("tiny int8", None, {"net": net})
     loaded.load([lo.Lora("lora.safetensors", path, 1.0)])
-    patched = net.proj.weight
-    assert isinstance(patched, QuantizedTensor)  # still int8 ConvRot, on core's int8 path
-    codes, scale = TensorWiseINT8Layout.get_plain_tensors(patched)
-    error = (patched.dequantize().float() - (source + torch.mm(up, down))).norm(dim=1)
-    assert bool((error <= scale.float().reshape(-1) * math.sqrt(32)).all()) and not torch.equal(codes, before)
+    assert as_loaded()
+    out = net.proj(x)
+    assert torch.equal(out, peft(net.proj, x, (1.0, up, down))) and not torch.equal(out, plain)
     loaded.load()
-    assert torch.equal(TensorWiseINT8Layout.get_plain_tensors(net.proj.weight)[0], before)
+    assert as_loaded() and not attached(net.proj) and torch.equal(net.proj(x), plain)
 
 
-def test_a_captured_step_is_captured_again_once_a_lora_patched_its_weights(tmp_path, cpu_models):
+class _ConvNet(torch.nn.Module):
+    def __init__(self, operations):
+        super().__init__()
+        self.conv = operations.Conv1d(8, 12, 3)
+        self.proj = operations.Linear(12, 6, bias=False)
+
+
+def test_a_lora_on_a_convolution_is_merged_by_cores_patches_and_says_so(tmp_path, cpu_models, caplog):
+    import comfy.ops
+
+    generator = torch.Generator().manual_seed(5)
+    net = _ConvNet(comfy.ops.disable_weight_init)
+    for p in net.parameters():
+        p.data = torch.randn(p.shape, generator=generator)
+    conv = net.conv.weight.clone()
+    conv_up, conv_down = torch.randn(12, RANK, 1, generator=generator), torch.randn(RANK, 8, 3, generator=generator)
+    up, down = torch.randn(6, RANK, generator=generator), torch.randn(RANK, 12, generator=generator)
+    path = write(tmp_path / "c" / "lora.safetensors", {
+        "net.conv.lora_up.weight": conv_up, "net.conv.lora_down.weight": conv_down, "net.proj.lora_up.weight": up,
+        "net.proj.lora_down.weight": down})
+    loaded = lo.EngineModel("tiny conv", None, {"net": net})
+    with caplog.at_level("WARNING"):
+        loaded.load([lo.Lora("lora.safetensors", path, 0.5)])
+    assert "1 of its layers (net.conv.weight) are no plain LoRA on a Linear" in caplog.text
+    want = conv + 0.5 * (conv_up.flatten(1) @ conv_down.flatten(1)).reshape(conv.shape)  # float32: core's merge, exact
+    assert torch.allclose(net.conv.weight, want, rtol=0, atol=1e-6) and not attached(net.conv)
+    x = torch.randn(4, 12, generator=generator)
+    assert torch.equal(net.proj(x), peft(net.proj, x, (0.5, up, down)))
+    loaded.load()
+    assert torch.equal(net.conv.weight, conv) and not attached(net.proj)
+
+
+def test_a_captured_step_is_captured_again_once_a_lora_set_is_put_on_or_taken_off(tmp_path, cpu_models):
+    """The branches' factors are buffers of their Linear while attached: a graph captured without them, or with
+    another set's, is no longer valid; the same set put back on for the next line keeps it valid. The capture runs
+    the step through the branch (the warm-up's eager run stands for it here)."""
     module = talker()
+    name = "model.layers.0.self_attn.q_proj"
+    layer = module.get_submodule(name)
     captured = []
 
     def capture(run):
         captured.append(1)
         return (lambda: None), torch.empty(0)
 
-    graph = lo.GraphedStep(lambda embeds, pos: embeds, torch.zeros(1, 1, 32, dtype=torch.bfloat16), module.model,
-                           warm_up=lambda run: run(), capture=capture)
+    graph = lo.GraphedStep(lambda embeds, pos: layer(embeds), torch.zeros(1, 1, layer.in_features,
+                                                                           dtype=torch.bfloat16),
+                           module.model, warm_up=lambda run: run(), capture=capture)
+    x, pos = inputs(module, name)[:, :1], torch.zeros(1, dtype=torch.long)
     loaded = engine_model(module)
     loaded.load()
-    graph(torch.zeros(1, 1, 32, dtype=torch.bfloat16), torch.zeros(1, dtype=torch.long))
+    graph(x, pos)
     assert graph.valid() and captured == [1]
-    name = "model.layers.0.self_attn.q_proj"
     (up, down), = factors(module, [name]).values()
     path = write(tmp_path / "g" / "lora.safetensors", keyed(name, up, down, "comfy"))
-    loaded.load([lo.Lora("lora.safetensors", path, 1.0)])
-    assert not graph.valid()  # the patched weight is a new tensor: decode.generate captures again
+    lora = [lo.Lora("lora.safetensors", path, 1.0)]
+    loaded.load(lora)
+    assert not graph.valid()  # decode.generate captures again
+    graph.reset()
+    assert torch.equal(graph(x, pos), peft(layer, x, (1.0, up, down))) and captured == [1, 1]
+    loaded.load(lora)  # the next line of the voice: ComfyUI takes the branches off and puts the same ones back
+    assert graph.valid()
     loaded.load()
-    assert graph.valid()  # the weights as loaded are back, at the addresses the graph read
+    assert not graph.valid()  # the model as loaded: the graph read the branch
+    graph.reset()
+    graph(x, pos)
+    loaded.load([lo.Lora("lora.safetensors", path, 0.5)])
+    assert not graph.valid()

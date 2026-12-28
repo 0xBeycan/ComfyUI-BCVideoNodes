@@ -16,11 +16,14 @@ picks), the AudioVAE in float32.
 The voice node encodes the reference once into latent patches, which every line's prompt reads: its channels
 averaged and resampled to 16 kHz as voxcpm reads its reference file (librosa.load: soxr's HQ resampler). A line is
 cleaned as VoxCPM.generate cleans it, normalised when `normalize` is on (normalize.py), and draws every noise from
-one torch.Generator seeded with its seed.
+one torch.Generator seeded with its seed. The voice, its lines and its LoRAs compute at PyTorch's default float32
+precision whatever another node's job left set (engine.default_precision), the CUDA graphs captured inside it.
 
 The two LMs' KV caches (8192 positions each, about 300 MB in bfloat16) are outside ComfyUI's view: freed when
-ComfyUI evicts the model and allocated again when it loads it back. On CUDA the one-position step of both LMs runs as
-a CUDA graph (decode.GraphedStep), captured again after an eviction; elsewhere it runs eager, with the same output."""
+ComfyUI evicts the model and allocated again when it loads it back. On CUDA the one-position step of both LMs and each
+frame (the LocDiT solve, LocEnc of the patch, the stop head) run as CUDA graphs (decode.GraphedStep, GraphedCall),
+captured again after an eviction or a change of inference_timesteps or cfg_value; elsewhere they run eager, with the
+same output."""
 import json
 import os
 from typing import NamedTuple
@@ -109,6 +112,7 @@ class VoxCPM2Engine:
     MODELS = (MODEL,)
     FINE_TUNES: dict = {}
 
+    @engine.default_precision()
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the VoxCPM2 configs in pipelines/tts.py: the generation settings,
         `precision`, `mode` and each mode's own), its model loaded; the reference of the clone modes is encoded here
@@ -156,11 +160,13 @@ class VoxCPM2Engine:
         """VoxCPM2 reads the language from the text: it takes every line's code as it is."""
         return lang
 
+    @engine.default_precision()
     def lora(self, voice):
         """Loads the model patched with the voice's LoRAs (voice["loras"], models/common/tts/lora.Lora) now: raises for
         one that does not fit it before a line runs."""
         _model(voice["load"], voice["loras"])
 
+    @engine.default_precision()
     def speak(self, voice, text, lang, style, seed):
         """(the speech of `text`, a 1-D float32 tensor; the model's rate, 48 kHz). VoxCPM2 reads the
         language from the text, so `lang` is not passed on."""

@@ -1,9 +1,11 @@
 """models/common/engine.py: the TTS weights fetched into ComfyUI's models/tts/<engine>/, only the
 missing files (the ASR side of the same download: tests/unit/models/test_asr_engines.py), the loaded models
 under ComfyUI's model management (a ModelPatcher over all of an engine's modules) in one cache with a
-slot per key, the full clear dropping them with their bytes, the reference helpers and the
-missing-engine message. ComfyUI's model management and the downloads are fakes (tests/tts_fakes.py)."""
+slot per key, the full clear dropping them with their bytes, the reference helpers, the
+missing-engine message and default_precision under what other nodes leave set. ComfyUI's model management and the
+downloads are fakes (tests/tts_fakes.py)."""
 import os
+from typing import Any
 
 import numpy as np
 import pytest
@@ -99,6 +101,59 @@ def test_output_samples():
     assert bf16.dtype == torch.float32 and bf16.tolist() == [0.5, 0.5, 0.5]
     with pytest.raises(ValueError, match="one mono waveform"):
         tts.output_samples(torch.ones(2, 5))
+
+
+def _speechbrain():  # its allow_tf32 quirk, applied when it is imported
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+
+
+def _pyannote():  # fix_reproducibility, before each inference
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+
+
+def _medium():
+    torch.set_float32_matmul_precision("medium")
+
+
+def _transformers():  # enable_tf32(True) on torch 2.9+: the new API's global setting
+    backends: Any = torch.backends
+    backends.fp32_precision = "tf32"
+
+
+def _new_matmul():  # the new API on the CUDA matmuls alone: torch refuses the legacy flags then
+    torch.backends.cuda.matmul.fp32_precision = "tf32"
+
+
+@pytest.mark.parametrize("left", [_speechbrain, _pyannote, _medium, _transformers, _new_matmul])
+def test_default_precision_computes_at_pytorchs_defaults_and_puts_back_what_another_node_left(left,
+                                                                                               float32_precision):
+    left()
+    theirs = float32_precision.read()
+    with tts.default_precision():
+        inside = float32_precision.read()
+    assert float32_precision.at_defaults(inside) and not float32_precision.at_defaults(theirs)
+    assert float32_precision.read() == theirs
+
+
+def test_default_precision_writes_nothing_where_the_defaults_hold_and_puts_back_after_an_error(float32_precision,
+                                                                                               monkeypatch):
+    written = []
+    for name in ("_set_fp32_precision_setter", "_set_float32_matmul_precision", "_set_cudnn_allow_tf32",
+                 "_set_cublas_allow_tf32"):
+        real = getattr(torch._C, name)
+        monkeypatch.setattr(torch._C, name, lambda *args, real=real, name=name: (written.append(name), real(*args))[1])
+    with tts.default_precision():
+        assert float32_precision.read() == float32_precision.DEFAULTS
+        with tts.default_precision():
+            assert float32_precision.read() == float32_precision.DEFAULTS
+    assert written == [] and float32_precision.read() == float32_precision.DEFAULTS
+    _speechbrain()
+    with pytest.raises(ValueError, match="a line failed"), tts.default_precision():
+        assert float32_precision.at_defaults(float32_precision.read())
+        raise ValueError("a line failed")
+    assert float32_precision.read() == ("tf32", "none", "tf32", "tf32", "high", True, True)
 
 
 def test_the_missing_engine_message():

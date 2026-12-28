@@ -20,7 +20,7 @@ tts = Names("tts", {
     **refs("libs.av_types", "Script", "ScriptLine", "Speech", "SpeechLine", "SCRIPT_TYPE", "SPEECH_TYPE"),
     **refs("libs.audio", "audio_dict", "resample", "silence", "soxr_resample"),
     **refs("models.common.engine", "TTS_FOLDER", "EngineModel", "fetch", "files_bytes", "loaded", "drop", "unload",
-           "mono_samples", "output_samples"),
+           "mono_samples", "output_samples", "default_precision"),
     "missing_engine": Ref("libs.optional", "missing_package"),
     **seams("models.common.engine", "make_room", "compute_device", "_loaded"),
     **seams("models.common.download", "download"),

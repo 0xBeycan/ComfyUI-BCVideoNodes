@@ -10,6 +10,7 @@ loop in test_tts_zonos3_runtime.py; here the plans and the decode are, and every
 """
 import json
 import math
+import sys
 
 import pytest
 import torch
@@ -21,7 +22,7 @@ from names import Names, refs, seams
 eo = Names("zonos3_options", {
     **refs("models.zonos3.engine", "Zonos3Engine", "output_stage", "EDIT_LORA", "TEXT_ROWS", "STEERING", "MAIN_REPO",
            "HOP"),
-    **seams("models.zonos3.engine", "encode"),
+    **seams("models.zonos3.engine", "encode", "embed"),
     **refs("models.zonos3.line", "slerp", "fade_out"),
     **seams("models.zonos3.line", "generate", "decode_frames"),
     **refs("models.zonos3.steering", "export_bundle", "design_doses"),
@@ -361,3 +362,37 @@ def test_an_edit_takes_several_seeds_and_refuses_markers_and_long_clips_without_
     editing.codes = edit_codes(300)  # 20 s: windows need the words
     with pytest.raises(ValueError, match="word-snapped windows"):
         edit(voice, spans=[(0.5, 0.9)])
+
+
+# --- the process's float32 precision ----------------------------------------------------------------------------
+
+def test_a_voice_its_lines_and_an_edit_compute_at_torchs_default_precision_whatever_ran_before(editing, monkeypatch):
+    """Another node turning TF32 on for every CUDA matmul (speechbrain's allow_tf32 quirk when it is imported: the
+    pod's speaker-similarity check, in the process before some arms and not others) changes nothing of a voice, a line,
+    an edit or a LoRA load: the encoders, the generation, the decode and the model's load run with it off, and the
+    process's switch is on again after."""
+    seen = []
+    engine_module = sys.modules[eo.Zonos3Engine.__module__]
+    for owner, name in [(eo, "encode"), (eo, "embed"), (eo, "generate"), (eo, "decode_frames"),
+                        (engine_module, "_model")]:
+        real = getattr(owner, name)
+
+        def spy(*args, _real=real, _name=name, **kwargs):
+            seen.append((_name, torch.backends.cuda.matmul.allow_tf32))
+            return _real(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, spy)
+    before = torch.backends.cuda.matmul.allow_tf32  # monkeypatch cannot undo a cuBLASModule setting
+    torch.backends.cuda.matmul.allow_tf32 = True
+    try:
+        voice = clone(speaker_mode="reference", cfg_scale=1.0)
+        speak(voice)
+        edit(voice, spans=[(0.5, 0.9)], max_span_seconds=2.0)
+        lora_calls = len(seen)
+        eo.Zonos3Engine().lora({**voice, "loras": ()})
+        assert torch.backends.cuda.matmul.allow_tf32
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = before
+    assert [name for name, _ in seen[lora_calls:]] == ["_model"]  # the LoRA load's
+    assert {name for name, _ in seen} == {"encode", "embed", "generate", "decode_frames", "_model"}
+    assert [name for name, tf32 in seen if tf32] == []

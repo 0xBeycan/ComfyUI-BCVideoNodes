@@ -1,7 +1,9 @@
 """The TTS engines' model files: safetensors only (the core never unpickles), read through ComfyUI's loader, their
 config read from the file's metadata, their module built on the meta device and given the file's tensors themselves,
-so RAM holds one copy of the weights. Whoever keeps the module decides where it lives; this module holds nothing."""
+so RAM holds one copy of the weights. Whoever keeps the module decides where it lives; this module holds nothing.
+Building leaves torch's global generator as it found it (rng_kept)."""
 from collections import Counter
+import contextlib
 import itertools
 import json
 
@@ -35,12 +37,27 @@ def _listed(keys):
     return ", ".join(keys[:8]) + (f" and {len(keys) - 8} more" if len(keys) > 8 else "")
 
 
+@contextlib.contextmanager
+def rng_kept():
+    """Runs the block with torch's global CPU generator put back as it was after it. Building a network draws from it
+    wherever its init runs (a module made off the meta device, a library's from_pretrained), and on the meta device
+    too where a module makes a tensor through torch.Tensor, which ignores the device (transformers' w2v-BERT and
+    HuBERT draw their masked_spec_embed so): a draw left there would move every later unseeded draw of the
+    process. A module is built on the CPU or the meta device, so no other generator is drawn from."""
+    state = torch.get_rng_state()
+    try:
+        yield
+    finally:
+        torch.set_rng_state(state)
+
+
 def build(factory, state, *, rename=None, drop=None, strict=True):
     """The module `factory()` makes, made on the meta device and loaded with load_state_dict(assign=True): it holds the
     tensors of `state` themselves, in their own dtypes (no init, no copy). `drop(key)`: true for a released key to
     leave out; `rename(key)`: the module's name for a released key. Strict: every tensor of the module filled and no
     key left over, else ValueError naming them; not strict: unexpected keys are ignored and missing tensors stay on the
-    meta device for the caller to fill (a tied weight)."""
+    meta device for the caller to fill (a tied weight). The factory draws nothing from torch's global generator
+    that stays drawn (rng_kept)."""
     if drop is not None:
         state = {key: tensor for key, tensor in state.items() if not drop(key)}
     if rename is not None:
@@ -49,7 +66,7 @@ def build(factory, state, *, rename=None, drop=None, strict=True):
             raise ValueError("several keys are renamed onto "
                              f"{_listed(name for name, count in Counter(names).items() if count > 1)}")
         state = dict(zip(names, state.values()))
-    with torch.device("meta"):
+    with torch.device("meta"), rng_kept():
         module = factory()
     missing, unexpected = module.load_state_dict(state, strict=False, assign=True)
     if strict:

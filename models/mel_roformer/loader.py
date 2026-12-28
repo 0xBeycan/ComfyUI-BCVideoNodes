@@ -40,7 +40,8 @@ def _build(path):
     from ..common.tts import weights
     from .net import MelBandRoformer
 
-    model = MelBandRoformer(**KIM_CONFIG)
+    with weights.rng_kept():  # its default init draws; its band tables are buffers no file holds (not on meta)
+        model = MelBandRoformer(**KIM_CONFIG)
     model.load_state_dict(weights.read(path)[0], strict=True)
     model.eval()
     return model, ModelPatcher(model, load_device=mm.get_torch_device(), offload_device=mm.unet_offload_device())

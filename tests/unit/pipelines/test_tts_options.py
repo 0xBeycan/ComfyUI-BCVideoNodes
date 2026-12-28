@@ -19,7 +19,8 @@ BEFORE = {
                       "cfg_value": 2.0, "inference_timesteps": 10, "min_len": 2, "max_len": 4096, "normalize": False,
                       "retry_badcase": True, "retry_badcase_max_times": 3, "retry_badcase_ratio_threshold": 6.0,
                       "precision": "INT8 ConvRot", "seed": 0},
-    "zonos3_clone": {"language": "per line — each line's own language", "speaking_rate": 0.0, "cfg_scale": 1.5,
+    # the one change: cfg_scale at Zyphra's default, where the node handed 1.5 (test_the_official_defaults)
+    "zonos3_clone": {"language": "per line — each line's own language", "speaking_rate": 0.0, "cfg_scale": 1.0,
                      "temperature": 0.75, "top_k": 80, "top_p": 0.69, "repetition_penalty": 2.4,
                      "chars_per_second": 2.0, "seed": 0},
     "indextts2_clone": {"emotion_alpha": 1.0, "language": "per line — each line's own language", "temperature": 0.8,

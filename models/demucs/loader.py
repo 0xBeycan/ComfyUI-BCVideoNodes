@@ -67,10 +67,12 @@ def _build(path):
     from comfy import model_management as mm
     from comfy.model_patcher import ModelPatcher
 
+    from ..common.tts import weights
     from .net import HTDemucs
 
     state, metadata = comfy.utils.load_torch_file(path, safe_load=True, return_metadata=True)
-    model = HTDemucs(**model_config(metadata, path))
+    with weights.rng_kept():  # its default init draws; the file's fp16 weights are cast into its fp32 ones below
+        model = HTDemucs(**model_config(metadata, path))
     if tuple(model.sources) != SOURCES:
         raise ValueError(f"{path}: its sources are {model.sources}, htdemucs_ft's are {list(SOURCES)}")
     model.load_state_dict(state)  # the file's fp16 weights into the fp32 model, as demucs loads them

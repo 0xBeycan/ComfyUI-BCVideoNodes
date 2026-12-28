@@ -114,8 +114,9 @@ like any other model, and they come back on their next line. What an engine
 keeps on the GPU besides its weights (its KV caches and CUDA graphs) leaves
 with them and is made again at the next line; a graph that read a weight
 ComfyUI has moved since is captured again. On CUDA each engine's one-token
-step runs as a CUDA graph, elsewhere (macOS, CPU) eagerly, with the same
-output. They stay loaded between runs, one slot per model and precision, so a
+step runs as a CUDA graph (VoxCPM2's diffusion of each patch too, captured
+again when `inference_timesteps` or `cfg_value` changes), elsewhere (macOS,
+CPU) eagerly, with the same output. They stay loaded between runs, one slot per model and precision, so a
 graph with two engines never reloads either; ComfyUI-BCNodes' full clear drops
 them. Their weights are downloaded on first use from beycanai/tts-models into
 `ComfyUI/models/tts/<engine>/` (see Models below). The engines are the pack's
@@ -392,9 +393,10 @@ is downloaded the first time a voice is steered.
 
 ### `BCVZonos3Options` — ZONOS3-Mini Options
 
-- widgets, the sampler: `cfg_scale` 1.5 (speaker guidance: how strongly the
-  line follows the voice, a second pass beside the line, batched with it; 1
-  turns it off), `temperature` 0.75, `top_k` 80, `top_p` 0.69 (0 or 1: off),
+- widgets, the sampler: `cfg_scale` 1 (speaker guidance: how strongly the
+  line follows the voice, a second pass beside the line, batched with it;
+  1, Zyphra's default, turns it off; above 1 `short_text` is skipped and
+  `laci` refused), `temperature` 0.75, `top_k` 80, `top_p` 0.69 (0 or 1: off),
   `repetition_penalty` 2.4 (over the last 96 frames), `min_p` 0 (off),
   `chars_per_second` 2 (15 frames per second of speech; each branch also
   holds 8192 positions with the prompt, and a line past them raises)
@@ -495,12 +497,15 @@ read as written, logged once); Arabic needs none.
 Qwen3-TTS Clone ─ voice ─ TTS LoRA ─ voice ─ TTS LoRA ─ voice ─ voice_1 of Speech Router
 ```
 
-Adds a LoRA to a voice: every line of the voice runs on its model patched with the
-LoRA at `strength`, as ComfyUI patches any model (the weight plus strength x scale
-x up x down, rounded to the weight's precision; an int8 ConvRot weight dequantized,
-patched and quantized again). Another voice of the same model runs without it:
-ComfyUI takes one voice's patches off before it puts another's on. Several TTS LoRA
-nodes chain, each adding its LoRA; `strength` 0 leaves the voice as it is.
+Adds a LoRA to a voice: every line of the voice runs on its model with the LoRA at
+`strength` beside its weights, as PEFT runs a LoRA: each layer's output plus
+strength x scale x up x (down x its input), computed in float32. The weights stay as
+loaded (an INT8 ConvRot model's are never quantized again), so a LoRA's small change
+is not rounded away into them. A LoRA on a layer that is not a linear one (a
+convolution), or a DoRA one, is merged into the weights as ComfyUI merges it, and the
+log says so. Another voice of the same model runs without it: ComfyUI takes one
+voice's LoRA off before it puts another's on. Several TTS LoRA nodes chain, each
+adding its LoRA; `strength` 0 leaves the voice as it is.
 
 The list holds, for each engine, `<engine>/<file>` for every `.safetensors` file in
 `ComfyUI/models/tts/<engine>/loras/` (subfolders included), and the engine's LoRA

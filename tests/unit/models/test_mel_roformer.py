@@ -3,6 +3,8 @@
 the attention against the einops formulation of the original with rotary-embedding-torch's rotation
 written out, and the parameter names against the original's. The loader refuses a file that is not
 safetensors."""
+import sys
+
 import pytest
 
 from names import Names, Ref
@@ -111,6 +113,25 @@ def test_kim_config_is_zfturbos_yaml():
                                     stft_hop_length=441, stft_win_length=2048, stft_normalized=False,
                                     mask_estimator_depth=2)
     assert voice.roformer_rate == 44100 and voice.CHUNK_SIZE == 352800 == 800 * 441
+
+
+def test_the_loader_builds_from_safetensors_and_leaves_the_global_generator_as_it_found_it(tmp_path, monkeypatch,
+                                                                                            keeps_global_rng):
+    """The loader builds the model (its default init drawing, its band tables made in __init__), loads the file's
+    tensors and leaves torch's global generator as it was; a tiny config stands in for Kim's."""
+    from safetensors.torch import save_file
+
+    loader = sys.modules[roformer.build.__module__]
+    config = dict(dim=16, depth=1, stereo=True, num_stems=1, time_transformer_depth=1, freq_transformer_depth=1,
+                  num_bands=60, dim_head=8, heads=2, attn_dropout=0, ff_dropout=0, sample_rate=44100, stft_n_fft=2048,
+                  stft_hop_length=441, stft_win_length=2048, mask_estimator_depth=2)
+    monkeypatch.setattr(loader, "KIM_CONFIG", config)
+    state = {key: value.contiguous() for key, value in tiny().state_dict().items()}
+    path = str(tmp_path / "MelBandRoformer.safetensors")
+    save_file(state, path)
+    built, patcher = keeps_global_rng(lambda: roformer.build(path))
+    assert not built.training and patcher.model is built
+    assert all(torch.equal(built.state_dict()[key], value) for key, value in state.items())
 
 
 @pytest.mark.parametrize("name", ["MelBandRoformer.ckpt", "MelBandRoformer.pth"])

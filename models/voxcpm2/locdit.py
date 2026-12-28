@@ -175,16 +175,24 @@ class Local(nn.Module):
         """The estimator flow.euler calls: LocDiT with dt 0 (VoxCPM2 runs without mean mode)."""
         return self.feat_decoder.estimator(x, mu, t, cond, torch.zeros_like(t))
 
-    def diffuse(self, mu: torch.Tensor, cond: torch.Tensor, steps: int, cfg: float,
-                generator: torch.Generator | None = None) -> torch.Tensor:
-        """The next patch [B, P, D] given mu [B, 2 * dit hidden] and the previous patch `cond` [B, P, D]: noise drawn
-        from `generator` in mu's dtype, t from 1 to 0 on the sway-sampled schedule (coefficient 1) computed in mu's
-        dtype, `steps` Euler steps with CFG-Zero* at `cfg` against mu = 0 (UnifiedCFM.forward)."""
-        batch = mu.shape[0]
-        x = torch.randn((batch, self.feat_dim, self.patch_size), generator=generator, device=mu.device, dtype=mu.dtype)
+    def noise(self, batch: int, device, dtype, generator: torch.Generator | None = None) -> torch.Tensor:
+        """The noise a patch's flow starts from [batch, D, P], drawn from `generator` (torch's global one when None)."""
+        return torch.randn((batch, self.feat_dim, self.patch_size), generator=generator, device=device, dtype=dtype)
+
+    def solve(self, mu: torch.Tensor, cond: torch.Tensor, x: torch.Tensor, steps: int, cfg: float) -> torch.Tensor:
+        """The patch [B, P, D] the flow takes the noise `x` [B, D, P] (not written to) to, given mu [B, 2 * dit hidden]
+        and the previous patch `cond` [B, P, D]: t from 1 to 0 on the sway-sampled schedule (coefficient 1) computed
+        in mu's dtype, `steps` Euler steps with CFG-Zero* at `cfg` against mu = 0 (UnifiedCFM.forward). Graph-safe:
+        fixed shapes, nothing read on the host."""
         t_span = torch.linspace(1, 0, steps + 1, device=mu.device, dtype=mu.dtype)
         t_span = t_span + (torch.cos(torch.pi / 2 * t_span) - 1 + t_span)
         cond = cond.transpose(1, 2).contiguous()
         x = flow.euler(self.velocity, x, t_span, (mu, cond), cfg=cfg, uncond=(torch.zeros_like(mu), cond),
                        zero_star=True)
         return x.transpose(1, 2)
+
+    def diffuse(self, mu: torch.Tensor, cond: torch.Tensor, steps: int, cfg: float,
+                generator: torch.Generator | None = None) -> torch.Tensor:
+        """The next patch [B, P, D] given mu [B, 2 * dit hidden] and the previous patch `cond` [B, P, D]: the noise drawn
+        from `generator` in mu's dtype, then solved (UnifiedCFM.forward)."""
+        return self.solve(mu, cond, self.noise(mu.shape[0], mu.device, mu.dtype, generator), steps, cfg)

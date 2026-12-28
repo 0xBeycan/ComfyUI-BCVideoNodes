@@ -20,7 +20,8 @@ seconds (1 ms grid) and its presence probability.
 
 The checkpoint (FILE, `fusealign-hub/1`: the network fp32 under `model.`, Dia's text encoder bf16 under
 `text_encoder.`, their configs in the metadata) is downloaded on first use into ComfyUI/models/asr/<REPO's name>/ from
-beycanai/tts-models' copy, and kept in the speech engines' cache under ComfyUI's model management."""
+beycanai/tts-models' copy, and kept in the speech engines' cache under ComfyUI's model management. The aligner runs at
+PyTorch's default float32 precision whatever another node's job left set (engine.default_precision)."""
 import os
 import unicodedata
 
@@ -138,6 +139,7 @@ class Aligner:
                              for (a, b), p in zip(decoded[row], probs)], probs))
         return results
 
+    @engine.default_precision()
     def intervals(self, waves, word_lists, anchors=None, regions=None):
         """Per clip of `waves` (1-D float 16 kHz), (intervals | None, presence) per word of its words: under one patch
         every word unplaced; up to MAX_SECONDS and MAX_TEXT_BYTES one forward (shared with the other short clips);
@@ -198,6 +200,7 @@ class Aligner:
                     presence[index] = max(presence[index], p)
         return stitched, presence
 
+    @engine.default_precision()
     def words(self, waves, token_lists, anchors=None, regions=None):
         """Per clip of `waves` (1-D float 16 kHz), one {word, start, end, presence, placed} per token of its tokens
         (non-empty strings without whitespace), in order, times in seconds: the tokens with a letter or a digit

@@ -24,8 +24,12 @@ train/train.py, train/train_index.py), in one process and one folder per experim
    into ComfyUI's models/rvc/<name>/ with the index.
 
 The pure parts (slicing, normalising, the file list, the index size, the buckets, the voice file)
-are separate functions with tests; training runs in a test on a tiny generator under inference mode.
+are separate functions with tests; training runs in a test on a tiny generator under inference mode. The dataset's
+pitch and features, the index's clustering and the training run at PyTorch's default float32 precision whatever
+another node's job left set (models/common/engine.default_precision); training seeds torch's global generators of the
+CPU and the compute device with the config's seed and puts them back after it (`_seeded`).
 """
+import contextlib
 import json
 import os
 import random
@@ -39,6 +43,7 @@ from ..libs import log
 from ..libs.audio import S2V_SAMPLE_RATE, audio_dict, check_audio, mono, resample
 from ..libs.config_widgets import choice, number, widget
 from ..libs.optional import missing_package
+from ..models.common.engine import default_precision
 from ..models.rvc.convert import INTERPOLATE, UNVOICED, WINDOW, coarse_f0, fill_unvoiced
 from ..models.rvc.training import CONFIGS, RATE_TAGS
 
@@ -255,6 +260,7 @@ def write_mute(folder, sample_rate, rate_tag, hubert, device, dtype):
     return f"{gt}|{feature}|{f0}|{f0nsf}|0"
 
 
+@default_precision()
 def prepare_dataset(name, config, folder="", speech=None):
     """The training set of experiment `name` from the audio files in `folder` and the speech's lines,
     at least one of them: pieces, pitch, features, the file list and config.json in output/rvc/<name>
@@ -327,6 +333,7 @@ def prepare_dataset(name, config, folder="", speech=None):
 
 # --- index ---------------------------------------------------------------------------------------
 
+@default_precision()
 def build_index(dataset):
     """train_index: an IVF Flat faiss index (nprobe 1) over every feature row of the dataset, the rows
     clustered to 10000 centres first above 200000 (its MiniBatchKMeans: models/rvc/training.kmeans, on the
@@ -498,8 +505,25 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
             (("disc", loss_disc), ("gen", loss_gen), ("fm", loss_fm), ("mel", loss_mel), ("kl", loss_kl))}
 
 
+@contextlib.contextmanager
+def _seeded(device, seed):
+    """Training's draws from torch's global generators (the nets' initialisation and the segment slices on the CPU,
+    dropout and the posterior's noise on `device`), the CPU's and `device`'s seeded with `seed` as torch.manual_seed
+    seeds them; both put back as they were after it, no other device's touched, so the node leaves the process's
+    random state as it found it."""
+    accelerator = device.type != "cpu"
+    with torch.random.fork_rng(devices=[device] if accelerator else [],
+                               device_type=device.type if accelerator else None):
+        torch.default_generator.manual_seed(seed)
+        if accelerator:
+            torch.get_device_module(device.type).set_rng_state(torch.Generator(device).manual_seed(seed).get_state(),
+                                                               device)
+        yield
+
+
 @torch.inference_mode(False)
 @torch.enable_grad()
+@default_precision()
 def train_voice(dataset, config):
     """Trains the dataset's voice (see the module docstring); the RVCModel of the final voice, saved with
     its index in models/rvc/<name>/. ComfyUI runs every node under torch.inference_mode(), whose tensors
@@ -536,57 +560,59 @@ def train_voice(dataset, config):
     if config.cache_in_gpu:
         items = [tuple(t.to(device) if torch.is_tensor(t) else t for t in item) for item in items]
 
-    torch.manual_seed(train["seed"])
-    net_g = build_generator(cfg, rate).to(device)
-    net_d = build_discriminator(cfg).to(device)
-    optim_g = torch.optim.AdamW(net_g.parameters(), train["learning_rate"], betas=train["betas"], eps=train["eps"])
-    optim_d = torch.optim.AdamW(net_d.parameters(), train["learning_rate"], betas=train["betas"], eps=train["eps"])
-    latest_g, latest_d = os.path.join(exp, LATEST_G), os.path.join(exp, LATEST_D)
-    first_epoch = 1
-    if config.resume and os.path.exists(latest_g) and os.path.exists(latest_d):
-        state_g = torch.load(latest_g, map_location="cpu", weights_only=True)
-        state_d = torch.load(latest_d, map_location="cpu", weights_only=True)
-        net_g.load_state_dict(state_g["model"])
-        net_d.load_state_dict(state_d["model"])
-        optim_g.load_state_dict(state_g["optimizer"])
-        optim_d.load_state_dict(state_d["optimizer"])
-        first_epoch = state_g["iteration"] + 1
-        log.info(f"RVC train {name}: resuming after epoch {state_g['iteration']}")
-    else:
-        load_generator_weights(net_g, weights.read(pretrained_g)[0])
-        net_d.load_state_dict(weights.read(pretrained_d)[0])
-        log.info(f"RVC train {name}: from {os.path.basename(pretrained_g)} and {os.path.basename(pretrained_d)}")
-    scheduler_g = torch.optim.lr_scheduler.ExponentialLR(optim_g, gamma=train["lr_decay"], last_epoch=first_epoch - 2)
-    scheduler_d = torch.optim.lr_scheduler.ExponentialLR(optim_d, gamma=train["lr_decay"], last_epoch=first_epoch - 2)
-    scaler = torch.amp.GradScaler("cuda", enabled=fp16)
+    with _seeded(device, train["seed"]):
+        net_g = build_generator(cfg, rate).to(device)
+        net_d = build_discriminator(cfg).to(device)
+        optim_g = torch.optim.AdamW(net_g.parameters(), train["learning_rate"], betas=train["betas"], eps=train["eps"])
+        optim_d = torch.optim.AdamW(net_d.parameters(), train["learning_rate"], betas=train["betas"], eps=train["eps"])
+        latest_g, latest_d = os.path.join(exp, LATEST_G), os.path.join(exp, LATEST_D)
+        first_epoch = 1
+        if config.resume and os.path.exists(latest_g) and os.path.exists(latest_d):
+            state_g = torch.load(latest_g, map_location="cpu", weights_only=True)
+            state_d = torch.load(latest_d, map_location="cpu", weights_only=True)
+            net_g.load_state_dict(state_g["model"])
+            net_d.load_state_dict(state_d["model"])
+            optim_g.load_state_dict(state_g["optimizer"])
+            optim_d.load_state_dict(state_d["optimizer"])
+            first_epoch = state_g["iteration"] + 1
+            log.info(f"RVC train {name}: resuming after epoch {state_g['iteration']}")
+        else:
+            load_generator_weights(net_g, weights.read(pretrained_g)[0])
+            net_d.load_state_dict(weights.read(pretrained_d)[0])
+            log.info(f"RVC train {name}: from {os.path.basename(pretrained_g)} and {os.path.basename(pretrained_d)}")
+        scheduler_g = torch.optim.lr_scheduler.ExponentialLR(optim_g, gamma=train["lr_decay"],
+                                                             last_epoch=first_epoch - 2)
+        scheduler_d = torch.optim.lr_scheduler.ExponentialLR(optim_d, gamma=train["lr_decay"],
+                                                             last_epoch=first_epoch - 2)
+        scaler = torch.amp.GradScaler("cuda", enabled=fp16)
 
-    steps_per_epoch = len(bucket_batches(lengths, config.batch_size, 0))
-    if steps_per_epoch == 0:
-        raise ValueError("no training piece is between 0.75 and 6.75 s long (upstream's length buckets).")
-    bar = ProgressBar(steps_per_epoch * max(0, config.epochs - first_epoch + 1))
-    step = (first_epoch - 1) * steps_per_epoch
-    net_g.train()
-    net_d.train()
-    for epoch in range(first_epoch, config.epochs + 1):
-        for batch in bucket_batches(lengths, config.batch_size, epoch):
-            mm.throw_exception_if_processing_interrupted()
-            losses = train_step(net_g, net_d, optim_g, optim_d, scaler, collate([items[i] for i in batch]), cfg, device,
-                                fp16)
-            if step % train["log_interval"] == 0:
-                log.info(f"RVC train {name}: epoch {epoch} step {step} lr {optim_g.param_groups[0]['lr']:.2e} "
-                         + " ".join(f"{k} {v:.3f}" for k, v in losses.items()))
-            step += 1
-            bar.update(1)
-        scheduler_g.step()
-        scheduler_d.step()
-        if epoch % config.save_every == 0 or epoch == config.epochs:
-            _save_state(latest_g, net_g, optim_g, train["learning_rate"], epoch)
-            _save_state(latest_d, net_d, optim_d, train["learning_rate"], epoch)
-            _save_voice(net_g, cfg, tag, epoch, os.path.join(voice_dir, f"{name}_e{epoch}_s{step}.safetensors"))
-        log.info(f"RVC train {name}: epoch {epoch} of {config.epochs} done")
+        steps_per_epoch = len(bucket_batches(lengths, config.batch_size, 0))
+        if steps_per_epoch == 0:
+            raise ValueError("no training piece is between 0.75 and 6.75 s long (upstream's length buckets).")
+        bar = ProgressBar(steps_per_epoch * max(0, config.epochs - first_epoch + 1))
+        step = (first_epoch - 1) * steps_per_epoch
+        net_g.train()
+        net_d.train()
+        for epoch in range(first_epoch, config.epochs + 1):
+            for batch in bucket_batches(lengths, config.batch_size, epoch):
+                mm.throw_exception_if_processing_interrupted()
+                losses = train_step(net_g, net_d, optim_g, optim_d, scaler, collate([items[i] for i in batch]), cfg,
+                                    device, fp16)
+                if step % train["log_interval"] == 0:
+                    log.info(f"RVC train {name}: epoch {epoch} step {step} lr {optim_g.param_groups[0]['lr']:.2e} "
+                             + " ".join(f"{k} {v:.3f}" for k, v in losses.items()))
+                step += 1
+                bar.update(1)
+            scheduler_g.step()
+            scheduler_d.step()
+            if epoch % config.save_every == 0 or epoch == config.epochs:
+                _save_state(latest_g, net_g, optim_g, train["learning_rate"], epoch)
+                _save_state(latest_d, net_d, optim_d, train["learning_rate"], epoch)
+                _save_voice(net_g, cfg, tag, epoch, os.path.join(voice_dir, f"{name}_e{epoch}_s{step}.safetensors"))
+            log.info(f"RVC train {name}: epoch {epoch} of {config.epochs} done")
 
-    final = os.path.join(voice_dir, f"{name}.safetensors")
-    _save_voice(net_g, cfg, tag, config.epochs, final)
+        final = os.path.join(voice_dir, f"{name}.safetensors")
+        _save_voice(net_g, cfg, tag, config.epochs, final)
     del net_g, net_d, optim_g, optim_d
     mm.soft_empty_cache()
     from ..models.rvc.loader import VOICE_FOLDER

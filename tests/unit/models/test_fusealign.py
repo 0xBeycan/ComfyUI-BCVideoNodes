@@ -9,7 +9,8 @@ on the CPU, with no download:
 - the text encoder: the features of padded and unpadded prompts equal to Zyphra's DiaTextEncoder (bf16; its cast to
   bf16 rounds Dia's RoPE frequencies too, which the port does alike);
 - the aligner: the words (times, presences, placed) of clips short and long-form, under one patch, without words, with
-  punctuation, equal to Zyphra's FuseAlignAligner's, in batches of 64 and of 1;
+  punctuation, equal to Zyphra's FuseAlignAligner's, in batches of 64 and of 1; the same words, at PyTorch's default
+  float32 precision, after another node lowered it;
 - long-form routing: approximate times, chunks, stitching, the unroutable words and the uniform fallback equal to
   Zyphra's on Latin words; the anchors' keys of a non-Latin text (the port's one change);
 - the checkpoint: its two parts built from a fusealign-hub/1 file and aligning as the reference, kept once, dropped by
@@ -897,6 +898,20 @@ def test_long_form_needs_its_anchors_and_regions():
         aligner.words([clips[0]], [["hello", "big world"]])
     with pytest.raises(ValueError, match="mono 1-D"):
         aligner.words([torch.zeros(2, 16000)], [["a"]])
+
+
+def test_what_another_node_left_set_changes_no_word(float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered (float32_precision.lower): the aligner's forwards run at PyTorch's
+    defaults and give a fresh process's words, short and long-form; the node's setting is back after them."""
+    aligner = fa.Aligner(*ported(reference_net(), dia_state()), "cpu")
+    clips, texts, anchors, regions = clips_and_texts()
+    tokens = [t.split() for t in texts]
+    fresh = aligner.words(clips, tokens, anchors, regions)
+    seen = float32_precision.watch(monkeypatch, (fa.Aligner, "_forward_group"))
+    theirs = float32_precision.lower()
+    assert aligner.words(clips, tokens, anchors, regions) == fresh
+    assert seen and all(float32_precision.at_defaults(state) for _, state in seen)
+    assert float32_precision.read() == theirs
 
 
 # --- long-form routing ---

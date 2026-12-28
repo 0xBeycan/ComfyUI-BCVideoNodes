@@ -35,7 +35,10 @@ A line is normalised (text.normalize: zyphra-textnorm, an optional dependency), 
 prompt (text.prompt) and generated (line.generate): the rows end 10 after the first EOA; the frames before the
 earliest EOA, from the silence rows on, are decoded whole (the decoder's receptive field as left context beyond each
 window of WINDOW frames), then Zyphra's output stage: headroom_db of headroom and a soft limiter above -1 dBFS. Every
-draw of a line comes from one torch.Generator seeded with its seed.
+draw of a line comes from one torch.Generator seeded with its seed, and a voice, a line, an edit and a LoRA load
+compute at torch's default float32 precision (engine.default_precision), so a seed gives the same audio whatever ran
+before in the process (the Gated DeltaNet's float32 products, the MECT and ZAC-1 encoders and the decoder's float32
+layers would otherwise follow the process's TF32 switches, which other nodes turn on).
 
 The KV caches (CAPACITY positions per branch), the GDN state and the steering buffers are outside ComfyUI's view:
 freed when ComfyUI evicts the model, allocated again when it loads it back; on CUDA the one-row step runs as a CUDA
@@ -395,6 +398,7 @@ class Zonos3Engine:
     MODELS = (MODEL,)
     FINE_TUNES: dict = {}
 
+    @engine.default_precision()
     def make_voice(self, settings, reference):
         """The voice of `settings` (the fields of the ZONOS3-Mini configs in pipelines/tts.py: the generation
         settings, `language`, the Voice node's `speaker`, and Options' keys), its model loaded in BF16, the one
@@ -450,6 +454,7 @@ class Zonos3Engine:
         text.grammar(lang)
         return lang
 
+    @engine.default_precision()
     def lora(self, voice):
         """Loads the model with the voice's LoRAs (voice["loras"], models/common/tts/lora.Lora) now, raising for one
         that does not fit it before a line runs: a Zyphra adapter (adapter.py) attached once and taken off (its
@@ -459,6 +464,7 @@ class Zonos3Engine:
         with torch.inference_mode(), _Adapted(runtime.speaker.model, found, strength):
             pass
 
+    @engine.default_precision()
     def speak(self, voice, line_text, lang, style, seed):
         """(the speech of `line_text` in `lang`, a 1-D float32 tensor; 44.1 kHz)."""
         p, options = voice["params"], voice.get("options") or Options()
@@ -584,6 +590,7 @@ class EditResult:
     spans: list = field(default_factory=list)
 
 
+@engine.default_precision()
 def edit_speech(voice, audio, target_text, lang, seed, *, spans=None, words=None, original_text=None, picks=None,
                 margin_seconds=edit.MARGIN_SECONDS, max_span_seconds=edit.MAX_SPAN_SECONDS,
                 max_context_seconds=edit.MAX_CONTEXT_SECONDS, context_seconds=edit.CONTEXT_SECONDS,

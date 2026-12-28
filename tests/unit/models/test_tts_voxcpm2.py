@@ -11,10 +11,15 @@ the CPU, with no voxcpm package:
 - the engine end to end from the files it reads, written in tmp_path (bfloat16 as released, and an int8 ConvRot file
   of the LM block linears): the files each precision loads, the three modes, the reference resampled as librosa.load
   resamples it (soxr stands in, its calls recorded), the retry path, the cap and min_len, the KV
-  caches' capacity, one generator per line, the caches freed with an eviction and restored, the normaliser.
+  caches' capacity, one generator per line, the float32 precision another node left set (PyTorch's defaults while a
+  voice, a line and its captures, and a LoRA compute), the caches freed with an eviction and restored, the normaliser;
+  the frame and the LMs' step as CUDA graphs (decode's CUDA functions standing in on the CPU) giving the eager speech,
+  captured again when the settings change, a weight moves or the model is evicted, a failed capture running eager;
+  INT8 casting only its quantized layers, its speech that of core's mixed-precision operations on every layer.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_voxcpm2.py
 """
+import logging
 import math
 import sys
 import types
@@ -629,13 +634,133 @@ def test_the_kv_caches_leave_with_the_weights_and_come_back(fake):
     loaded = kept()
     speaker = loaded.runtime.speaker
     reset = []
-    speaker.graphed.reset = lambda: reset.append(True)
+    speaker.graphed.reset = lambda: reset.append("step")
+    speaker.graphed_frame.reset = lambda: reset.append("frame")
     loaded.patcher.detach(unpatch_all=True)  # ComfyUI evicts it for another model
-    assert speaker.nbytes() == 0 and reset == [True]
+    assert speaker.nbytes() == 0 and reset == ["step", "frame"]
     after, _ = speak(v)  # loaded back: the caches with it
     assert speaker.nbytes() == 2 * (2 + 1) * 2 * 128 * 8 * 2 and torch.equal(before, after)
     loaded.patcher.detach(unpatch_all=False)  # only let go of: the weights stay, so do the caches
     assert speaker.nbytes() > 0
+
+
+def stand_in_graphs(monkeypatch, fail_frame=False):
+    """decode's CUDA functions standing in on the CPU (as tests/unit/models/test_tts_qwen3.py's): the warm-up runs the
+    call, the capture runs nothing and gives buffers shaped (and strided) as the warm-up's result, a replay runs the
+    call into them, as a CUDA graph replays into its own. Returns the captures made, in order ("frame": the frame's
+    tuple; "step": the LMs' step); `fail_frame`: the frame's capture fails."""
+    captured, warmed = [], {}
+
+    def warm_up(run):
+        warmed["result"] = result = run()
+        return result
+
+    def capture(run):
+        result = warmed["result"]
+        frame = isinstance(result, tuple)
+        if frame and fail_frame:
+            raise RuntimeError("operation not permitted when stream is capturing")
+        captured.append("frame" if frame else "step")
+        output = tuple(torch.empty_like(t) for t in result) if frame else torch.empty_like(result)
+
+        def replay():
+            fresh = run()
+            for buffer, value in zip(*((output, fresh) if frame else ((output,), (fresh,))), strict=True):
+                buffer.copy_(value)
+
+        return replay, output
+
+    monkeypatch.setattr(vox.decode, "_eager_reason", lambda device: None)
+    monkeypatch.setattr(vox.decode, "_warm_up", warm_up)
+    monkeypatch.setattr(vox.decode, "_capture", capture)
+    return captured
+
+
+def test_the_graphed_frame_and_step_give_the_eager_speech_and_are_captured_again_when_needed(fake, monkeypatch):
+    """The frame (LocDiT's solve, LocEnc, the stop head) and the LMs' step as CUDA graphs give the eager speech: captured
+    at a line's first frame and step and replayed after that, across lines; the frame captured again for other
+    inference_timesteps or cfg_value, both when ComfyUI has moved a weight or evicted the model."""
+    eager = {(seed, cfg): speak(voice(cfg_value=cfg), seed=seed)[0] for seed, cfg in ((1, 2.0), (2, 2.0), (1, 2.5))}
+    tts._loaded.clear()
+    captured = stand_in_graphs(monkeypatch)
+    v, other = voice(), voice(cfg_value=2.5)
+    assert torch.equal(speak(v, seed=1)[0], eager[1, 2.0]) and torch.equal(speak(v, seed=2)[0], eager[2, 2.0])
+    assert captured == ["frame", "step"]  # at the first line's first frame and step; replayed after that
+    assert torch.equal(speak(other, seed=1)[0], eager[1, 2.5]) and captured[2:] == ["frame"]
+    assert torch.equal(speak(v, seed=1)[0], eager[1, 2.0]) and captured[3:] == ["frame"]
+    loaded = kept()
+    with torch.no_grad():  # ComfyUI moved LocDiT's weights out and back (new storage)
+        for p in loaded.weights["model"].feat_decoder.parameters():
+            p.data = p.data.clone()
+    assert torch.equal(speak(v, seed=2)[0], eager[2, 2.0]) and captured[4:] == ["frame", "step"]
+    loaded.patcher.detach(unpatch_all=True)  # evicted: the graphs are dropped with the caches
+    assert torch.equal(speak(v, seed=1)[0], eager[1, 2.0]) and captured[6:] == ["frame", "step"]
+
+
+def test_what_another_node_left_set_changes_no_voice_line_lora_or_capture(fake, float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered (float32_precision.lower): a controlled clone's voice (the
+    AudioVAE's encode), its line (the LMs, LocDiT, the AudioVAE's decode; the frame and the step captured as CUDA graphs
+    inside it) and a LoRA load compute at PyTorch's defaults and give what a fresh process gives; the node's setting
+    is back after them."""
+    reference = tts_fakes.reference(seconds=0.05, rate=44100)
+    fresh = voice("controlled_clone", reference)
+    first, _ = speak(fresh, seed=1)
+    tts._loaded.clear()
+    captured = stand_in_graphs(monkeypatch)
+    seen = float32_precision.watch(monkeypatch, (tts.EngineModel, "load"), (vox.AudioVAE, "patches"), (vox, "speak"),
+                                   (vox.decode, "_capture"))
+    theirs = float32_precision.lower()
+    later = voice("controlled_clone", reference)
+    again, _ = speak(later, seed=1)
+    vox.VoxCPM2Engine().lora({**later, "loras": ()})
+    assert torch.equal(fresh["prompt"]["reference"], later["prompt"]["reference"]) and torch.equal(first, again)
+    assert captured == ["frame", "step"]
+    assert {name for name, _ in seen} == {"load", "patches", "speak", "_capture"}
+    assert all(float32_precision.at_defaults(state) for _, state in seen)
+    assert float32_precision.read() == theirs
+
+
+def test_a_frame_that_cannot_be_captured_runs_eager_with_the_same_speech(fake, monkeypatch, caplog):
+    want, _ = speak(voice(), seed=1)
+    tts._loaded.clear()
+    captured = stand_in_graphs(monkeypatch, fail_frame=True)
+    v = voice()
+    with caplog.at_level(logging.INFO, logger="BCVideoNodes"):
+        for _ in range(2):
+            assert torch.equal(speak(v, seed=1)[0], want)
+    assert captured == ["step"]
+    lines = [r.getMessage() for r in caplog.records if "could not be captured" in r.getMessage()]
+    assert len(lines) == 1 and "Speaker.frame: the CUDA graph" in lines[0] and "runs eager" in lines[0]
+
+
+def cores_mixed_operations(state, dtype, device):
+    """Core's mixed-precision operations for every layer of an int8 ConvRot file, as comfy.ops.pick_operations gives
+    them: each Linear and Embedding call through cast_bias_weight, quantized or not."""
+    import comfy.ops
+    import comfy.utils
+
+    quant = comfy.utils.detect_layer_quantization(state, "")
+    return comfy.ops.pick_operations(comfy.utils.weight_dtype(state), dtype, load_device=device, disable_fast_fp8=True,
+                                     model_config=types.SimpleNamespace(quant_config=quant))
+
+
+def test_int8_casts_only_its_quantized_layers_and_speaks_as_cores_mixed_precision_operations(fake, monkeypatch):
+    """INT8 ConvRot: only the quantized LM block linears go through core's cast_bias_weight; every other layer runs as
+    the plain operations run it, and the speech is the one core's mixed-precision operations on every layer give."""
+    import comfy.ops
+    from comfy.quant_ops import QuantizedTensor
+
+    casts, cast_bias_weight = [], comfy.ops.cast_bias_weight
+    monkeypatch.setattr(comfy.ops, "cast_bias_weight", lambda s, *a, **k: casts.append(s) or cast_bias_weight(s, *a, **k))
+    v = voice(precision="INT8 ConvRot")
+    got, _ = speak(v, seed=1)
+    model = kept("INT8 ConvRot").weights["model"]
+    layers = {id(m) for m in casts} & {id(m) for m in model.modules()}
+    quantized = {id(m) for m in model.modules() if isinstance(getattr(m, "weight", None), QuantizedTensor)}
+    assert layers == quantized and len(quantized) == 2 * 7 + 1 * 7  # base LM's 2 blocks, residual LM's 1, 7 each
+    tts._loaded.clear()
+    monkeypatch.setattr(vox, "speech_operations", cores_mixed_operations)
+    assert torch.equal(speak(voice(precision="INT8 ConvRot"), seed=1)[0], got)
 
 
 def fake_normaliser_libraries(monkeypatch):

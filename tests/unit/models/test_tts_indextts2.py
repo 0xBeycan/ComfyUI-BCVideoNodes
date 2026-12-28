@@ -13,8 +13,10 @@
 - the graphed step (a stand-in capture whose replay runs the step on the graph's buffers) draws the eager codes;
 - the engine end to end from the files it reads, written in tmp_path (float32 as released, and an int8 ConvRot GPT):
   the files each precision fetches, the GPT's compute dtype, the reference clips (soxr stands in, its calls recorded),
-  the emotion mix, the line's flow and length, one generator per line, the cap, the caches freed with an
-  eviction and restored, the languages, fade_out_tail against upstream's.
+  the emotion mix, the line's flow and length, one generator per line, the float32 precision another node left set
+  (PyTorch's defaults while the voice, its lines and its LoRAs compute, the same speech as a fresh process, the
+  node's setting back after), the cap, the caches freed with an eviction and restored, the languages, fade_out_tail
+  against upstream's.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_indextts2.py
 """
@@ -43,7 +45,7 @@ ix = Names("indextts2", {
     **refs("models.indextts2.engine", "IndexTTS2Engine", "ENGINE", "MODEL", "GPT_FILES", "PRECISIONS", "INT8", "BF16",
            "PER_LINE", "LANGUAGE_LABELS", "SAMPLE_RATE", "REPO", "FILES", "W2V_REPO", "W2V_FILES", "CAMPPLUS_REPO",
            "CAMPPLUS_FILE", "BIGVGAN_REPO", "BIGVGAN_FILES", "max_codes", "fade_out_tail", "language_code"),
-    **seams("models.indextts2.engine", "compute_dtype"),
+    **seams("models.indextts2.engine", "compute_dtype", "_model"),
     **refs("models.indextts2.emotion", "EmotionEncoder", "PREFIXES"),
     "emotion": Ref("models.indextts2.emotion"),
     **refs("models.indextts2.codec", "SemanticCodec"),
@@ -784,6 +786,44 @@ def test_one_generator_per_line(fake):
     other, _ = speak(v, seed=6)
     assert torch.equal(torch.random.get_rng_state(), rng)
     assert torch.equal(first, again) and (first.shape != other.shape or not torch.equal(first, other))
+
+
+def test_building_the_model_leaves_the_global_generator_as_it_found_it(fake, keeps_global_rng):
+    """transformers' w2v-BERT draws its masked_spec_embed through torch.Tensor while the engine builds it on the meta
+    device: the build leaves torch's global generator as it was."""
+    keeps_global_rng(lambda: ix._model({"precision": "BF16"}))
+
+
+def test_what_another_node_left_set_changes_neither_the_voice_nor_its_lines(fake, float32_precision):
+    """Another node's job before it left float32 math at a lower precision (speechbrain's import turns TF32 on for
+    every CUDA matmul; torch.set_float32_matmul_precision("medium") also takes the CPU's oneDNN matmuls to bfloat16,
+    which a CPU with bfloat16, an arm64 Mac's, computes): the voice and its line are the ones a fresh process gives,
+    and the setting is the other node's again after them."""
+    fresh = voice()
+    first, _ = speak(fresh, seed=5)
+    theirs = float32_precision.lower()
+    later = voice()
+    again, _ = speak(later, seed=5)
+    assert all(torch.equal(fresh["prompt"][name], later["prompt"][name]) for name in fresh["prompt"])
+    assert torch.equal(first, again)
+    assert float32_precision.read() == theirs
+
+
+def test_the_voice_its_lines_and_its_loras_compute_at_pytorchs_default_precision(fake, float32_precision,
+                                                                                  monkeypatch):
+    """Under speechbrain's flags (TF32 on): the w2v-BERT features, the GPT's codes, the S2M's mel and a LoRA's patch
+    are computed with matmuls in IEEE float32 and cuDNN in TF32, as upstream runs on PyTorch's defaults."""
+    seen = float32_precision.watch(monkeypatch, (ix.emotion, "features"), (ix.gpt, "generate"), (ix.s2m, "generate"),
+                                   (ix, "_model"))
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    theirs = float32_precision.read()
+    v = voice()
+    speak(v)
+    ix.IndexTTS2Engine().lora({**v, "loras": ()})
+    assert {name for name, _ in seen} == {"features", "generate", "_model"}
+    assert all(state == ("ieee", "ieee", "tf32", "tf32", "highest", False, True) for _, state in seen), seen
+    assert float32_precision.read() == theirs == ("tf32", "none", "tf32", "tf32", "high", True, True)
 
 
 def test_a_line_the_cap_cuts_raises_and_one_that_says_nothing_too(fake, tmp_path, monkeypatch):

@@ -1,7 +1,7 @@
-"""pipelines/separation.py: the chunked overlap-add (ZFTurbo's demix, its batch fade bug fixed) and the
-stems' contract (rate, channels and exact length kept; vocals + background = input). The separators
-themselves are fakes here (htdemucs_ft's vocals model scripted under demucs' real apply);
-tests/unit/models/test_mel_roformer.py and test_htdemucs.py check the networks."""
+"""pipelines/separation.py: the chunked overlap-add (ZFTurbo's demix, its batch fade bug fixed) and the stems' contract
+(rate, channels and exact length kept; vocals + background = input), either separator at PyTorch's default float32
+precision whatever another node left set. The separators themselves are fakes here (htdemucs_ft's vocals model
+scripted under demucs' real apply); tests/unit/models/test_mel_roformer.py and test_htdemucs.py check the networks."""
 import random
 import types
 from fractions import Fraction
@@ -80,6 +80,18 @@ def test_separation_guards(half_separator):
         voice.separate_audio(voice.audio_dict(torch.zeros(1, 3, 100), 44100), "htdemucs_ft", 2)
     with pytest.raises(ValueError, match="unknown separator"):
         voice.separate_audio(voice.audio_dict(torch.zeros(1, 1, 100), 44100), "spleeter", 2)
+
+
+@pytest.mark.parametrize("separator", ["mel_band_roformer_kim", "htdemucs_ft"])
+def test_either_separator_runs_at_pytorchs_default_precision(half_separator, separator, float32_precision,
+                                                             monkeypatch):
+    """Another node's job left float32 math lowered: the separator runs at PyTorch's defaults; the node's setting is
+    back after it."""
+    seen = float32_precision.watch(monkeypatch, (voice, "_roformer"), (voice, "_htdemucs"))
+    theirs = float32_precision.lower()
+    voice.separate_audio(voice.audio_dict(torch.randn(1, 2, 4410) * 0.3, 44100), separator, 2)
+    assert len(seen) == 1 and float32_precision.at_defaults(seen[0][1])
+    assert float32_precision.read() == theirs
 
 
 class ScriptedDemucs(torch.nn.Module):

@@ -1,8 +1,13 @@
-"""pipelines/rvc_train.py and models/rvc/training.py: the pure parts of RVC training against upstream's
-code (train/preprocess.py slicing and norm_write, webui.py's file list, train_index's IVF size,
-data_utils' buckets and collate, process_ckpt's voice file) and one training step on a tiny generator.
-Training itself is written, not run against the real weights."""
+"""pipelines/rvc_train.py and models/rvc/training.py: the pure parts of RVC training against upstream's code
+(train/preprocess.py slicing and norm_write, webui.py's file list, train_index's IVF size, data_utils' buckets and
+collate, process_ckpt's voice file) and one training step on a tiny generator; the dataset, the index and the
+training at PyTorch's default float32 precision whatever another node left set. Training itself is written, not run
+against the real weights."""
+import contextlib
+import importlib
 import os
+import sys
+import types
 
 import numpy as np
 import pytest
@@ -288,12 +293,13 @@ def test_one_training_step(tmp_path):
     assert not torch.equal(before, net_g.enc_p.emb_phone.weight)
 
 
-def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
-    # ComfyUI runs every node under torch.inference_mode(): the nets, the pretrained weights and the dataset
-    # tensors made there are inference tensors, and the first backward fails ("element 0 of tensors does not
-    # require grad"). Train Voice on a tiny generator and discriminator, on the CPU, inside inference mode.
+def tiny_training(tmp_path, monkeypatch):
+    """Train Voice on a tiny generator and discriminator, on the CPU: the experiment (two items, the file list, an
+    index), the pretrained pair and the voices folder in tmp_path. Returns (train(name): Train Voice run inside
+    inference mode, as ComfyUI runs every node, its result; the experiment folder; the voices folder; the pretrained
+    generator's file)."""
     from comfy import model_management as mm
-    from safetensors.torch import load_file, save_file
+    from safetensors.torch import save_file
 
     config = tiny_config()
     data = config["data"]
@@ -315,8 +321,22 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     monkeypatch.setattr(voice, "build_discriminator", lambda cfg: TinyDiscriminator())
     monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"))
     settings = voice.RVCTrainConfig(epochs=1, batch_size=2, save_every=1, cache_in_gpu=True, fp16=True, resume=False)
-    with torch.inference_mode():
-        result = voice.train_voice({"name": "v", "folder": str(exp), "sample_rate": RATE}, settings)
+
+    def train(name):
+        with torch.inference_mode():
+            return voice.train_voice({"name": name, "folder": str(exp), "sample_rate": RATE}, settings)
+
+    return train, exp, voices, base_g
+
+
+def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
+    # ComfyUI runs every node under torch.inference_mode(): the nets, the pretrained weights and the dataset
+    # tensors made there are inference tensors, and the first backward fails ("element 0 of tensors does not
+    # require grad").
+    from safetensors.torch import load_file
+
+    train, exp, voices, base_g = tiny_training(tmp_path, monkeypatch)
+    result = train("v")
     # the voice as safetensors, RVC Convert's reader reads it; the resume checkpoints stay torch.save files
     assert result["path"] == str(voices / "v.safetensors") and result["name"] == os.path.join("v", "v.safetensors")
     trained = voice.read_voice(result["path"])
@@ -326,3 +346,54 @@ def test_training_runs_under_comfyuis_inference_mode(tmp_path, monkeypatch):
     assert sorted(os.listdir(voices)) == ["added.index", "v.safetensors", "v_e1_s1.safetensors"]
     assert set(torch.load(exp / "G_latest.pth", weights_only=True)) == {"model", "iteration", "optimizer", "learning_rate"}
     assert os.path.exists(exp / "D_latest.pth")
+
+
+def test_training_draws_as_after_torch_manual_seed_and_leaves_the_global_generators_alone(tmp_path, monkeypatch):
+    """The same weights as training after torch.manual_seed(seed), what the node did before (and left torch's global
+    generators reseeded and drawn from); a global draw after the node is the one it would be without it."""
+    train, _, _, _ = tiny_training(tmp_path, monkeypatch)
+    torch.manual_seed(99)
+    expected = torch.rand(3)
+    torch.manual_seed(99)
+    now = voice.read_voice(train("now")["path"])["weight"]
+    assert torch.equal(torch.rand(3), expected)
+    rvc_train = importlib.import_module(voice.RVCDatasetConfig.__module__)
+
+    @contextlib.contextmanager
+    def before(device, seed):  # the line _seeded replaces: torch.manual_seed(train["seed"]), nothing put back
+        torch.manual_seed(seed)
+        yield
+
+    monkeypatch.setattr(rvc_train, "_seeded", before)
+    then = voice.read_voice(train("then")["path"])["weight"]
+    assert then.keys() == now.keys() and all(torch.equal(now[key], then[key]) for key in now)
+
+
+def test_the_dataset_the_index_and_the_training_run_at_pytorchs_default_precision(tmp_path, monkeypatch,
+                                                                                 float32_precision):
+    """Another node's job left float32 math lowered: Dataset Prep (its pitch and features), the index's clustering
+    and the training run at PyTorch's defaults; the node's setting is back after each, an error included."""
+    rvc_train = importlib.import_module(voice.RVCDatasetConfig.__module__)
+    training = importlib.import_module(voice.ivf_lists.__module__)
+    states = []
+
+    class Stop(Exception):
+        pass
+
+    def stop(*args, **kwargs):
+        states.append(float32_precision.read())
+        raise Stop
+
+    monkeypatch.setattr(rvc_train, "workspace", stop)  # Dataset Prep's first step after its checks
+    monkeypatch.setattr(training, "shuffled_features", stop)  # the index's, after reading the features
+    monkeypatch.setattr(voice, "pretrained_paths", stop)  # training's first
+    monkeypatch.setitem(sys.modules, "faiss", types.ModuleType("faiss"))
+    (tmp_path / voice.DIRS[4]).mkdir()
+    dataset = {"name": "v", "folder": str(tmp_path), "sample_rate": RATE}
+    theirs = float32_precision.lower()
+    for run in (lambda: voice.prepare_dataset("v", voice.RVCDatasetConfig(), folder=str(tmp_path)),
+                lambda: voice.build_index(dataset), lambda: voice.train_voice(dataset, voice.RVCTrainConfig())):
+        with pytest.raises(Stop):
+            run()
+        assert float32_precision.read() == theirs
+    assert len(states) == 3 and all(float32_precision.at_defaults(state) for state in states)

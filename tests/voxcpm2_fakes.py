@@ -11,7 +11,7 @@ from names import Names, Ref, refs, seams
 
 vox = Names("voxcpm2", {
     **refs("models.voxcpm2.engine", "VoxCPM2Engine", "MODEL_FILES", "INT8", "BF16", "PRECISIONS", "REPO", "audio"),
-    **seams("models.voxcpm2.engine", "prompt"),
+    **seams("models.voxcpm2.engine", "prompt", "speech_operations"),
     **refs("models.voxcpm2.lm", "VoxCPM2", "Speaker", "rename", "RENAMES"),
     **seams("models.voxcpm2.lm", "speak"),
     **refs("models.voxcpm2.normalize", "Normalizer", "INSTALL"),
@@ -19,6 +19,7 @@ vox = Names("voxcpm2", {
     **refs("models.voxcpm2.audiovae", "AudioVAE"),
     **seams("models.common.engine", "fetch"),
     **seams("models.common.tts.decode", "generate"),
+    "decode": Ref("models.common.tts.decode"),
     **seams("models.common.tts.blocks", "attend"),
 })
 

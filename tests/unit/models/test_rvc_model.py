@@ -266,9 +266,9 @@ def test_pitch_guided_voice_gets_matching_pitch_frames(monkeypatch):
     v = fake_voice(f0=True)
     original = v.net.infer
 
-    def infer(phone, lengths, pitch, pitchf, sid):
+    def infer(phone, lengths, pitch, pitchf, sid, generator=None):
         seen.append((phone.shape[1], pitch.shape[1], pitchf.shape[1]))
-        return original(phone, lengths, pitch, pitchf, sid)
+        return original(phone, lengths, pitch, pitchf, sid, generator=generator)
 
     v.net.infer = infer
     out = voice.convert(v, FakeHubert(), None, tone_bursts(2.0, [(0.5, 1.0)]), 80000, dict(SETTINGS))
@@ -333,6 +333,13 @@ def test_the_checkpoints_of_a_voice_share_its_index(tmp_path, monkeypatch):
     assert held_kinds() == []
 
 
+def test_building_a_voice_leaves_the_global_generator_as_it_found_it(tmp_path, keeps_global_rng):
+    """The synthesizer (attentions' relative embeddings drawn with torch.randn in __init__) built on the meta device
+    from a voice file leaves torch's global generator as it was."""
+    checkpoint = voice.read_voice(save_tiny_voice(tmp_path / "voice.pth"))
+    keeps_global_rng(lambda: voice.build_synthesizer(checkpoint))
+
+
 def test_read_voice_rejects_training_checkpoints(tmp_path):
     path = tmp_path / "G_latest.pth"
     torch.save({"model": {}, "iteration": 3}, path)
@@ -351,6 +358,32 @@ def test_v1_and_no_pitch_synthesizers():
     with torch.no_grad():
         out = nono.eval().infer(torch.randn(1, 5, 768), torch.tensor([5]), torch.tensor([0]))[0]
     assert out.shape == (1, 1, 2000)
+
+
+def test_a_generator_of_its_own_draws_the_seeded_global_generators_noise():
+    """infer's noise from a generator given to it, seeded with s, is the noise torch's global generator seeded with s
+    gives (no generator: upstream's draws, what RVC Convert took through torch.manual_seed), with and without pitch;
+    the global generator is not drawn from."""
+    config = tiny_config("40k")
+    model = {k: v for k, v in config["model"].items() if k != "use_spectral_norm"}
+    pitched = voice.build_generator(config, 40000).eval()
+    nono = voice.SYNTHESIZERS[("v2", 0)](1025, 32, *model.values(), 40000).eval()
+    frames = 11
+    g = torch.Generator().manual_seed(0)
+    phone, pitch = torch.randn(1, frames, 768, generator=g), torch.randint(1, 255, (1, frames), generator=g)
+    pitchf, lengths, sid = torch.rand(1, frames, generator=g) * 200 + 80, torch.tensor([frames]), torch.tensor([0])
+    calls = {"pitch": lambda **kw: pitched.infer(phone, lengths, pitch, pitchf, sid, **kw)[0],
+             "no pitch": lambda **kw: nono.infer(phone, lengths, sid, **kw)[0]}
+    with torch.no_grad():
+        for name, call in calls.items():
+            with torch.random.fork_rng():
+                torch.manual_seed(1234)
+                upstream = call()
+            state = torch.random.get_rng_state()
+            own = call(generator=torch.Generator().manual_seed(1234))
+            assert torch.equal(torch.random.get_rng_state(), state), name
+            assert torch.equal(own, upstream), name
+            assert not torch.equal(call(generator=torch.Generator().manual_seed(1235)), upstream), name
 
 
 def test_discriminator_v2_periods():
@@ -378,13 +411,14 @@ def save_tiny_contentvec(folder):
     Saved(config).save_pretrained(folder)
 
 
-def test_contentvec_loads_from_a_transformers_folder(tmp_path):
+def test_contentvec_loads_from_a_transformers_folder(tmp_path, keeps_global_rng):
     """load_hubert builds RVC's HubertModelWithFinalProj (final_proj: hidden -> classifier_proj_size) from a
     transformers folder, offline; a tiny random one stands in for hubert_base."""
     from bcvideonodes.models.rvc.hubert import load_hubert
 
     save_tiny_contentvec(tmp_path)
-    model = load_hubert(str(tmp_path), torch.float32)
+    # transformers' HuBERT draws its masked_spec_embed through torch.Tensor while it builds: not left drawn
+    model = keeps_global_rng(lambda: load_hubert(str(tmp_path), torch.float32))
     assert not model.training and model.final_proj.out_features == 8
     audio = torch.randn(1, 16000)
     assert voice.extract_features(model, audio, "v2").shape == (1, 49, 32)

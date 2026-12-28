@@ -10,7 +10,7 @@ prepare_forced_aligner_inputs -> forward -> decode_forced_alignment. Written fro
 not run against the weights.
 """
 from ...libs.script import language_names
-from ..common.engine import managed
+from ..common.engine import default_precision, managed
 from .engine import AsrEngine, Transcript, Word, compute_dtype, primary, weights_dir
 
 # the files transformers reads from the -hf repositories: the ASR's, the aligner's (no generation config)
@@ -82,6 +82,7 @@ class Qwen3Asr(AsrEngine):
     def held(self):
         return {**self.asr.held(), **(self.aligner.held() if self.aligner is not None else {})}
 
+    @default_precision()
     def transcribe(self, clips, languages, word_timestamps):
         model = self.asr.load()
         forced = [primary(lang) or None for lang in languages]

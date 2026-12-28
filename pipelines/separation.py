@@ -8,12 +8,14 @@ background back keeps everything else as it was.
 
 Mel-Band-RoFormer (Kim's vocal model) runs on 8 s chunks with linear fades, overlap-added
 (`overlap_add`, after ZFTurbo's demix); htdemucs_ft runs its vocals model alone through demucs' apply
-(models/demucs/apply.py).
+(models/demucs/apply.py). Either runs at PyTorch's default float32 precision whatever another node's job left set
+(models/common/engine.default_precision).
 """
 import torch
 
 from ..libs import log
 from ..libs.audio import audio_dict, check_audio, fit_length, resample
+from ..models.common.engine import default_precision
 
 ROFORMER = "mel_band_roformer_kim"
 HTDEMUCS = "htdemucs_ft"
@@ -126,6 +128,7 @@ def _htdemucs(mix):
     return vocals.to(mix) * std + mean
 
 
+@default_precision()
 def separate_audio(audio, separator, overlap):
     """(vocals, background): AUDIO stems of `audio`, each with its rate, channels and length, adding
     up to it. `separator`: ROFORMER or HTDEMUCS; `overlap`: the RoFormer chunks covering each

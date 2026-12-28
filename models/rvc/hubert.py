@@ -34,13 +34,16 @@ def load_hubert(folder, dtype):
     from torch import nn
     from transformers import HubertModel
 
+    from ..common.tts import weights
+
     class HubertModelWithFinalProj(HubertModel):
         def __init__(self, config):
             super().__init__(config)
             self.final_proj = nn.Linear(config.hidden_size, config.classifier_proj_size)
 
-    model = HubertModelWithFinalProj.from_pretrained(folder, local_files_only=True, use_safetensors=True,
-                                                     dtype=dtype)
+    with weights.rng_kept():  # transformers' HuBERT draws its masked_spec_embed through torch.Tensor while it builds
+        model = HubertModelWithFinalProj.from_pretrained(folder, local_files_only=True, use_safetensors=True,
+                                                         dtype=dtype)
     return model.eval()
 
 

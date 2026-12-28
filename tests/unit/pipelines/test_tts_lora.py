@@ -1,7 +1,7 @@
 """pipelines/tts_lora.py, the engines' LoRA hooks and the fine-tune registry (models/common/fine_tunes.py) as the
 speech router reads it, on the tiny Qwen3-TTS models of tests/qwen3_tts_fakes.py (written where the engine reads them;
-ComfyUI's real ModelPatcher and load_models_gpu on the CPU): the TTS LoRA list, a voice whose lines run patched while
-another voice of the same model runs as loaded, a LoRA fine-tune downloaded on first use and run its card's way
+ComfyUI's real ModelPatcher and load_models_gpu on the CPU): the TTS LoRA list, a voice whose lines run with its LoRA
+while another voice of the same model runs as loaded, a LoRA fine-tune downloaded on first use and run its card's way
 (hcfk/qwen3-tts-turkish: no speaker in the prompt, its own language id, the non-streaming layout), and a per-line voice's
 Turkish lines spoken by the Turkish fine-tune.
 
@@ -117,22 +117,28 @@ def same(state, other):
     return all(torch.equal(state[k], v) for k, v in other.items())
 
 
-def test_a_voices_lines_run_patched_and_another_voice_of_the_model_as_loaded(fake):
+def branches(model):
+    """The forward hooks on the tiny talker's layers: a LoRA set's branches (models/common/tts/lora.Branches)."""
+    talker = tts._loaded[("qwen3_tts", model, "BF16")].weights["talker"]
+    return sum(len(module._forward_hooks) for module in talker.modules())
+
+
+def test_a_voices_lines_run_with_its_lora_and_another_voice_of_the_model_as_loaded(fake):
     voice = clone()
+    engine = tts.qwen3.Qwen3TTSEngine()
+    plain, _ = engine.speak(voice, "Hello there.", "en", "", 3)
     base = talker_state("0.6B-Base")
     # small factors: the tiny talker still ends its lines (tests/qwen3_tts_fakes.py)
     path = write_lora(os.path.join(loras_dir("qwen3_tts"), "mine"), *peft_lora("0.6B-Base", scale=0.05))
-    patched = tl.with_lora(voice, "qwen3_tts/mine/adapter_model.safetensors", 0.8)
-    assert patched["loras"] == (tl.Lora("mine/adapter_model.safetensors", path, 0.8),) and "loras" not in voice
-    lora_state = talker_state("0.6B-Base")  # the node loaded the model patched: a LoRA that fits
-    assert not same(lora_state, base)
-    engine = tts.qwen3.Qwen3TTSEngine()
-    first, _ = engine.speak(patched, "Hello there.", "en", "", 3)
-    assert same(talker_state("0.6B-Base"), lora_state)
-    engine.speak(voice, "Hello there.", "en", "", 3)
-    assert same(talker_state("0.6B-Base"), base)  # unpatched for the other voice
-    again, _ = engine.speak(patched, "Hello there.", "en", "", 3)
-    assert same(talker_state("0.6B-Base"), lora_state) and torch.equal(first, again)  # patched again, bit for bit
+    with_lora = tl.with_lora(voice, "qwen3_tts/mine/adapter_model.safetensors", 0.8)
+    assert with_lora["loras"] == (tl.Lora("mine/adapter_model.safetensors", path, 0.8),) and "loras" not in voice
+    assert branches("0.6B-Base")  # the node loaded the model with the LoRA: a LoRA that fits
+    first, _ = engine.speak(with_lora, "Hello there.", "en", "", 3)
+    assert branches("0.6B-Base") and same(talker_state("0.6B-Base"), base)  # beside the weights, as loaded
+    again_plain, _ = engine.speak(voice, "Hello there.", "en", "", 3)
+    assert not branches("0.6B-Base") and torch.equal(again_plain, plain)  # the other voice: the model as loaded
+    again, _ = engine.speak(with_lora, "Hello there.", "en", "", 3)
+    assert branches("0.6B-Base") and torch.equal(first, again)  # the LoRA again, bit for bit
 
 
 def test_a_lora_that_fits_no_layer_of_the_voices_model_raises_at_its_node(fake):

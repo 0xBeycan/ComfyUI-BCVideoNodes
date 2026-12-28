@@ -192,7 +192,7 @@ def test_a_file_of_another_class_is_refused():
         demucs.model_config(None, "x.safetensors")
 
 
-def test_the_loader_builds_from_safetensors_and_refuses_other_files(tmp_path):
+def test_the_loader_builds_from_safetensors_and_refuses_other_files(tmp_path, keeps_global_rng):
     from safetensors.torch import save_file
 
     model = tiny(3)
@@ -200,7 +200,7 @@ def test_the_loader_builds_from_safetensors_and_refuses_other_files(tmp_path):
     kwargs = {**TINY, "segment": {"_type": "fraction", "numerator": 39, "denominator": 40}}
     path = str(tmp_path / "04573f0d.safetensors")
     save_file(state, path, metadata={"klass": "demucs.htdemucs.HTDemucs", "args": "[]", "kwargs": json.dumps(kwargs)})
-    built, patcher = demucs.build(path)
+    built, patcher = keeps_global_rng(lambda: demucs.build(path))  # its init's draws not left in the generator
     assert not built.training and patcher.model is built and built.segment == Fraction(39, 40)
     assert all(value.dtype == torch.float32 for value in built.state_dict().values())
     assert all(torch.equal(built.state_dict()[key], value.float()) for key, value in state.items())
