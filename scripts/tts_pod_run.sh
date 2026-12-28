@@ -208,7 +208,7 @@ eager() {  # the core ComfyUI again with the graphs switched off (its eager hook
     echo '{"async_allocator_graphs": false, "reason": "the graphs-off speed run"}' > "$W/graphs-off.json"
     bash "$SETUP" install --no-packages --root "$CORE" --work "$CORE_WORK" --python /opt/venv/bin/python \
         --commit "$COMFYUI_COMMIT" --code-archive "$ROOT/ai-gauge-code/ComfyUI-BCVideoNodes-$TTS_COMMIT.tar.gz" \
-        --code-commit "$TTS_COMMIT" --torch-version "$TORCH" --extra-setup "$RES/recipes/tts_core_eager_setup.sh" \
+        --code-commit "$TTS_COMMIT" --torch-version "$TORCH" --extra-setup "$RES/recipes/tts_eager_setup.sh" \
         --results "$RES" --cache-none &&
         bash "$SETUP" restart --work "$CORE_WORK" &&
         run_queue tts-core-eager 18188 "$CORE_WORK"

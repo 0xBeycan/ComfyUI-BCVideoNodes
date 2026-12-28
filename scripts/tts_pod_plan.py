@@ -369,7 +369,8 @@ def setup_hook(kind):
     switch with the verdict it reads (the graphs stage's, or the one that switches them off)."""
     lines = ["#!/usr/bin/env bash", f"# The TTS pod run's {kind} setup hook (scripts/tts_pod_plan.py writes it).",
              "set -euo pipefail", 'PIP=(uv pip install --python "$AI_GAUGE_PYTHON" -c "$AI_GAUGE_TORCH_CONSTRAINTS")',
-             "# AIGaugeSpeakerSim's ECAPA", '"${PIP[@]}" speechbrain==1.0.3']
+             "# AIGaugeSpeakerSim's ECAPA (speechbrain 1.1 reads torchaudio 2.9+, which has no list_audio_backends)",
+             '"${PIP[@]}" speechbrain==1.1.2']
     if kind in ("core", "eager"):
         verdict = "graphs-off.json" if kind == "eager" else "graphs.json"
         lines += ["# the text normalisers (docs/guide/speech-nodes.md, Installing the text normalisers)",
