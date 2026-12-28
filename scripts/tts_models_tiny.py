@@ -1,16 +1,13 @@
-"""The TTS pod run's local trial (docs/process/tts-pod-run.md, "The local trial"): tiny random-weight files in the real
-layouts, so every stage runs on the CPU with no download.
+"""The models job's offline trial (scripts/tts_models_job.sh): tiny random-weight sources in the real layouts, so every
+recipe of scripts/convert_tts_models.py runs on the CPU with no download.
 
-    python scripts/tts_pod_tiny.py sources --work /path/to/models-job-work
-    python scripts/tts_pod_tiny.py engines --models /path/to/ComfyUI/models
+    python scripts/tts_models_tiny.py --work /path/to/models-job-work
 
-sources: a source for every file of the models job (scripts/convert_tts_models.ENTRIES), in <work>/src/ as
+A source for every file of the models job (convert_tts_models.ENTRIES), in <work>/src/ as
 `convert_tts_models.py --offline` reads them: each pickle in the layout its recipe reads (its keys, its tensor count, the
 Conv1D weights it transposes, the head it leaves out, its config.yaml, its sidecar), the shards a join reads, the int8
 sources with exactly the layers their recipes quantize (in_features 256, ConvRot's group), ZONOS3-Mini's exports and a
 steering bundle with its sets, a small file for every copy; an upstream release beside each copy of it.
-engines: Qwen3-TTS 0.6B-Base and VoxCPM2 at their real architecture with tiny sizes, written where their engines read
-them (the tests' writers, tests/qwen3_tts_fakes.py and tests/voxcpm2_fakes.py), for the local trial's ComfyUI run.
 """
 import argparse
 import json
@@ -24,7 +21,6 @@ import torch
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import convert_tts_models as convert  # the scripts folder is not a package
-from tts_pod_checks import PACK, bind
 
 IN = 256  # the in_features of every layer an int8 recipe quantizes: one ConvRot group
 CONFIG_YAML = ("gpt:\n    model_dim: 8\n    layers: 24\nsemantic_codec:\n    codebook_size: 16\n"
@@ -180,37 +176,10 @@ def sources(work):
     print(f"wrote the sources of {made} entries into {os.path.join(work, 'src')}")
 
 
-def engines(models):
-    """Qwen3-TTS 0.6B-Base and VoxCPM2, tiny, where their engines read them below `models` (ComfyUI's models/)."""
-    from comfy.cli_args import args
-
-    args.cpu = True
-    bind()
-    sys.path.insert(0, os.path.join(PACK, "tests"))
-    import qwen3_tts_fakes  # ty: ignore[import-not-found]  tests/, put on sys.path above
-    import voxcpm2_fakes  # ty: ignore[import-not-found]  tests/, put on sys.path above
-
-    qwen3 = os.path.join(models, "tts", "qwen3_tts", "Qwen--Qwen3-TTS-12Hz-0.6B-Base")
-    shutil.rmtree(qwen3, ignore_errors=True)
-    qwen3_tts_fakes.write(qwen3, "0.6B-Base", names=tuple(qwen3_tts_fakes.qwen3.engine.PRECISIONS.values()))
-    vox = os.path.join(models, "tts", "voxcpm2", "openbmb--VoxCPM2")
-    shutil.rmtree(vox, ignore_errors=True)
-    import pathlib
-
-    voxcpm2_fakes.write_files(pathlib.Path(vox), max_length=8192)  # caches that hold a 3 s reference's prompt
-    print(f"wrote tiny Qwen3-TTS 0.6B-Base into {qwen3} and VoxCPM2 into {vox}")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("sources").add_argument("--work", required=True)
-    commands.add_parser("engines").add_argument("--models", required=True)
-    args = parser.parse_args(argv)
-    if args.command == "sources":
-        sources(args.work)
-    else:
-        engines(args.models)
+    parser.add_argument("--work", required=True)
+    sources(parser.parse_args(argv).work)
     return 0
 
 

@@ -8,7 +8,8 @@ export and steering bundle written by the pack's own writers (and a file that is
 (GitHub trees, folders, offline), an int8 ConvRot file checked through ComfyUI core (and each way of breaking it
 caught), the recipes' layer regexes on the released key names, the Turkish Qwen3-TTS, ZONOS3-Mini and IndexTTS-2.5
 files where their engines read them and FuseAlign's where its aligner reads it, the release check, the README edits of
-the adding and the deleting commit, the manifest and the token. No network.
+the adding and the deleting commit, the manifest and the token, and the offline trial's tiny sources against every
+recipe. No network.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/test_convert_tts_models.py
 """
@@ -1046,3 +1047,25 @@ def test_the_token_comes_from_hf_token_and_an_upload_without_it_stops_before_the
     monkeypatch.delenv("HF_TOKEN")
     with pytest.raises(SystemExit, match="HF_TOKEN is not set"):
         upload.main(["--work", str(tmp_path), "--pack-git", str(tmp_path), "--upload"])
+
+
+# --- the offline trial's tiny sources ----------------------------------------------------------------------------------
+
+def test_every_entry_but_the_int8_files_is_made_and_checked_from_its_tiny_sources_offline(tmp_path):
+    """The offline trial's sources (scripts/tts_models_tiny.py) fit every recipe: each entry made and verified by
+    convert_tts_models offline (the int8 files need convert_to_quant: the trial runs them)."""
+    from bcvideonodes.scripts import tts_models_tiny as tiny
+
+    convert = tiny.convert
+    tiny.sources(str(tmp_path))
+    entries = [entry for entry in convert.ENTRIES if not isinstance(entry, convert.Int8)]
+    convert.run(str(tmp_path), entries, convert.Sources(str(tmp_path), offline=True))
+    files = json.loads((tmp_path / "manifest.json").read_text())["files"]
+    assert set(files) == {entry.target for entry in entries}
+    gpt = files[convert.INDEXTTS2 + "gpt.safetensors"]["checks"]
+    assert gpt["left_out"] == ["text_head.bias", "text_head.weight"] and gpt["transposed"] == 96
+    # every int8 source is there: the releases (and their copies) and the files this job makes first
+    places = convert.Sources(str(tmp_path), offline=True)
+    for entry in convert.ENTRIES:
+        if isinstance(entry, convert.Int8) and entry.upstream is not None:
+            assert places.id(entry.repo, entry.source) == places.id(*entry.upstream)

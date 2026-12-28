@@ -35,7 +35,9 @@ Several model files are pickles (`.pth`, `.pt`, `.ckpt`, `.bin`, `.th`).
   its official runtime computes it in (bf16 or fp32).
 - RVC Train writes safetensors; RVC voices from users are read as `.safetensors` or `.pth`
   (`weights_only=True`).
-- Separate Audio runs only the htdemucs_ft model that yields vocals, if it is bit-identical to today.
+- Separate Audio runs only the htdemucs_ft model that yields vocals: the bag's vocals weights are one-hot, so the
+  other three add nothing. Its shift is seeded, so the same mix gives the same stem every run; the official bag draws
+  its shift from Python's global random, unseeded, so neither it nor this path can be bit-identical to the other.
 - Own torch k-means for RVC's index (scikit-learn leaves the pack).
 - Every ZONOS3-Mini feature Zyphra ships that works one line at a time: raw-clip cloning (the ZAC-1 encoder,
   device-agnostic), steering (the studio's controls, the direction sets outside the studio bundle, steer then hold,
@@ -210,8 +212,8 @@ Model files (beycanai/tts-models; names fixed here, so the work units code again
   encoder bf16).
 - `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in `scripts/convert_tts_models.py`) in
   one commit that only adds. Old pickles, the old htdemucs_ft files and `tts/breezyvoice/` are deleted later in a commit
-  of their own (`scripts/upload_tts_models.py --delete-old`), once no released version downloads them. The pod run that
-  makes them and measures the criteria below: docs/process/tts-pod-run.md.
+  of their own (`scripts/upload_tts_models.py --delete-old`), once no released version downloads them. The GPU session
+  that makes them and measures the criteria below runs from the maintainer's own harness, outside the pack.
 
 ## Node surface (each node's section in `docs/guide/speech-nodes.md` is the reference; this is the record)
 
@@ -351,7 +353,8 @@ Failure modes:
       speaker similarity (ai-gauge), bf16 and int8 ConvRot.
 - [ ] ZONOS3-Mini and IndexTTS-2.5 voice nodes produce speech in their languages; their nodes are
       documented in `docs/guide/speech-nodes.md`.
-- [ ] Separate Audio vocals bit-identical to today with one htdemucs_ft model (else all four stay).
+- [ ] Separate Audio vocals with one htdemucs_ft model equal the official demucs 4.1.0 bag's at the same shift (real
+      weights), and their vocals SDR over an offset sweep on a mix with known stems is not below the bag's.
 - [x] RVC Train writes safetensors; RVC Convert reads `.safetensors` and `.pth` voices.
 - [x] Unit tests for every core module on tiny random-weight models; no download, no GPU in unit tests.
 - [x] Without an Options node every engine gets the settings its voice node handed it before the split

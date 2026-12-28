@@ -6,8 +6,9 @@ weights, the bag's weights per source.
 
 Changed from the original: one stem at a time, from the models whose weight for it is not 0 (apply_bag): a model of
 weight 0 adds nothing to the stem, so it is not run, while its random shifts are still drawn, so the models that run
-get the shifts they get in the whole bag and the stem is the whole bag's; the shifts come from a generator seeded by
-the caller, not from Python's global unseeded random, so the same mix gives the same stems every run; the chunks run
+draw from the same distribution as in the whole bag; the shifts come from a generator seeded by the caller, not from
+Python's global unseeded random (which the original's transformer also advances on every forward), so the same mix
+gives the same stems every run, and the original's exact shifts, never reproducible, are not either; the chunks run
 one after the other (no thread pool, progress bar or callback); the models stay where ComfyUI placed them.
 Modified: ported onto this pack's layers."""
 import random

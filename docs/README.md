@@ -24,7 +24,6 @@ record of the work: when it is done, its user-visible result goes into
 | `process/commands.md`    | Install, lint, typecheck, test, audit, build; what they need. |
 | `process/security.md`    | Secrets, untrusted input, dependencies, disclosure. |
 | `process/definition-of-done.md` | Quality gates.                            |
-| `process/tts-pod-run.md` | The TTS core's GPU session: its scripts, the pod, the two commands, the stages, the local trial. |
 | `features/_template.md`  | Spec-before-code template.                       |
 | `../skills/`             | Portable, tool-agnostic `SKILL.md` capabilities. |
 

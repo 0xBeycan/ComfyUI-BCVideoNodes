@@ -89,6 +89,5 @@ convert_to_quant (`ctq`), which no test needs. `tts_models_job.sh` is the CPU jo
 files of beycanai/tts-models: it installs what `convert_tts_models.py` (the pickles as safetensors, the
 copies, ZONOS3-Mini's exports, the int8 ConvRot language models, each checked) and `upload_tts_models.py`
 (one commit that adds the files and their README rows; the old files go later with `--delete-old`) need,
-and runs them. Where each model file comes from and where the nodes download it:
-[Models](../guide/models.md). The TTS pod run's scripts (`tts_pod_*`, `tts_upstream.py`): [The TTS pod
-run](tts-pod-run.md).
+and runs them; `tts_models_tiny.py` writes the tiny sources of its offline trial. Where each model file comes from
+and where the nodes download it: [Models](../guide/models.md).
