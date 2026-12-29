@@ -91,8 +91,8 @@ def test_separate_audio_node(monkeypatch):
 
 
 def test_seedvc_convert_surface_and_call(monkeypatch):
-    """Seed-VC Convert: a speech and reference_audio in, as RVC Convert and the clone nodes take them, upstream
-    inference.py's defaults, speech and audio out; the call's settings handed to its pipeline."""
+    """Seed-VC Convert: a speech and reference_audio in, as RVC Convert and the clone nodes take them, 20 steps
+    (measured) and upstream inference.py's other defaults, speech and audio out; the call's settings handed to its pipeline."""
     cls = voice.BCVSeedVCConvert
     spec = cls.INPUT_TYPES()
     required = spec["required"]
@@ -102,7 +102,7 @@ def test_seedvc_convert_surface_and_call(monkeypatch):
     assert required["speech"][1]["tooltip"] == voice.BCVRVCConvert.INPUT_TYPES()["required"]["speech"][1]["tooltip"]
     defaults = {name: options[1]["default"] for name, options in list(required.items())[2:]}
     engine = voice.seedvc_engine
-    assert defaults == {"diffusion_steps": engine.STEPS, "inference_cfg_rate": engine.CFG_RATE, "out_sample_rate": -1,
+    assert defaults == {"diffusion_steps": 20, "inference_cfg_rate": engine.CFG_RATE, "out_sample_rate": -1,
                         "seed": 0}
     assert (engine.STEPS, engine.CFG_RATE) == (30, 0.7)
     assert cls.RETURN_TYPES == voice.BCVRVCConvert.RETURN_TYPES == ("BCV_SPEECH", "AUDIO")

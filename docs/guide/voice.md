@@ -201,7 +201,7 @@ VRAM peak 424 MiB; RVC Train 2294 s and 2299 s (about 38 min), VRAM peak 4.8-4.9
 ## `BCVSeedVCConvert` — Seed-VC Convert
 
 - in: `speech` (BCV_SPEECH, the speech to convert), `reference_audio` (AUDIO, the voice to convert to)
-- widgets: `diffusion_steps` 30, `inference_cfg_rate` 0.7, `out_sample_rate` -1 (the input's rate), `seed` 0
+- widgets: `diffusion_steps` 20, `inference_cfg_rate` 0.7, `out_sample_rate` -1 (the input's rate), `seed` 0
 - out: `speech` (BCV_SPEECH, the input's line timings), `audio` (its AUDIO, mono)
 
 Speaks `speech` again in the voice of `reference_audio` with no training: Seed-VC's v1 offline speech
@@ -217,7 +217,7 @@ returns a line's mel frames x 256 samples at 22.05 kHz, up to 12 ms short of the
 silence. A speech without lines is an error. Upstream's `length_adjust` (a stretch) is not offered:
 a stretched line could not keep its span.
 
-As upstream's `inference.py` runs it, its defaults the widgets' defaults:
+As upstream's `inference.py` runs it, its defaults the widgets' defaults but `diffusion_steps`:
 
 - each line and the reference are read at 22.05 kHz as `librosa.load` reads a file; only the
   reference's first 25 s are used (a few seconds of clean speech is enough), computed once for all
@@ -225,7 +225,8 @@ As upstream's `inference.py` runs it, its defaults the widgets' defaults:
 - a line past 30 s is read in 30 s windows overlapping by 5 s, and converted in chunks (30 s of
   context minus the reference's length each), crossfaded over 16 frames (186 ms);
 - `diffusion_steps`: the solve's steps (upstream's README: 4-10 for the fastest, 30-50 for the best
-  quality); `inference_cfg_rate`: classifier-free guidance, 0 off (each step does half the work).
+  quality; upstream's default 30, the node's 20, as close to the speaker as 30 in two thirds of the time:
+  measured below); `inference_cfg_rate`: classifier-free guidance, 0 off (each step does half the work).
 
 `seed` picks the noise every chunk's solve starts from, drawn line after line from one generator
 (upstream draws it from torch's unseeded global generator: every run differs there); the same seed
@@ -247,6 +248,11 @@ Measured ([conditions](#speed-and-memory)):
 - On the 20-22 s speech, by `diffusion_steps`: 10 steps 1.56-1.65 s (RTF 0.072-0.080), 30 steps 3.54-3.69 s
   (0.162-0.182), 50 steps 5.51-5.76 s (0.254-0.286); the first take after a full clear (10 steps) 2.58 s. VRAM peak
   1167-1181 MiB at every step count; RAM peak 5.5-5.8 GB.
+- Speaker similarity by `diffusion_steps` (ECAPA cosine to the target's reference, the whole clip; 12 clips of 19-22 s:
+  English and Turkish text, each to an English and a Turkish target voice, seeds 7, 1007 and 2007; the same sources at
+  every step count): against 30 steps, the same clip's similarity at 25 steps -0.001 on average (-0.007 to +0.004), at
+  20 -0.001 (-0.009 to +0.007), at 15 -0.004 (-0.013 to +0.003), at 10 -0.014 (-0.028 to +0.001); a seed's spread
+  is about +-0.007. 20 is the lowest count within that spread, hence the default.
 
 ## `BCVSeparateAudio` — Separate Audio
 

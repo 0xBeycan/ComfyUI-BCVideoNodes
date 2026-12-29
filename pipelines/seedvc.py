@@ -21,7 +21,7 @@ from ..libs.config_widgets import number
 
 @dataclass
 class SeedVCConvertConfig:
-    diffusion_steps: int = number(30, 1, 200, 1, "Euler steps of the flow-matching solve. 30 is upstream inference.py's default; its README: 4-10 for the fastest conversion, 30-50 for the best quality.")
+    diffusion_steps: int = number(20, 1, 200, 1, "Euler steps of the flow-matching solve. 20: measured as close to the speaker as 30, upstream inference.py's default, in two thirds of the time (docs/guide/voice.md); its README: 4-10 for the fastest conversion, 30-50 for the best quality.")
     inference_cfg_rate: float = number(0.7, 0.0, 1.0, 0.01, "Classifier-free guidance over the reference's prompt, its style and the source's content; 0 turns it off and halves each step's work. Upstream: a subtle difference in the output.")
     out_sample_rate: int = number(-1, -1, 192000, 1, "The output's sample rate. -1: the input's, so the speech keeps its master rate. Seed-VC speaks at 22.05 kHz and is resampled to this one.")
     seed: int = number(0, 0, 0xFFFFFFFFFFFFFFFF, 1, "Each line's solve starts from noise; the same seed gives the same output.")
