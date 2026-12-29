@@ -61,8 +61,8 @@ allowed-unresolved-imports = [
     "sageattention", "triton",
     # the TTS engines' text normalisers (docs/guide/speech-nodes.md, Installing the text normalisers)
     "wetext", "inflect", "nemo_text_processing.**", "fugashi", "zyphra_textnorm",
-    # Speech QA's and Audio Mix's (docs/guide/audio-mix-and-qa.md)
-    "silero_vad", "pyloudnorm",
+    # Speech QA's and Audio Mix's (docs/guide/audio-mix-and-qa.md); Qwen3-ForcedAligner's Japanese and Korean words
+    "silero_vad", "pyloudnorm", "nagisa", "soynlp.**",
     # RVC's retrieval index
     "faiss",
     # ZONOS3-Mini Speech Edit's ICU word break (the `zonos3-edit` extra above)

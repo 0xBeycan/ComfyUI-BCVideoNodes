@@ -51,7 +51,8 @@ class AsrEngine:
     name = None
 
     @classmethod
-    def load(cls):
+    def load(cls, precision):
+        """The engine with its weights at `precision` (PRECISIONS)."""
         raise NotImplementedError
 
     def transcribe(self, clips, languages, word_timestamps):

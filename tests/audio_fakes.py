@@ -31,7 +31,7 @@ audio = Names("audio", {
     # every EngineModel.load goes through
     "engine_weights_dir": Seam(Ref("models.asr.qwen3_asr", "weights_dir"), Ref("models.asr.whisper", "weights_dir")),
     "engine_load_models": Seam(Ref("models.common.wrapper", "load_models")),
-    "engine_managed": Seam(Ref("models.asr.qwen3_asr", "managed"), Ref("models.asr.whisper", "managed")),
+    "engine_managed": Seam(Ref("models.asr.whisper", "managed")),
     **refs("models.asr.qwen3_asr", "Qwen3Asr", "ALIGNED", "aligned", "MAX_NEW_TOKENS", "BATCH"),
     **refs("models.asr.whisper", "WhisperAsr", "BreezeAsr"),
     "WHISPER_FILES": Ref("models.asr.whisper", "FILES"),
