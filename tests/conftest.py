@@ -11,6 +11,12 @@ PyAV is imported first when it is installed, as ComfyUI does (its nodes.py impor
 imports av, before any custom node): an opencv-python that bundles its own FFmpeg and x265, loaded
 before PyAV, makes PyAV's x265 crash the process at its slow presets.
 
+MKL (torch's CPU BLAS and FFT on x86) runs in its conditional numerical reproducibility mode
+(MKL_CBWR=COMPATIBLE, set before torch loads it): without it, MKL picks its code path by the
+buffers' memory alignment, so the same product of the same tensors can differ in the last bit
+between two allocations, and a test that compares two runs of the same computation bit for bit
+fails at random on x86. arm64 builds have no MKL; the variable is read only by MKL.
+
 The fixtures of the unit tests are in tests/unit/conftest.py, those of the execution tests in
 tests/execution/conftest.py; a fixture the modules of one directory share is in that directory's
 conftest.py.
@@ -21,6 +27,8 @@ from pathlib import Path
 import sys
 
 import pytest
+
+os.environ.setdefault("MKL_CBWR", "COMPATIBLE")  # before torch loads MKL: see the docstring
 
 try:
     import av  # noqa: F401  (imported only to load PyAV before opencv-python: see the docstring)
