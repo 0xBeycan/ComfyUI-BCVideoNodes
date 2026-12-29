@@ -200,14 +200,16 @@ def make_script():
 @pytest.fixture
 def engines(monkeypatch):
     fakes: dict[str, FakeEngine | list[str]] = {name: FakeEngine(name, HEARD) for name in audio.ENGINES}
-    loads = []
+    loads, precisions = [], []
 
-    def load_engine(name):
+    def load_engine(name, precision):
         loads.append(name)
+        precisions.append(precision)
         return fakes[name]
 
     monkeypatch.setattr(audio, "load_engine", load_engine)
     fakes["loads"] = loads
+    fakes["precisions"] = precisions
     return fakes
 
 
@@ -245,7 +247,16 @@ def test_the_word_times_are_in_the_speech(engines):
     assert rows[1]["word_times"] == [{"word": "你", "start_s": 1.2, "end_s": 1.4}]
     assert rows[2]["word_times"] == [{"word": "merhaba", "start_s": 2.55, "end_s": 2.8}]
     assert "  words:  olá@0.10-0.40" in report
-    assert all(engine.calls[0][2] is True for name, engine in engines.items() if name != "loads")
+    assert all(engine.calls[0][2] is True for name, engine in engines.items() if name not in ("loads", "precisions"))
+
+
+def test_every_engine_loads_at_the_precision(engines):
+    _, metrics = audio.speech_qa(make_speech(), make_script(), "auto", False)
+    assert engines["precisions"] == ["INT8 ConvRot"] * 3 and json.loads(metrics)["precision"] == "INT8 ConvRot"
+    _, metrics = audio.speech_qa(make_speech(), make_script(), "auto", False, "BF16")
+    assert engines["precisions"][3:] == ["BF16"] * 3 and json.loads(metrics)["precision"] == "BF16"
+    with pytest.raises(ValueError, match="precision must be one of INT8 ConvRot, BF16, got 'fp8'"):
+        audio.speech_qa(make_speech(), make_script(), "auto", False, "fp8")
 
 
 def test_a_forced_engine_runs_every_line(engines):

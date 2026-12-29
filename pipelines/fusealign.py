@@ -19,7 +19,8 @@ from . import speech_qa
 def text_words(speech, positions, langs, precision):
     """{line_id: [{word, start_s, end_s}] in the speech's seconds} of the lines of `speech` at `positions`, each the
     words of its text in the language code of the same index of `langs`, by FuseAlign of `precision`
-    (aligner.FILES); a line with no word to place is left out."""
+    (aligner.FILES; a long-form line's anchors by the ASR engines of the same precision); a line with no word to place
+    is left out."""
     lines = [speech["lines"][p] for p in positions]
     tokens = [align_tokens(line["text"], lang) for line, lang in zip(lines, langs)]
     if not any(aligner.wordy(token) for words in tokens for token in words):
@@ -28,7 +29,7 @@ def text_words(speech, positions, langs, precision):
     long = [i for i, (clip, words) in enumerate(zip(clips, tokens)) if words and aligner.long_form(clip.numel(), words)]
     anchors, regions = [None] * len(lines), [None] * len(lines)
     if long:
-        heard = speech_qa.line_words(speech, [positions[i] for i in long])
+        heard = speech_qa.line_words(speech, [positions[i] for i in long], precision)
         for i in long:
             start = lines[i]["start_s"]
             anchors[i] = [{"word": w["word"], "start": w["start_s"] - start, "end": w["end_s"] - start}

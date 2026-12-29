@@ -90,8 +90,9 @@ def install(monkeypatch):
         line_ids = {speech["lines"][p]["line_id"] for p in positions}
         return {i: w for i, w in heard().items() if i in line_ids}
 
-    def line_words(speech, positions):
+    def line_words(speech, positions, precision):
         calls.asr.append(list(positions))
+        calls.precisions.append(precision)
         return timed(speech, positions)
 
     def text_words(speech, positions, langs, precision):

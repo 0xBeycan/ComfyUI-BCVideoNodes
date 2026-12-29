@@ -33,8 +33,8 @@ release can change what they compute (its Qwen3-ASR is new in 5.x and still movi
   return_format="parsed")` parses it; Qwen3-ForcedAligner-0.6B (the same tower and LM, its token-classification head)
   and `decode_forced_alignment`'s word times.
 - Every ASR engine loads its int8 ConvRot file or its source file (`models/common/operations.speech_operations`):
-  a Speech QA widget `precision`, `INT8 ConvRot` by default (the pack's default for every speech model) or `Source`
-  (bf16; Whisper large-v3 fp16).
+  a Speech QA widget `precision`, `INT8 ConvRot` by default (the pack's default for every speech model) or `BF16`, the
+  release's own file (bf16; Whisper large-v3's fp16), named as every speech model's precision.
 - Seed-VC Convert's content encoder on the same Whisper encoder and features (no transformers import).
 - Unit tests against transformers 5.26 on tiny random-weight models: features, encoder, decoder, the decoded tokens and
   their timestamps, word times, the parsed Qwen3-ASR output, the aligner's times; no download, no GPU.
@@ -71,8 +71,8 @@ raise naming the line and the limit); a CUDA graph that cannot be captured: the 
 - [ ] On tiny random weights, each engine's tokens, text and word times equal transformers 5.26's on the same clips
       (short, long-form, batched, forced and detected language), and the Whisper encoder's output equals
       transformers' WhisperEncoder's.
-- [ ] On real weights on a GPU, source precision: each engine's transcripts against the transformers path of `tts`
+- [ ] On real weights on a GPU, BF16: each engine's transcripts against the transformers path of `tts`
       (d851482) on the same clips: CER/WER equal or within the run-to-run noise, word times within one frame (20 ms
       Whisper, 80 ms aligner); Seed-VC Convert's output against d851482's; time and peak VRAM of both.
-- [ ] On real weights, INT8 ConvRot against source: CER/WER within source's own spread over the clips, word times
+- [ ] On real weights, INT8 ConvRot against BF16: CER/WER within BF16's own spread over the clips, word times
       within one frame.

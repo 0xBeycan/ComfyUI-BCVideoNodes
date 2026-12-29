@@ -98,7 +98,8 @@ def test_the_segments_node(monkeypatch):
 def test_the_qa_inputs():
     inputs = spec("BCVSpeechQA")
     required, optional = inputs["required"], inputs["optional"]
-    assert list(required) == ["speech", "engine", "word_timestamps"] and list(optional) == ["script"]
+    assert list(required) == ["speech", "engine", "word_timestamps", "precision"] and list(optional) == ["script"]
+    assert required["precision"][0] == ["INT8 ConvRot", "BF16"] and required["precision"][1]["default"] == "INT8 ConvRot"
     assert required["speech"][0] == audio.SPEECH_TYPE and optional["script"][0] == audio.SCRIPT_TYPE
     assert required["engine"][0] == ["auto", "qwen3-asr", "whisper-large-v3", "breeze-asr-25"]
     assert required["engine"][1]["default"] == "auto" and required["word_timestamps"][1]["default"] is False
@@ -109,13 +110,13 @@ def test_the_qa_node(monkeypatch):
         def transcribe(self, clips, languages, word_timestamps):
             return [{"text": "olá", "language": lang, "words": None} for lang in languages]
 
-    monkeypatch.setattr(audio, "load_engine", lambda name: Engine())
+    monkeypatch.setattr(audio, "load_engine", lambda name, precision: Engine())
     speech = {"audio": {"waveform": torch.zeros(1, 1, 16000), "sample_rate": 16000},
               "lines": [{"line_id": 0, "speaker": "B", "lang": "pt-BR", "text": "Olá!", "start_s": 0.0, "end_s": 1.0}]}
-    report, metrics = audio.BCVSpeechQA().check(speech, "auto", False)
+    report, metrics = audio.BCVSpeechQA().check(speech, "auto", False, "INT8 ConvRot")
     assert json.loads(metrics)["overall"]["cer"] == 0.0 and report.startswith("Speech QA: 1 line(s), engine auto (qwen3-asr 1)")
     script = {"lines": [{"line_id": 0, "speaker": "B", "lang": "pt-BR", "style": "", "text": "Oi", "pause_after_s": 0.0}]}
-    _, metrics = audio.BCVSpeechQA().check(speech, "auto", False, script=script)
+    _, metrics = audio.BCVSpeechQA().check(speech, "auto", False, "INT8 ConvRot", script=script)
     assert json.loads(metrics)["lines"][0]["reference"] == "Oi"
     cls = audio.BCVSpeechQA
     assert cls.RETURN_TYPES == ("STRING", "STRING") and cls.RETURN_NAMES == ("report", "metrics") and cls.CATEGORY == audio.AUDIO

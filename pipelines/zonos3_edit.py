@@ -169,7 +169,7 @@ def _flags(result):
 def _words(speech, words, langs, kept, precision):
     """{line_id: words} of the speech: Speech QA's metrics when connected; else, kept for the speech, FuseAlign's (of
     the voice's `precision`) of each line with a text in a language ZONOS3-Mini speaks (its edit language
-    `langs[position]`), the ASR's of the others."""
+    `langs[position]`), the ASR's (of the same precision) of the others."""
     from ..models.zonos3.text import GRAMMARS
     from . import fusealign, speech_qa
 
@@ -181,7 +181,7 @@ def _words(speech, words, langs, kept, precision):
         known = [p for p in timed if lines[p]["text"].strip() and primary_language(langs[p]) in GRAMMARS]
         heard = [p for p in timed if p not in known]
         with log.step(f"ZONOS3-Mini Speech Edit: the words of {len(timed)} line(s)"):
-            kept["words"] = {**(speech_qa.line_words(speech, heard) if heard else {}),
+            kept["words"] = {**(speech_qa.line_words(speech, heard, precision) if heard else {}),
                              **(fusealign.text_words(speech, known, [langs[p] for p in known], precision)
                                 if known else {})}
     return kept["words"]

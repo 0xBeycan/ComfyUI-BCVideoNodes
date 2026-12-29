@@ -389,18 +389,22 @@ def test_load_engine_builds_once_and_unload_drops_all(monkeypatch):
         name = "qwen3-asr"
 
         @classmethod
-        def load(cls):
-            builds.append(cls.name)
-            return types.SimpleNamespace(held=lambda: {"Qwen/Qwen3-ASR-1.7B-hf": 10, "aligner": 5})
+        def load(cls, precision):
+            builds.append((cls.name, precision))
+            return types.SimpleNamespace(held=lambda: {f"Qwen/Qwen3-ASR-1.7B-hf {precision}": 10})
 
     monkeypatch.setitem(audio.ENGINES, "qwen3-asr", Engine)
     monkeypatch.setattr(audio.engines, "_loaded", {})
     load_engine = audio.asr_loader.load_engine
-    assert load_engine("qwen3-asr") is load_engine("qwen3-asr") and builds == ["qwen3-asr"]
-    assert audio.engines.unload() == {"Qwen/Qwen3-ASR-1.7B-hf": 10, "aligner": 5}
+    assert load_engine("qwen3-asr", "INT8 ConvRot") is load_engine("qwen3-asr", "INT8 ConvRot")
+    assert load_engine("qwen3-asr", "BF16") is not load_engine("qwen3-asr", "INT8 ConvRot")
+    assert builds == [("qwen3-asr", "INT8 ConvRot"), ("qwen3-asr", "BF16")]
+    assert audio.engines.unload() == {"Qwen/Qwen3-ASR-1.7B-hf INT8 ConvRot": 10, "Qwen/Qwen3-ASR-1.7B-hf BF16": 10}
     assert audio.engines.unload() == {}
     with pytest.raises(ValueError, match="unknown ASR engine 'whisperx'"):
-        load_engine("whisperx")
+        load_engine("whisperx", "BF16")
+    with pytest.raises(ValueError, match="unknown ASR precision 'fp8'"):
+        load_engine("qwen3-asr", "fp8")
 
 
 def test_the_engines_and_their_order():

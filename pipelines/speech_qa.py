@@ -23,7 +23,7 @@ from ..libs.av_timing import resampled_length
 from ..libs.av_types import Speech, SpeechLine
 from ..libs.script import language_labels
 from ..models.asr import loader as asr
-from ..models.asr.engine import SAMPLE_RATE
+from ..models.asr.engine import INT8, PRECISIONS, SAMPLE_RATE
 from ..models.asr.qwen3_asr import LANGUAGES as QWEN3_ASR_LANGUAGES, aligned
 from ..models.common import vad
 
@@ -129,12 +129,12 @@ def _clips(waveform, lines):
     return clips
 
 
-def _transcribe(clips, lines, engines, word_timestamps):
-    """One transcript per line, each engine loaded once and run on all of its lines together."""
+def _transcribe(clips, lines, engines, word_timestamps, precision):
+    """One transcript per line, each engine loaded once at `precision` and run on all of its lines together."""
     transcripts = [None] * len(lines)
     for name in dict.fromkeys(engines):
         indices = [i for i, engine in enumerate(engines) if engine == name]
-        engine = asr.load_engine(name)
+        engine = asr.load_engine(name, precision)
         with log.step(f"Speech QA: {name} on {len(indices)} line(s)"):
             heard = engine.transcribe([clips[i] for i in indices], [lines[i]["lang"] for i in indices], word_timestamps)
         for i, transcript in zip(indices, heard):
@@ -195,13 +195,14 @@ def timing_engine(lang):
     return "whisper-large-v3" if engine == DEFAULT_ENGINE and lang and not aligned(lang) else engine
 
 
-def line_words(speech, positions):
+def line_words(speech, positions, precision):
     """{line_id: the words heard in the line, [{word, start_s, end_s}] in the speech's seconds} of the lines of
-    `speech` at `positions`, each engine (timing_engine) run once on its lines; a line no engine timed is left out."""
+    `speech` at `positions`, each engine (timing_engine) run once on its lines at `precision`; a line no engine timed
+    is left out."""
     _check_speech(speech)
     lines = [speech["lines"][p] for p in positions]
     clips = _clips(_mono_16k(speech["audio"]), lines)
-    transcripts = _transcribe(clips, lines, [timing_engine(line["lang"]) for line in lines], True)
+    transcripts = _transcribe(clips, lines, [timing_engine(line["lang"]) for line in lines], True, precision)
     return {line["line_id"]: [{"word": w["word"], "start_s": line["start_s"] + w["start_s"],
                                "end_s": line["start_s"] + w["end_s"]} for w in transcript["words"]]
             for line, transcript in zip(lines, transcripts) if transcript["words"]}
@@ -223,22 +224,25 @@ def metrics_words(metrics):
     return words
 
 
-def speech_qa(speech, script, choice, word_timestamps):
+def speech_qa(speech, script, choice, word_timestamps, precision=INT8):
     """(report, metrics) of `speech` (BCV_SPEECH) against `script` (BCV_SCRIPT or None): each line
-    transcribed by the engine `choice` picks (engine_for), its CER and WER against its reference
+    transcribed by the engine `choice` picks (engine_for) at `precision`, its CER and WER against its reference
     text, and the totals; metrics is the JSON record (lines, overall), report the readable one."""
     _check_speech(speech)
     if choice not in ENGINE_CHOICES:
         raise ValueError(f"engine must be one of {', '.join(ENGINE_CHOICES)}, got {choice!r}.")
+    if precision not in PRECISIONS:
+        raise ValueError(f"precision must be one of {', '.join(PRECISIONS)}, got {precision!r}.")
     lines = speech["lines"]
     references = _references(lines, script)
     clips = _clips(_mono_16k(speech["audio"]), lines)
     engines = [engine_for(line["lang"], choice) for line in lines]
-    transcripts = _transcribe(clips, lines, engines, word_timestamps)
+    transcripts = _transcribe(clips, lines, engines, word_timestamps, precision)
     rows = [_row(line, reference, engine, transcript)
             for line, reference, engine, transcript in zip(lines, references, engines, transcripts)]
     overall = _overall(rows)
     log.info(f"Speech QA: CER {_percent(overall['cer'])}, WER {_percent(overall['wer'])} over "
              f"{overall['scored_lines']} line(s)")
-    metrics = {"engine": choice, "word_timestamps": word_timestamps, "overall": overall, "lines": rows}
+    metrics = {"engine": choice, "precision": precision, "word_timestamps": word_timestamps, "overall": overall,
+               "lines": rows}
     return _report(rows, overall, choice), json.dumps(metrics, ensure_ascii=False, indent=1)

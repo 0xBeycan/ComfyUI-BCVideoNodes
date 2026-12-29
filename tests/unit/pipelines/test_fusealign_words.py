@@ -55,8 +55,9 @@ def calls(monkeypatch):
         calls.precision = precision
         return Aligner()
 
-    def line_words(speech, positions):
+    def line_words(speech, positions, precision):
         calls.asr.append(list(positions))
+        calls.asr_precision = precision
         return {3: [{"word": "w0", "start_s": 4.2, "end_s": 4.5}, {"word": "w1", "start_s": 4.6, "end_s": 4.9}]}
 
     def speech_timestamps(waveform, **settings):
@@ -76,6 +77,7 @@ def calls(monkeypatch):
 def test_each_lines_text_is_aligned_in_its_language(calls):
     words = fw.text_words(speech(), [0, 1, 2, 3, 4], ["en", "ja", "en", "en", "de"], "INT8 ConvRot")
     ((clips, tokens, anchors, regions),) = calls.words
+    assert calls.asr_precision == calls.precision == "INT8 ConvRot"  # the long line's anchors heard at FuseAlign's
     assert tokens == [["Hello,", "world", "—", "again."], ["東京", "タワ", "ー。"], [],
                       [f"w{i}" for i in range(40)], ["—", "…"]]
     # each clip: the line's span at 16 kHz, its channels averaged (core's resampler rings at the edges)
