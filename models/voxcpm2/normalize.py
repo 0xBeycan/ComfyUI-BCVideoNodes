@@ -9,8 +9,7 @@ import re
 
 from ...libs.optional import missing_package
 
-INSTALL = ("pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 "
-           "anyascii==0.3.3 pyahocorasick==2.3.1 inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0")
+INSTALL = "pip install wetext==0.1.8 inflect==7.5.0"
 CHINESE = re.compile(r"[\u4e00-\u9fff]+")
 
 

@@ -120,8 +120,9 @@ CPU) eagerly, with the same output. They stay loaded between runs, one slot per 
 graph with two engines never reloads either; ComfyUI-BCNodes' full clear drops
 them. Their weights are downloaded on first use from beycanai/tts-models into
 `ComfyUI/models/tts/<engine>/` (see Models below). The engines are the pack's
-own code on its TTS core: no TTS package is installed for them; a few text
-normalisers are optional installs ([Installing the text normalisers](#installing-the-text-normalisers)).
+own code on its TTS core: no TTS package is installed for them; the text normalisers English needs come
+with the requirements, the narrower ones are optional installs
+([Installing the text normalisers](#installing-the-text-normalisers)).
 
 ### The Options nodes
 
@@ -280,7 +281,7 @@ Measured ([conditions](#speed-and-memory)):
 ### `BCVVoxCPM2Options` — VoxCPM2 Options
 
 - widgets: `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len`
-  4096, `normalize` off (the text normaliser, an optional install: numbers
+  4096, `normalize` off (the text normaliser: numbers
   and symbols spelled out), `retry_badcase` on (a line whose audio is far too
   long for its text is spoken again, whole, up to `retry_badcase_max_times` 3
   times in all, the first included; `retry_badcase_ratio_threshold` 6.0),
@@ -319,8 +320,7 @@ resampler, cut to librosa's length).
 ZONOS3-Mini (Zyphra; its weights Apache-2.0, its code MIT): 43 languages,
 44.1 kHz. The model takes no language token: a line's language picks its text
 normalisation (numbers, dates, currencies and units written out, as the model
-was trained; zyphra-textnorm, an optional install the nodes need for every
-line). Its model file is the same in both precisions (most of its weights
+was trained; zyphra-textnorm, which comes with the requirements). Its model file is the same in both precisions (most of its weights
 are mixture-of-experts tensors); its Options' `precision` picks the ZAC-1
 codec's files. Its two voice nodes share these widgets, Zyphra's defaults:
 
@@ -541,8 +541,8 @@ frames times it). A line's codes stop at IndexTTS-2.5 Options' `max_codes`
 upstream does. The GPT computes in bfloat16 on a CUDA GPU that has it and in
 float32 elsewhere, every other model in float32, as upstream runs them;
 QwenEmotion in float16 (float32 on the CPU). Its text normalisation is
-optional per language: wetext (Chinese, English), fugashi with unidic-lite
-(Japanese word segmentation), NeMo (Spanish: without it Spanish lines are
+per language: wetext (Chinese, English; with the requirements), and as optional installs fugashi with unidic-lite
+(Japanese word segmentation) and NeMo (Spanish: without it Spanish lines are
 read as written, logged once); Arabic needs none.
 
 Measured ([conditions](#speed-and-memory); English takes):
@@ -806,23 +806,28 @@ run Speech Segments".
 
 ## Installing the text normalisers
 
-The four TTS engines are the pack's own code: their two Python dependencies,
-`soxr` (the references' resampler) and `tiktoken` (IndexTTS-2.5's tokenizer),
-come with the pack's requirements, and no TTS package is installed for them.
-Each engine's text normalisation is an optional install into ComfyUI's
-Python: the pack imports it only when a line needs it, and a missing one stops
-that line with its install command.
+The four TTS engines are the pack's own code: no TTS package is installed for
+them. Their Python dependencies come with the pack's requirements: `soxr` (the
+references' resampler), `tiktoken` (IndexTTS-2.5's tokenizer) and the text
+normalisers English needs:
+
+| Needed for | Package |
+|------------|---------|
+| ZONOS3-Mini, every line | `zyphra-textnorm==0.4.3` |
+| IndexTTS-2.5, Chinese and English lines | `wetext==0.1.8` |
+| VoxCPM2 with `normalize` on | `wetext==0.1.8`, `inflect==7.5.0` |
+
+The narrower ones are optional installs into ComfyUI's Python: the pack imports
+one only when a line needs it, and a missing one stops that line with its
+install command.
 
 | Needed for | Install |
 |------------|---------|
-| ZONOS3-Mini, every line | `pip install zyphra-textnorm==0.4.3` |
-| IndexTTS-2.5, Chinese and English lines | `pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1` |
 | IndexTTS-2.5, Japanese lines | `pip install --no-deps fugashi==1.5.2 unidic-lite==1.0.8` |
 | IndexTTS-2.5, Spanish lines (optional: without it they are read as written, logged once) | `pip install nemo_text_processing==1.2.0` |
 | ZONOS3-Mini Speech Edit, Chinese and Japanese lines | `pip install pyicu-wheels==2.15.2` |
-| VoxCPM2 with `normalize` on | `pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 anyascii==0.3.3 pyahocorasick==2.3.1 inflect==7.5.0 typeguard==4.6.0 more-itertools==11.1.0` |
 
-Qwen3-TTS needs none of them. IndexTTS-2.5 runs wetext on every platform
+Qwen3-TTS needs no normaliser. IndexTTS-2.5 runs wetext on every platform
 (its upstream runs WeTextProcessing on Linux and wetext elsewhere).
 
 ## Models

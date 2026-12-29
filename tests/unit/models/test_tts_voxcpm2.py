@@ -808,7 +808,7 @@ def test_the_normalisers_chinese_and_english_paths(monkeypatch):
 
 def test_a_missing_normaliser_names_its_install(fake, monkeypatch):
     tts_fakes.remove(monkeypatch, "wetext")
-    with pytest.raises(ImportError, match="pip install --no-deps wetext==0.1.8"):
+    with pytest.raises(ImportError, match="pip install wetext==0.1.8 inflect==7.5.0"):
         speak(voice(normalize=True))
 
 

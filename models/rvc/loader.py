@@ -34,7 +34,7 @@ VOICE_EXTENSIONS = (".safetensors", ".pth")
 VOICE_ENTRIES = ("config", "f0", "version", "info", "sr")
 INDEX_EXTENSION = ".index"
 # an RVC retrieval index (convert with an index, training); numpy and packaging come with ComfyUI
-FAISS_INSTALL = "pip install --no-deps faiss-cpu==1.15.1"
+FAISS_INSTALL = "pip install faiss-cpu==1.15.1"
 
 # The model center kinds of RVC's models (models/shared/center.py), all of FAMILY: ContentVec (its folder) and
 # RMVPE (its file) one each; a voice (its file) per index it is used with, an index (its file) shared by the voices

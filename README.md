@@ -40,11 +40,10 @@ SageAttention 2.2 (optional; its default `comfyui` does not; [Video Upscale](doc
 says where to get it). With [aria2](https://aria2.github.io) installed (optional), the models
 download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build. The four TTS engines of the speech nodes
-(Qwen3-TTS, VoxCPM2, ZONOS3-Mini, IndexTTS-2.5) are the pack's own code; their text normalisers are
-optional installs, imported only when a line needs them
+(Qwen3-TTS, VoxCPM2, ZONOS3-Mini, IndexTTS-2.5) are the pack's own code; the text normalisers English
+needs, and `faiss-cpu` for RVC's retrieval index, come with the requirements, and the narrower ones
+(Japanese, Spanish, Speech Edit's Chinese and Japanese) are optional installs, imported only when a line needs them
 ([Installing the text normalisers](docs/guide/speech-nodes.md#installing-the-text-normalisers)).
-RVC's retrieval index needs `faiss-cpu` (optional, imported only by the nodes that use an index:
-`pip install .[voice]`, see [Voice conversion and separation](docs/guide/voice.md)).
 
 ## Documentation
 
@@ -68,7 +67,7 @@ RVC's retrieval index needs `faiss-cpu` (optional, imported only by the nodes th
 - [Audio Mix, Speech Segments and Speech QA](docs/guide/audio-mix-and-qa.md): the final mix, the speech
   segments of a recording, and the ASR check of each line.
 - [Speech nodes](docs/guide/speech-nodes.md): speech from a script with designed, cloned, released
-  and custom voices of four TTS engines, their optional text normalisers, the edit pass before the
+  and custom voices of four TTS engines, their text normalisers, the edit pass before the
   speech is locked, and a speech kept as one FLAC file with its lines.
 - [Voice conversion and separation](docs/guide/voice.md): RVC voice conversion and training, and the
   vocals and background stems of a recording.

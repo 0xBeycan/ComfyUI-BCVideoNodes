@@ -41,8 +41,7 @@ SPECIAL_LANGUAGES = 99
 # whisper's pre-tokenizer pattern
 PATTERN = r"""'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
 
-WETEXT_INSTALL = ("pip install --no-deps wetext==0.1.8 kaldifst==1.8.0 contractions==0.1.73 textsearch==0.0.24 "
-                  "anyascii==0.3.3 pyahocorasick==2.3.1")
+WETEXT_INSTALL = "pip install wetext==0.1.8"
 NEMO_INSTALL = "pip install nemo_text_processing==1.2.0"
 FUGASHI_INSTALL = "pip install --no-deps fugashi==1.5.2 unidic-lite==1.0.8"
 

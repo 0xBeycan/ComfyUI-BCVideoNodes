@@ -26,13 +26,8 @@ Load Audio -> (Separate Audio's `vocals`) -> Speech Segments -> `speech`.
 The shared models (ContentVec, RMVPE, the pretrained_v2 pair) and the separators are downloaded into
 ComfyUI's models folder on first use from beycanai/tts-models (see
 [Models](models.md#downloaded-on-first-use)); the voices are your own ([Models](models.md#voice-models-of-your-own)). Every
-model file is safetensors but a voice of your own, which may also be a `.pth`. One Python package
-is optional, imported only by the node that needs it; without it that node stops with the
-`pip install` command:
-
-| Package | Needed for |
-|---------|------------|
-| `faiss-cpu==1.15.1` | an RVC retrieval index (convert with an index, training) |
+model file is safetensors but a voice of your own, which may also be a `.pth`. An RVC retrieval
+index (convert with an index, training) needs `faiss-cpu==1.15.1`, which comes with the pack's requirements.
 
 ContentVec runs through `transformers`, which comes with ComfyUI; the pitch is RMVPE's, the index's
 k-means the pack's own (torch), the separators the pack's own code (no `demucs` package).

@@ -1,7 +1,7 @@
-"""The error an optional library raises when it is not installed: the pack imports such a library
-(Silero VAD, pyloudnorm, faiss, a TTS engine's text normaliser, ...) inside the function that needs it,
-so a missing one never breaks the pack's import and fails only the node that needs it, with the command
-that installs it."""
+"""The error a library imported on use raises when it is not installed: the pack imports such a library
+(an optional one: Silero VAD, pyloudnorm, a TTS engine's Japanese or Spanish normaliser; or a requirement an
+install left out: faiss, zyphra-textnorm, wetext) inside the function that needs it, so a missing one never
+breaks the pack's import and fails only the node that needs it, with the command that installs it."""
 
 
 def missing_package(name, install, error):

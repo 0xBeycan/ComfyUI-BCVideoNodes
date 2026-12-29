@@ -1,3 +1,7 @@
 opencv-python
 soxr==1.2.0
 tiktoken==0.14.0
+zyphra-textnorm==0.4.3
+wetext==0.1.8
+inflect==7.5.0
+faiss-cpu==1.15.1
