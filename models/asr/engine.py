@@ -15,6 +15,11 @@ import torch
 SAMPLE_RATE = 16000
 # the weights live in ComfyUI's models/asr/<repository name>
 FOLDER = "asr"
+# the precision an engine loads (Speech QA's precision widget): its int8 ConvRot file (the block Linears on ComfyUI
+# core's int8 kernels) or the release's own (bf16; Whisper large-v3 fp16)
+INT8, SOURCE = "INT8 ConvRot", "Source"
+PRECISIONS = (INT8, SOURCE)
+INT8_WEIGHTS = "model_int8_convrot.safetensors"
 
 
 class Word(TypedDict):
