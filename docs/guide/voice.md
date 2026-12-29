@@ -33,6 +33,16 @@ is optional, imported only by the node that needs it; without it that node stops
 ContentVec runs through `transformers`, which comes with ComfyUI; the pitch is RMVPE's, the index's
 k-means the pack's own (torch), the separators the pack's own code (no `demucs` package).
 
+## Speed and memory
+
+RVC Convert, RVC Dataset Prep, RVC Train and Seed-VC Convert were measured on one RTX 3090 (24 GB) with the pack at
+b1a45eb, ComfyUI d17e3b6, torch 2.15.0+cu134, the model files already on disk. Each figure is the node's own, from
+ComfyUI-BCNodes' Process Monitor: its seconds, its VRAM peak (torch's peak allocated, reset at the node's start) and
+the RAM peak while it ran (the container's memory without page cache, so ComfyUI's own memory is included). A
+conversion's input is a speech of four lines, about 20 s (English) or 22 s (Turkish), spoken by ZONOS3-Mini; three
+takes per combination, the first after a full clear. How the engines compare on the same inputs (speaker similarity,
+CER): [the TTS core's measured results](../features/tts-core.md#voice-conversion-run).
+
 ## `BCVRVCLoader` — RVC Loader
 
 - widgets: `model` (a voice in `models/rvc`, subfolders included: `.safetensors`, as RVC Train
@@ -81,6 +91,10 @@ What the widgets do, as upstream RVC WebUI (its single-inference defaults):
 ContentVec features: layer 12 (`last_hidden_state`) for v2 voices, layer 9 through the final
 projection for v1, as upstream. The pitch is RMVPE's, upstream's default (its `pm` and `harvest`
 methods are not offered: their packages have no wheels for every platform the pack runs on). The whole output is scaled down only if its peak would pass 0.99.
+
+Measured ([conditions](#speed-and-memory); a 40k voice trained by RVC Train, with its index, the default widgets):
+0.60-0.64 s for the 20-22 s speech (RTF 0.028-0.031), 1.05 s in the first take after a full clear; VRAM peak
+715-807 MiB; RAM peak 5.0-5.2 GB.
 
 ## `BCVRVCGoldenPack` — RVC Golden Pack
 
@@ -139,6 +153,11 @@ The training loop is upstream's (AdamW 1e-4, betas 0.8 / 0.99, lr decay 0.999875
 x 45, KL x 1, the v2 multi-period discriminator, length buckets of 0.75-6.75 s: a shorter or longer
 piece is left out), in one process on one GPU.
 
+Measured ([conditions](#speed-and-memory)), two voices, each on 80 sentences spoken by ZONOS3-Mini Clone (10.0 and
+10.6 min), `sample_rate` 40k, the default widgets (300 epochs, batch 8, fp16, cache in GPU): RVC Dataset Prep 8-9 s,
+VRAM peak 424 MiB; RVC Train 2294 s and 2299 s (about 38 min), VRAM peak 4.8-4.9 GB (7.6-7.7 GB reserved), RAM peak
+5.5-5.9 GB.
+
 ## `BCVSeedVCConvert` — Seed-VC Convert
 
 - in: `speech` (BCV_SPEECH, the speech to convert), `reference_audio` (AUDIO, the voice to convert to)
@@ -178,7 +197,16 @@ keeps fp16 there too). The speech model and Whisper-small's encoder are download
 like the TTS engines. No int8 file: the weights are the release's fp32. Seed-VC's code and weights
 are GPL-3.0.
 
-Time, RAM and VRAM: not measured yet (no GPU run).
+Measured ([conditions](#speed-and-memory)):
+
+- Against upstream seed-vc 51383ef (its noise drawn from a generator seeded as the node's), on three pairs of 5.0 to
+  10.6 s, 30 steps, cfg 0.7, seed 7: speaker similarity between the two outputs 0.999-1.000 (ECAPA cosine), mean
+  absolute sample difference 0.0014-0.0032 in fp16 (ComfyUI's default on CUDA) and 0.0012-0.0022 in fp32
+  (`--force-fp32`). On the two warm pairs in fp16 the node took 0.94-1.06 s against upstream's 1.00-1.10 s, and peaked
+  at 1119-1232 MiB of VRAM against upstream's 1425-1453 MiB (torch's peak allocated in both).
+- On the 20-22 s speech, by `diffusion_steps`: 10 steps 1.56-1.65 s (RTF 0.072-0.080), 30 steps 3.54-3.69 s
+  (0.162-0.182), 50 steps 5.51-5.76 s (0.254-0.286); the first take after a full clear (10 steps) 2.58 s. VRAM peak
+  1167-1181 MiB at every step count; RAM peak 5.5-5.8 GB.
 
 ## `BCVSeparateAudio` — Separate Audio
 

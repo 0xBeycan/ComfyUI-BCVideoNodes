@@ -153,11 +153,52 @@ Two settings several Options nodes hold:
   (its encoder, and the `full_mr` decoder) and Speech Edit's FuseAlign; the
   ZONOS3-Mini model file is the same in both.
 
+### Speed and memory
+
+Each engine's section below gives its figures, measured on one RTX 4090
+(24 GB) with the pack at 495adf3 (the TTS LoRA rows at 27bcbb6), ComfyUI
+d17e3b6, torch 2.15.0+cu134, CUDA graphs on (under cudaMallocAsync), the
+model files already on disk. A take is three script lines of 3.5-6 s of
+speech each, in English, Chinese or Turkish; three seeds per language (BF16:
+three languages, INT8 ConvRot: one or two).
+
+- RTF: the Speech Router's seconds per second of speech, over every line but
+  each take's first (which carries the graph capture and warm-up).
+- First job: the voice node's seconds in the first take after a full clear
+  (the engine's models unloaded and dropped): its load and its speaker
+  prompt; for a design node, its sample passage too.
+- VRAM: the ComfyUI process's peak while the voice node and the Speech Router
+  ran, as nvidia-smi reports it per process (1 s samples): the CUDA context
+  and the allocator's cache included, so it is above the tensors' own peak.
+  The run's per-node Process Monitor records are incomplete, so no per-node
+  RAM figure is given.
+
 ### Qwen3-TTS
 
 Qwen3-TTS (Alibaba Qwen): Chinese, English, Japanese, Korean, German, French,
 Russian, Portuguese, Spanish, Italian, and Turkish through the 0.6B-Turkish
 model, which speaks Turkish alone; 24 kHz. Its three nodes share `seed`.
+
+Measured ([conditions](#speed-and-memory)):
+
+| Node, model | Precision | RTF | First job | VRAM |
+|---|---|---|---|---|
+| Clone, 1.7B-Base | BF16 | 0.239 | 2.6 s | 5402 MiB |
+| | INT8 ConvRot | 0.216 | 1.5 s | 4018 MiB |
+| Clone, 0.6B-Base | BF16 | 0.212 | 2.1 s | 3450 MiB |
+| | INT8 ConvRot | 0.197 | 1.2 s | 2982 MiB |
+| Clone, 0.6B-Turkish | BF16 | 0.218 | 0.8 s | 3156 MiB |
+| | INT8 ConvRot | 0.201 | 1.5 s | 2676 MiB |
+| Custom Voice, 1.7B | BF16 | 0.236 | 1.3 s | 5076 MiB |
+| | INT8 ConvRot | 0.217 | 2.3 s | 3764 MiB |
+| Custom Voice, 0.6B | BF16 | 0.209 | 0.9 s | 3220 MiB |
+| | INT8 ConvRot | 0.198 | 1.7 s | 2708 MiB |
+| Voice Design, 1.7B (one sample passage) | BF16 | - | 4.6 s | 4884 MiB |
+| | INT8 ConvRot | - | 5.5 s | 3476 MiB |
+| Clone 0.6B-Base + TTS LoRA hcfk/qwen3-tts-turkish, with a reference | BF16 | 0.235 | 1.5 s | 3490 MiB |
+| | INT8 ConvRot | 0.224 | 1.4 s | 2914 MiB |
+| the same LoRA, its own voice (no reference) | BF16 | 0.238 | 1.5 s | 3362 MiB |
+| | INT8 ConvRot | 0.230 | 1.4 s | 2914 MiB |
 
 ### `BCVQwen3TTSOptions` — Qwen3-TTS Options
 
@@ -227,6 +268,15 @@ VoxCPM2 (OpenBMB): 30 languages read from the text itself (so its nodes have
 no language setting), 48 kHz. Its two nodes share `seed`. Each of its two
 language models holds 8192 positions; a line past them raises.
 
+Measured ([conditions](#speed-and-memory)):
+
+| Node | Precision | RTF | First job | VRAM |
+|---|---|---|---|---|
+| Clone (`controlled_clone`) | BF16 | 0.218 | 1.7 s | 5950 MiB |
+| | INT8 ConvRot | 0.228 | 0.9 s | 3904 MiB |
+| Voice Design (one sample passage) | BF16 | - | 5.6 s | 6142 MiB |
+| | INT8 ConvRot | - | 4.7 s | 3648 MiB |
+
 ### `BCVVoxCPM2Options` — VoxCPM2 Options
 
 - widgets: `cfg_value` 2.0, `inference_timesteps` 10, `min_len` 2, `max_len`
@@ -295,6 +345,20 @@ windows with the decoder's full left context, so the same samples), then
 Zyphra's output stage: 3 dB of headroom and a soft limiter above -1 dBFS. The
 decoder head is the bundle's `keep2_plain`; no widget picks it.
 
+Measured ([conditions](#speed-and-memory)); the model computes in BF16 in
+every row, the precision is the ZAC-1 codec's:
+
+| Node, mode | Precision | RTF | First job | VRAM |
+|---|---|---|---|---|
+| Clone, `embedding` | - | 0.093 | 0.6 s | 3056 MiB |
+| Clone, `reference` (the ZAC-1 encoder) | BF16 | 0.118 | 2.9 s | 8902 MiB |
+| | INT8 ConvRot | 0.116 | 3.4 s | 4534 MiB |
+| Voice, `reference` | BF16 | 0.132 | 0.6 s | 2996 MiB |
+| | INT8 ConvRot | 0.127 | 0.6 s | 2998 MiB |
+| Voice, `embedding` | - | 0.097 | 0.6 s | 2932 MiB |
+| Voice Design into Voice, `embedding` | - | 0.095 | 0.6 s | 2932 MiB |
+| Voice, `embedding`, Options' `laci` on | - | 0.509 | 0.6 s | 2996 MiB |
+
 ### `BCVZonos3Clone` — ZONOS3-Mini Clone
 
 - in: `reference_audio` (AUDIO); optional `design`, `blend_audio`, `options`
@@ -307,9 +371,12 @@ Zyphra's torchaudio resampler reads it), from the main model file.
 `reference` clones from the clip itself: Zyphra's ZAC-1 encoder (4.8 GB,
 downloaded on first use; a Wav2Vec2-BERT teacher inside) encodes its first
 `reference_seconds` (ZONOS3-Mini Options, 60) into codec codes placed before
-each line, Zyphra's default for an upload, closer to the clip. Which of the
-two stays the default is settled by a measurement on a GPU (speaker
-similarity, WER).
+each line, Zyphra's default for an upload. Measured on the pod run
+([conditions](#speed-and-memory), BF16, three seeds per language), speaker
+similarity to the clip (ECAPA cosine) was higher with `embedding`: English
+0.677 against 0.543, Turkish 0.732 against 0.647, Chinese 0.735 against
+0.678; Zyphra's own runtime on the same lines gave the same order (0.695 /
+0.517, 0.733 / 0.654, 0.748 / 0.721). CER was 0 to 0.013 in both modes.
 
 ### `BCVZonos3Voice` — ZONOS3-Mini Voice
 
@@ -477,6 +544,17 @@ QwenEmotion in float16 (float32 on the CPU). Its text normalisation is
 optional per language: wetext (Chinese, English), fugashi with unidic-lite
 (Japanese word segmentation), NeMo (Spanish: without it Spanish lines are
 read as written, logged once); Arabic needs none.
+
+Measured ([conditions](#speed-and-memory); English takes):
+
+| `emotion` | Precision | RTF | First job | VRAM |
+|---|---|---|---|---|
+| `audio` | BF16 | 0.277 | 1.9 s | 5508 MiB |
+| | INT8 ConvRot | 0.254 | 2.4 s | 4100 MiB |
+| `vector` | BF16 | 0.274 | 1.9 s | 5540 MiB |
+| | INT8 ConvRot | 0.268 | 1.5 s | 4100 MiB |
+| `text` (QwenEmotion loaded) | BF16 | 0.282 | 5.7 s | 6660 MiB |
+| | INT8 ConvRot | 0.293 | 7.8 s | 4804 MiB |
 
 ### `BCVIndexTTSOptions` — IndexTTS-2.5 Options
 
@@ -669,6 +747,15 @@ take).
 - Chinese and Japanese lines cut their words with ICU (an optional install,
   [below](#installing-the-text-normalisers)), for FuseAlign's words and for
   the edit's.
+
+FuseAlign v2, the word timer, measured on its own ([conditions](#speed-and-memory);
+nine lines, 34.3 s of English, Chinese and Turkish speech; torch's peak
+allocated VRAM): BF16 loads in 3.7 s and times the nine lines in 0.83 s,
+888 MiB resident, 1037 MiB peak; INT8 ConvRot loads in 0.77 s and times
+them in 0.085 s, 460 MiB resident, 608 MiB peak. Its word boundaries against
+Zyphra's fusealign_hub on the same clips: English 38 of 38 words, mean
+difference 0.13 ms (INT8 0.24), largest 2 ms; Chinese 32 of 33, 0.30 ms
+(0.34), largest 3 ms (4); Turkish 26 of 26, 0.31 ms (0.27), largest 3 ms.
 
 ## Speech Preview, Save Speech and Load Speech
 

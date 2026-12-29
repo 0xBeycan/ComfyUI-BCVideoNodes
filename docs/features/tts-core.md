@@ -4,9 +4,8 @@
 
 ## Status
 
-In progress: every unit is built and integrated (code, unit tests, docs, the models job's entries); what only a GPU
-can show is open: the acceptance criteria measured on the pod (parity and quality against alpha in bf16 and int8
-ConvRot, the CUDA graphs under ComfyUI's allocator, the ZONOS3-Mini decoder head) and the files' upload.
+In progress: every unit is built and integrated (code, unit tests, docs, the models job's entries). The pod runs'
+results are under [Measured results](#measured-results); the acceptance criteria they leave open are unticked below.
 
 ## Problem
 
@@ -424,9 +423,9 @@ Failure modes:
       within BF16's own spread.
 - [ ] Each ported engine against its alpha baseline on the same inputs: no measurable loss in WER/CER and
       speaker similarity (ai-gauge), bf16 and int8 ConvRot.
-- [ ] ZONOS3-Mini and IndexTTS-2.5 voice nodes produce speech in their languages; their nodes are
+- [x] ZONOS3-Mini and IndexTTS-2.5 voice nodes produce speech in their languages; their nodes are
       documented in `docs/guide/speech-nodes.md`.
-- [ ] Separate Audio vocals with one htdemucs_ft model equal the official demucs 4.1.0 bag's at the same shift (real
+- [x] Separate Audio vocals with one htdemucs_ft model equal the official demucs 4.1.0 bag's at the same shift (real
       weights), and their vocals SDR over an offset sweep on a mix with known stems is not below the bag's.
 - [x] RVC Train writes safetensors; RVC Convert reads `.safetensors` and `.pth` voices.
 - [x] Unit tests for every core module on tiny random-weight models; no download, no GPU in unit tests.
@@ -437,7 +436,7 @@ Failure modes:
       which also picks ZONOS3-Mini Clone's default `speaker_mode`.
 - [x] FuseAlign v2's port computes what Zyphra's fusealign_hub computes on tiny random weights: the network and Dia's
       text encoder bit for bit, the words of short and long-form clips (tests/unit/models/test_fusealign.py).
-- [ ] FuseAlign v2 on real weights in the Speech Edit (the pod run): its words' boundaries on the pack's speech against
+- [x] FuseAlign v2 on real weights in the Speech Edit (the pod run): its words' boundaries on the pack's speech against
       Zyphra's fusealign_hub on the same clips, its time and peak VRAM.
 - [x] A Linear with a LoRA equals PEFT's LoRA Linear written out bit for bit (bf16 talker, int8 ConvRot), its weight
       as loaded; on bf16 weights computed in float32 its error is under 0.1% of the LoRA's change (rms), core's
@@ -450,3 +449,116 @@ Failure modes:
 - [ ] On the pod: a real LoRA on real weights (hcfk/qwen3-tts-turkish on 0.6B-Base, bf16 and int8 ConvRot: WER/CER and
       speaker similarity against its card's own runtime and against the merged path of ea5e67f), CUDA graphs captured
       with the branches and after switching voices, the time a step with the branches and a LoRA switch cost.
+
+## Measured results
+
+Each node's speed and memory is on its own guide section: the TTS engines in
+[speech-nodes.md](../guide/speech-nodes.md#speed-and-memory), RVC and Seed-VC in
+[voice.md](../guide/voice.md#speed-and-memory). Speaker similarity (SIM) is the ECAPA (speechbrain
+spkrec-ecapa-voxceleb) cosine to the voice's reference clip; CER and WER are Speech QA's (its ASR engine picked per
+language). Values are mean +- sd over the seeds. The references are three speakers' clips, one per language (English,
+Turkish, Chinese).
+
+### TTS run
+
+One RTX 4090, ComfyUI d17e3b6, torch 2.15.0+cu134, the pack at 495adf3 against the accepted commit ea5e67f; the TTS
+LoRA arms again at 27bcbb6. A take is three lines in one language at one seed; three seeds (the TTS LoRA five).
+
+- BF16 against INT8 ConvRot (each arm at BF16's seeds): SIM, CER and WER inside BF16's seed-to-seed spread for
+  IndexTTS-2.5 `audio` and `vector`, Qwen3-TTS Clone 0.6B, Custom Voice 0.6B and 1.7B, 0.6B-Turkish, VoxCPM2 Clone
+  (English, Turkish), ZONOS3-Mini Clone `reference` (English), Voice `reference` and Speech Edit. Outside it: Qwen3-TTS
+  Clone 1.7B SIM (INT8 0.734 +- 0.031 above BF16's 0.714 +- 0.024); IndexTTS-2.5 `text` SIM (0.628 +- 0.046 against
+  0.655 +- 0.026); ZONOS3-Mini Clone `reference` in Turkish with the ZAC-1 codec's int8 (SIM 0.629 +- 0.019 against
+  0.647 +- 0.005, CER 0.005 against 0). The maintainer's A/B listening heard no difference; INT8 ConvRot stays the
+  default, the ZAC-1 codec's included.
+- Against the upstream runtimes on the same lines and seeds (ZONOS3-Mini 9d9dfaa, IndexTTS-2.5 d9e41aa,
+  hcfk/qwen3-tts-turkish as its card runs it), BF16:
+
+  | Arm | Language | SIM, pack | SIM, upstream | CER, pack | CER, upstream |
+  |---|---|---|---|---|---|
+  | ZONOS3-Mini Clone `embedding` | en / tr / zh | 0.677 / 0.732 / 0.735 | 0.695 / 0.733 / 0.748 | 0 / 0.013 / 0 | 0.002 / 0 / 0 |
+  | ZONOS3-Mini Clone `reference` | en / tr / zh | 0.543 / 0.647 / 0.678 | 0.517 / 0.654 / 0.721 | 0 / 0 / 0 | 0 / 0 / 0 |
+  | IndexTTS-2.5 `audio` | en / zh | 0.779 / 0.824 | 0.760 / 0.816 | 0 / 0 | 0 / 0 |
+  | IndexTTS-2.5 `vector` | en / zh | 0.728 / 0.815 | 0.749 / 0.814 | 0.015 / 0 | 0 / 0 |
+  | IndexTTS-2.5 `text` | en / zh | 0.655 / 0.812 | 0.655 / 0.808 | 0 / 0 | 0 / 0 |
+  | Qwen3-TTS 0.6B-Base + hcfk LoRA, with a reference (27bcbb6) | tr | 0.669 +- 0.030 | 0.667 +- 0.045 | 0.198 | 0.176 |
+
+  The built-in voices, the Voice Design and Speech Edit (no reference of their own to compare with): CER pack /
+  upstream, Turkish, Voice `reference` 0.010 / 0.020, Voice Design 0.096 / 0.199, Speech Edit 0.023 / 0.031; English
+  Speech Edit 0.024 / 0.026, the others 0.
+- The TTS LoRA with a reference: with INT8 ConvRot 2 of 5 takes reached the line's cap (no speech), with BF16 1 of 5
+  ran long (a 10.6 s line, CER 0.42), the card's runtime 0 of 5. No code defect was found; the LoRA was trained
+  without a speaker in its prompt, the likely cause. Its own voice (no reference): no take reached the cap.
+- Against the accepted commit ea5e67f: VoxCPM2 Clone bit for bit (BF16 in three languages, INT8 ConvRot in two);
+  ZONOS3-Mini's CER equal or lower on every arm (Chinese Voice `reference` 0.141 to 0, Chinese Voice `embedding`
+  0.173 to 0.032, Turkish Voice Design 0.341 to 0.096).
+- Determinism: the graphed step against the eager one bit for bit (IndexTTS-2.5, Qwen3-TTS Clone 1.7B, VoxCPM2 Clone,
+  ZONOS3-Mini Voice); arms that read a reference, run again after other engines in the same process, bit for bit (9
+  takes); a CUDA graph captured and replayed under cudaMallocAsync, largest difference to eager 0.0.
+- Separate Audio's `htdemucs_ft` (its vocals model alone) against the official demucs 4.1.0 bag at the same shift:
+  bit for bit; vocals SDR over 16 offsets on 6.8 s mixes with known stems, both 17.14 dB (English), 16.20 dB
+  (Chinese), 12.23 dB (Turkish).
+- FuseAlign v2 in the Speech Edit: [its section](../guide/speech-nodes.md#bcvzonos3speechedit--zonos3-mini-speech-edit).
+
+### Voice conversion run
+
+One RTX 3090, the pack at b1a45eb, the conditions of [voice.md](../guide/voice.md#speed-and-memory). The speech to
+convert is four held-out lines spoken by one of ZONOS3-Mini's released voices (the source), three seeds; the target is
+one speaker's reference clip, English or Turkish. Each combination is target -> text language. RVC: a 40k voice per
+target, trained by RVC Train (300 epochs) on 80 sentences ZONOS3-Mini Clone spoke in the target's voice and language
+(10.0 and 10.6 min; the sets' SIM to the reference 0.81 and 0.73, CER 0.005). Seed-VC: Seed-VC Convert at 10, 30 and
+50 `diffusion_steps`, the target's clip as `reference_audio`. Direct clone: ZONOS3-Mini Clone (`embedding`) of the
+target speaking the lines itself, no conversion. Time: seconds of the unit (the conversion node, or the Speech Router
+for the source and the direct clone) on the 20-22 s speech, warm takes; VRAM: its Process Monitor peak.
+
+| Combo | Engine | SIM | CER | WER | Seconds | VRAM |
+|---|---|---|---|---|---|---|
+| en -> en | source | 0.023 +- 0.013 | 0.007 | 0.030 | 2.54 | 2412 MiB |
+| | direct clone | 0.721 +- 0.003 | 0.007 | 0.030 | 2.94 | 2447 MiB |
+| | RVC | 0.539 +- 0.003 | 0.007 | 0.030 | 0.61 | 715 MiB |
+| | Seed-VC 10 | 0.727 +- 0.007 | 0.007 | 0.030 | 1.56 | 1167 MiB |
+| | Seed-VC 30 | 0.739 +- 0.016 | 0.007 | 0.030 | 3.54 | 1167 MiB |
+| | Seed-VC 50 | 0.740 +- 0.020 | 0.007 | 0.030 | 5.51 | 1167 MiB |
+| tr -> tr | source | 0.195 +- 0.023 | 0.020 | 0.067 | 2.71 | 2412 MiB |
+| | direct clone | 0.771 +- 0.021 | 0.005 | 0.007 | 2.62 | 2442 MiB |
+| | RVC | 0.603 +- 0.013 | 0.028 | 0.133 | 0.64 | 807 MiB |
+| | Seed-VC 10 | 0.761 +- 0.006 | 0.020 | 0.089 | 1.65 | 1181 MiB |
+| | Seed-VC 30 | 0.782 +- 0.003 | 0.020 | 0.089 | 3.69 | 1181 MiB |
+| | Seed-VC 50 | 0.783 +- 0.005 | 0.020 | 0.089 | 5.76 | 1181 MiB |
+| tr -> en | direct clone | 0.660 +- 0.030 | 0.014 | 0.025 | 3.15 | 2469 MiB |
+| | RVC | 0.441 +- 0.008 | 0.007 | 0.030 | 0.60 | 806 MiB |
+| | Seed-VC 10 | 0.496 +- 0.021 | 0.007 | 0.030 | 1.59 | 1169 MiB |
+| | Seed-VC 30 | 0.512 +- 0.009 | 0.007 | 0.030 | 3.61 | 1169 MiB |
+| | Seed-VC 50 | 0.513 +- 0.009 | 0.007 | 0.030 | 5.68 | 1169 MiB |
+| en -> tr | direct clone | 0.564 +- 0.024 | 0.104 | 0.141 | 3.35 | 2475 MiB |
+| | RVC | 0.512 +- 0.008 | 0.083 | 0.311 | 0.63 | 807 MiB |
+| | Seed-VC 10 | 0.465 +- 0.018 | 0.017 | 0.096 | 1.60 | 1180 MiB |
+| | Seed-VC 30 | 0.473 +- 0.014 | 0.019 | 0.104 | 3.59 | 1180 MiB |
+| | Seed-VC 50 | 0.475 +- 0.017 | 0.019 | 0.104 | 5.64 | 1180 MiB |
+
+The cross-language combos' sources are the same-language combos' (en, tr). One failed line (CER above 0.2) in en -> tr
+for the direct clone and for RVC; none elsewhere.
+
+Qwen3-TTS 0.6B-Turkish (erkamk/qwen3-0.6b-tr) cloning the Turkish reference, the same lines and seeds: the pack (BF16)
+SIM 0.251 +- 0.077, its card's runtime 0.295 +- 0.030 (float32) and 0.262 +- 0.038 (bfloat16), CER 0 in all three. The
+pack's Speech Router ran at RTF 0.255 (2405 MiB), the card's runtime at 1.71 (float32, 4478 MiB) and 1.76 (bfloat16,
+2247 MiB; its own torch peak allocated).
+
+### Which engine for what
+
+From the two runs above only:
+
+- Seed-VC Convert: zero-shot (a reference clip, no training, no text). In the same-language combos it came closest to
+  the target (SIM 0.739 and 0.782 at 30 steps), the direct clone 0.018 and 0.011 below. 30 -> 50 steps added at most
+  0.002 SIM at 1.6 times the time; 10 -> 30 added 0.008-0.021 (beyond the seeds' spread in tr -> tr) at 2.2 times the
+  time.
+- RVC Convert: the fastest (0.6 s for 20-22 s of speech, under 0.81 GB VRAM), but further from the target (SIM 0.54
+  and 0.60 in the same-language combos), after a 38 min training. A voice trained in one language lost in the other:
+  the Turkish voice's SIM fell from 0.603 to 0.441 on English text; the English voice kept its SIM on Turkish text
+  (0.512 against 0.539) but its CER rose to 0.083 (WER 0.311). Its SIM spread over seeds (0.003-0.013) was of the same
+  size as Seed-VC's (0.003-0.021).
+- ZONOS3-Mini Clone (direct, no conversion): it needs the text; across a language change it lost the least SIM (0.11
+  and 0.16, against Seed-VC's 0.27 and 0.27 and RVC's 0.16 and 0.03), though its en -> tr CER was 0.104.
+- Every engine's SIM fell when the text's language differed from the reference's.
+- Qwen3-TTS 0.6B-Turkish: it does not clone, in the pack or in its card's runtime (SIM 0.25-0.30), a limit of the
+  model; the pack runs it about 7 times faster than its card's runtime.
