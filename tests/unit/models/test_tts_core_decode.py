@@ -266,7 +266,7 @@ class FakeTupleGraphs:
     """FakeGraphs for a call with a tuple out: the capture's buffers shaped (and strided) as the warm-up's result."""
 
     def __init__(self, fail=False):
-        self.fail, self.captures, self.warmed = fail, 0, None
+        self.fail, self.captures, self.warmed, self.error = fail, 0, None, None
 
     def warm_up(self, run):
         self.warmed = run()
@@ -274,7 +274,8 @@ class FakeTupleGraphs:
 
     def capture(self, run):
         if self.fail:
-            raise RuntimeError("operation not permitted when stream is capturing")
+            self.error = RuntimeError("operation not permitted when stream is capturing")
+            raise self.error
         self.captures += 1
         output = tuple(torch.empty_like(t) for t in self.warmed)
 
@@ -321,6 +322,16 @@ def test_a_graphed_call_that_cannot_be_captured_runs_eager(caplog):
             assert all(torch.equal(g, w) for g, w in zip(call(*inputs), frame_call(layer, *inputs), strict=True))
     lines = [r.getMessage() for r in caplog.records if "runs eager" in r.getMessage()]
     assert len(lines) == 1 and "could not be captured" in lines[0] and not call.valid()
+    # the failed capture's error (and so its tensors) is kept for the process, and the weights are never tried again
+    assert any(e is graphs.error for e in decode._FAILED_CAPTURES) and layer in decode._UNCAPTURABLE
+    again = FakeTupleGraphs()
+    with caplog.at_level(logging.INFO, logger="BCVideoNodes"):
+        later = decode.GraphedCall(lambda *inputs: frame_call(layer, *inputs), examples, layer,
+                                   warm_up=again.warm_up, capture=again.capture)
+        assert all(torch.equal(g, w) for g, w in zip(later(*inputs), frame_call(layer, *inputs), strict=True))
+    assert again.captures == 0 and not later.valid()
+    assert len([r for r in caplog.records if "runs eager" in r.getMessage()]) == 1  # no second log line
+    decode._UNCAPTURABLE.discard(layer)
 
 
 @pytest.mark.parametrize("graphs, backend, eager", [(True, "cudaMallocAsync", False), (False, "cudaMallocAsync", True),

@@ -245,9 +245,13 @@ Measured ([conditions](#speed-and-memory)):
   absolute sample difference 0.0014-0.0032 in fp16 (ComfyUI's default on CUDA) and 0.0012-0.0022 in fp32
   (`--force-fp32`). On the two warm pairs in fp16 the node took 0.94-1.06 s against upstream's 1.00-1.10 s, and peaked
   at 1119-1232 MiB of VRAM against upstream's 1425-1453 MiB (torch's peak allocated in both).
-- On the 20-22 s speech, by `diffusion_steps`: 10 steps 1.56-1.65 s (RTF 0.072-0.080), 30 steps 3.54-3.69 s
-  (0.162-0.182), 50 steps 5.51-5.76 s (0.254-0.286); the first take after a full clear (10 steps) 2.58 s. VRAM peak
-  1167-1181 MiB at every step count; RAM peak 5.5-5.8 GB.
+- On the 20-22 s speech, by `diffusion_steps`, with each step one CUDA graph replay (the pack at bce5e72, on another
+  RTX 3090 host, an AMD EPYC 7K62 with 12 threads; seed 7, one take per combination after a warm-up; the node's
+  seconds from ComfyUI's execution events): 10 steps 1.7-2.2 s, 20 steps 2.4-3.4 s, 30 steps 3.0-4.6 s, against
+  2.2-2.3 s, 3.7-3.8 s and 5.1-5.3 s with the steps run eager on the same host. The graph's memory pool adds about
+  70 MiB (ComfyUI's GPU memory, nvidia-smi's peak, 1702 MiB against 1630 MiB). Eager at b1a45eb, VRAM peak
+  1167-1181 MiB at every step count, RAM peak 5.5-5.8 GB. A slow host CPU no longer holds the GPU back: on a 3090
+  host whose cores ran at 400 MHz, 30 steps took 47.2 s eager and 11.2 s graphed.
 - Speaker similarity by `diffusion_steps` (ECAPA cosine to the target's reference, the whole clip; 12 clips of 19-22 s:
   English and Turkish text, each to an English and a Turkish target voice, seeds 7, 1007 and 2007; the same sources at
   every step count): against 30 steps, the same clip's similarity at 25 steps -0.001 on average (-0.007 to +0.004), at

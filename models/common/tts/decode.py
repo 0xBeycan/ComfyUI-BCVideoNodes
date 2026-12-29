@@ -3,6 +3,7 @@ position, and what one hidden state makes: the frame's codes, the next input, th
 between ComfyUI's interrupt and progress bar; `GraphedStep` replays the one-position step as a CUDA graph, and
 `GraphedCall` any other fixed-shape call an adapter makes every frame (VoxCPM2's diffusion of a patch)."""
 import itertools
+import weakref
 from typing import NamedTuple, Protocol
 
 import torch
@@ -14,6 +15,13 @@ from ....libs import log
 # the Qwen3-TTS default today, but torch.compile's CUDA graphs fail there (VoxCPM2's `optimize` compiled without
 # them): the pod test decides. Off, the step runs eager under that allocator.
 ASYNC_ALLOCATOR_GRAPHS = True
+
+# A failed capture's tensors (the frames of its error's traceback hold them) belong to the capture's memory pool: freed
+# outside a capture, cudaMallocAsync aborts the process (CUDA "invalid argument" in its free, seen on a pod). So every
+# failed capture's error is kept for the life of the process, and the weights it ran on are never captured again (a
+# call per solve would leak once per solve): one call's intermediates per model, once.
+_FAILED_CAPTURES = []
+_UNCAPTURABLE = weakref.WeakSet()
 
 
 class Frame(NamedTuple):
@@ -153,8 +161,10 @@ class GraphedCall:
         self._inputs = tuple(torch.empty_like(example) for example in examples)
         self._replay = self._output = self._placed = None
         reason = None if capture else _eager_reason(examples[0].device)
+        if reason is None and weights in _UNCAPTURABLE:
+            reason = "an earlier capture on these weights failed"  # logged as a warning then
         self._eager = reason is not None
-        if reason:
+        if reason and weights not in _UNCAPTURABLE:
             log.info(f"{self._name}: {reason}; it runs eager")
 
     def valid(self):
@@ -178,6 +188,8 @@ class GraphedCall:
         try:
             self._replay, self._output = self._capture(run)
         except RuntimeError as error:
+            _FAILED_CAPTURES.append(error)  # its tensors never freed (_FAILED_CAPTURES)
+            _UNCAPTURABLE.add(self.weights)
             self._eager = True
             log.warning(f"{self._name}: the CUDA graph could not be captured ({error}); it runs eager")
             return result
