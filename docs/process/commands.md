@@ -16,7 +16,9 @@ them:
 - `onnx`: `scripts/convert_models.py` (through `scripts/onnx_extract.py`) and its tests
   (`tests/unit/models/test_models_extract.py`).
 - `transformers` 5.16 or later (with Sapiens2): the Sapiens2 parity and key-remap tests
-  (`tests/unit/models/test_sapiens2.py`). ComfyUI's own requirement is lower.
+  (`tests/unit/models/test_sapiens2.py`). ComfyUI's own requirement is lower. The ASR and Whisper
+  ports' parity tests (`tests/unit/models/test_asr_qwen3.py`, `test_asr_whisper.py`, `test_seedvc.py`,
+  `tests/unit/libs/test_mel_features.py`) run against the version `uv.lock` pins (5.26).
 - `huggingface_hub`: `scripts/convert_sapiens2.py` (it fetches the checkpoint) and
   `scripts/upload_models.py`.
 - A ComfyUI checkout with its requirements, for every Python test: the unit tests import it
@@ -41,7 +43,7 @@ them:
 | `uv lock` | `uv.lock` (committed) in step with `pyproject.toml`'s dependencies, after a change to them |
 | `uv audit --locked --preview-features audit-command --python-platform <linux, macos, windows>` | `uv.lock`'s packages, for each platform, against the known vulnerabilities (OSV); a finding fails, and so does a `uv.lock` out of step |
 | `ty check --extra-search-path "$COMFYUI_DIR" --python-version 3.11` (and `3.14`) | typecheck, from a checkout named `bcvideonodes` (`pyproject.toml`, `[tool.ty.environment]`) |
-| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — affected: the tests a change can affect (testmon is on by default, `pyproject.toml`; its data is the main checkout's, shared by its worktrees) (per change) |
+| `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit` | unit — affected: the tests a change can affect (testmon is on by default, `pyproject.toml`; a worktree's first run starts from a copy of its main checkout's data, then keeps its own, `tests/conftest.py`) (per change) |
 | `PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit -o addopts=` | unit — full: every test passes, 0 skipped (not per change; when: below) |
 | `PYTHONPATH="$COMFYUI_DIR" COMFYUI_DIR=/path/to/ComfyUI python -m pytest tests/execution -o addopts= [file ...]` | execution: the real server, the prompts of the files named (all without a name); 0 skipped |
 | `PYTHONPATH="$COMFYUI_DIR" python tests/test_import_time.py` | the import-time gate |
@@ -85,5 +87,10 @@ locally, and CI runs everything on the pull request into `main`.
 Each script in `scripts/` gives its usage in its docstring: `convert_models.py` (YOLOv10x and
 ViTPose-H from the upstream ONNX exports), `upload_models.py` (those files to Hugging Face) and
 `convert_sapiens2.py` (the Sapiens2 pose files). The Sapiens2 int8 ConvRot files are made with
-convert_to_quant (`ctq`), which no test needs. Where each model file comes from and where the
-nodes download it: [Models](../guide/models.md).
+convert_to_quant (`ctq`), which no test needs. `tts_models_job.sh` is the CPU job behind the speech
+files of beycanai/tts-models: it installs what `convert_tts_models.py` (the pickles as safetensors, the
+copies, ZONOS3-Mini's exports, the int8 ConvRot language models, each checked) and `upload_tts_models.py`
+(one commit that adds the files and their README rows) need, and runs them (`--only` some of the files);
+`upload_tts_models.py --move` is the commit that renames the repository's weight files to their precision names
+and deletes the old files, huggingface_hub alone; `tts_models_tiny.py` writes the tiny sources of its offline trial. Where each model file comes from
+and where the nodes download it: [Models](../guide/models.md).

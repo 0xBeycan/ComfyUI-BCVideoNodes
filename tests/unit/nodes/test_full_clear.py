@@ -52,3 +52,14 @@ def test_the_hook_drops_every_loader():
                            lambda _: types.SimpleNamespace(module=torch.nn.Linear(30, 1, bias=False)))  # a KVAE
     assert full_clear.drop_cached_models() == {"vitpose.safetensors": 40, "sam.safetensors": 80, "kvae.safetensors": 120}
     assert full_clear.drop_cached_models() == {}
+
+
+def test_the_hook_drops_the_engines_cache(monkeypatch):
+    vad = types.SimpleNamespace(held=lambda: {"silero_vad.jit": 16})
+    engine = types.SimpleNamespace(held=lambda: {"Qwen/Qwen3-ASR-1.7B-hf": 100, "Qwen/Qwen3-ForcedAligner-0.6B-hf": 50})
+    monkeypatch.setitem(full_clear.engine_loaded, ("silero_vad",), vad)
+    monkeypatch.setitem(full_clear.engine_loaded, ("asr", "qwen3-asr"), engine)
+    assert full_clear.drop_cached_models() == {"silero_vad.jit": 16, "Qwen/Qwen3-ASR-1.7B-hf": 100,
+                                               "Qwen/Qwen3-ForcedAligner-0.6B-hf": 50}
+    assert full_clear.drop_cached_models() == {}
+    assert not full_clear.engine_loaded

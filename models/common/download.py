@@ -1,5 +1,7 @@
-"""Model download used on first use by the pose loader, the SAM3 segmentation and the Kandinsky video
-upscale: a file missing from its ComfyUI model folder is fetched into it."""
+"""Model download on first use, from the owner's beycanai Hugging Face repositories: a file missing from its
+ComfyUI model folder is fetched into it (the pose loader's and SAM 3.1 Multiplex's models, Kandinsky Video
+Upscale's, and the files no core loader reads: the separators'), and so are the missing files of a model
+folder (model_dir: the speech engines', RVC's base models)."""
 import glob
 import os
 import re
@@ -51,6 +53,10 @@ def repo_url(repo):
 # registered with its own repo (models/common/registry.py Entry.repo: Sapiens2) is fetched from
 # the top of that one.
 MODEL_URL = repo_url("beycanai/utility-models") + "detection/"
+
+# The beycanai repository of the speech models the pack downloads, in the layout of ComfyUI's models folder
+# (model_dir): the speech engines', RVC's and the separators' files.
+TTS_MODELS = "beycanai/tts-models"
 
 # The models live in ComfyUI's own models/detection folder.
 DETECTION_FOLDER = "detection"
@@ -263,17 +269,48 @@ def _download(url, path):
 
 
 def model_path(folder, filename, url):
-    """Full path of `filename` in ComfyUI's model folder `folder` (any path ComfyUI lists for it,
-    extra_model_paths.yaml included); when it is in none, downloaded from `url` first into
-    ComfyUI's models/<folder>."""
-    found = folder_paths.get_full_path(folder, filename)
+    """Full path of `filename` (a file name, or a "/" path inside the folder) in models/<folder> or any other path of
+    the model folder `folder` (extra_model_paths.yaml included); when it is in none, downloaded from `url` into
+    models/<folder> first (the folder registered, the file's own folder created)."""
+    from .folders import find_in_folder, model_folder
+
+    found = find_in_folder(folder, filename)
     if found:
         return found
-    directory = os.path.join(folder_paths.models_dir, folder)
-    os.makedirs(directory, exist_ok=True)
-    path = os.path.join(directory, filename)
+    path = os.path.normpath(os.path.join(model_folder(folder), filename))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     download(url, path)
     return path
+
+
+def model_file(folder, name, repo):
+    """model_path of the file `name` (a "/" path for a file in a subfolder) of the model folder `folder`, downloaded
+    from `<folder>/<name>` of the Hugging Face repository `repo` (a beycanai repository, in ComfyUI's models/ layout)
+    when it is in none of its folders: the same path under models/ as in the repository."""
+    return model_path(folder, name, f"{repo_url(repo)}{folder}/{name}")
+
+
+def model_dir(folder, path, files, repo):
+    """The folder `path` (a "/" path) of the model folder `folder` holding every file of `files` (paths inside
+    it): the first of ComfyUI's `folder` folders (models/<folder> and the extra model paths) where it does;
+    otherwise `path` in the first of those folders, its missing files downloaded from `<folder>/<path>/` of
+    the Hugging Face repository `repo` (a beycanai repository holds its files in ComfyUI's models/ layout), in
+    their order."""
+    from .folders import model_folder
+
+    model_folder(folder)
+    roots = folder_paths.get_folder_paths(folder)
+    for root in roots:
+        local = os.path.join(root, path)
+        if all(os.path.isfile(os.path.join(local, name)) for name in files):
+            return local
+    local = os.path.join(roots[0], path)
+    for name in files:
+        target = os.path.join(local, name)
+        if not os.path.isfile(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            download(f"{repo_url(repo)}{folder}/{path}/{name}", target)
+    return local
 
 
 def detection_model_path(filename, repo=None):

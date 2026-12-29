@@ -57,7 +57,8 @@ the full-resolution clip never sits in memory.
   video to upload` button, or a video file dropped on the node, uploads one
   there and selects it; a video dragged from the queue or the media assets
   panel is selected where it is, as `name [output]` or `name [temp]`)
-- widgets: `model` `Wan` (or `SCAIL`, `None`), `resolution` `720p`, `orientation` `auto`,
+- widgets: `model` `None` (or `Wan`, `SCAIL`), `resolution` `source`
+  (a fresh node loads the file as it is), `orientation` `auto`,
   `force_fps` (empty), `start_frame` 1, `frame_count` (empty), `precision`
   `fp16` (or `fp32`), `seconds` (a slider: `frame_count` as a duration; the
   loader ignores it), `fps_mode` `max` (or `exact`)
@@ -118,10 +119,22 @@ Which frames are loaded:
   the video's own rate. A workflow saved before `fps_mode` existed gets
   `max`: a `force_fps` above its video's rate now loads the video's own rate;
   pick `exact` for the repeated frames it loaded before.
+- A video with a variable frame rate (frames not evenly spaced in time, as
+  from a phone or a screen recorder) is loaded by its frames' own times:
+  output frame m is the first frame whose timestamp is at or after m / the
+  loaded rate seconds, so motion keeps its speed in the constant-rate output.
+  Its own rate, what an empty `force_fps` loads and `fps_mode` `max` compares
+  with, is its average: its frame intervals over the time from its first frame
+  to its last (`source_fps`; `source_duration` is that time and one average
+  frame). Its audio starts at the first loaded frame's own time and lasts as
+  long as the loaded frames. Intervals within one tick of the container's
+  clock count as a constant rate (30 fps in Matroska's milliseconds is 33, 33
+  and 34 ms apart), which loads as above.
 - `start_frame` (counted from 1) and `frame_count` (empty: every frame from
   `start_frame` on) count the frames `force_fps` kept. A `start_frame` past
   the last frame, or a `frame_count` that runs past it, is an error that says
-  how many frames there are and what to set.
+  how many frames there are, on which grid (`force_fps`, or a variable-rate
+  video's average rate), and what to set.
 - The count is then cut down to the model's 4n+1 (a 100-frame range loads 97;
   with `None`, 100): the range's last frames are dropped, the audio ends with
   the loaded frames, and the console names the cut ("100 frames -> 97 for
@@ -302,14 +315,17 @@ loaded workflow keeps its values):
 
 | `codec`    | Encoder | `crf` (default) | `preset` (default) | `pix_fmt` (default first) | Audio |
 |------------|---------|-----------------|--------------------|---------------------------|-------|
-| `h264-mp4` | libx264 | 0-51 (19) | `ultrafast` ... `placebo` (`medium`) | `yuv420p`, `yuv420p10le`, `yuv444p` | AAC |
+| `h264-mp4` | libx264 | 0-51 (19) | `ultrafast` ... `placebo` (`slow`) | `yuv420p`, `yuv420p10le`, `yuv444p` | AAC |
 | `h265-mp4` | libx265, tagged `hvc1` | 0-51 (22) | `ultrafast` ... `placebo` (`medium`) | `yuv420p10le`, `yuv420p` | AAC |
 | `av1-webm` | SVT-AV1 | 1-63 (23) | `0` (slowest) ... `13` (`8`) | `yuv420p10le`, `yuv420p` | Opus |
 | `vp9-webm` | libvpx-vp9 | 0-63 (20) | cpu-used `0` (slowest) ... `5` (`1`) | `yuv420p` | Opus |
 
 - `crf`: constant quality; lower is better quality and a larger file.
 - `preset`: encode speed against file size at the same `crf`; a slower
-  preset gives a smaller file.
+  preset gives a smaller file. h264-mp4 defaults to `slow`: on a 720x1280
+  30 fps 15 s clip at crf 19, it kept the most fine detail of the
+  normal-size presets against a lossless encode, for about 1.4 s more than
+  `medium` per 15 s.
 - `pix_fmt`: `yuv420p` plays everywhere; `yuv420p10le` is 10 bits, less
   banding, not every player; `yuv444p` keeps the full colour resolution, for
   editing.
@@ -381,7 +397,7 @@ The file is written with Save Video's settings: link Save Video's
 `save_config` and the comparison is encoded with its `codec`, `crf`, `preset`
 and `pix_fmt`, so the clips look as the saved file does (the same quality,
 not the same file: the two clips are encoded side by side). Not linked, it
-takes Save Video's defaults: `h264-mp4` at crf 19, preset `medium`,
+takes Save Video's defaults: `h264-mp4` at crf 19, preset `slow`,
 `yuv420p`. A codec the browser cannot play does not play here either; the
 node says "the browser cannot play this file", as it does when the temporary
 file is gone (after a restart: run the workflow again). A workflow saved with

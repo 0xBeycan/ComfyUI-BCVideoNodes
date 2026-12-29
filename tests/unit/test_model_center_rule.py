@@ -23,7 +23,13 @@ PRIMITIVES = {"load_checkpoint_guess_config", "load_diffusion_model", "load_clip
 NODE_OUTPUT = "a loader node's output: ComfyUI's cache holds it, as core's loaders"
 ONE_RUN = "read for one run, held by nobody"
 # file -> why the model center does not hold what it loads (NODE_OUTPUT or ONE_RUN)
-ALLOWED: dict[str, str] = {}
+ALLOWED: dict[str, str] = {
+    # RVC Train's pretrained bases and its own checkpoints, read into the networks it trains
+    "pipelines/rvc_train.py": ONE_RUN,
+    # the TTS core's safetensors reader: it holds nothing; the speech engines' cache (models/common/engine.py, which
+    # the full clear empties) keeps what they build from what it reads, and the separators' through the center
+    "models/common/tts/weights.py": ONE_RUN,
+}
 
 
 def _dotted(node):

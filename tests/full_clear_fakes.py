@@ -1,7 +1,7 @@
 """The `full_clear` Names the full-clear tests read pack names through (tests/names.py): the hook
 ComfyUI-BCNodes' Process Monitor calls (nodes/full_clear.py), the loaders' unloads it calls (the pose
-models, SAM 3.1 Multiplex, Kandinsky 6.0 VSR), the model center they drop from with the Kandinsky
-kinds, and the weight count they report (libs/tensor_bytes.py)."""
+models, SAM 3.1 Multiplex, Kandinsky 6.0 VSR, the optional engines' cache: TTS, ASR, Silero VAD), the model
+center they drop from with the Kandinsky kinds, and the weight count they report (libs/tensor_bytes.py)."""
 from names import Names, Ref, refs, seams
 
 full_clear = Names("full_clear", {
@@ -15,4 +15,6 @@ full_clear = Names("full_clear", {
     "kandinsky_unload": Ref("models.kandinsky6_vsr.loader", "unload"),
     "kandinsky_dit_kind": Ref("models.kandinsky6_vsr.loader", "DIT_KIND"),
     "kandinsky_kvae_kind": Ref("models.kandinsky6_vsr.loader", "KVAE_KIND"),
+    "engine_unload": Ref("models.common.engine", "unload"),
+    "engine_loaded": Ref("models.common.engine", "_loaded"),
 })

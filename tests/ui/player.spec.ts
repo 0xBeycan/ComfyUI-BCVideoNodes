@@ -7,6 +7,7 @@
 import { type Comfy, expect, type NodeId, test } from "./fixtures.ts";
 import { CLIP_COLORS, CLIPS } from "./pack.ts";
 import {
+	addWanLoadVideo,
 	canvasPixel,
 	centre,
 	drawnSince,
@@ -26,12 +27,12 @@ const BLACK = [0, 0, 0] as const;
 // the time the node's top row shows: the playhead over the loaded range
 const TIME = /^\d\.\d\d \/ 1\.00$/;
 
-// A Load Video node showing the clip with sound, its label drawn.
+// A Load Video node (Wan 720p) showing the clip with sound, its label drawn.
 async function loadVideo(comfy: Comfy): Promise<NodeId> {
 	await recordText(comfy);
 	let since = await pageTime(comfy);
 	// below the app's top bars: at y 40 the node's title lies under the workflow tabs, which take a click on it
-	const id = await comfy.addNode("BCVLoadVideo", [300, 100]);
+	const id = await addWanLoadVideo(comfy);
 	await waitForDrawn(comfy, /^1280x720 · 25 frames @ 25 fps$/, since);
 	since = await pageTime(comfy);
 	await pick(comfy, id, "video", CLIPS.h264Audio);

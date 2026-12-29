@@ -55,22 +55,56 @@ PREPROCESS = {
 # id -> (display name, category, output names): the audio-video nodes
 AV = {
     "BCVAVClock": ("AV Clock", "BCVideoNodes/Video", ("clock", "out_fps")),
+    "BCVAudioMix": ("Audio Mix", "BCVideoNodes/Audio", ("audio",)),
+    "BCVSpeechSegments": ("Speech Segments", "BCVideoNodes/Audio", ("speech",)),
+    "BCVSpeechQA": ("Speech QA", "BCVideoNodes/Audio", ("report", "metrics")),
     "BCVFrameInterpolate": ("Frame Interpolate", "BCVideoNodes/Video", ("images",)),
     "BCVFrameResample": ("Frame Resample", "BCVideoNodes/Video", ("images",)),
+    "BCVScriptParse": ("Script Parse", "BCVideoNodes/Audio", ("script",)),
+    "BCVQwen3TTSVoiceDesign": ("Qwen3-TTS Voice Design", "BCVideoNodes/Audio", ("reference_audio",)),
+    "BCVQwen3TTSClone": ("Qwen3-TTS Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVQwen3TTSCustomVoice": ("Qwen3-TTS Custom Voice", "BCVideoNodes/Audio", ("voice",)),
+    "BCVVoxCPM2VoiceDesign": ("VoxCPM2 Voice Design", "BCVideoNodes/Audio", ("reference_audio",)),
+    "BCVVoxCPM2Clone": ("VoxCPM2 Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVZonos3Clone": ("ZONOS3-Mini Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVZonos3Voice": ("ZONOS3-Mini Voice", "BCVideoNodes/Audio", ("voice",)),
+    "BCVIndexTTSClone": ("IndexTTS-2.5 Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVZonos3VoiceDesign": ("ZONOS3-Mini Voice Design", "BCVideoNodes/Audio", ("design",)),
+    "BCVTTSLoRA": ("TTS LoRA", "BCVideoNodes/Audio", ("voice",)),
+    "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
+    "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVRVCGoldenPack": ("RVC Golden Pack", "BCVideoNodes/Audio", ("dataset_path", "summary")),
+    "BCVSpeechGate": ("Speech Gate", "BCVideoNodes/Audio", ("speech", "report", "metrics")),
+    "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
+    "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
+    "BCVSeedVCConvert": ("Seed-VC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVSeparateAudio": ("Separate Audio", "BCVideoNodes/Audio", ("vocals", "background")),
+    "BCVZonos3SpeechEdit": ("ZONOS3-Mini Speech Edit", "BCVideoNodes/Audio", ("speech", "audio")),
+    "BCVLoadSpeech": ("Load Speech", "BCVideoNodes/Audio", ("speech", "audio")),
 }
 
-# id -> (display name, category, output names): the video output nodes return nothing
-VIDEO_OUTPUT = {
+# id -> (display name, category, output names): the output nodes (the video and speech previews and
+# savers); Save Video gives its settings to the Video Comparer, the others return nothing
+OUTPUT = {
     "BCVSaveVideo": ("Save Video", "BCVideoNodes/Video", ("BCV_SAVE_CONFIG",)),
     "BCVVideoComparer": ("Video Comparer", "BCVideoNodes/Video", ()),
     "BCVPreviewVideo": ("Preview Video", "BCVideoNodes/Video", ()),
+    "BCVSpeechPreview": ("Speech Preview", "BCVideoNodes/Audio", ()),
+    "BCVSaveSpeech": ("Save Speech", "BCVideoNodes/Audio", ()),
 }
 
-# id -> (display name, category, output names, output types): the diffusion video nodes and their options
+# id -> (display name, category, output names, output types): the diffusion video nodes and their options, the
+# TTS engines' options
 VIDEO_DIFFUSION = {
     "BCVKandinskyVideoUpscale": ("Kandinsky Video Upscale", "BCVideoNodes/Video", ("images",), ("IMAGE",)),
     "BCVFlashVSRPlusUpscale": ("FlashVSR+ Upscale", "BCVideoNodes/Video", ("images",), ("IMAGE",)),
     "BCVFlashVSRPlusOptions": ("FlashVSR+ Options", "BCVideoNodes/Video", ("options",), ("FLASHVSR_PLUS_OPTIONS",)),
+    # the TTS engines' options, each node's `options`
+    "BCVQwen3TTSOptions": ("Qwen3-TTS Options", "BCVideoNodes/Audio", ("options",), ("BCV_QWEN3_TTS_OPTIONS",)),
+    "BCVVoxCPM2Options": ("VoxCPM2 Options", "BCVideoNodes/Audio", ("options",), ("BCV_VOXCPM2_OPTIONS",)),
+    "BCVZonos3Options": ("ZONOS3-Mini Options", "BCVideoNodes/Audio", ("options",), ("BCV_ZONOS3_OPTIONS",)),
+    "BCVIndexTTSOptions": ("IndexTTS-2.5 Options", "BCVideoNodes/Audio", ("options",), ("BCV_INDEXTTS_OPTIONS",)),
 }
 
 # id -> (display name, category, output names): the schedules
@@ -81,8 +115,8 @@ SCHEDULES = {
 
 def test_mappings():
     nodes = importlib.import_module("bcvideonodes")
-    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION) | set(SCHEDULES)
-    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(VIDEO_OUTPUT) | set(VIDEO_DIFFUSION) | set(SCHEDULES)
+    assert set(nodes.NODE_CLASS_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT) | set(VIDEO_DIFFUSION) | set(SCHEDULES)
+    assert set(nodes.NODE_DISPLAY_NAME_MAPPINGS) == set(SAMPLERS) | set(PREPROCESS) | set(AV) | set(OUTPUT) | set(VIDEO_DIFFUSION) | set(SCHEDULES)
     assert nodes.WEB_DIRECTORY == "./web"
 
 
@@ -107,7 +141,7 @@ def test_the_package_imports_with_the_standard_library_alone():
     # -B: -I ignores PYTHONPYCACHEPREFIX too, and the import would write its bytecode into the checkout
     out = subprocess.run([sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.split() == ["True", *sorted({*SAMPLERS, *PREPROCESS, *AV, *VIDEO_OUTPUT, *VIDEO_DIFFUSION, *SCHEDULES})]
+    assert out.stdout.split() == ["True", *sorted({*SAMPLERS, *PREPROCESS, *AV, *OUTPUT, *VIDEO_DIFFUSION, *SCHEDULES})]
 
 
 @pytest.mark.parametrize("node_id", sorted(SAMPLERS))
@@ -163,10 +197,10 @@ def test_video_diffusion_node_contract(node_id):
     assert inspect.ismethod(cls.INPUT_TYPES)
 
 
-@pytest.mark.parametrize("node_id", sorted(VIDEO_OUTPUT))
-def test_video_output_node_contract(node_id):
+@pytest.mark.parametrize("node_id", sorted(OUTPUT))
+def test_output_node_contract(node_id):
     nodes = importlib.import_module("bcvideonodes")
-    display_name, category, outputs = VIDEO_OUTPUT[node_id]
+    display_name, category, outputs = OUTPUT[node_id]
     assert nodes.NODE_DISPLAY_NAME_MAPPINGS[node_id] == display_name
 
     cls = nodes.NODE_CLASS_MAPPINGS[node_id]

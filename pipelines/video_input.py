@@ -53,11 +53,21 @@ def parse_frame_count(value):
     return count
 
 
-def loaded_frames(kept, start_frame, frame_count, step, force_fps=None):
+def grid_note(rate, source):
+    """The grid `kept` frames are counted on, for an error: force_fps when one applies, the average
+    rate of a variable-rate video (its `times`), else none (the video's own frames)."""
+    if rate is not None:
+        return f" at force_fps {rate:g}"
+    if source["times"] is not None:
+        return f" at its average frame rate {round(source['fps'], 3):g} (the video's frame rate varies)"
+    return ""
+
+
+def loaded_frames(kept, start_frame, frame_count, step, at=""):
     """The source indices Load Video loads: `kept` (the frames after force_fps) from the 1-based
     `start_frame`, `frame_count` of them (None: all the rest), cut to the model's step * n + 1
-    frames. Raises ValueError, saying what to change, for a range past the frames."""
-    at = f" at force_fps {force_fps:g}" if force_fps is not None else ""
+    frames. Raises ValueError, saying what to change, for a range past the frames; `at` names the
+    grid the frames are counted on (grid_note)."""
     if start_frame < 1:
         raise ValueError(f"start_frame must be 1 or more (the first frame is 1); got {start_frame}.")
     if start_frame > len(kept):
@@ -117,8 +127,8 @@ def frame_indices(source, rate, start_frame, count, model):
     (None: all the rest), cut to the model's frame rule (4n+1 for Wan and SCAIL, none for None;
     loaded_frames, which raises for a range past the frames). The cut drops the range's last
     frames."""
-    kept = video_decode.select_frames(source["fps"], source["frames"], rate)
-    indices = loaded_frames(kept, start_frame, count, sizes.MODELS[model]["frames"], rate)
+    kept = video_decode.select_frames(source["fps"], source["frames"], rate, source["times"])
+    indices = loaded_frames(kept, start_frame, count, sizes.MODELS[model]["frames"], grid_note(rate, source))
     return indices, len(kept) - start_frame + 1 if count is None else count
 
 
@@ -134,6 +144,8 @@ def video_info(model, resolution, planned, frames):
     source = planned["source"]
     loaded_fps = loaded_rate(planned["rate"], source)
     frame_time = 1 / loaded_fps
+    # source_duration: at a variable rate fps is the average of the frames' times, so this is the
+    # last frame's time and one average frame, as it is a constant rate's
     return VideoInfoWithoutAudio(model=model, resolution=resolution, orientation=planned["orientation"],
                                  source_fps=source["fps"], source_frame_count=source["frames"],
                                  source_duration=source["frames"] / source["fps"],
@@ -172,9 +184,12 @@ def load_video(path, model, resolution, orientation, force_fps, start_frame, fra
         info = video_info(model, resolution, planned, len(indices))
         frame_time = 1 / info["loaded_fps"]
         # the loaded frames' span on the loaded rate's grid: it ends where the frames end, after the
-        # cut to the frame rule too, and frames dropped or repeated by force_fps keep it in sync
-        audio = video_decode.read_audio(path, (start_frame - 1) * frame_time, len(indices) * frame_time,
-                                        origin=source["start"])
+        # cut to the frame rule too, and frames dropped or repeated by force_fps keep it in sync; at
+        # a variable rate it starts at the first loaded frame's own time
+        times = source["times"]
+        start = ((start_frame - 1) * frame_time if times is None else
+                 video_decode.frame_times(times, source["frames"], source["fps"])[indices[0]])
+        audio = video_decode.read_audio(path, start, len(indices) * frame_time, origin=source["start"])
         if ranged > len(indices):
             log.info(f"{ranged} frames -> {len(indices)} for {model}'s {sizes.MODELS[model]['frames']}n+1: the last "
                      f"{ranged - len(indices)} dropped" + (", audio cut to match" if audio is not None else ""))
@@ -216,8 +231,8 @@ class FrameRange(TypedDict):
 
 class LoadPreview(TypedDict):
     """What Load Video's preview shows, from the file's header and packets (no frame is loaded):
-    the probe of the file (None when it cannot be read), the video_info the loader outputs without
-    its audio (no sample is read; the probe says whether the file has audio; None on an error), the frames from start_frame on at the kept rate (what an empty frame_count stands
+    the probe of the file without its frame times (None when it cannot be read), the video_info the
+    loader outputs without its audio (no sample is read; the probe says whether the file has audio; None on an error), the frames from start_frame on at the kept rate (what an empty frame_count stands
     for, before the cut to the model's frame rule; None when force_fps, fps_mode or start_frame is
     wrong), the FrameRange (None when force_fps, fps_mode, start_frame or model is wrong; it does not depend on
     frame_count, so it comes with frame_count's own errors too) and the error the loader raises,
@@ -250,9 +265,9 @@ def preview(path, model, resolution, orientation, force_fps, start_frame, frame_
     # is one plan or frame_indices raises too, so "error" above already names it or one met before it
     try:
         source = probe(path)
-        answer["source"] = dict(source)
+        answer["source"] = {key: value for key, value in source.items() if key != "times"}
         rate = video_decode.grid_rate(source["fps"], parse_force_fps(force_fps), check_fps_mode(fps_mode))
-        kept = video_decode.select_frames(source["fps"], source["frames"], rate)
+        kept = video_decode.select_frames(source["fps"], source["frames"], rate, source["times"])
         if 1 <= start_frame <= len(kept):
             answer["available"] = len(kept) - start_frame + 1
             if model in sizes.MODELS:

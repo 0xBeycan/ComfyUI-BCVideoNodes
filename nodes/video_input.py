@@ -3,10 +3,11 @@ Video's preview asks what the loader will load (PLAN_ROUTE)."""
 from functools import lru_cache, partial
 
 from ..libs import log
+from ..libs.server import prompt_server
 from ..libs.video import FP16, PRECISIONS
 from ..libs.video_sizes import FPS_MODES, MAX
 from ..libs.video_info import COMFY_TYPES, VideoInfo
-from .common import VIDEO, prompt_server
+from .common import VIDEO, _chosen_file, _file_changed, _input_files, _missing_file
 from .unused_outputs import LINK_INPUTS, drop_unlinked_heavy
 
 # GET, with Load Video's widget values as the query (PLAN_PARAMS): web/js/load_video.js
@@ -21,44 +22,6 @@ SECONDS = "seconds"
 SECONDS_MAX = 86400.0
 
 
-def _input_files(kind):
-    """The files of ComfyUI's input folder whose content type is `kind` ("video", "image"), sorted."""
-    import os
-
-    import folder_paths
-
-    folder = folder_paths.get_input_directory()
-    files = [f for f in os.listdir(folder) if os.path.isfile(os.path.join(folder, f))]
-    return sorted(folder_paths.filter_files_content_types(files, [kind]))
-
-
-def _missing_file(name, kind, input_name):
-    """None when `name` is a file (of the input folder, or of the folder its annotation names:
-    "name [output]", "name [temp]"), else the message ComfyUI shows; no name says that none is chosen
-    (`input_name`: the node's input). "" names the input folder itself, which exists."""
-    import os
-
-    import folder_paths
-
-    if not name:
-        return f"No {kind} file is chosen: choose one in {input_name}'s list or upload one."
-    if folder_paths.exists_annotated_filepath(name) and os.path.isfile(folder_paths.get_annotated_filepath(name)):
-        return None
-    return f"Invalid {kind} file: {name}"
-
-
-def _chosen_file(name, kind, input_name):
-    """The path of the file a loader's file input `name` names (core's annotated file path). A name that is
-    not a file stops with _missing_file's message: VALIDATE_INPUTS gets a linked input as None (ComfyUI's
-    execution.get_input_data), so a linked value, and null from a workflow saved before a file was chosen,
-    are first checked here."""
-    import folder_paths
-
-    if missing := _missing_file(name, kind, input_name):
-        raise ValueError(missing)
-    return folder_paths.get_annotated_filepath(name)
-
-
 class BCVLoadVideo:
     @classmethod
     def INPUT_TYPES(cls):
@@ -67,9 +30,9 @@ class BCVLoadVideo:
         return {
             "required": {
                 "video": (_input_files("video"), {"tooltip": "The video file, from ComfyUI's input folder; a video dropped from the queue or the media assets panel is loaded from the output or temp folder it is in."}),
-                "model": (list(sizes.MODELS), {"default": "Wan", "tooltip": "The model the video is loaded for: its generation sizes and its frame rule. Wan and SCAIL: 4n+1 frames. None: no frame rule (every frame of the range), Conform Video's sizes."}),
+                "model": (list(sizes.MODELS), {"default": sizes.NO_MODEL, "tooltip": "The model the video is loaded for: its generation sizes and its frame rule. Wan and SCAIL: 4n+1 frames. None: no frame rule (every frame of the range), Conform Video's sizes."}),
                 "resolution": (sizes.RESOLUTIONS, {
-                    "default": "720p",
+                    "default": sizes.SOURCE,
                     "bcv_sizes": {name: model["sizes"] for name, model in sizes.MODELS.items()},
                     "tooltip": "The generation size by its short edge; the labels follow model. Wan: 480p (480x832), 720p (720x1280). SCAIL: 512p (512x896), 704p (704x1280). None: 480p (480x854), 720p (720x1280), 1080p (1080x1920). Portrait sizes; landscape swaps them. The video is centre-cropped to that aspect and resized with lanczos. source (every model): the video's own pixels, no resize; the other orientation is a centre crop that keeps the short side (1920x1080 as portrait: 608x1080); Wan and SCAIL then cut each side centred down to their grid (Wan 16, SCAIL 32: 1920x1080 is 1920x1072 for Wan, 1920x1056 for SCAIL)."}),
                 "orientation": (sizes.ORIENTATIONS, {"default": sizes.AUTO, "tooltip": "auto: portrait when the video is taller than wide, otherwise landscape (a square video is landscape). landscape / portrait: that orientation, reached by a centre crop, never by a rotation."}),
@@ -111,13 +74,7 @@ class BCVLoadVideo:
 
     @classmethod
     def IS_CHANGED(cls, video, **kwargs):
-        import os
-
-        import folder_paths
-
-        if video is None:  # no file chosen (_chosen_file): the run stops in load with the error naming video
-            return None
-        return os.path.getmtime(folder_paths.get_annotated_filepath(video))
+        return _file_changed(video)
 
     # video alone: ComfyUI reports what this returns on every input it takes, and checks the inputs it
     # does not take against their lists. A resolution of another model stops the run (video_input.plan).

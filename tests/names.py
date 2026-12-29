@@ -164,6 +164,8 @@ nodes = Names("nodes", {
     **refs("nodes.preprocess", "BCVWanAnimatePreprocess", "BCVWanAnimatePreprocessGuard"),
     **refs("nodes.scail2", "BCVSCAIL2ColoredMask", "BCVSCAIL2Preprocess", "BCVSCAIL2PreprocessGuard"),
     **refs("nodes.av", "BCVAVClock"),
+    **refs("nodes.audio", "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"),
+    **refs("nodes.speech_io", "BCVSpeechPreview", "BCVSaveSpeech", "BCVLoadSpeech"),
     **refs("nodes.ab", "ab_switches"),
     "AB_KEY": Ref("nodes.ab", "KEY"),
     "_config_inputs": Ref("libs.config_widgets", "config_inputs"),

@@ -9,7 +9,7 @@ fixed, fast settings (PREVIEW_CONFIG), for looking at an intermediate layer."""
 from typing import TypedDict
 
 from ..libs.video_encode import CODECS, union, widget_values
-from .common import VIDEO, performance_metadata
+from .common import VIDEO, _workflow_metadata, performance_metadata
 
 UI_KEY = "bcv_video"  # the ui payload the web player reads
 FIRST_CODEC = next(iter(CODECS))
@@ -88,7 +88,6 @@ class BCVSaveVideo:
         import os
 
         import folder_paths
-        from comfy.cli_args import args
 
         from ..libs.video_encode import check_encoders, check_settings, has_audio, write_video
 
@@ -105,9 +104,8 @@ class BCVSaveVideo:
             raise ValueError(f"Save Video: {filename_prefix!r} leads out of ComfyUI's "
                              f"{'output' if save_output else 'temp'} folder. Change filename_prefix, or remove the "
                              "link that leads out.")
-        metadata = None
-        if save_metadata and not args.disable_metadata:
-            metadata = {**(extra_pnginfo or {}), **({"prompt": prompt} if prompt is not None else {})}
+        metadata = _workflow_metadata(prompt, extra_pnginfo) if save_metadata else None
+        if metadata is not None:
             performance = performance_metadata()  # ComfyUI-BCNodes' Process Monitor, when it publishes it
             if performance is not None:
                 metadata["bc_performance"] = performance
@@ -172,7 +170,7 @@ class BCVVideoComparer:
                 "video_a": ("IMAGE", {"display_name": "video_b", "tooltip": "Fills the node."}),
                 "video_b": ("IMAGE", {"display_name": "video_a", "tooltip": "Drawn over B from the left edge up to the pointer."}),
                 "audio": ("AUDIO", {"tooltip": "Played with the clips, cut to their length. Take it from Get Video Info's audio output, not Load Video's: a link to Load Video keeps its whole decoded clip in memory until this node has run, at the end of the run."}),
-                "save_config": (SAVE_CONFIG, {"tooltip": "From Save Video: the clips are written with its codec, crf, preset and pix_fmt, so they look as its file does (a codec the browser cannot play does not play here either). Not linked: Save Video's defaults, h264-mp4 at crf 19, preset medium, yuv420p."}),
+                "save_config": (SAVE_CONFIG, {"tooltip": "From Save Video: the clips are written with its codec, crf, preset and pix_fmt, so they look as its file does (a codec the browser cannot play does not play here either). Not linked: Save Video's defaults, h264-mp4 at crf 19, preset slow, yuv420p."}),
             },
         }
 
@@ -183,11 +181,7 @@ class BCVVideoComparer:
     DESCRIPTION = "Compares two videos in the node: B (the first input) fills the node; while the pointer is over the picture, A (the second input) is drawn from the left edge up to a divider at the pointer. Both are written side by side into one temporary file, so they play in step, with Save Video's settings (save_config), so they look as its file does. An odd width or height is cut to even (the last column or row is dropped). Clips of different length are cut to the shorter, a smaller frame is letterboxed into the larger. With one input connected, that clip plays alone."
 
     def compare(self, fps, video_a=None, video_b=None, audio=None, save_config=None):
-        import os
-        import uuid
-
-        import folder_paths
-
+        from ..libs.server import temp_file
         from ..libs.video_compare import side_by_side_frames, side_by_side_geometry
         from ..libs.video_encode import has_audio, write_video
 
@@ -195,12 +189,10 @@ class BCVVideoComparer:
         if not sides:
             return {"ui": {UI_KEY: []}}
         frames, h, w = side_by_side_geometry(sides)
-        temp = folder_paths.get_temp_directory()
-        os.makedirs(temp, exist_ok=True)
         config: SaveConfig = save_config or DEFAULT_CONFIG
         codec, crf, preset, pix_fmt = config["codec"], config["crf"], config["preset"], config["pix_fmt"]
-        file = f"bcv.compare.{uuid.uuid4().hex[:8]}.{CODECS[codec]['extension']}"
-        path, pictures = os.path.join(temp, file), side_by_side_frames(sides, frames, h, w)
+        path, file = temp_file("bcv.compare", CODECS[codec]["extension"])
+        pictures = side_by_side_frames(sides, frames, h, w)
         audio = audio if has_audio(audio) else None
         keyframes = max(1, round(fps))  # a keyframe every second keeps the seek bar responsive
         write_video(path, pictures, fps, codec, crf, preset, pix_fmt, audio, keyframe_interval=keyframes)
