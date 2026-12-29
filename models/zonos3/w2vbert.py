@@ -13,8 +13,9 @@ pre-emphasised by 0.97 and windowed (Kaldi's povey window), its 512-point spectr
 stores it, the power through 80 triangles evenly spaced on Kaldi's mel scale from 20 Hz to 8 kHz, floored at
 float32's epsilon, its log; every mel band normalised to zero mean and unit (unbiased) variance over the clip; an odd
 frame count padded with one frame of 1.0 (masked out); frame pairs stacked to 160 features, the mask read from the
-second frame of each pair. The spectrum and the mel sums run in float64 and the normalisation in float32 (numpy's
-pairwise sums), as numpy runs them; the window and the filter bank are transformers' own numpy tables.
+second frame of each pair. The log mel features run on numpy as the extractor runs them (torch's FFT, matrix product
+and mean are other kernels, MKL's on x86, whose float64 ulps the float32 rounding does not always hide), the window and
+the filter bank transformers' own numpy tables; the normalisation runs in float32 with numpy's pairwise sums.
 
 Teacher (`Teacher`): a 160 -> hidden projection (LayerNorm, Linear), then `layers` Conformer blocks: half-step
 feed-forward (SiLU), self-attention with relative_key position scores (a learned embedding of the key-query distance
@@ -56,7 +57,7 @@ class TeacherConfig:
 
 @functools.cache
 def _tables():
-    """(povey window [400], mel filters [257, 80]) as float64 torch tensors: transformers' window_function(400,
+    """(povey window [400], mel filters [257, 80]) as float64 numpy arrays: transformers' window_function(400,
     "povey", periodic=False) and mel_filter_bank(257, 80, 20, 8000, 16000, norm=None, mel_scale="kaldi",
     triangularize_in_mel_space=True), computed with numpy as transformers does."""
     window = np.power(np.hanning(FRAME), 0.85)
@@ -69,20 +70,25 @@ def _tables():
     down = -slopes[:, :-2] / filter_diff[:-1]
     up = slopes[:, 2:] / filter_diff[1:]
     filters = np.maximum(np.zeros(1), np.minimum(down, up)).astype(np.float64, copy=False)
-    return torch.from_numpy(window), torch.from_numpy(filters)
+    return window, filters
 
 
 def fbank(wave: torch.Tensor) -> torch.Tensor:
     """The log mel features [frames, 80] float32 of `wave` [samples] (float32, 16 kHz, [-1, 1]) before the
-    normalisation: SeamlessM4TFeatureExtractor._extract_fbank_features."""
+    normalisation: SeamlessM4TFeatureExtractor._extract_fbank_features (transformers' spectrogram) on numpy, its frames
+    at once (each frame's mean, FFT and the mel product the same numpy calls on the same layouts)."""
     window, filters = _tables()
-    x = (wave.float().cpu() * WAVE_SCALE).double()
-    frames = x.unfold(0, FRAME, HOP)
-    frames = frames - frames.mean(-1, keepdim=True)
-    emphasised = torch.cat((frames[:, :1] * (1 - PREEMPHASIS), frames[:, 1:] - PREEMPHASIS * frames[:, :-1]), 1)
-    spectrum = torch.fft.rfft(emphasised * window, n=FFT).to(torch.complex64)
-    power = spectrum.to(torch.complex128).abs() ** 2.0
-    return torch.clamp(power @ filters, min=MEL_FLOOR).log().float()
+    x = (wave.float().cpu() * WAVE_SCALE).double().numpy()
+    frames = np.ascontiguousarray(np.lib.stride_tricks.sliding_window_view(x, FRAME)[::HOP])
+    frames = frames - frames.mean(-1, keepdims=True)
+    buffer = np.zeros((frames.shape[0], FFT))
+    buffer[:, 0] = frames[:, 0] * (1 - PREEMPHASIS)
+    buffer[:, 1:FRAME] = frames[:, 1:] - PREEMPHASIS * frames[:, :-1]
+    buffer[:, :FRAME] *= window
+    spectrum = np.fft.rfft(buffer).astype(np.complex64)
+    power = np.abs(spectrum, dtype=np.float64) ** 2.0
+    mel = np.log(np.maximum(MEL_FLOOR, np.dot(filters.T, power.T)))
+    return torch.from_numpy(mel.astype(np.float32).T)
 
 
 PAIRWISE_BLOCK = 128  # numpy's PW_BLOCKSIZE

@@ -1,6 +1,6 @@
 """The TTS core's Llama-family decoder (models/common/tts/blocks.py): `Decoder` against transformers' own Qwen3Model
 (qk-norm) and LlamaModel on random weights with their SDPA attention, bit for bit in float32 and bfloat16 for the full
-sequence, step by step with the KV cache (int and tensor positions) bit for bit in bfloat16; `RMSNorm` bit for bit
+sequence, step by step with the KV cache (int and tensor positions) within each dtype's rounding; `RMSNorm` bit for bit
 against each upstream's; the residual scale and bidirectional attention against LlamaModel; a padding mask; ComfyUI's
 manual-cast operations; a decoder built on the meta device (weights.build); the parameter names and shapes against
 the released checkpoints' headers; the RoPE kinds against transformers' rotary embeddings (default, Qwen3-VL's
@@ -26,11 +26,16 @@ HIDDEN, LAYERS, HEADS, KV_HEADS, HEAD_DIM, FFN, EPS, THETA, CAPACITY = 48, 2, 4,
 BATCH, TOKENS = 2, 9
 DTYPES = [torch.float32, torch.bfloat16]
 SEGMENTS = ((0, 3), (3, 6), (6, 7), (7, 8), (8, 9))  # a prompt, a chunk after it, then single steps
-# SDPA's own rounding where a call differs from transformers' in shape or form, not in math (float32 only, a few ulps;
-# none in bfloat16): an int position attends with enable_gqa under a mask and packs one query's heads without a mask
-# (transformers: repeat_kv, enable_gqa); a tensor position attends to the whole capacity under a mask, the fixed shape
-# a CUDA graph needs
-STEP_ATOL = {torch.float32: 1e-6, torch.bfloat16: 0.0}
+# A step-by-step run against the full sequence computes the same math in other shapes: each segment's projections are
+# matrix products of fewer rows (the GEMM kernel, so its summation order, depends on the row count on x86's MKL /
+# oneDNN), an int position attends with enable_gqa under a mask and packs one query's heads without a mask
+# (transformers: repeat_kv, enable_gqa), a tensor position attends to the whole capacity under a mask (the fixed shape
+# a CUDA graph needs). So the two agree to their dtype's rounding, not bit for bit: a reordered float32 sum lands a few
+# ulps apart; in bfloat16 every op's output is rounded to 8 bits, and a float32 accumulation that lands on the other
+# side of a rounding boundary moves that output by one ulp, carried on through the layers (the decoder in bfloat16 is
+# within ~2 ulps of its float32 value either way, so two runs may be twice that apart). Allowed: 4 ulps of the
+# outputs' binade [2, 4) (|output| < 4 here), 8 * eps.
+STEP_ATOL = {dtype: 8 * torch.finfo(dtype).eps for dtype in DTYPES}
 
 
 def randomize(module, seed):

@@ -5,7 +5,8 @@ probe queries, _masked_heads, _readout; reference/synth.py ProbeState, sample_ro
 the session, span follower and short-text copies of test_tts_zonos3_laci.py), every layer global attention in float32
 with the core's attention standing in as Zyphra calls SDPA (test_tts_zonos3_runtime.py's pair):
 
-- the readout of every step (argmax, centroid) and the logits, with and without ACI windows on the masked heads;
+- the readout of every step (argmax, centroid) and the logits, with and without ACI windows on the masked heads (the
+  centroid and the logits within float32 rounding of a prefill of several rows);
 - a whole line under LACI (rollbacks forced by a strict detector: each regenerated from the prompt plus the kept rows,
   under its seed, its kept rows in the repetition penalty), with steering whose spans follow the reading, and as a
   short text: the same stream, end and record;
@@ -418,8 +419,13 @@ def test_the_readout_of_every_step_is_zyphras(zyphra_attention, masked):
         out = ref(row[None], cache, probe=spec)
         want_logits.append(out.logits[-1])
         want.append(out.probe[-1])
-    assert got == want
-    assert torch.equal(torch.stack(got_logits), torch.stack(want_logits))
+    # the centroids and logits within float32 rounding: the prompt's prefill runs an expert's tokens together and the
+    # head on its last row alone, where the reference runs them one by one and on every row
+    # (test_tts_zonos3_runtime.py's docstring), and every step reads the keys it leaves
+    assert [argmax for argmax, _ in got] == [argmax for argmax, _ in want]
+    torch.testing.assert_close(torch.tensor([m for _, m in got]), torch.tensor([m for _, m in want]),
+                               rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(torch.stack(got_logits), torch.stack(want_logits), rtol=1e-5, atol=1e-5)
     if masked:  # the windows mask the heads' attention itself, not only the readout
         cache = rt.LMCache()
         ref(rows, cache, speaker_rows={0: vector}, condition_rows={1: 10, 2: 10, 3: 30})
