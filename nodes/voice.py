@@ -1,8 +1,8 @@
 """The voice conversion and separation nodes: RVC voice conversion (load a voice, convert a speech on its
-own timeline), RVC training (the golden pack, dataset prep, train), Seed-VC's zero-shot conversion (an audio
-to a reference's voice), and audio separation (the vocals and background stems of an audio). The pipelines
-are pipelines/rvc.py, golden_pack.py, rvc_train.py, seedvc.py and separation.py, imported inside the
-methods."""
+own timeline), RVC training (the golden pack, the speech gate that cleans a training speech, dataset prep, train),
+Seed-VC's zero-shot conversion (an audio to a reference's voice), and audio separation (the vocals and background
+stems of an audio). The pipelines are pipelines/rvc.py, golden_pack.py, speech_gate.py, rvc_train.py, seedvc.py and
+separation.py, imported inside the methods."""
 
 from ..libs.av_types import SCRIPT_TYPE, SPEECH_TYPE
 from ..libs.script import VOICE_TYPE
@@ -98,6 +98,38 @@ class BCVRVCGoldenPack:
 
         voices = {slot: v for slot, v in enumerate((voice_1, voice_2, voice_3, voice_4), start=1) if v is not None}
         return build_pack(name, script, voices, routes, held_out)
+
+
+class BCVSpeechGate:
+    @classmethod
+    def _config_class(cls):
+        from ..pipelines.speech_gate import SpeechGateConfig
+
+        return SpeechGateConfig
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech to clean, line by line")}),
+                **config_inputs(cls._config_class()),
+            },
+            "optional": {
+                "reference_audio": ("AUDIO", {"tooltip": "The voice the lines must sound like: one clip of clean speech. Connected, each line's speaker similarity to it is measured (CAMPPlus) and min_similarity can gate on it."}),
+                "metrics": ("STRING", {"forceInput": True, "tooltip": "Speech QA's metrics of this same speech. Connected, each line's CER and WER are read from it (by line_id) and max_cer can gate on the CER."}),
+            },
+        }
+
+    RETURN_TYPES = (SPEECH_TYPE, "STRING", "STRING")
+    RETURN_NAMES = ("speech", "report", "metrics")
+    FUNCTION = "gate"
+    CATEGORY = AUDIO
+    DESCRIPTION = "Keeps the lines of a speech that pass every enabled gate, for RVC Dataset Prep's speech: duration, loudness (RMS dBFS of the line's own samples), speaker similarity to reference_audio (the cosine of CAMPPlus embeddings, IndexTTS-2.5's file in models/tts/indextts2/, downloaded there on first use) and Speech QA's CER. The output speech has the input's timeline: the dropped lines' samples silenced and their entries removed, the kept lines untouched. report is readable, metrics the JSON record (per line: its figures, kept or dropped and why); every figure is measured even with its gate off."
+
+    def gate(self, speech, reference_audio=None, metrics=None, **values):
+        from ..pipelines.speech_gate import speech_gate
+
+        return speech_gate(speech, _config(self._config_class(), values), reference_audio, metrics)
 
 
 class BCVRVCDatasetPrep:

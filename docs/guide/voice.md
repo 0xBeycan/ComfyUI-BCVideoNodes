@@ -1,6 +1,7 @@
 # Voice conversion and separation
 
-RVC voice conversion and training, Seed-VC's zero-shot voice conversion, and audio separation, in
+RVC voice conversion and training (with Speech Gate, which cleans a training speech), Seed-VC's zero-shot voice
+conversion, and audio separation, in
 `BCVideoNodes/Audio`. The node keys,
 names and widgets are provisional until the owner confirms them.
 
@@ -9,6 +10,9 @@ The flows:
 - **Training a voice**: Script Parse (a multi-language corpus) and the designed voice's clone nodes
   (a design node's sample as their reference, docs/guide/speech-nodes.md) ->
   RVC Golden Pack -> `dataset_path` into RVC Dataset Prep's `folder` -> RVC Train.
+  A training speech (a recording through Speech Segments, or generated speech) goes through Speech Gate
+  first: `speech` -> Speech Gate (optional: `reference_audio`, Speech QA's `metrics`) -> its `speech` into RVC
+  Dataset Prep's `speech` -> RVC Train.
 - **Identity pass on generated speech**: speech (BCV_SPEECH) -> RVC Convert (a trained voice) or Seed-VC
   Convert (a reference clip, no training) -> the converted speech, on the same timeline, into the mix.
 - **Voice conversion of a driving video** (Animate / SCAIL): the video's audio -> Separate Audio ->
@@ -16,7 +20,7 @@ The flows:
   `speech`, `background` into one of its stems. The stems add up to the input, so the background mixes
   back exactly as it was.
 
-RVC Convert, Seed-VC Convert and RVC Dataset Prep take speech as a `speech` (BCV_SPEECH) only: an outside recording goes
+RVC Convert, Seed-VC Convert, Speech Gate and RVC Dataset Prep take speech as a `speech` (BCV_SPEECH) only: an outside recording goes
 Load Audio -> (Separate Audio's `vocals`) -> Speech Segments -> `speech`.
 
 The shared models (ContentVec, RMVPE, the pretrained_v2 pair) and the separators are downloaded into
@@ -116,6 +120,42 @@ float32 WAV at the engine's own rate: nothing resampled, trimmed or normalised. 
 
 `summary` lists each language's minutes and lines, training and held out: aim for similar shares
 (30-50 min in all) so the index holds every language's sounds.
+
+## `BCVSpeechGate` — Speech Gate
+
+- in: `speech` (BCV_SPEECH); optional: `reference_audio` (AUDIO, one clip of the voice the lines must
+  sound like), `metrics` (STRING: Speech QA's metrics of this same speech)
+- widgets: `min_similarity` 0 (off), `max_cer` 0 (off), `min_loudness_db` -50, `min_duration_s` 0.5
+- out: `speech` (BCV_SPEECH, the kept lines), `report` (STRING, readable), `metrics` (STRING, JSON)
+
+Cleans a training speech line by line before RVC Dataset Prep: a line is kept only when every enabled
+gate passes. Each gate is off at its off value, written in its tooltip:
+
+| Gate | What it measures | Unit | Off |
+|------|------------------|------|-----|
+| `min_duration_s` | the line's length (`end_s` - `start_s`, on the audio's samples) | seconds | 0 |
+| `min_loudness_db` | the RMS level of the line's own samples, every channel together; a silent line has none and is dropped | dBFS (0: full scale) | -120 |
+| `min_similarity` | the cosine (-1 to 1) of the CAMPPlus speaker embeddings of the line and of `reference_audio`, both mono at 16 kHz; a line under 45 ms has none and is dropped | cosine | 0 |
+| `max_cer` | the line's character error rate in Speech QA's `metrics`, matched by `line_id`; a line Speech QA did not score (no reference text) is dropped | ratio (0.05: 5 %) | 0 |
+
+The loudness is RMS, not LUFS: the pack's LUFS meter (pyloudnorm, Audio Mix's) is an optional install
+and measures nothing shorter than 400 ms. `min_similarity` needs `reference_audio` and `max_cer` needs
+`metrics`: a gate set without its input is an error. The figures are measured whatever the gates are
+set to (the similarity whenever `reference_audio` is connected, the CER and WER whenever `metrics` is),
+so a first run with the gates off shows where to set them. The defaults are not yet tuned on data: the
+two that are on only catch near-silent and very short lines. Metrics that lack a line of the speech,
+or time it differently, are refused (they come from another speech).
+
+The output speech keeps the input's timeline: the same audio, every dropped line's samples set to
+silence and its entry removed; the kept lines' samples are untouched and their entries unchanged
+(`line_id` included), so RVC Dataset Prep reads each kept line as one clip. `metrics` holds the gates'
+thresholds (null for an off one), the totals (lines, kept, dropped and their seconds) and per line its
+labels, times, duration, `loudness_db`, `similarity`, `cer`, `wer` (null where not measured), `kept`
+and `reasons`. CAMPPlus is IndexTTS-2.5's file (`models/tts/indextts2/funasr--campplus/`, shared with
+IndexTTS-2.5 and Seed-VC Convert, downloaded there on first use); it stays loaded under ComfyUI's model
+management like the TTS engines, and the interrupt is checked between lines.
+
+Time, RAM and VRAM: not measured yet.
 
 ## `BCVRVCDatasetPrep` — RVC Dataset Prep
 

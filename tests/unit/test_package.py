@@ -75,6 +75,7 @@ AV = {
     "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVRVCGoldenPack": ("RVC Golden Pack", "BCVideoNodes/Audio", ("dataset_path", "summary")),
+    "BCVSpeechGate": ("Speech Gate", "BCVideoNodes/Audio", ("speech", "report", "metrics")),
     "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
     "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVSeedVCConvert": ("Seed-VC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
