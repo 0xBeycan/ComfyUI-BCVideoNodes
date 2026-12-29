@@ -62,7 +62,7 @@ voice = Names("voice", {
     **seams("pipelines.golden_pack", "build_pack"),
     **refs("nodes.voice", "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain",
            "BCVSeedVCConvert", "BCVSeparateAudio"),
-    "seedvc_convert": Seam(Ref("models.seedvc.engine", "convert")),
+    "seedvc_convert_speech": Seam(Ref("pipelines.seedvc", "convert_speech")),
     "seedvc_engine": Ref("models.seedvc.engine"),
     **seams("nodes.full_clear", "prompt_server"),
     **refs("nodes.full_clear", "drop_cached_models"),

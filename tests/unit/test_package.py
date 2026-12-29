@@ -77,7 +77,7 @@ AV = {
     "BCVRVCGoldenPack": ("RVC Golden Pack", "BCVideoNodes/Audio", ("dataset_path", "summary")),
     "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
     "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
-    "BCVSeedVCConvert": ("Seed-VC Convert", "BCVideoNodes/Audio", ("audio",)),
+    "BCVSeedVCConvert": ("Seed-VC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVSeparateAudio": ("Separate Audio", "BCVideoNodes/Audio", ("vocals", "background")),
     "BCVZonos3SpeechEdit": ("ZONOS3-Mini Speech Edit", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVLoadSpeech": ("Load Speech", "BCVideoNodes/Audio", ("speech", "audio")),

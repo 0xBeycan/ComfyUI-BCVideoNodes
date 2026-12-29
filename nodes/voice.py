@@ -172,22 +172,22 @@ class BCVSeedVCConvert:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "source": ("AUDIO", {"tooltip": "The speech to convert (a TTS line, a recording): one clip, any rate and channels; averaged to mono. Past 30 s it is read in overlapping windows."}),
-                "reference": ("AUDIO", {"tooltip": "The voice to convert to: one clip of clean speech, its first 25 s used (a few seconds to 25 s)."}),
+                "speech": (SPEECH_TYPE, {"tooltip": SPEECH_SOURCES.format(what="The speech to convert, line by line on its own samples")}),
+                "reference_audio": ("AUDIO", {"tooltip": "The voice to convert to: one clip of clean speech, any rate and channels, its first 25 s used (a few seconds to 25 s)."}),
                 **config_inputs(cls._config_class()),
             }
         }
 
-    RETURN_TYPES = ("AUDIO",)
-    RETURN_NAMES = ("audio",)
+    RETURN_TYPES = (SPEECH_TYPE, "AUDIO")
+    RETURN_NAMES = ("speech", "audio")
     FUNCTION = "convert"
     CATEGORY = AUDIO
-    DESCRIPTION = "Converts a speech to the voice of a reference with Seed-VC (zero-shot, no training; its v1 offline speech model, Whisper-small content features, DiT flow matching, BigVGAN at 22.05 kHz). The output is mono at 22.05 kHz, the source's length times length_adjust. The models (models/tts/seedvc/, and IndexTTS-2.5's CAMPPlus and BigVGAN in models/tts/indextts2/) are downloaded on first use. Code and weights GPL-3.0."
+    DESCRIPTION = "Converts a speech to the voice of reference_audio with Seed-VC (zero-shot, no training; its v1 offline speech model: Whisper-small content features, DiT flow matching, BigVGAN at 22.05 kHz), keeping its timeline: every line converts on its own samples and lands where it came from, the gaps between lines stay silent, and the output has exactly the input's duration at out_sample_rate (-1: the input's rate). The output is mono: speech carries the input's line timings unchanged, audio is its AUDIO. The models (models/tts/seedvc/, and IndexTTS-2.5's CAMPPlus and BigVGAN in models/tts/indextts2/) are downloaded on first use. Code and weights GPL-3.0."
 
-    def convert(self, source, reference, **values):
-        from ..pipelines.seedvc import convert_audio
+    def convert(self, speech, reference_audio, **values):
+        from ..pipelines.seedvc import convert_speech
 
-        return convert_audio(_config(self._config_class(), values), source, reference)
+        return convert_speech(_config(self._config_class(), values), speech, reference_audio)
 
 
 class BCVSeparateAudio:

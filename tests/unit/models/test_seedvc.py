@@ -38,7 +38,10 @@ sv = Names("seedvc", {
     "s2m": Ref("models.common.tts.s2m"),
     "bigvgan": Ref("models.common.tts.bigvgan"),
     "campplus": Ref("models.common.tts.campplus"),
+    "pipeline": Ref("pipelines.seedvc"),
+    "resampled_length": Ref("libs.av_timing", "resampled_length"),
     **seams("models.common.engine", "fetch"),
+    **seams("models.seedvc.engine", "convert"),
 })
 
 OPS = comfy.ops.disable_weight_init
@@ -246,8 +249,8 @@ def write_files(root, models):
 
     save(checkpoint(dit, regulator), folders[engine.REPO] / engine.DIT_FILE, {"config": json.dumps(MODEL_PARAMS)})
     small = folders[engine.WHISPER_REPO]
-    save({f"model.{k}": v for k, v in whisper.state_dict().items()}, small / engine.WHISPER_FILES[0],
-         {"format": "pt"})
+    save({f"model.{k}": v for k, v in whisper.state_dict().items() if k.startswith("encoder.")},
+         small / engine.WHISPER_FILES[0], {"format": "pt"})
     whisper.config.to_json_file(str(small / "config.json"))
     extractor().save_pretrained(str(small))
     save(speaker.state_dict(), folders[sv.campplus.REPO] / sv.campplus.FILE)
@@ -344,9 +347,9 @@ def test_a_conversion_is_mains_on_the_same_weights_and_noise(fake, models, case)
     source, reference = clip(source_s, 1), clip(reference_s, 2)
     with torch.inference_mode():
         expected = ref_main(models, source, reference, steps, length_adjust, cfg_rate, torch.Generator().manual_seed(5))
-        ours = sv.engine.run(run, torch.from_numpy(source)[None],
-                             torch.from_numpy(reference[:SR * sv.engine.REFERENCE_SECONDS])[None], steps,
-                             length_adjust, cfg_rate, torch.Generator().manual_seed(5))
+        prompt = sv.engine.reference_prompt(run, torch.from_numpy(reference[:SR * sv.engine.REFERENCE_SECONDS])[None])
+        ours = sv.engine.run(run, prompt, torch.from_numpy(source)[None], steps, length_adjust, cfg_rate,
+                             torch.Generator().manual_seed(5))
     frames = int(sv.bigvgan.mel(torch.from_numpy(source)[None]).shape[-1] * length_adjust)
     assert ours.dtype == np.float32 and len(ours) == frames * 256
     assert np.array_equal(ours, expected)
@@ -358,32 +361,46 @@ def test_the_mel_frame_count_is_the_mels():
 
 
 def test_convert_fetches_its_files_and_indextts2s_keeps_one_model_and_seeds_its_own_generator(fake):
-    source = {"waveform": speech(2.0, 24000, 1, channels=2)[None], "sample_rate": 24000}
+    """Two sources with one reference: the files fetched once, the reference's prompt computed once, the two sources'
+    noise drawn in turn from one generator seeded with the call's seed; torch's global generator untouched."""
+    sources = [{"waveform": speech(2.0, 24000, 1, channels=2)[None], "sample_rate": 24000},
+               {"waveform": speech(1.3, 16000, 3)[None], "sample_rate": 16000}]
     reference = {"waveform": speech(4.0, 44100, 2)[None], "sample_rate": 44100}
-    before = torch.get_rng_state()
-    wave, rate = sv.engine.convert(source, reference, steps=2, seed=7)
-    assert torch.equal(torch.get_rng_state(), before)
     engine = sv.engine
+    prompts = []
+    real_prompt = engine.reference_prompt
+
+    def counted(*args):
+        prompts.append(args)
+        return real_prompt(*args)
+
+    before = torch.get_rng_state()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(engine, "reference_prompt", counted)
+        waves = engine.convert(sources, reference, steps=2, seed=7)
+    assert torch.equal(torch.get_rng_state(), before) and len(prompts) == 1
     assert fake.fetches == [("seedvc", "Plachta/Seed-VC", (engine.DIT_FILE,)),
                             ("seedvc", "openai/whisper-small", engine.WHISPER_FILES),
                             ("indextts2", "funasr/campplus", (sv.campplus.FILE,)),
                             ("indextts2", "nvidia/bigvgan_v2_22khz_80band_256x", sv.bigvgan.FILES)]
     assert engine.DIT_FILE == "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors"
+    assert engine.WHISPER_FILES[0] == "encoder_fp32.safetensors"
     loaded = tts_fakes.tts._loaded[(engine.ENGINE, engine.MODEL)]
     assert list(loaded.weights) == ["whisper", "campplus", "s2m", "bigvgan"] and not loaded.runtime.half
     assert loaded.runtime.whisper.dtype == torch.float32 and not hasattr(loaded.runtime.whisper, "decoder")
-    source22 = engine.at_rate(source, "source")
-    assert rate == 22050 and wave.dtype == torch.float32 and wave.dim() == 1
-    assert len(wave) == sv.bigvgan.frames(source22.shape[-1]) * 256
+    clips = [engine.at_rate(source, "source") for source in sources]
+    assert len(waves) == 2 and all(w.dtype == torch.float32 and w.dim() == 1 for w in waves)
+    assert [len(w) for w in waves] == [sv.bigvgan.frames(c.shape[-1]) * 256 for c in clips]
     # the same seed the same speech, built once; another seed other noise
-    assert torch.equal(sv.engine.convert(source, reference, steps=2, seed=7)[0], wave)
-    assert not torch.equal(sv.engine.convert(source, reference, steps=2, seed=8)[0], wave)
+    assert all(torch.equal(a, b) for a, b in zip(engine.convert(sources, reference, steps=2, seed=7), waves))
+    assert not torch.equal(engine.convert(sources, reference, steps=2, seed=8)[0], waves[0])
     assert len(fake.fetches) == 4
-    # what run gives for the clips at 22.05 kHz with the call's generator
+    # run on each clip at 22.05 kHz, one generator drawn in turn
+    generator = torch.Generator().manual_seed(7)
     with torch.inference_mode():
-        direct = engine.run(loaded.runtime, source22, engine.at_rate(reference, "reference", 25), 2, 1.0, 0.7,
-                            torch.Generator().manual_seed(7))
-    assert np.array_equal(direct, wave.numpy())
+        prompt = engine.reference_prompt(loaded.runtime, engine.at_rate(reference, "reference", 25))
+        direct = [engine.run(loaded.runtime, prompt, c, 2, 1.0, 0.7, generator) for c in clips]
+    assert all(np.array_equal(d, w.numpy()) for d, w in zip(direct, waves))
     assert set(tts_fakes.tts.unload()) == {"Seed-VC"}
 
 
@@ -398,11 +415,79 @@ def test_the_reference_is_cut_to_its_first_25_s_at_22_05_khz():
 def test_settings_out_of_range_are_refused_before_anything_loads(changes, message):
     audio = {"waveform": speech(1.0, SR, 1)[None], "sample_rate": SR}
     with pytest.raises(ValueError, match=message):
-        sv.engine.convert(audio, audio, **changes)
+        sv.engine.convert([audio], audio, **changes)
 
 
 def test_a_reference_too_short_for_a_mel_frame_is_refused():
     audio = {"waveform": speech(1.0, SR, 1)[None], "sample_rate": SR}
     short = {"waveform": speech(0.02, SR, 1)[None], "sample_rate": SR}
     with pytest.raises(ValueError, match="the reference is 0.020 s"):
-        sv.engine.convert(audio, short)
+        sv.engine.convert([audio], short)
+
+
+def test_a_source_too_short_for_a_mel_frame_is_refused_by_its_number():
+    audio = {"waveform": speech(1.0, SR, 1)[None], "sample_rate": SR}
+    short = {"waveform": speech(0.005, SR, 1)[None], "sample_rate": SR}
+    with pytest.raises(ValueError, match="source 2 is 0.005 s: too short"):
+        sv.engine.convert([audio, short], audio)
+
+
+# --- the speech pipeline (pipelines/seedvc.py), the engine stood in --------------------------------------------------
+
+def speech_of(seconds, rate, spans, batch=1):
+    """A BCV_SPEECH of `seconds` at `rate`, a sine everywhere, its lines at `spans` (seconds)."""
+    t = torch.arange(round(seconds * rate), dtype=torch.float32) / rate
+    wave = (0.3 * torch.sin(2 * math.pi * 200 * t)).repeat(batch, 2, 1)
+    lines = [{"line_id": i, "speaker": "a", "lang": "en", "text": f"line {i}", "start_s": a, "end_s": b}
+             for i, (a, b) in enumerate(spans)]
+    return {"audio": {"waveform": wave, "sample_rate": rate}, "lines": lines}
+
+
+@pytest.mark.parametrize("rate, out_rate, batch", [(24000, -1, 1), (44100, 48000, 2)])
+def test_each_line_lands_on_its_own_samples_and_the_gaps_stay_silent(monkeypatch, rate, out_rate, batch):
+    """RVC Convert's timeline: the output's length is the input's at the output rate, each line converted alone
+    (mono, its own samples) and fitted to the samples its span maps to, the gaps zero, the lines handed on; one engine
+    call for every line of every batch item, upstream's length (no stretch), the node's settings."""
+    pipeline, engine, resampled_length = sv.pipeline, sv.engine, sv.resampled_length
+    calls = []
+
+    def convert(sources, reference, steps, length_adjust, cfg_rate, seed):
+        calls.append((len(sources), [s["waveform"].shape for s in sources], reference, steps, length_adjust,
+                      cfg_rate, seed))
+        # a constant per line, one mel frame short of the line at 22.05 kHz
+        return [torch.full((max(resampled_length(s["waveform"].shape[-1], s["sample_rate"], engine.SAMPLE_RATE)
+                                - 256, 1),), 0.1 * (i + 1)) for i, s in enumerate(sources)]
+
+    monkeypatch.setattr(sv, "convert", convert)
+    spans = [(0.5, 1.5), (2.0, 2.25), (3.0, 3.9)]
+    sp = speech_of(4.0, rate, spans, batch)
+    config = pipeline.SeedVCConvertConfig(diffusion_steps=12, inference_cfg_rate=0.0, out_sample_rate=out_rate, seed=9)
+    result, audio = pipeline.convert_speech(config, sp, "the reference")
+    out = out_rate if out_rate > 0 else rate
+    samples = resampled_length(sp["audio"]["waveform"].shape[-1], rate, out)
+    assert audio["sample_rate"] == out and audio["waveform"].shape == (batch, 1, samples)
+    assert result["audio"] is audio and result["lines"] == sp["lines"] and result["lines"][0] is not sp["lines"][0]
+    (n, shapes, reference, steps, length_adjust, cfg, seed), = calls
+    assert (n, reference, steps, length_adjust, cfg, seed) == (3 * batch, "the reference", 12, 1.0, 0.0, 9)
+    assert shapes == [(1, 1, round(b * rate) - round(a * rate)) for _ in range(batch) for a, b in spans]
+    wave = audio["waveform"]
+    for b in range(batch):
+        edges = [0]
+        for i, (a, e) in enumerate(spans):
+            first, last = resampled_length(round(a * rate), rate, out), resampled_length(round(e * rate), rate, out)
+            assert wave[b, 0, edges[-1]:first].abs().max() == 0
+            level = 0.1 * (b * 3 + i + 1)
+            n = last - first  # the resampler rings at the line's edges: its middle holds the line's level
+            assert torch.allclose(wave[b, 0, first + n // 4:first + n // 2], torch.tensor(level), atol=1e-3)
+            edges.append(last)
+        assert wave[b, 0, edges[-1]:].abs().max() == 0
+
+
+def test_a_speech_without_lines_and_rate_zero_are_refused():
+    pipeline = sv.pipeline
+    sp = speech_of(1.0, 16000, [])
+    with pytest.raises(ValueError, match="no lines"):
+        pipeline.convert_speech(pipeline.SeedVCConvertConfig(), sp, None)
+    sp = speech_of(1.0, 16000, [(0.1, 0.5)])
+    with pytest.raises(ValueError, match="out_sample_rate 0"):
+        pipeline.convert_speech(pipeline.SeedVCConvertConfig(out_sample_rate=0), sp, None)

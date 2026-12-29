@@ -10,12 +10,13 @@ the voice of a reference, with no training.
 The files are beycanai/tts-models' copies, each weight file's name with its precision:
 - Plachta/Seed-VC: the checkpoint's `cfm` and `length_regulator` weights as safetensors (DIT_FILE; the DDP `module.`
   of their names dropped, its config's model_params in the metadata; its unused style encoder and quantizer left out);
-- openai/whisper-small: model_fp32.safetensors (the release's model.safetensors, of which the encoder is read),
-  config.json, preprocessor_config.json (whisper.py);
+- openai/whisper-small: encoder_fp32.safetensors (the encoder's tensors of the release's model.safetensors, names
+  unchanged; the decoder is left out), config.json, preprocessor_config.json (whisper.py);
 - CAMPPlus and BigVGAN v2 from IndexTTS-2.5's folders (models/common/tts/campplus.py, bigvgan.py): one copy for both
   engines.
 
-A conversion runs inference.py's main (`run`): the source and the reference averaged to mono and read at 22.05 kHz as
+A call converts any number of sources (Seed-VC Convert: a speech's lines) with one reference, whose side of main
+(`reference_prompt`) runs once; each source runs the rest of main (`run`). The source and the reference averaged to mono and read at 22.05 kHz as
 librosa.load reads a file (soxr's HQ resampler: libs/audio.soxr_resample), the reference cut to its first 25 s; both
 at 16 kHz by ComfyUI core's sinc resampler (torchaudio's, which upstream runs) for Whisper's content features
 (whisper.content: a source past 30 s in overlapping windows) and the reference's CAMPPlus style; the reference's mel
@@ -23,7 +24,7 @@ at 16 kHz by ComfyUI core's sinc resampler (torchaudio's, which upstream runs) f
 source's features to those frames and the reference's to its mel; the S2M (models/common/tts/s2m.py) draws the source's
 frames in chunks of 30 s of context minus the reference's frames, each after the reference's prompt, consecutive chunks
 sharing 16 frames of the features; BigVGAN voices each, and the audio of those 16 frames (4096 samples) is crossfaded
-(cos^2). Every chunk's noise is drawn, one after the other, from one torch.Generator seeded with the call's
+(cos^2). Every chunk's noise, source after source, is drawn from one torch.Generator seeded with the call's
 seed (upstream draws from torch's global generator, which it never seeds); no global generator is touched.
 
 Precision as upstream picks it on a GPU: on a CUDA device ComfyUI runs fp16 on, Whisper's encoder in float16 (upstream
@@ -48,7 +49,7 @@ MODEL = "Seed-VC"
 REPO = "Plachta/Seed-VC"
 DIT_FILE = "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors"
 WHISPER_REPO = "openai/whisper-small"
-WHISPER_FILES = ("model_fp32.safetensors", "config.json", "preprocessor_config.json")
+WHISPER_FILES = ("encoder_fp32.safetensors", "config.json", "preprocessor_config.json")
 SAMPLE_RATE = 22050
 HOP = 256  # the mel's hop: samples per frame
 REFERENCE_SECONDS = 25  # main() cuts the reference to its first 25 s
@@ -110,21 +111,35 @@ def crossfade(chunk1, chunk2, overlap):
     return chunk2
 
 
-def run(runtime, source, reference, steps, length_adjust, cfg_rate, generator):
-    """inference.py's main on `source` and `reference` ([1, samples] at 22.05 kHz, on the models' device; the reference
-    already cut to REFERENCE_SECONDS): the converted speech, a 1-D float32 numpy array at 22.05 kHz, its noise drawn
-    from `generator`."""
+class Prompt(NamedTuple):
+    """The reference's side of a conversion, on the device: its regulated features, its mel and its CAMPPlus style."""
+    prompt: torch.Tensor  # [1, mel frames, channels]
+    mel: torch.Tensor  # [1, 80, mel frames]
+    style: torch.Tensor  # [1, 192]
+
+
+def reference_prompt(runtime, reference):
+    """main's reference steps on `reference` ([1, samples] at 22.05 kHz on the models' device, already cut to
+    REFERENCE_SECONDS): its 16 kHz copy's Whisper features regulated to its mel's frames, the mel, the style."""
+    import comfy.audio
+
+    reference16 = comfy.audio.resample(reference, SAMPLE_RATE, whisper.SAMPLE_RATE)
+    features = whisper.features(runtime.whisper, runtime.extract, reference16)
+    mel = bigvgan.mel(reference)
+    return Prompt(runtime.s2m.length_regulator(features, mel.shape[-1]), mel, campplus.style(runtime.campplus,
+                                                                                            reference16[0]))
+
+
+def run(runtime, reference, source, steps, length_adjust, cfg_rate, generator):
+    """inference.py's main on `source` ([1, samples] at 22.05 kHz, on the models' device) with the reference's Prompt
+    `reference`: the converted speech, a 1-D float32 numpy array at 22.05 kHz, its noise drawn from `generator`."""
     import comfy.audio
 
     source16 = comfy.audio.resample(source, SAMPLE_RATE, whisper.SAMPLE_RATE)
     content = whisper.content(runtime.whisper, runtime.extract, source16)
-    reference16 = comfy.audio.resample(reference, SAMPLE_RATE, whisper.SAMPLE_RATE)
-    prompt_features = whisper.features(runtime.whisper, runtime.extract, reference16)
-    prompt_mel = bigvgan.mel(reference)
-    style = campplus.style(runtime.campplus, reference16[0])
+    prompt, prompt_mel, style = reference
     regulate = runtime.s2m.length_regulator
     cond = regulate(content, int(bigvgan.frames(source.shape[-1]) * length_adjust))
-    prompt = regulate(prompt_features, prompt_mel.shape[-1])
     window = CONTEXT_FRAMES - prompt_mel.shape[-1]
     overlap = OVERLAP_FRAMES * HOP
     done, pieces, previous = 0, [], None
@@ -161,28 +176,38 @@ def at_rate(audio, what, seconds=None):
 
 
 @engine.default_precision()
-def convert(source, reference, steps=STEPS, length_adjust=LENGTH_ADJUST, cfg_rate=CFG_RATE, seed=0):
-    """(the AUDIO `source` spoken in the voice of the AUDIO `reference`: a 1-D float32 tensor, SAMPLE_RATE), the model
-    loaded (built on first use); `steps` Euler steps, the length times `length_adjust`, guidance `cfg_rate`, the noise
-    from `seed`."""
+def convert(sources, reference, steps=STEPS, length_adjust=LENGTH_ADJUST, cfg_rate=CFG_RATE, seed=0):
+    """Each AUDIO of `sources` spoken in the voice of the AUDIO `reference`: [1-D float32 tensors at SAMPLE_RATE], one
+    per source, the model loaded (built on first use) and the reference's prompt computed once; `steps` Euler steps,
+    the length times `length_adjust`, guidance `cfg_rate`, the noise of every source drawn in turn from one generator
+    seeded with `seed`."""
+    from comfy import model_management as mm
+
     if steps < 1:
         raise ValueError(f"Seed-VC solves in 1 diffusion step or more, not {steps}.")
     if length_adjust <= 0:
         raise ValueError(f"Seed-VC's length_adjust stretches the speech: above 0, not {length_adjust}.")
     if cfg_rate < 0:
         raise ValueError(f"Seed-VC's inference_cfg_rate is 0 (no guidance) or more, not {cfg_rate}.")
-    source22 = at_rate(source, "source")
     reference22 = at_rate(reference, "reference", REFERENCE_SECONDS)
     _, n_fft = bigvgan.MEL[:2]
     if reference22.shape[-1] < n_fft:
         raise ValueError(f"the reference is {reference22.shape[-1] / SAMPLE_RATE:.3f} s: Seed-VC needs at least "
                          f"{n_fft} samples at 22.05 kHz (a few seconds of speech in practice).")
-    if int(bigvgan.frames(source22.shape[-1]) * length_adjust) < 1:
-        raise ValueError(f"the source is {source22.shape[-1] / SAMPLE_RATE:.3f} s: too short to convert.")
+    clips = [at_rate(source, "source") for source in sources]
+    for i, clip in enumerate(clips):
+        if int(bigvgan.frames(clip.shape[-1]) * length_adjust) < 1:
+            raise ValueError(f"source {i + 1} is {clip.shape[-1] / SAMPLE_RATE:.3f} s: too short to convert (a mel "
+                             f"frame is {HOP} samples at 22.05 kHz).")
     loaded = engine.loaded((ENGINE, MODEL), MODEL, _build)
     runtime = loaded.load()
     device = loaded.device
     generator = torch.Generator(device).manual_seed(seed)
+    waves = []
     with torch.inference_mode():
-        wave = run(runtime, source22.to(device), reference22.to(device), steps, length_adjust, cfg_rate, generator)
-    return torch.from_numpy(wave).float(), SAMPLE_RATE
+        prompt = reference_prompt(runtime, reference22.to(device))
+        for clip in clips:
+            mm.throw_exception_if_processing_interrupted()
+            waves.append(torch.from_numpy(run(runtime, prompt, clip.to(device), steps, length_adjust, cfg_rate,
+                                              generator)).float())
+    return waves

@@ -184,6 +184,9 @@ def sources(work):
             _write(path, adapter_export())
         elif isinstance(entry, convert.Steering):
             steering(folder, entry)
+        elif isinstance(entry, convert.Part):  # a release's file: the part kept and a part left out
+            kept = {f"{entry.prefix}t{i}.weight": t for i, t in enumerate(_tensors(entry.count or 3, 8).values())}
+            _save(path, {**kept, "left.out.weight": torch.ones(2)}, {"format": "pt"})
         elif isinstance(entry, convert.Join):
             tensors = {name: t.float() for name, t in int8_source(convert.QWEN3_LAYERS, convert.QWEN3_COUNT, 9).items()}
             names = sorted(tensors)

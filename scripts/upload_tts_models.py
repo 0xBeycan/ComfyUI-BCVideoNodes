@@ -299,13 +299,14 @@ SEEDVC_SECTION = (ASR_HEADING, "\n".join((
     "`length_regulator` weights as safetensors, each name under its part's without its training wrapper's `module.`, "
     "tensors unchanged, `config_dit_mel_seed_uvit_whisper_small_wavenet.yml`'s `model_params` in the metadata) | "
     "GPL-3.0 |",
-    f"| `{WHISPER_SMALL}` | openai/whisper-small (`model.safetensors`, `config.json`, `preprocessor_config.json`) | "
+    f"| `{WHISPER_SMALL}` | openai/whisper-small (`config.json`, `preprocessor_config.json`; `model.safetensors` as "
+    "`encoder_fp32.safetensors`, *modified*: its encoder's tensors alone, `model.encoder.*`, unchanged) | "
     "Apache-2.0 (model card) |", "", ASR_HEADING)))
 BILIBILI_LICENCE = (f"| {BILIBILI} | the `tts/indextts2/IndexTeam--IndexTTS-2.5/` files | "
                     "`licenses/IndexTeam_IndexTTS-2.5_LICENSE.txt` (English), `licenses/IndexTeam_IndexTTS-2_LICENSE_ZH.txt` "
                     "(Chinese, which prevails) |")
 SEEDVC_ADDS = {
-    **dict.fromkeys((f"{SEEDVC}{SEEDVC_DIT}_fp32.safetensors", f"{WHISPER_SMALL}model_fp32.safetensors",
+    **dict.fromkeys((f"{SEEDVC}{SEEDVC_DIT}_fp32.safetensors", f"{WHISPER_SMALL}encoder_fp32.safetensors",
                      f"{WHISPER_SMALL}config.json", f"{WHISPER_SMALL}preprocessor_config.json"), SEEDVC_SECTION),
     SEEDVC_LICENCE: (BILIBILI_LICENCE, f"{BILIBILI_LICENCE}\n| GPL-3.0 | the `{SEEDVC}` files | `{SEEDVC_LICENCE}` "
                                        "(seed-vc's GitHub repository's; its Hugging Face repository ships none) |"),

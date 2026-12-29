@@ -15,12 +15,13 @@ from ..common.tts import weights
 SAMPLE_RATE = 16000
 HOP = 320  # 16 kHz samples per encoder frame: 50 frames a second
 WINDOW_SECONDS, OVERLAP_SECONDS = 30, 5  # Whisper's window; the overlap upstream re-reads and drops for a longer source
-PREFIX = "model.encoder."  # the encoder's tensors in whisper-small's model.safetensors
+PREFIX = "model.encoder."  # the encoder's tensors, named as in whisper-small's model.safetensors
 
 
 def load(folder, name, dtype):
     """(the encoder in `dtype`, eval mode, on the CPU; its feature extractor) from whisper-small's files in `folder`:
-    config.json, preprocessor_config.json and the weight file `name`, of which only the encoder's tensors are read."""
+    config.json, preprocessor_config.json and the weight file `name` (the encoder's tensors; a whole release's file
+    works too, its other tensors not read)."""
     from transformers import WhisperFeatureExtractor
     from transformers.models.whisper.modeling_whisper import WhisperEncoder
 

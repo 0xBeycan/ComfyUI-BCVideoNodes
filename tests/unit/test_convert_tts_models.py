@@ -352,6 +352,34 @@ def test_seed_vcs_s2m_parts_are_written_under_their_names_without_the_ddp_module
                for part in ("cfm", "length_regulator") for key, tensor in net[part].items())
 
 
+def test_whisper_smalls_encoder_is_written_alone_its_tensors_and_metadata_unchanged(tmp_path):
+    """The Part recipe: the source file's `model.encoder.*` tensors under their names, bit-identical, its metadata
+    kept, the decoder left out; the check catches a changed tensor and a count the recipe does not expect."""
+    g = torch.Generator().manual_seed(6)
+    release = {"model.encoder.conv1.weight": torch.randn(4, 3, 3, generator=g),
+               "model.encoder.embed_positions.weight": torch.randn(5, 4, generator=g),
+               "model.decoder.embed_tokens.weight": torch.randn(7, 4, generator=g),
+               "proj_out.weight": torch.randn(7, 4, generator=g)}
+    src, out = str(tmp_path / "model.safetensors"), str(tmp_path / "encoder.safetensors")
+    save_file(release, src, metadata={"format": "pt"})
+    entry = next(entry for entry in convert.ENTRIES if isinstance(entry, convert.Part))
+    assert (entry.target, entry.source, entry.prefix, entry.repo, entry.count) == (
+        "tts/seedvc/openai--whisper-small/encoder_fp32.safetensors", "model.safetensors", "model.encoder.",
+        "openai/whisper-small", 187)
+    entry = dataclasses.replace(entry, count=2)
+    assert entry.make(src, out) == {"tensors": 2, "left_out": 2}
+    assert entry.verify(src, out, None) == {"identical": 2}
+    written, metadata = read(out)
+    assert metadata == {"format": "pt"} and set(written) == {"model.encoder.conv1.weight",
+                                                            "model.encoder.embed_positions.weight"}
+    assert all(convert.same(written[key], release[key]) for key in written)
+    with pytest.raises(convert.Failed, match="3 expected"):
+        dataclasses.replace(entry, count=3).verify(src, out, None)
+    _rewrite(out, lambda t: {**t, "model.encoder.conv1.weight": t["model.encoder.conv1.weight"] + 1})
+    with pytest.raises(convert.Failed, match="other bytes"):
+        entry.verify(src, out, None)
+
+
 def test_a_rename_onto_a_name_another_tensor_holds_is_refused(tmp_path):
     entry = convert.Convert("x_fp32.safetensors", "x.pth", rename=(r"^module\.", ""))
     with pytest.raises(convert.Failed, match="renamed onto a"):

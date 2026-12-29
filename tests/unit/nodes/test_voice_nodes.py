@@ -91,32 +91,35 @@ def test_separate_audio_node(monkeypatch):
 
 
 def test_seedvc_convert_surface_and_call(monkeypatch):
-    """Seed-VC Convert: source and reference AUDIO, upstream inference.py's defaults, the call's settings handed to the
-    engine, its 22.05 kHz mono samples returned as an AUDIO."""
+    """Seed-VC Convert: a speech and reference_audio in, as RVC Convert and the clone nodes take them, upstream
+    inference.py's defaults, speech and audio out; the call's settings handed to its pipeline."""
     cls = voice.BCVSeedVCConvert
     spec = cls.INPUT_TYPES()
     required = spec["required"]
-    assert set(spec) == {"required"} and list(required) == ["source", "reference", "diffusion_steps", "length_adjust",
-                                                            "inference_cfg_rate", "seed"]
-    assert required["source"][0] == "AUDIO" and required["reference"][0] == "AUDIO"
+    assert set(spec) == {"required"} and list(required) == ["speech", "reference_audio", "diffusion_steps",
+                                                            "inference_cfg_rate", "out_sample_rate", "seed"]
+    assert required["speech"][0] == "BCV_SPEECH" and required["reference_audio"][0] == "AUDIO"
+    assert required["speech"][1]["tooltip"] == voice.BCVRVCConvert.INPUT_TYPES()["required"]["speech"][1]["tooltip"]
     defaults = {name: options[1]["default"] for name, options in list(required.items())[2:]}
     engine = voice.seedvc_engine
-    assert defaults == {"diffusion_steps": engine.STEPS, "length_adjust": engine.LENGTH_ADJUST,
-                        "inference_cfg_rate": engine.CFG_RATE, "seed": 0}
-    assert (engine.STEPS, engine.LENGTH_ADJUST, engine.CFG_RATE) == (30, 1.0, 0.7)
-    assert cls.RETURN_TYPES == ("AUDIO",) and cls.RETURN_NAMES == ("audio",) and "GPL-3.0" in cls.DESCRIPTION
+    assert defaults == {"diffusion_steps": engine.STEPS, "inference_cfg_rate": engine.CFG_RATE, "out_sample_rate": -1,
+                        "seed": 0}
+    assert (engine.STEPS, engine.CFG_RATE) == (30, 0.7)
+    assert cls.RETURN_TYPES == voice.BCVRVCConvert.RETURN_TYPES == ("BCV_SPEECH", "AUDIO")
+    assert cls.RETURN_NAMES == ("speech", "audio") and "GPL-3.0" in cls.DESCRIPTION
     seen = []
 
-    def convert(source, reference, steps, length_adjust, cfg_rate, seed):
-        seen.append((source["sample_rate"], reference["sample_rate"], steps, length_adjust, cfg_rate, seed))
-        return torch.zeros(300), 22050
+    def convert_speech(config, speech, reference):
+        seen.append((config, speech, reference))
+        return "speech", "audio"
 
-    monkeypatch.setattr(voice, "seedvc_convert", convert)
-    clip = {"waveform": torch.zeros(1, 2, 100), "sample_rate": 24000}
-    (audio,) = cls().convert(clip, dict(clip, sample_rate=44100), diffusion_steps=10, length_adjust=1.2,
-                             inference_cfg_rate=0.0, seed=4)
-    assert seen == [(24000, 44100, 10, 1.2, 0.0, 4)]
-    assert audio["sample_rate"] == 22050 and audio["waveform"].shape == (1, 1, 300)
+    monkeypatch.setattr(voice, "seedvc_convert_speech", convert_speech)
+    out = cls().convert(speech="speech in", reference_audio="ref", diffusion_steps=10, inference_cfg_rate=0.0,
+                        out_sample_rate=48000, seed=4)
+    assert out == ("speech", "audio")
+    (config, speech, reference), = seen
+    assert (speech, reference) == ("speech in", "ref")
+    assert (config.diffusion_steps, config.inference_cfg_rate, config.out_sample_rate, config.seed) == (10, 0.0, 48000, 4)
 
 
 def test_full_clear_drops_the_voice_models():

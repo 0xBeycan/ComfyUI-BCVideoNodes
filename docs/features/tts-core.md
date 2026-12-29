@@ -242,8 +242,8 @@ data, named by the voice). Config, tokenizer and other non-weight files keep the
   `DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors` (the `.pth`'s `net` parts `cfm` and
   `length_regulator`, keys `<part>.<key>` with the DDP wrapper's `module.` dropped: s2mel's names; its
   `config_dit_mel_seed_uvit_whisper_small_wavenet.yml`'s `model_params` under `config`; its style encoder and quantizer
-  left out); `tts/seedvc/openai--whisper-small/` (`model_fp32.safetensors`, `config.json`, `preprocessor_config.json`
-  as released). CAMPPlus and BigVGAN are IndexTTS-2.5's files above. Licence text in `licenses/`: seed-vc's GPL-3.0,
+  left out); `tts/seedvc/openai--whisper-small/` (`encoder_fp32.safetensors`: the `model.encoder.*` tensors of
+  `model.safetensors`, unchanged, its decoder left out; `config.json`, `preprocessor_config.json` as released). CAMPPlus and BigVGAN are IndexTTS-2.5's files above. Licence text in `licenses/`: seed-vc's GPL-3.0,
   from its GitHub repository at 51383ef.
 - hcfk/qwen3-tts-turkish (MIT by its card), a LoRA fine-tune of Qwen3-TTS 0.6B-Base, in
   `tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/`: `adapter_model_fp32.safetensors` and `adapter_config.json` from its

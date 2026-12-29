@@ -383,6 +383,55 @@ class Copy:
 
 
 @dataclasses.dataclass(frozen=True)
+class Part:
+    """The tensors of the safetensors file `source` (in `repo`) whose names start with `prefix`, written as `target`:
+    names, dtypes and bytes unchanged, the source's metadata kept; every other tensor left out (a part the runtime
+    never reads: Whisper's decoder beside the encoder Seed-VC reads)."""
+    target: str
+    source: str
+    prefix: str
+    repo: str
+    count: int | None = None  # the tensors kept
+
+    def paths(self):
+        return (self.source,)
+
+    def read(self, src):
+        """({name: tensor} kept, the file's metadata, how many tensors it holds)."""
+        from safetensors import safe_open
+
+        with safe_open(src, framework="pt") as f:
+            names = list(f.keys())
+            kept = {key: f.get_tensor(key) for key in names if key.startswith(self.prefix)}
+            return kept, f.metadata() or {}, len(names)
+
+    def make(self, src, out):
+        from safetensors.torch import save_file
+
+        kept, metadata, total = self.read(src)
+        if not kept:
+            raise Failed(self.target, [f"no tensor of {self.source} starts with {self.prefix!r}"])
+        save_file(kept, out, metadata=metadata or None)
+        return {"tensors": len(kept), "left_out": total - len(kept)}
+
+    def verify(self, src, out, src_id):
+        from safetensors import safe_open
+
+        kept, metadata, _ = self.read(src)
+        with safe_open(out, framework="pt") as f:
+            written_metadata = f.metadata() or {}
+            written = {key: f.get_tensor(key) for key in f.keys()}
+        problems = compare(kept, written)
+        if written_metadata != metadata:
+            problems.append(f"metadata {written_metadata} differs from the source's {metadata}")
+        if self.count is not None and len(kept) != self.count:
+            problems.append(f"{len(kept)} tensors start with {self.prefix!r}, {self.count} expected")
+        if problems:
+            raise Failed(self.target, problems)
+        return {"identical": len(written)}
+
+
+@dataclasses.dataclass(frozen=True)
 class Join:
     """The sharded safetensors checkpoint of `repo` (its index `source` and the `shards` beside it, by the names the
     index gives them) joined into the one file `target`, each floating tensor cast to `dtype`, otherwise unchanged."""
@@ -697,7 +746,8 @@ BIGVGAN = "tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/"
 SEEDVC_REPO = "Plachta/Seed-VC"
 SEEDVC = "tts/seedvc/Plachta--Seed-VC/"
 SEEDVC_GITHUB = "github:Plachtaa/seed-vc@51383efd921027683c89e5348211d93ff12ac2a8"
-WHISPER_SMALL = {"model.safetensors": "model_fp32.safetensors", "config.json": None, "preprocessor_config.json": None}
+WHISPER_SMALL_REPO = "openai/whisper-small"
+WHISPER_SMALL = "tts/seedvc/openai--whisper-small/"
 # the transformers Conv1D weights of its GPT's 24 GPT-2 blocks ([in, out] in gpt.pth, plain Linear weights [out, in]
 # in the files): the layers its int8 ConvRot quantizes. Not quantized: the text, code, language and position tables,
 # the code head, the speaker projection, the emotion encoder (Conformer, Perceiver, its projections) and the LayerNorms.
@@ -867,15 +917,18 @@ ENTRIES = [
     # Seed-VC: the speech model's "cfm" and "length_regulator" weights (277 float32 tensors; its unused style encoder
     # and quantizer left out), the DDP wrapper's `module.` dropped from their names (`cfm.module.estimator.*` ->
     # `cfm.estimator.*`: the names of IndexTTS-2.5's s2mel file, the S2M both engines build), its config's
-    # model_params as JSON in the metadata; Whisper-small as released (float32; Seed-VC reads its encoder); seed-vc's
-    # licence from its GitHub repository (its Hugging Face repository holds none). CAMPPlus and BigVGAN v2 are
-    # IndexTTS-2.5's files above.
+    # model_params as JSON in the metadata; Whisper-small's encoder alone (its 187 `model.encoder.*` tensors, float32,
+    # names unchanged: 0.35 of the 0.97 GB release; Seed-VC never reads the decoder) and its configs as released;
+    # seed-vc's licence from its GitHub repository (its Hugging Face repository holds none). CAMPPlus and BigVGAN v2
+    # are IndexTTS-2.5's files above.
     Convert(SEEDVC + "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors",
             "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned.pth", pick=("net",),
             flatten=("cfm", "length_regulator"), rename=(r"^(cfm|length_regulator)\.module\.", r"\1."),
             config=("config_dit_mel_seed_uvit_whisper_small_wavenet.yml", "model_params"), count=277,
             repo=SEEDVC_REPO),
-    *(copied("seedvc", "openai/whisper-small", path, name) for path, name in WHISPER_SMALL.items()),
+    Part(WHISPER_SMALL + "encoder_fp32.safetensors", "model.safetensors", "model.encoder.", WHISPER_SMALL_REPO,
+         count=187),
+    *(copied("seedvc", WHISPER_SMALL_REPO, path) for path in ("config.json", "preprocessor_config.json")),
     Copy("licenses/Plachtaa_seed-vc_LICENSE.txt", "LICENSE", SEEDVC_GITHUB),
     # int8 ConvRot
     *(qwen3(model) for model in QWEN3_MODELS),
