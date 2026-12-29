@@ -4,7 +4,7 @@
 
 ## Status
 
-In progress.
+In progress: the code and unit tests are in; the GPU run's results follow.
 
 ## Problem
 
@@ -65,10 +65,39 @@ release can change what they compute (its Qwen3-ASR is new in 5.x and still movi
 Failure modes: a file that is not safetensors (`weights.read`); a clip longer than the model's context (Qwen3-ASR:
 raise naming the line and the limit); a CUDA graph that cannot be captured: the step runs eager (as the TTS engines).
 
+As built, where the port departs from the transformers path (`tts` at d851482):
+
+- Engine labels: each model is named `<repo> (<precision>)` under ComfyUI's model management (`Qwen/Qwen3-ASR-1.7B-hf
+  (INT8 ConvRot)`); the engines' cache is keyed by engine and precision.
+- `precision`: Speech QA's widget, `INT8 ConvRot` by default; its `metrics` JSON gains `"precision"`. FuseAlign's
+  long-form anchors and ZONOS3-Mini Speech Edit's heard words (`pipelines/speech_qa.line_words`) load the ASR engines at
+  the voice's precision.
+- The files: Qwen3-ASR downloads `config.json`, `generation_config.json`, `processor_config.json`, `tokenizer.json`,
+  `tokenizer_config.json` and its precision's weights (`model_int8_convrot.safetensors` or `model_bf16.safetensors`);
+  the aligner the same without `generation_config.json`; Whisper large-v3 and Breeze-ASR-25 `config.json`,
+  `generation_config.json`, `preprocessor_config.json`, `tokenizer.json` and `model_int8_convrot.safetensors` or the
+  release's file (`model_fp16.safetensors`, `model_bf16.safetensors`). No longer downloaded: `chat_template.jinja`
+  (its prompts are written out in `models/asr/qwen3_text.py`), `added_tokens.json`, `special_tokens_map.json`,
+  `normalizer.json`, `vocab.json`, `merges.txt`.
+- Qwen3-ASR decodes greedy, as its `generation_config.json` says (a release config that samples or penalises
+  repetitions is refused), at most 512 new tokens. A clip whose prompt and 512 new tokens pass `max_position_embeddings`
+  raises, naming the line and the limit (the aligner's: its prompt); a line still going after 512 tokens is read as far
+  as it went, with a warning.
+- Whisper: a window decodes up to the generation config's `max_length` (448 tokens, the prompt included), the
+  pipeline's 256 new tokens only for a config with neither `max_length` nor `max_new_tokens`; the cross-attention keys
+  and values are computed once per 30 s window (not per clip), for one row, and shared by the 5 beams (the beam logits
+  within 1e-5 of transformers', which computes them per beam: one SDPA call over the folded rows; the tokens equal); on
+  CUDA the beam step is a CUDA graph except when word times are asked (they read the attention weights). A line's language must be a code
+  (transformers also took a language name); a code Whisper does not know raises transformers' message.
+- transformers' side effect is gone: a word-times call there switched the model's attention to eager for every later
+  call; here only the alignment heads' layers run their cross-attention eagerly, and only in a word-times call.
+- The aligner's Japanese and Korean word splitting still needs nagisa and soynlp, an optional install each: a
+  missing one raises `missing_package` with its install line.
+
 ## Acceptance criteria
 
-- [ ] No module of `models/asr/` or `models/seedvc/` imports transformers.
-- [ ] On tiny random weights, each engine's tokens, text and word times equal transformers 5.26's on the same clips
+- [x] No module of `models/asr/` or `models/seedvc/` imports transformers.
+- [x] On tiny random weights, each engine's tokens, text and word times equal transformers 5.26's on the same clips
       (short, long-form, batched, forced and detected language), and the Whisper encoder's output equals
       transformers' WhisperEncoder's.
 - [ ] On real weights on a GPU, BF16: each engine's transcripts against the transformers path of `tts`

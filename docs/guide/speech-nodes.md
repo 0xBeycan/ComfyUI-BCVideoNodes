@@ -491,7 +491,8 @@ is downloaded the first time a voice is steered.
   (following the model's reading position), `control_span_lead` 1 and
   `control_span_lag` 0 (tokens, `reading` only)
 - widget: `precision` `INT8 ConvRot` (the ZAC-1 codec's and FuseAlign's int8
-  ConvRot files) / `BF16` (as released)
+  ConvRot files, and the ASR engines' when Speech Edit times words with them)
+  / `BF16` (as released)
 - out: `options`, for ZONOS3-Mini Clone and Voice
 
 The text markers ZONOS3-Mini reads in a line's text (pronunciation groups,
@@ -718,8 +719,10 @@ take).
   lines (no text, as Speech Segments' lines, or another language) are timed
   by the pack's ASR engines as Speech QA picks them (Qwen3-ASR with its
   aligner, Whisper large-v3 for the languages that aligner does not time,
-  Breeze-ASR-25 for zh-TW), their words the words heard. A line neither
-  times has no chips (time spans then). A picked edit remembers the words it
+  Breeze-ASR-25 for zh-TW), their words the words heard. FuseAlign and these
+  ASR engines load at the voice's `precision` (ZONOS3-Mini Options' default
+  when no voice is connected). A line neither times has no chips (time spans
+  then). A picked edit remembers the words it
   was picked on: if the speech's words change, it raises and asks to pick
   again.
 - Each edited line is one clip (its span of the speech, channels averaged),

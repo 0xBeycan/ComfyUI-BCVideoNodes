@@ -16,7 +16,9 @@ them:
 - `onnx`: `scripts/convert_models.py` (through `scripts/onnx_extract.py`) and its tests
   (`tests/unit/models/test_models_extract.py`).
 - `transformers` 5.16 or later (with Sapiens2): the Sapiens2 parity and key-remap tests
-  (`tests/unit/models/test_sapiens2.py`). ComfyUI's own requirement is lower.
+  (`tests/unit/models/test_sapiens2.py`). ComfyUI's own requirement is lower. The ASR and Whisper
+  ports' parity tests (`tests/unit/models/test_asr_qwen3.py`, `test_asr_whisper.py`, `test_seedvc.py`,
+  `tests/unit/libs/test_mel_features.py`) run against the version `uv.lock` pins (5.26).
 - `huggingface_hub`: `scripts/convert_sapiens2.py` (it fetches the checkpoint) and
   `scripts/upload_models.py`.
 - A ComfyUI checkout with its requirements, for every Python test: the unit tests import it

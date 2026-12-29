@@ -168,9 +168,8 @@ generator of their own, seeded with their seed (Seed-VC upstream draws from the 
 CPU and its device with its config's seed (its dropout draws from them) and puts both back after training. Building a
 network leaves torch's global generator as it found it (`weights.rng_kept`): every `weights.build` (transformers'
 w2v-BERT draws its masked_spec_embed through `torch.Tensor` even on the meta device), Qwen3-TTS's Mimi encoder,
-ContentVec, htdemucs_ft and Mel-Band-RoFormer, which are built with their default init. The ASR engines'
-`from_pretrained` draws nothing from it (measured with transformers 5.27.1 on tiny Qwen3-ASR, aligner and Whisper
-checkpoints).
+ContentVec, htdemucs_ft and Mel-Band-RoFormer, which are built with their default init. The ASR engines and Seed-VC's
+Whisper encoder are `weights.build` networks too since their port ([asr-core.md](asr-core.md)).
 
 As built, where an engine departs from the core's defaults (each tested against its upstream on tiny weights;
 the pod measures the rest):
@@ -260,12 +259,12 @@ data, named by the voice). Config, tokenizer and other non-weight files keep the
   `tts/indextts2/IndexTeam--IndexTTS-2.5/qwen0.6bemo4-merge/model_int8_convrot.safetensors` (QwenEmotion's 28 blocks,
   196). The fp32 sources are told bfloat16 (convert_to_quant 1.3.4 writes no float32 label; core computes each layer
   in its loader's dtype) and every layer the recipe leaves out keeps its source's dtype and bytes.
-- The ASR engines' weights, each loaded by transformers from the pack's read of the file (`weights.pretrained`):
-  `asr/Qwen3-ASR-1.7B-hf/model_bf16.safetensors`, `asr/Qwen3-ForcedAligner-0.6B-hf/model_bf16.safetensors`,
-  `asr/whisper-large-v3/model_fp16.safetensors`, `asr/Breeze-ASR-25/model_bf16.safetensors`; and their int8 ConvRot
-  files, `model_int8_convrot.safetensors` beside each, for the ASR port that follows this work (no engine here loads
-  them): Qwen3-ASR's and the aligner's language-model and audio-tower block Linears (340 each), Whisper large-v3's and
-  Breeze-ASR-25's encoder and decoder block Linears (512 each).
+- The ASR engines' weights: `asr/Qwen3-ASR-1.7B-hf/model_bf16.safetensors`,
+  `asr/Qwen3-ForcedAligner-0.6B-hf/model_bf16.safetensors`, `asr/whisper-large-v3/model_fp16.safetensors`,
+  `asr/Breeze-ASR-25/model_bf16.safetensors`; and their int8 ConvRot files, `model_int8_convrot.safetensors` beside
+  each: Qwen3-ASR's and the aligner's language-model and audio-tower block Linears (340 each), Whisper large-v3's and
+  Breeze-ASR-25's encoder and decoder block Linears (512 each). The engines that load them (the pack's own code, by
+  Speech QA's `precision`) are [asr-core.md](asr-core.md)'s.
 - `scripts/tts_models_job.sh` makes, checks and uploads all of them (`ENTRIES` in `scripts/convert_tts_models.py`;
   `--only` makes and adds some) in a commit that only adds. No released version of the pack has the speech nodes, so
   nothing downloads the repository's old files: the moving commit (`scripts/upload_tts_models.py --move`) renames the
@@ -413,7 +412,8 @@ Failure modes:
 ## Acceptance criteria
 
 - [x] The upstream packages listed under Problem are gone from the pack's install lines, imports and
-      `pyproject.toml`; `transformers` stays (ASR, RVC HuBERT).
+      `pyproject.toml`; `transformers` stays (RVC's HuBERT, IndexTTS-2.5's w2v-BERT, Qwen3-TTS's Mimi encoder; the
+      ASR engines and Seed-VC's Whisper encoder left it in [asr-core.md](asr-core.md)).
 - [ ] Every model file the speech nodes load is safetensors; `weights.read` refuses anything else.
 - [ ] Converted files hold bit-identical tensors to their sources (ai-gauge tensor bytes).
 - [ ] int8 ConvRot files load through ComfyUI core and quantise only the transformer block linears, every critical

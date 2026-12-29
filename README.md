@@ -137,7 +137,16 @@ Apache-2.0, with a copy of the licence beside the files (`LICENSE-APACHE`):
 - 3D-Speaker's CAMPPlus (`models/common/tts/campplus.py`, which IndexTTS-2.5 and
   Seed-VC run); in IndexTTS-2.5's code, WeNet's conformer
   (`models/indextts2/emotion.py`), Xiaomi's NeMo text-normalisation wrapper
-  (`text.py`) and transformers 4.52.1's GPT-2 and beam-sampling code (`gpt.py`).
+  (`text.py`) and transformers 4.52.1's GPT-2 and beam-sampling code (`gpt.py`);
+- from huggingface/transformers (5.26), Speech QA's ASR engines and Whisper:
+  Qwen3-ASR's audio side, network and greedy decoding, and text side
+  (`models/asr/qwen3_audio.py`, `qwen3_net.py`, `qwen3_text.py`; the text side
+  also from the chat templates of Qwen/Qwen3-ASR-1.7B-hf and
+  Qwen/Qwen3-ForcedAligner-0.6B-hf), Whisper's decoding
+  (`models/asr/whisper.py`), Whisper's encoder and decoder
+  (`models/common/tts/whisper.py`, which Seed-VC's content encoder runs too)
+  and Whisper's log-mel (the Whisper part of `libs/mel.py`); the licence's
+  copy is `models/asr/LICENSE-APACHE` (for `libs/`, `models/common/tts/LICENSE-APACHE`).
 
 MIT:
 

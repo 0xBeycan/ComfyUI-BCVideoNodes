@@ -13,8 +13,8 @@ other dependencies come with ComfyUI, so they are installed with `--no-deps`:
 |--------|---------|---------|
 | pyloudnorm (ITU-R BS.1770) | Audio Mix, `normalize_loudness` on | `pip install --no-deps pyloudnorm` |
 | Silero VAD | Speech Segments | `pip install --no-deps silero-vad==6.2.3` |
-| Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: transformers' native Qwen3-ASR (transformers 5.x, in ComfyUI's Python) |
-| Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: transformers' Whisper |
+| Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: the pack's own code; word times in Japanese need `pip install nagisa`, in Korean `pip install soynlp` |
+| Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: the pack's own code |
 
 ## `BCVAudioMix` — Audio Mix
 
@@ -94,7 +94,8 @@ error rates against its text.
 
 - in: `speech` (BCV_SPEECH), `script` (BCV_SCRIPT, optional)
 - widgets: `engine` `auto` (or `qwen3-asr`, `whisper-large-v3`,
-  `breeze-asr-25`), `word_timestamps` off
+  `breeze-asr-25`), `word_timestamps` off, `precision` `INT8 ConvRot` (or
+  `BF16`)
 - out: `report` (STRING, readable), `metrics` (STRING, JSON)
 
 Each line's reference text is the script's line of the same `line_id` when a
@@ -126,14 +127,41 @@ that writes Simplified ones counts every differing character: use
 Qwen3-ForcedAligner-0.6B (11 languages: zh, en, yue, fr, de, it, ja, ko, pt,
 ru, es; a line in another language keeps `word_times` null), `whisper-large-v3`
 and `breeze-asr-25` with Whisper's own cross-attention alignment. The report
-lists them per line; `metrics` holds per line the labels, the times, the
-reference, the transcript, the counts and rates and `word_times`, and the
-overall totals.
+lists them per line; `metrics` holds the `engine` choice, the `precision` and
+`word_timestamps`, per line the labels, the times, the reference, the
+transcript, the counts and rates and `word_times`, and the overall totals.
 
-Memory: every engine is a transformers model under ComfyUI's model management
-(Qwen3-ASR and its aligner; Whisper large-v3 and Breeze-ASR-25 share one code
-path), kept in RAM and moved to the GPU for a run. The full clear drops every
-engine.
+`precision` picks each engine's weight file
+([Models](models.md#downloaded-on-first-use)): `INT8 ConvRot` (the default:
+the transformer block Linears in ComfyUI core's int8 ConvRot format, on
+core's int8 kernels, every other layer as released) or `BF16` (the release's
+own file: bf16; Whisper large-v3's fp16). The aligner loads at the ASR's
+precision. Every engine computes in bf16 where the device runs it, else in
+fp32.
 
-The engine code is written from the libraries' sources and model cards and
-tested against fakes; it has not been run against the weights yet.
+How the engines decode, as transformers 5.26 decoded them for this node
+before the pack ran them on its own code:
+
+- `qwen3-asr`: the lines in batches of 8, greedy (the release's generation
+  config), at most 512 new tokens a line; the language forced when the line
+  has one (a language it does not know raises), detected when not. A line
+  whose clip, with 512 new tokens, does not fit the model's context raises,
+  naming the line and the limit; a line still going after 512 tokens is read
+  as far as it went, with a warning in the log.
+- `whisper-large-v3`, `breeze-asr-25`: each line on its own, beam search with
+  5 beams (the transformers ASR pipeline's default), with timestamps; a line
+  past 30 s in 30 s windows, each window starting at the previous one's last
+  timestamp. The line's language is passed as its code (its primary subtag:
+  `zh-TW` is `zh`); a code Whisper does not know raises, and a line without
+  one has its language detected.
+
+Memory: every engine runs on the pack's own code under ComfyUI's model
+management (Qwen3-ASR and its aligner; Whisper large-v3 and Breeze-ASR-25
+share one code path), one per engine and precision, kept in RAM and moved to
+the GPU for a run. On CUDA each decoding step runs as a CUDA graph (Whisper's
+eagerly when `word_timestamps` is on, which reads the attention weights). The
+full clear drops every engine.
+
+The engines are tested against transformers 5.26 on tiny random weights: the
+same features, tokens, text and word times, for short and long clips, forced
+and detected languages, and batches.
