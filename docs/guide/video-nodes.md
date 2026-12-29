@@ -360,20 +360,30 @@ cannot play this file (it is saved)", and the file is saved as chosen.
 With `save_metadata` on and ComfyUI-BCNodes installed, the file also carries
 the running prompt's performance up to the save, read from ComfyUI-BCNodes'
 Process Monitor, as a JSON string under the container tag `bc_performance`
-(next to `prompt` and `workflow`):
+(next to `prompt` and `workflow`), and the same JSON beside the video as
+`<file>.performance.json` (`ComfyUI_00001_.performance.json` next to
+`ComfyUI_00001_.mp4`, in the same folder and checked the same way):
 
 ```json
 {"elapsed_s": 412.7, "ram_peak_bytes": 30064771072, "ram_limit_bytes": null,
  "vram_device_peak_bytes": 25769803776, "vram_allocated_peak_bytes": null,
- "source": "BCNodes Process Monitor"}
+ "source": "BCNodes Process Monitor",
+ "nodes": [{"id": "12", "node": "12", "class_type": "BCVWanAnimateLongVideoSampler",
+            "title": "Wan Animate Long Video Sampler", "state": "executed", "seconds": 398.2}]}
 ```
+
+`nodes` (ComfyUI-BCNodes 2.6.0 or newer) holds the time of every node that
+ended before the save, in that order, as the canvas shows them; its fields are
+on ComfyUI-BCNodes' Process Monitor page.
 
 The two packs share it through an attribute of ComfyUI's server,
 `PromptServer.instance.bc_performance_metadata`: a callable without
 arguments that returns that dict, or None. Without ComfyUI-BCNodes, with a
 version that does not publish it, or when it returns None, nothing more is
-written. When it fails (raises, or returns no JSON-serialisable dict) the
-save goes on without the tag and the console says why, the first time only.
+written, neither tag nor file; with `save_metadata` off (or ComfyUI's
+`--disable-metadata`) neither either. When it fails (raises, or returns no
+JSON-serialisable dict) the save goes on without them and the console says
+why, the first time only.
 
 ## `BCVVideoComparer` — Video Comparer
 
