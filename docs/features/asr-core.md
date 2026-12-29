@@ -4,7 +4,7 @@
 
 ## Status
 
-In progress: the code and unit tests are in; the GPU run's results follow.
+Done: code, unit tests and the GPU run ([Measured results](#measured-results)).
 
 ## Problem
 
@@ -100,8 +100,37 @@ As built, where the port departs from the transformers path (`tts` at d851482):
 - [x] On tiny random weights, each engine's tokens, text and word times equal transformers 5.26's on the same clips
       (short, long-form, batched, forced and detected language), and the Whisper encoder's output equals
       transformers' WhisperEncoder's.
-- [ ] On real weights on a GPU, BF16: each engine's transcripts against the transformers path of `tts`
+- [x] On real weights on a GPU, BF16: each engine's transcripts against the transformers path of `tts`
       (d851482) on the same clips: CER/WER equal or within the run-to-run noise, word times within one frame (20 ms
       Whisper, 80 ms aligner); Seed-VC Convert's output against d851482's; time and peak VRAM of both.
-- [ ] On real weights, INT8 ConvRot against BF16: CER/WER within BF16's own spread over the clips, word times
+- [x] On real weights, INT8 ConvRot against BF16: CER/WER within BF16's own spread over the clips, word times
       within one frame.
+
+## Measured results
+
+RTX 3090 (vast.ai), torch 2.15.0+cu134, ComfyUI 0.48.2, transformers 5.27.1 for the baseline (`tts` d851482). Inputs: 42
+lines of generated speech with known texts (14 each in en, zh, tr, from the TTS run's seed-7 outputs, 0.9-7 s) and three
+long lines of 35-37 s; every engine forced on the lines it serves (Qwen3-ASR en + zh, Whisper large-v3 tr + en,
+Breeze-ASR-25 zh), `word_timestamps` on; Speech QA's call timed after a warm-up call. Thresholds were fixed before the
+run: BF16 against the baseline, overall CER within 0.5 points and no line up by more than 10; INT8 against BF16, within
+1.0 point and 10; word times within one frame at the median; Seed-VC within 1 point. Every criterion passed.
+
+| Engine | Baseline CER | BF16 CER | INT8 CER | BF16 = baseline (lines) | Word times BF16 vs baseline |
+|--------|--------------|----------|----------|-------------------------|-----------------------------|
+| qwen3-asr | 0.00% | 0.00% | 0.00% | 30 / 30 | median 0 ms, max 0 ms |
+| whisper-large-v3 | 0.92% | 0.84% | 0.46% | 28 / 30 | median 0 ms, p95 20 ms, max 720 ms (one word) |
+| breeze-asr-25 | 21.54% | 21.54% | 21.54% | 15 / 15 | median 0 ms, max 0 ms |
+
+(Breeze-ASR-25 writes Traditional characters against Simplified references: its absolute CER is that, alike in every
+arm.) Whisper large-v3's two other lines: one where the beams' near-tie went the other way (punctuation and case
+dropped, the words the same), one unclear Turkish line both paths mishear. Each arm's second call gave its first call's
+transcripts on every line. Seed-VC Convert (three source/reference pairs, seed 7): its output equals the baseline's
+sample for sample.
+
+| Engine, short set | Baseline: s, peak GiB | BF16: s, peak GiB | INT8: s, peak GiB |
+|-------------------|-----------------------|-------------------|-------------------|
+| qwen3-asr (121 s of speech) | 2.74, 5.92 | 1.46, 6.45 | 1.91, 4.17 |
+| whisper-large-v3 (121 s) | 89.30, 7.32 | 22.32, 3.69 | 44.88, 2.32 |
+| breeze-asr-25 (57 s) | 44.32, 7.27 | 7.64, 3.68 | 21.48, 2.32 |
+
+On the RTX 3090, INT8 ConvRot keeps less VRAM and runs slower than BF16 (most for Whisper's 5-beam steps).

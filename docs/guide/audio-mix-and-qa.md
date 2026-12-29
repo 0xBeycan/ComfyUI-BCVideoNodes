@@ -164,4 +164,22 @@ full clear drops every engine.
 
 The engines are tested against transformers 5.26 on tiny random weights: the
 same features, tokens, text and word times, for short and long clips, forced
-and detected languages, and batches.
+and detected languages, and batches. On the real weights (42 generated lines in
+en, zh and tr, three lines of 35-37 s) they hear what the transformers path
+heard: Qwen3-ASR and Breeze-ASR-25 every line the same, Whisper large-v3 28 of
+30 (one line lost its punctuation, one unclear line was misheard differently),
+the word times the same (median 0 ms).
+
+Speed and memory, each engine forced on every line with `word_timestamps` on,
+the node's call after a first run that loaded the engine (RTX 3090, torch 2.15
+cu134, ComfyUI 0.48.2; 28 lines of 0.9-7 s, 121 s of speech for Qwen3-ASR and
+Whisper, 14 lines, 57 s for Breeze):
+
+| Engine | BF16: time, peak VRAM | INT8 ConvRot: time, peak VRAM |
+|--------|------------------------|-------------------------------|
+| `qwen3-asr` (with its aligner) | 1.5 s, 6.5 GiB | 1.9 s, 4.2 GiB |
+| `whisper-large-v3` | 22.3 s, 3.7 GiB | 44.9 s, 2.3 GiB |
+| `breeze-asr-25` | 7.6 s, 3.7 GiB | 21.5 s, 2.3 GiB |
+
+INT8 ConvRot heard every line as BF16 did (Whisper large-v3 one line closer to
+its text); on this card it holds less VRAM and runs slower.
