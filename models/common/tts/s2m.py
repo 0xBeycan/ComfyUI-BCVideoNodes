@@ -238,6 +238,15 @@ class DiT(torch.nn.Module):
         self.res_projection = ops.Linear(hidden, head)
         self.skip_linear = ops.Linear(hidden + mels, hidden)
         self.cond_x_merge_linear = ops.Linear(hidden + 2 * mels + config["style_encoder"]["dim"], hidden)
+        self._rope_key = self._rope_table = None
+
+    def _rope(self, frames, device):
+        """The rotary table of `frames` positions on `device`, built once per length and kept: a solve's steps read the
+        same tensor, and a CUDA graph of the step (flow.euler) captures no copy from the CPU."""
+        key = (frames, self.transformer.norm.project_layer.weight.dtype, device)
+        if self._rope_key != key:
+            self._rope_key, self._rope_table = key, _rope(frames, self.head_dim, key[1], device)
+        return self._rope_table
 
     def forward(self, x, prompt_x, t, style, mu):
         frames = x.shape[-1]
@@ -247,7 +256,7 @@ class DiT(torch.nn.Module):
                           style[:, None, :].repeat(1, frames, 1)], dim=-1)
         # every frame valid; passed as upstream passes it, so SDPA takes the same kernel
         mask = torch.ones((1, 1, frames, frames), dtype=torch.bool, device=x.device)
-        rope = _rope(frames, self.head_dim, self.transformer.norm.project_layer.weight.dtype, x.device)
+        rope = self._rope(frames, x.device)
         x_res = self.transformer(self.cond_x_merge_linear(x_in), t1.unsqueeze(1), rope, mask)
         x_res = self.skip_linear(torch.cat([x_res, x], dim=-1))
         h = self.wavenet(self.conv1(x_res).transpose(1, 2), self.t_embedder2(t).unsqueeze(2))
@@ -280,7 +289,7 @@ def solve(model, mu, prompt_mel, style, generator, steps, cfg_rate):
 
     cond = (prompt_x, style, mu)
     mel = flow.euler(estimator, x, torch.linspace(0, 1, steps + 1, device=mu.device), cond, cfg=1.0 + cfg_rate,
-                     uncond=tuple(torch.zeros_like(c) for c in cond))
+                     uncond=tuple(torch.zeros_like(c) for c in cond), weights=model.estimator)
     return mel[..., held:]
 
 
