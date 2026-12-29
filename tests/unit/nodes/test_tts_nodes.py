@@ -19,7 +19,7 @@ from tts_fakes import tts
 
 # node -> (kind, where its reference_audio is: "required" or None, its optional inputs)
 VOICE_NODES = {
-    "BCVQwen3TTSClone": ("qwen3_tts_clone", "required", ["reference_text", "options"]),
+    "BCVQwen3TTSClone": ("qwen3_tts_clone", "optional", ["reference_audio", "reference_text", "options"]),
     "BCVQwen3TTSCustomVoice": ("qwen3_tts_custom_voice", None, ["options"]),
     "BCVVoxCPM2Clone": ("voxcpm2_clone", "required", ["reference_text", "options"]),
     "BCVZonos3Clone": ("zonos3_clone", "required", ["design", "blend_audio", "options"]),
@@ -119,12 +119,15 @@ def test_a_voice_nodes_widgets_are_its_configs(node_id):
     assert sorted(widgets) == sorted(config_fields(kind))
     assert defaults(node_id, "required", "optional") == config_defaults(kind)
     assert list(inputs["optional"]) == optional
-    types = {"reference_text": "STRING", "emotion_audio": "AUDIO", "blend_audio": "AUDIO",
+    types = {"reference_audio": "AUDIO", "reference_text": "STRING", "emotion_audio": "AUDIO", "blend_audio": "AUDIO",
              "design": "BCV_ZONOS3_DESIGN", "options": OPTIONS[node_id]}
     assert all(inputs["optional"][name][0] == types[name] for name in optional)
     if reference == "required":
         assert list(inputs["required"])[0] == "reference_audio" and inputs["required"]["reference_audio"][0] == "AUDIO"
         assert list(inputs["required"])[1:] == [f for f in config_fields(kind) if f != "reference_text"]
+    elif reference == "optional":  # an engine that can speak without one: the first optional input
+        assert list(inputs["required"]) == [f for f in config_fields(kind) if f != "reference_text"]
+        assert "Not connected" in inputs["optional"]["reference_audio"][1]["tooltip"]
     else:
         assert list(inputs["required"]) == config_fields(kind)
     check_widgets(inputs)

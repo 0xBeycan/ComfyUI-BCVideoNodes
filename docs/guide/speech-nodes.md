@@ -185,7 +185,8 @@ languages.
 
 ### `BCVQwen3TTSClone` — Qwen3-TTS Clone
 
-- in: `reference_audio` (AUDIO), `options` (optional)
+- in: `reference_audio` (AUDIO; optional only for `0.6B-Base` with
+  hcfk/qwen3-tts-turkish attached, [TTS LoRA](#bcvttslora--tts-lora)), `options` (optional)
 - widgets: `model` `1.7B-Base` / `0.6B-Base` / `0.6B-Turkish`, `language`,
   `reference_text` (optional), `x_vector_only` off, `seed`
 - out: `voice`
@@ -540,7 +541,7 @@ The LoRA fine-tunes in the list:
 
 | Entry | On | How it runs |
 |---|---|---|
-| `qwen3_tts/hcfk--qwen3-tts-turkish/adapter_model_fp32.safetensors` | Qwen3-TTS Clone with `0.6B-Base` | hcfk/qwen3-tts-turkish (MIT; experimental by its card: understandable Turkish with a foreign accent). Only its card's way: Turkish alone, under the language id it was trained with, in the voice it learned (no speaker embedding: `reference_audio` is not used, and the log says so), non-streaming. Leave the clone's `language` at `per line`. |
+| `qwen3_tts/hcfk--qwen3-tts-turkish/adapter_model_fp32.safetensors` | Qwen3-TTS Clone with `0.6B-Base` | hcfk/qwen3-tts-turkish (MIT; experimental by its card: understandable Turkish with a foreign accent). Turkish alone, under the language id it was trained with, non-streaming. The voice follows the clone's input: with `reference_audio` it speaks in the reference's voice, cloned from its speaker embedding alone (as qwen_tts's `generate_voice_clone` with `x_vector_only_mode` and `non_streaming_mode`; a `reference_text` is logged as unused); without one, in the voice it learned, on its card's prompt (no speaker). Leave the clone's `language` at `per line`. |
 
 A LoRA fine-tune on another model than the voice's raises, as two of them on one
 voice do.

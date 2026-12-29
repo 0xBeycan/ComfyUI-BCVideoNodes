@@ -14,6 +14,9 @@ from .common import AUDIO, _config, _ConfigNode
 _MULTILINE = ("reference_text", "instruct", "control", "sample_text", "emotion_text", "glossary", "controls",
               "control_spans")
 _REFERENCE = ("AUDIO", {"tooltip": "The voice to clone: one clip of the speaker, alone, at 16 kHz or more."})
+_QWEN3_REFERENCE = ("AUDIO", {"tooltip": "The voice to clone: one clip of the speaker, alone, at 16 kHz or more. Not "
+                                         "connected: only for 0.6B-Base with hcfk/qwen3-tts-turkish attached by a TTS "
+                                         "LoRA node, which then speaks the voice it learned."})
 _EMOTION = ("AUDIO", {"tooltip": "Optional: a clip whose emotion the voice takes with emotion audio (emotion_alpha "
                                  "sets how far); not connected: the reference's own emotion."})
 _DESIGN = ("BCV_ZONOS3_DESIGN", {"tooltip": "Optional: ZONOS3-Mini Voice Design's steering controls, on every line of "
@@ -104,10 +107,12 @@ class _SpeechNode:
 
 class _VoiceNode(_SpeechNode):
     """A voice node: its widgets and its reference_audio, as REFERENCE says: "required" (a clone node: the
-    first input, and its reference_text, when its engine reads one, an optional widget) or None (no reference); then
-    its other optional inputs (INPUTS, which the engine reads beside its settings) and `options`."""
+    first input, and its reference_text, when its engine reads one, an optional widget), an optional input's spec (a
+    clone node whose engine can speak without a reference: the first optional input, before reference_text) or None
+    (no reference); then its other optional inputs (INPUTS, which the engine reads beside its settings) and
+    `options`."""
 
-    REFERENCE = "required"
+    REFERENCE: str | tuple | None = "required"
     INPUTS = {}
     RETURN_TYPES = (VOICE_TYPE,)
     RETURN_NAMES = ("voice",)
@@ -117,10 +122,12 @@ class _VoiceNode(_SpeechNode):
     def INPUT_TYPES(cls):
         widgets = cls._widgets()
         optional = {}
-        if cls.REFERENCE == "required":
+        if isinstance(cls.REFERENCE, tuple):
+            optional["reference_audio"] = cls.REFERENCE
+        elif cls.REFERENCE == "required":
             widgets = {"reference_audio": _REFERENCE, **widgets}
-            if "reference_text" in widgets:
-                optional["reference_text"] = widgets.pop("reference_text")
+        if cls.REFERENCE is not None and "reference_text" in widgets:
+            optional["reference_text"] = widgets.pop("reference_text")
         return {"required": widgets, "optional": {**optional, **cls.INPUTS, **_options_input(cls)}}
 
     def voice(self, reference_audio=None, options=None, **values):
@@ -182,10 +189,13 @@ class BCVQwen3TTSVoiceDesign(_DesignNode):
 
 class BCVQwen3TTSClone(_VoiceNode):
     KIND = "qwen3_tts_clone"
+    REFERENCE = _QWEN3_REFERENCE
     OPTIONS, OPTIONS_NODE = QWEN3_OPTIONS, "Qwen3-TTS Options"
     DESCRIPTION = ("A Qwen3-TTS voice (10 languages; Turkish through the 0.6B-Turkish model, which speaks Turkish "
                    "alone) cloned by a Base model from reference_audio: in context with its exact words "
                    "(reference_text), or from the speaker embedding alone. The clone prompt is computed once here. "
+                   "With hcfk/qwen3-tts-turkish attached (TTS LoRA node, 0.6B-Base), reference_audio is optional: "
+                   "connected, the LoRA speaks Turkish in its voice; not connected, in the voice the LoRA learned. "
                    "Feed it to the Speech Router.")
 
 

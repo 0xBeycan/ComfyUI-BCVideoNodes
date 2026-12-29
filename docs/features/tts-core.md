@@ -351,8 +351,12 @@ New, every engine:
   (`lora_files`) is a TTS LoRA list entry, `<owner>--<name>/<weights>` below the engine's `loras/`, downloaded there
   on first use. Qwen3-TTS's records add the prompt its card trained on (`language_ids`, `speaker`, `x_vector_only`,
   `streaming`): `0.6B-Turkish` (erkamk/qwen3-0.6b-tr, as before) and hcfk/qwen3-tts-turkish (a PEFT LoRA on
-  0.6B-Base: Turkish under codec language id 2072 as "turkish", no speaker in the prompt, non-streaming;
-  `modes` empty: only a TTS LoRA node attaches it).
+  0.6B-Base: Turkish under codec language id 2072 as "turkish", trained with no speaker in the prompt (`speaker`
+  False), non-streaming; `modes` empty: only a TTS LoRA node attaches it). A fine-tune with `speaker` False follows
+  the voice's input: a voice with a reference clones it from the speaker embedding alone (qwen_tts 022e286's
+  `generate_voice_clone(x_vector_only_mode=True, non_streaming_mode=True)` prompt, the tune's language id); a voice
+  made without one (Qwen3-TTS Clone takes none only on a base model such a LoRA targets) speaks the learned voice on
+  the card's prompt; a voice without a reference and without that LoRA raises at the Speech Router.
 - `fine_tunes.pick(tunes, model, mode, lang) -> name | None`: the Speech Router's `plan` gives a line its voice's
   model does not speak to the first fine-tune with its own weights that speaks it in the voice's mode, for a voice that
   speaks each line's language, carries no LoRA and keeps its `source` (pipelines/tts.make_voice: its settings and

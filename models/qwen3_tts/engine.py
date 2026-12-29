@@ -10,7 +10,11 @@ tokenizer encodes them.
   trained and tested it: its own languages, each under the language id it was trained with or none ("Auto"), and its
   own prompt (its clone settings; the speaker embedding, or none). One with weights of its own is a `model`; a LoRA
   fine-tune runs when a TTS LoRA node attaches it to a voice of its base model, whose other LoRAs patch the weights as
-  well (voice["loras"], EngineModel.load).
+  well (voice["loras"], EngineModel.load). One trained with no speaker in the prompt (`speaker` False) follows the
+  voice's input: with reference_audio it clones the reference from its speaker embedding alone, as qwen_tts's
+  generate_voice_clone(x_vector_only_mode=True, non_streaming_mode=True) runs it with the adapter on the talker; without
+  one it speaks the voice it learned, on its card's prompt (no speaker) - so a voice of its base model may be made
+  without reference_audio.
 - `precision` picks the talker's file (PRECISIONS): int8 ConvRot (its block linears on ComfyUI core's int8 kernels)
   or bfloat16. Everything computes in the file's own precision, bfloat16 (an int8 ConvRot file's orig_dtype), as
   qwen_tts runs it: the speech tokenizer's float32 file is cast to it.
@@ -56,7 +60,9 @@ class FineTune(fine_tunes.FineTune):
     # the languages it speaks with a codec language id of its own: ((code, its name in the prompt, the id), ...); any
     # other language of `languages` it speaks without one ("Auto")
     language_ids: tuple[tuple[str, str, int], ...] = ()
-    speaker: bool = True  # a Base fine-tune's prompt carries the reference's speaker embedding
+    # trained with the reference's speaker embedding in the prompt; False: trained with none (its card's prompt), so it
+    # speaks its learned voice when the voice has no reference, and clones a reference from its speaker embedding alone
+    speaker: bool = True
     x_vector_only: bool = False  # a Base fine-tune clones from the speaker embedding alone, never in context
     streaming: bool = True  # its line in qwen_tts's streaming layout (Qwen's Base default), else non-streaming
 
@@ -66,7 +72,8 @@ KIRAAT = "Kiraat: Serdar I. Çağlar, Kiraat: a Turkish read-speech corpus for t
 # only trained and tested settings: language "Auto", x_vector_only_mode, non_streaming_mode.
 # hcfk/qwen3-tts-turkish (MIT, experimental): a PEFT LoRA (r 16, alpha 32) on 0.6B-Base's talker decoder, trained on
 # ISSAI's Turkish Speech Corpus (MIT) with no speaker in the prompt, Turkish under the codec language id 2072 its
-# training registers as "turkish", in the non-streaming layout (its train.py and inference.py)
+# training registers as "turkish", in the non-streaming layout (its train.py and inference.py); its card's prompt is
+# the one without a reference, a reference is cloned from its speaker embedding (the module docstring)
 FINE_TUNES = {
     "0.6B-Turkish": FineTune("0.6B-Base", "erkamk/qwen3-0.6b-tr", ("tr",), ("clone",), "Apache-2.0", KIRAAT,
                              x_vector_only=True, streaming=False),
@@ -174,6 +181,12 @@ def language(lang, model, tune=None):
         raise ValueError(f"Qwen3-TTS does not speak {lang!r} ({speaker} speaks {', '.join(sorted(spoken))}); route "
                          f"these lines to another voice.")
     return name
+
+
+def _speaks_without_reference(model):
+    """Whether a voice of `model` may be made without reference_audio: a LoRA fine-tune trained with no speaker in the
+    prompt (FINE_TUNES) runs on it, and speaks its own voice there."""
+    return any(tune.lora_files and not tune.speaker and tune.base == model for tune in FINE_TUNES.values())
 
 
 def _lora_tune(voice):
@@ -385,9 +398,10 @@ class Qwen3TTSEngine:
         if mode != "clone" and reference is not None:
             raise ValueError(f"Qwen3-TTS {model} takes no reference_audio (only the Base models clone); disconnect it.")
         instruct, speaker, reference_text = "", "", None
-        if mode == "clone":
-            if reference is None:
+        if mode == "clone" and reference is None:
+            if not _speaks_without_reference(model):
                 raise ValueError(f"Qwen3-TTS {model} clones a voice: connect reference_audio.")
+        elif mode == "clone":
             text = settings["reference_text"].strip()
             if _x_vector_only(model):
                 if text and not settings["x_vector_only"]:
@@ -408,7 +422,7 @@ class Qwen3TTSEngine:
                 raise ValueError("The 0.6B CustomVoice model takes no instruct; clear it or use 1.7B-CustomVoice.")
         qwen = _model(model, load)
         prompt = None
-        if mode == "clone":
+        if mode == "clone" and reference is not None:
             samples, rate = engine.mono_samples(reference)
             prompt = _clone_prompt(qwen, samples, rate, reference_text)
         elif mode == "custom_voice":
@@ -421,21 +435,31 @@ class Qwen3TTSEngine:
                 "seed": settings["seed"], "prompt": prompt}
 
     def language(self, voice, lang):
-        """The Qwen3-TTS language `voice` speaks a `lang` line in; raises when it cannot speak it."""
-        return language(lang, voice["model"], _lora_tune(voice))
+        """The Qwen3-TTS language `voice` speaks a `lang` line in; raises when it cannot speak it (a clone voice made
+        without reference_audio speaks only through a LoRA fine-tune trained with no speaker)."""
+        tune = _lora_tune(voice)
+        if voice["params"]["mode"] == "clone" and voice["prompt"] is None and (tune is None or tune.speaker):
+            names = ", ".join(t.repo for t in FINE_TUNES.values() if t.lora_files and not t.speaker
+                              and t.base == voice["model"])
+            raise ValueError(f"This Qwen3-TTS {voice['model']} voice has no reference_audio: connect one, or attach a "
+                             f"LoRA fine-tune that speaks its own voice ({names}) with a TTS LoRA node.")
+        return language(lang, voice["model"], tune)
 
     @engine.default_precision()
     def lora(self, voice):
         """Loads the voice's model patched with its LoRAs (voice["loras"], models/common/tts/lora.Lora) now: raises for
         one that does not fit the model before a line runs. A LoRA fine-tune (FINE_TUNES) runs its card's way: its
-        languages alone, its prompt (a voice that speaks another language raises)."""
+        languages alone (a voice that speaks another language raises), its prompt; one trained with no speaker clones
+        the voice's reference from its speaker embedding alone, or without one speaks the voice it learned."""
         tune = _lora_tune(voice)
         if tune is not None:
             if voice["lang"]:
                 language(voice["lang"], voice["model"], tune)
-            if not tune.speaker:
-                log.warning(f"{tune.repo} speaks in the voice it learned, without the reference's speaker embedding "
-                            f"(the one way its card trained it); reference_audio is not used")
+            if not tune.speaker and voice["prompt"] is None:
+                log.info(f"{tune.repo} speaks in the voice it learned (no reference_audio, its card's prompt)")
+            elif not tune.speaker and voice["prompt"]["text"] is not None:
+                log.warning(f"{tune.repo} clones the reference from its speaker embedding alone (it was trained with "
+                            f"no reference in the prompt); reference_text is not used")
         _model(voice["model"], voice["load"], voice["loras"])
 
     @engine.default_precision()
@@ -454,8 +478,10 @@ class Qwen3TTSEngine:
             tune = _lora_tune(voice) or FINE_TUNES.get(voice["model"])
             config = _with_language_ids(qwen.config, tune)
             if tune is not None and not tune.speaker:  # a fine-tune trained with no speaker in the prompt
-                voice_prompt = None
-                prompt = prompts.clone(qwen.tokenizer, config, text, name, streaming=tune.streaming, speaker=False)
+                if voice_prompt is not None:  # the reference's speaker embedding alone (x_vector_only)
+                    voice_prompt = {**voice_prompt, "codes": None, "text": None}
+                prompt = prompts.clone(qwen.tokenizer, config, text, name, streaming=tune.streaming,
+                                       speaker=voice_prompt is not None)
             else:
                 codes = voice_prompt["codes"]
                 prompt = prompts.clone(qwen.tokenizer, config, text, name, voice_prompt["text"],

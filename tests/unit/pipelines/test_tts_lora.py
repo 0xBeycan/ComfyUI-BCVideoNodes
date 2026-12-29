@@ -2,7 +2,8 @@
 speech router reads it, on the tiny Qwen3-TTS models of tests/qwen3_tts_fakes.py (written where the engine reads them;
 ComfyUI's real ModelPatcher and load_models_gpu on the CPU): the TTS LoRA list, a voice whose lines run with its LoRA
 while another voice of the same model runs as loaded, a LoRA fine-tune downloaded on first use and run its card's way
-(hcfk/qwen3-tts-turkish: no speaker in the prompt, its own language id, the non-streaming layout), and a per-line voice's
+(hcfk/qwen3-tts-turkish: its own language id, the non-streaming layout; a reference cloned from its speaker embedding
+alone, or without one no speaker in the prompt), and a per-line voice's
 Turkish lines spoken by the Turkish fine-tune.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/pipelines/test_tts_lora.py
@@ -183,18 +184,8 @@ def test_the_registry_holds_hcfks_lora_as_its_card_trained_it():
     assert HCFK not in tts.qwen3.MODELS and tts.qwen3.MODELS["0.6B-Turkish"] == "clone"
 
 
-def test_a_lora_fine_tune_is_downloaded_on_first_use_and_runs_its_cards_way(hcfk, fake, monkeypatch, caplog):
-    voice = clone()
-    with caplog.at_level("WARNING"):
-        tuned = tl.with_lora(voice, f"qwen3_tts/{HCFK}", 1.0)
-    url = f"{tl.repo_url(tl.TTS_MODELS)}tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/"
-    assert [u for u, _ in fake.fetched] == [url + "adapter_model_fp32.safetensors", url + "adapter_config.json"]
-    assert "without the reference's speaker embedding" in caplog.text and "reference_audio is not used" in caplog.text
-    engine = tts.qwen3.Qwen3TTSEngine()
-    assert engine.language(tuned, "tr-TR") == "turkish"
-    with pytest.raises(ValueError, match=r"does not speak 'en' \(0\.6B-Base with hcfk/qwen3-tts-turkish speaks auto, "
-                                         r"tr\)"):
-        engine.language(tuned, "en")
+def recorded_prompts(monkeypatch):
+    """[(the args after the tokenizer and config, the kwargs, the Prompt)] of every text.clone call from now on."""
     prompts = []
     built = qwen3.text.clone
 
@@ -204,6 +195,79 @@ def test_a_lora_fine_tune_is_downloaded_on_first_use_and_runs_its_cards_way(hcfk
         return prompt
 
     monkeypatch.setattr(qwen3.text, "clone", record)
+    return prompts
+
+
+def test_a_lora_fine_tune_is_downloaded_on_first_use_and_clones_the_reference_from_its_speaker_embedding(
+        hcfk, fake, monkeypatch, caplog):
+    """hcfk with reference_audio: qwen_tts 022e286's generate_voice_clone(x_vector_only_mode=True,
+    non_streaming_mode=True) prompt, the adapter on the talker, Turkish under its language id."""
+    voice = clone()
+    with caplog.at_level("INFO"):
+        tuned = tl.with_lora(voice, f"qwen3_tts/{HCFK}", 1.0)
+    url = f"{tl.repo_url(tl.TTS_MODELS)}tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/"
+    assert [u for u, _ in fake.fetched] == [url + "adapter_model_fp32.safetensors", url + "adapter_config.json"]
+    assert "not used" not in caplog.text and "voice it learned" not in caplog.text
+    engine = tts.qwen3.Qwen3TTSEngine()
+    assert engine.language(tuned, "tr-TR") == "turkish"
+    with pytest.raises(ValueError, match=r"does not speak 'en' \(0\.6B-Base with hcfk/qwen3-tts-turkish speaks auto, "
+                                         r"tr\)"):
+        engine.language(tuned, "en")
+    prompts = recorded_prompts(monkeypatch)
+    samples, rate = engine.speak(tuned, "Merhaba.", "tr", "", 3)
+    assert rate == 24000 and samples.numel() > 0
+    (args, kwargs, prompt), = prompts
+    assert args == ("Merhaba.", "turkish") and kwargs == {"streaming": False, "speaker": True}
+    qwen = tts._loaded[("qwen3_tts", "0.6B-Base", "BF16")].runtime
+    config, talker = qwen.config, qwen.config["talker_config"]
+    pad, bos, eos = config["tts_pad_token_id"], config["tts_bos_token_id"], config["tts_eos_token_id"]
+    line = qwen.tokenizer.encode("<|im_start|>assistant\nMerhaba.<|im_end|>\n<|im_start|>assistant\n").ids
+    words = line[3:-5]
+    # upstream's generate, x_vector_only, non-streaming: the role; tts_pad over think, think_bos, the language id,
+    # think_eos, the speaker embedding, tts_bos over codec_pad; the whole line and tts_eos over codec_pad, tts_pad over
+    # codec_bos; tts_pad trails
+    none, spk = qwen3.text.NONE, qwen3.text.SPEAKER
+    assert prompt.text == line[:3] + [pad] * 5 + [bos] + words + [eos] + [pad]
+    assert prompt.codec == [none] * 3 + [talker["codec_think_id"], talker["codec_think_bos_id"], hcfk,
+                                         talker["codec_think_eos_id"], spk, talker["codec_pad_id"]] + \
+        [talker["codec_pad_id"]] * (len(words) + 1) + [talker["codec_bos_id"]]
+    assert prompt.trailing == [pad]
+    assert "turkish" not in talker["codec_language_id"]  # the loaded config itself unchanged
+
+
+def test_a_lora_fine_tune_trained_without_a_speaker_ignores_the_references_words(hcfk, fake, monkeypatch, caplog):
+    """An in-context voice (reference_text given) under hcfk: the speaker embedding alone, its codes and transcript
+    left out, and the log says reference_text is not used."""
+    qwen3_tts_fakes.place("0.6B-Base")
+    voice = tts_fakes.voice("qwen3_tts_clone", tts_fakes.reference(seconds=0.5, rate=24000, channels=1),
+                            model="0.6B-Base", precision="BF16", x_vector_only=False, reference_text="Hello there.",
+                            seed=5)
+    assert voice["prompt"]["codes"] is not None
+    with caplog.at_level("WARNING"):
+        tuned = tl.with_lora(voice, f"qwen3_tts/{HCFK}", 1.0)
+    assert "clones the reference from its speaker embedding alone" in caplog.text
+    assert "reference_text is not used" in caplog.text
+    prompts = recorded_prompts(monkeypatch)
+    tts.qwen3.Qwen3TTSEngine().speak(tuned, "Merhaba.", "tr", "", 3)
+    (args, kwargs, prompt), = prompts
+    assert args == ("Merhaba.", "turkish") and kwargs == {"streaming": False, "speaker": True}
+    assert qwen3.text.REFERENCE not in prompt.codec and qwen3.text.SPEAKER in prompt.codec
+
+
+def test_a_lora_fine_tune_trained_without_a_speaker_speaks_its_own_voice_without_a_reference(hcfk, fake, monkeypatch,
+                                                                                              caplog):
+    """hcfk on a 0.6B-Base voice made without reference_audio: its card's prompt, no speaker."""
+    qwen3_tts_fakes.place("0.6B-Base")
+    voice = tts_fakes.voice("qwen3_tts_clone", None, model="0.6B-Base", precision="BF16", seed=5)
+    assert voice["prompt"] is None
+    engine = tts.qwen3.Qwen3TTSEngine()
+    with pytest.raises(ValueError, match=r"has no reference_audio: connect one, or attach a LoRA fine-tune that "
+                                         r"speaks its own voice \(hcfk/qwen3-tts-turkish\)"):
+        engine.language(voice, "tr")  # the Speech Router's plan asks before anything is spoken
+    with caplog.at_level("INFO"):
+        tuned = tl.with_lora(voice, f"qwen3_tts/{HCFK}", 1.0)
+    assert "hcfk/qwen3-tts-turkish speaks in the voice it learned" in caplog.text and "not used" not in caplog.text
+    prompts = recorded_prompts(monkeypatch)
     samples, rate = engine.speak(tuned, "Merhaba.", "tr", "", 3)
     assert rate == 24000 and samples.numel() > 0
     (args, kwargs, prompt), = prompts
@@ -214,7 +278,13 @@ def test_a_lora_fine_tune_is_downloaded_on_first_use_and_runs_its_cards_way(hcfk
     assert prompt.codec[3:8] == [talker["codec_think_id"], talker["codec_think_bos_id"], hcfk,
                                  talker["codec_think_eos_id"], talker["codec_pad_id"]]
     assert qwen3.text.SPEAKER not in prompt.codec and prompt.trailing == [config["tts_pad_token_id"]]
-    assert "turkish" not in talker["codec_language_id"]  # the loaded config itself unchanged
+
+
+def test_a_clone_voice_needs_a_reference_where_no_lora_fine_tune_speaks_its_own_voice(fake):
+    for model in ("1.7B-Base", "0.6B-Turkish"):
+        qwen3_tts_fakes.place(model)
+        with pytest.raises(ValueError, match=rf"Qwen3-TTS {model} clones a voice: connect reference_audio"):
+            tts_fakes.voice("qwen3_tts_clone", None, model=model, precision="BF16", seed=5)
 
 
 def test_a_lora_fine_tune_on_another_model_or_language_raises_at_its_node(hcfk, fake):
