@@ -58,16 +58,23 @@ def mel_filters(sample_rate, n_fft, n_mels, fmin=0.0, fmax=None, htk=False):
     return weights
 
 
-def hifigan_spectrogram(wave, n_fft, hop, win, eps):
+def hifigan_spectrogram(wave, n_fft, hop, win, eps, stft_layout=False):
     """[batch, samples] -> [batch, 1 + n_fft // 2, frames] linear magnitude sqrt(re^2 + im^2 + eps): frames of
     `win` samples (a periodic Hann window, zero-padded to n_fft) every `hop`, the signal reflect-padded by
-    (n_fft - hop) // 2 on each side, not centred."""
+    (n_fft - hop) // 2 on each side, not centred.
+
+    Laid out as each caller's upstream lays it out: contiguous (frames fastest), as the HiFi-GAN mel's
+    view_as_real(stft).pow(2).sum(-1) leaves it (BigVGAN, Qwen3-TTS, IndexTTS-2, Seed-VC); with `stft_layout`,
+    torch.stft's own layout (frequencies fastest), as RVC's spectrogram_torch's real^2 + imag^2 leaves it. The values
+    are the same; the layout decides the kernel log_mel's matrix product runs (on x86, MKL's GEMM with the magnitude
+    transposed or not), which rounds differently, so a caller gets its upstream's mel bit for bit only in its layout."""
     pad = (n_fft - hop) // 2
     wave = torch.nn.functional.pad(wave.unsqueeze(1), (pad, pad), mode="reflect").squeeze(1)
     window = torch.hann_window(win, dtype=wave.dtype, device=wave.device)
     spec = torch.stft(wave, n_fft, hop_length=hop, win_length=win, window=window, center=False, onesided=True,
                       return_complex=True)
-    return torch.sqrt(spec.real.pow(2) + spec.imag.pow(2) + eps)
+    power = spec.real.pow(2) + spec.imag.pow(2) if stft_layout else torch.view_as_real(spec).pow(2).sum(-1)
+    return torch.sqrt(power + eps)
 
 
 @functools.cache
@@ -85,10 +92,11 @@ def log_mel(magnitude, rate, n_fft, n_mels, fmin, fmax, floor):
     return torch.log(torch.clamp(torch.matmul(bank, magnitude), min=floor))
 
 
-def hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor):
-    """[batch, samples] -> [batch, n_mels, frames]: log_mel of hifigan_spectrogram, `eps` under the square root,
-    `floor` under the log."""
-    return log_mel(hifigan_spectrogram(wave, n_fft, hop, win, eps), rate, n_fft, n_mels, fmin, fmax, floor)
+def hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor, stft_layout=False):
+    """[batch, samples] -> [batch, n_mels, frames]: log_mel of hifigan_spectrogram (`stft_layout` RVC's), `eps` under
+    the square root, `floor` under the log."""
+    return log_mel(hifigan_spectrogram(wave, n_fft, hop, win, eps, stft_layout), rate, n_fft, n_mels, fmin, fmax,
+                   floor)
 
 
 def kaldi_fbank(wave, rate, n_mels=80, frame_length=25.0, frame_shift=10.0, window="povey"):

@@ -396,7 +396,8 @@ def load_item(line, data):
     n = min(phone.shape[0], MAX_FRAMES)
     phone, pitch, pitchf = torch.FloatTensor(phone[:n]), torch.LongTensor(pitch[:n]), torch.FloatTensor(pitchf[:n])
     wav = torch.from_numpy(wav).unsqueeze(0)
-    spec = hifigan_spectrogram(wav, data["filter_length"], data["hop_length"], data["win_length"], 2e-7).squeeze(0)
+    spec = hifigan_spectrogram(wav, data["filter_length"], data["hop_length"], data["win_length"], 2e-7,
+                               stft_layout=True).squeeze(0)
     frames = min(phone.shape[0], spec.shape[-1], pitch.shape[0])
     return (spec[:, :frames], wav[:, :frames * data["hop_length"]], phone[:frames], pitch[:frames], pitchf[:frames],
             int(speaker))
@@ -474,7 +475,7 @@ def train_step(net_g, net_d, optim_g, optim_d, scaler, batch, cfg, device, fp16)
         with torch.autocast(device.type, enabled=False):
             y_hat_mel = hifigan_mel(y_hat.float().squeeze(1), data["sampling_rate"], data["filter_length"],
                                     data["hop_length"], data["win_length"], data["n_mel_channels"], data["mel_fmin"],
-                                    data["mel_fmax"], 2e-7, 2e-6)
+                                    data["mel_fmax"], 2e-7, 2e-6, stft_layout=True)
         if fp16:
             y_hat_mel = y_hat_mel.half()
         wave = commons.slice_segments(wave, ids_slice * data["hop_length"], train["segment_size"])

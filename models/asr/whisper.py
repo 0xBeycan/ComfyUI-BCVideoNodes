@@ -257,7 +257,10 @@ class Beams:
         if self.attend:
             self.weights.append(torch.stack([attended[layer][:, head] for layer, head in
                                              self.generation.alignment_heads], dim=1))
-        return runner.net.decoder.logits(hidden[:, -1])
+        # every row's logits, then the last row's, as generate takes them (WhisperForConditionalGeneration has no
+        # logits_to_keep): the last row projected alone is a product of another shape, which BLAS (MKL on x86) can
+        # round differently, so the prompt's logits would differ from transformers' in the last bit
+        return runner.net.decoder.logits(hidden)[:, -1]
 
     def prefill(self, ids):
         self.runner.cache.reset()

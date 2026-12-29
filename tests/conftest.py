@@ -12,10 +12,12 @@ imports av, before any custom node): an opencv-python that bundles its own FFmpe
 before PyAV, makes PyAV's x265 crash the process at its slow presets.
 
 MKL (torch's CPU BLAS and FFT on x86) runs in its conditional numerical reproducibility mode
-(MKL_CBWR=COMPATIBLE, set before torch loads it): without it, MKL picks its code path by the
-buffers' memory alignment, so the same product of the same tensors can differ in the last bit
-between two allocations, and a test that compares two runs of the same computation bit for bit
-fails at random on x86. arm64 builds have no MKL; the variable is read only by MKL.
+MKL_CBWR=COMPATIBLE, set before torch loads it unless the environment sets it: one SSE2 code path on
+every x86 CPU, Intel's or not (oneMKL's developer guide), where its default picks a path by the
+CPU. The kernel decides the last bit of a product, and so whether two computations a test compares
+bit for bit round alike (a product on another shape or memory layout, say), so without it a run's
+result depends on the CPU of the machine CI lands on; with it, any x86 machine with the same thread
+count reproduces CI's run. arm64 builds have no MKL; the variable is read only by MKL.
 
 The fixtures of the unit tests are in tests/unit/conftest.py, those of the execution tests in
 tests/execution/conftest.py; a fixture the modules of one directory share is in that directory's

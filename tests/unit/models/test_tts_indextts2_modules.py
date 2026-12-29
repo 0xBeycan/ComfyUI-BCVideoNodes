@@ -409,7 +409,7 @@ def test_bigvgan_mel_is_the_s2m_mel_function():
     spec = torch.sqrt(spec.pow(2).sum(-1) + 1e-9)
     expected = torch.log(torch.clamp(torch.matmul(torch.from_numpy(mel_filters(22050, 1024, 80)).float(), spec),
                                      min=1e-5))
-    torch.testing.assert_close(ix.bigvgan.mel(wave), expected, rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(ix.bigvgan.mel(wave), expected, rtol=0, atol=0)
 
 
 # ---- emotion.py --------------------------------------------------------------------------------------------------

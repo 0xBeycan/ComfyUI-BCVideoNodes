@@ -127,7 +127,7 @@ Core modules (`models/common/tts/`):
 - `flow.py`: `euler(estimator, x, t_span, cond, cfg=1.0, uncond=None, zero_star=False) -> x`; `cond` /
   `uncond` are tuples, `estimator(x, t, *cond)`; `zero_star` is VoxCPM2's CFG-Zero*; IndexTTS passes
   `cfg = 1 + rate`.
-- `libs/mel.py`: `hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor)`,
+- `libs/mel.py`: `hifigan_mel(wave, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor, stft_layout=False)`,
   `kaldi_fbank(wave, rate, n_mels=80, ...)`.
 - Shared by the engines outside the core: `models/common/operations.speech_operations(state, dtype, device)`, the
   layer operations of a model file computing in `dtype` (comfy.ops' plain ones for its unquantized tensors; for an

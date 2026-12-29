@@ -132,14 +132,19 @@ def upstream_mel(caller, y, rate, n_fft, hop, win, n_mels, fmin, fmax):
 
 @pytest.mark.parametrize("caller, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor", CALLERS)
 def test_hifigan_mel_is_each_callers_upstream_mel(caller, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor):
+    """The magnitude in its upstream's memory layout too, contiguous as Qwen3-TTS's and IndexTTS-2's sum(-1) leaves it,
+    torch.stft's as RVC's real^2 + imag^2 does: the mel product's kernel follows the layout, and on x86 (MKL) the two
+    round apart; on arm64 they round alike, so the layout is what a mismatch shows there."""
+    stft_layout = caller == "rvc"
     batch = torch.stack(list(waves(0.5, rate).values()))
-    ours = mel.hifigan_mel(batch, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor)
+    assert mel.hifigan_spectrogram(batch, n_fft, hop, win, eps, stft_layout).is_contiguous() is not stft_layout
+    ours = mel.hifigan_mel(batch, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor, stft_layout)
     frames = 1 + (batch.shape[1] + 2 * ((n_fft - hop) // 2) - n_fft) // hop
     assert ours.shape == (2, n_mels, frames) and ours.dtype == torch.float32
     assert torch.equal(ours, upstream_mel(caller, batch, rate, n_fft, hop, win, n_mels, fmin, fmax))
     for row in range(2):  # one clip, as the TTS engines call it
         clip = batch[row:row + 1]
-        assert torch.equal(mel.hifigan_mel(clip, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor),
+        assert torch.equal(mel.hifigan_mel(clip, rate, n_fft, hop, win, n_mels, fmin, fmax, eps, floor, stft_layout),
                            upstream_mel(caller, clip, rate, n_fft, hop, win, n_mels, fmin, fmax))
 
 
@@ -147,8 +152,9 @@ def test_hifigan_mel_is_each_callers_upstream_mel(caller, rate, n_fft, hop, win,
 def test_the_halves_are_rvcs_spectrogram_and_mel(rate, n_fft, hop, n_mels):
     """RVC trains on the stored linear spectrogram and on the mel of slices of it: both halves alone."""
     batch = torch.stack(list(waves(0.5, rate).values()))
-    spec = mel.hifigan_spectrogram(batch, n_fft, hop, n_fft, 2e-7)
-    assert torch.equal(spec, rvc_spectrogram(batch, n_fft, hop, n_fft))
+    spec = mel.hifigan_spectrogram(batch, n_fft, hop, n_fft, 2e-7, stft_layout=True)
+    expected = rvc_spectrogram(batch, n_fft, hop, n_fft)
+    assert torch.equal(spec, expected) and spec.stride() == expected.stride()
     part = spec[..., 5:30]
     assert torch.equal(mel.log_mel(part, rate, n_fft, n_mels, 0.0, None, 2e-6),
                        rvc_spec_to_mel(part, n_fft, n_mels, rate, 0.0, None))
@@ -159,9 +165,9 @@ def test_hifigan_mel_backpropagates_after_a_call_under_inference_mode():
     settings."""
     wave = waves(0.25, 32000)["noise"][None]
     with torch.inference_mode():
-        mel.hifigan_mel(wave, 32000, 1024, 320, 1024, 80, 0.0, None, 2e-7, 2e-6)
+        mel.hifigan_mel(wave, 32000, 1024, 320, 1024, 80, 0.0, None, 2e-7, 2e-6, stft_layout=True)
     generated = wave.clone().requires_grad_(True)
-    mel.hifigan_mel(generated, 32000, 1024, 320, 1024, 80, 0.0, None, 2e-7, 2e-6).mean().backward()
+    mel.hifigan_mel(generated, 32000, 1024, 320, 1024, 80, 0.0, None, 2e-7, 2e-6, stft_layout=True).mean().backward()
     assert generated.grad is not None and torch.isfinite(generated.grad).all()
 
 

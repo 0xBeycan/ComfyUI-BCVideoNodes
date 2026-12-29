@@ -211,11 +211,11 @@ def test_the_decoder_logits_on_the_cache_are_transformers(engine, release, beams
         for graph_safe in (False, True):
             kv = net.decoder.cache(beams, torch.device("cpu"))
             hidden, _ = net.decoder(prompt, 0, cross, kv)
-            got = [net.decoder.logits(hidden[:, -1])]
+            got = [net.decoder.logits(hidden)[:, -1]]  # every row projected, as transformers and the engine's prefill
             for i, ids in enumerate(steps):
                 pos = torch.tensor([3 + i]) if graph_safe else 3 + i
                 hidden, _ = net.decoder(ids, pos, cross, kv)
-                got.append(net.decoder.logits(hidden[:, -1]))
+                got.append(net.decoder.logits(hidden)[:, -1])
             for a, b in zip(got, expected):
                 if beams == 1 and not graph_safe:
                     assert torch.equal(a, b)
