@@ -34,16 +34,20 @@ def config(metadata, key="config"):
     return json.loads(metadata[key])
 
 
-def pretrained(model_class, folder, name, dtype=None):
+def pretrained(model_class, folder, name, dtype=None, prefix=None):
     """The transformers model `model_class` (a PreTrainedModel class) of the folder `folder` as from_pretrained(folder)
     builds it, in eval mode: its config.json, transformers' own loading of the weights (key renames, tied weights,
     buffers made at init) and, for a model that generates, its generation_config.json (transformers' fallback, the
     config's, when the folder has none), but its weights read through `read` from the folder's safetensors file `name`:
-    the pack names each weight file by its precision, not by the name from_pretrained looks for. Global RNG kept."""
+    the pack names each weight file by its precision, not by the name from_pretrained looks for. With `prefix`, a part
+    of the file's model: only the tensors whose names start with it, the prefix cut off (Seed-VC's Whisper encoder,
+    "model.encoder.", from whisper-small's file). Global RNG kept."""
     from transformers import GenerationConfig
 
     config = model_class.config_class.from_pretrained(folder)
     state, _ = read(os.path.join(folder, name))
+    if prefix is not None:
+        state = {key[len(prefix):]: tensor for key, tensor in state.items() if key.startswith(prefix)}
     with rng_kept():  # a model whose init draws (HuBERT's masked_spec_embed) draws on the meta device too
         model = model_class.from_pretrained(None, config=config, state_dict=state, dtype=dtype)
     if model.can_generate():

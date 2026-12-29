@@ -36,8 +36,8 @@ models/voxcpm2, models/zonos3, models/indextts2 and models/fusealign).
   word timer).
 - AntSpeaker's MECT-B2 speaker encoder ("Copyright (c) 2026 Ant Group Co., Ltd."), as Zyphra/ZONOS3-Mini-hf
   re-implements it: models/zonos3/mect.py.
-- In IndexTTS-2.5's code: 3D-Speaker's CAMPPlus (models/indextts2/campplus.py), WeNet's conformer
-  (models/indextts2/emotion.py) and Xiaomi's NeMo text-normalisation wrapper (models/indextts2/text.py).
+- 3D-Speaker's CAMPPlus (models/common/tts/campplus.py, which IndexTTS-2.5 and Seed-VC run); in IndexTTS-2.5's code:
+  WeNet's conformer (models/indextts2/emotion.py) and Xiaomi's NeMo text-normalisation wrapper (models/indextts2/text.py).
 
 The ZONOS3-Mini port's MIT notice (Zyphra) is models/zonos3/LICENSE; the README's Licences section lists the other MIT
 sources.
@@ -69,18 +69,23 @@ The agreement binds whoever uses the node or its weights; among its terms:
 Third-party code in it, under its own licence: CAMPPlus (3D-Speaker, Apache-2.0), the conformer (WeNet, Apache-2.0),
 the NeMo text-normalisation wrapper (Xiaomi, Apache-2.0), GPT-2 and its generation loop (transformers, Apache-2.0), the
 semantic codec and its Vocos backbone (Amphion, MIT), the perceiver (lucidrains/naturalspeech2-pytorch, MIT), the
-tokenizer tables (openai/whisper, MIT) and BigVGAN v2 (NVIDIA, MIT); the S2M stage below. The other model files the node
+tokenizer tables (openai/whisper, MIT), and, now in models/common/tts/, CAMPPlus and BigVGAN v2 (NVIDIA, MIT); the S2M
+stage below (models/common/tts/s2m.py, which models/indextts2/s2m.py runs). The other model files the node
 downloads: w2v-BERT 2.0 (facebook/w2v-bert-2.0, MIT), CAMPPlus (funasr/campplus, Apache-2.0), BigVGAN v2
 (nvidia/bigvgan_v2_22khz_80band_256x, MIT).
 
 
-models/indextts2/s2m.py: GPL-3.0
---------------------------------
+Seed-VC's code: GPL-3.0
+-----------------------
 
-models/indextts2/s2m.py ports Plachtaa/seed-vc's S2M modules (https://github.com/Plachtaa/seed-vc: the diffusion
-transformer, the flow-matching solve, the length regulator, WaveNet, SConv1d and gpt_fast's transformer), as index-tts
-carries them. seed-vc is GPL-3.0, so this file is licensed under the GNU General Public License v3.0
-(models/indextts2/LICENSE-GPL-3.0), as its header says; the rest of the pack stays MIT. Within seed-vc, the length
+models/common/tts/s2m.py, models/seedvc/whisper.py and models/seedvc/engine.py port Plachtaa/seed-vc
+(https://github.com/Plachtaa/seed-vc, 51383ef): s2m.py its S2M modules (the diffusion transformer, the flow-matching
+solve, the length regulator, WaveNet, SConv1d and gpt_fast's transformer, as index-tts carries them too; IndexTTS-2.5
+and Seed-VC run them), whisper.py its Whisper content features and engine.py its inference (the Seed-VC Convert
+node). seed-vc's code and its weights (Plachta/Seed-VC) are GPL-3.0, so these files are
+licensed under the GNU General Public License v3.0 (models/common/tts/LICENSE-GPL-3.0), as their headers say; the rest of
+the pack stays MIT. The other model files Seed-VC Convert downloads: Whisper small (openai/whisper-small, Apache-2.0),
+CAMPPlus (funasr/campplus, Apache-2.0), BigVGAN v2 (nvidia/bigvgan_v2_22khz_80band_256x, MIT). Within seed-vc, the length
 regulator is FunAudioLLM/CosyVoice's (Apache-2.0), WaveNet VITS' (MIT), SConv1d facebookresearch/encodec's (MIT), and
 gpt_fast pytorch-labs/gpt-fast's, under this licence:
 

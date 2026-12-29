@@ -235,6 +235,8 @@ class Convert:
     flatten: tuple[str, ...] = ()
     wrap: str | None = None  # the source is one bare tensor, written under this name
     drop: str | None = None  # regex over the keys: tensors left out (a head the runtime never reads)
+    # (regex, replacement) over the kept keys, re.sub: the names the file holds (a DDP wrapper's `module.` dropped)
+    rename: tuple[str, str] | None = None
     transpose: str | None = None  # regex over the keys: the 2-D tensors written transposed
     dtype: str | None = None  # every floating tensor cast to it (torch's Tensor.to: round to nearest even)
     # regex over the keys: tensors the source holds as one buffer under several names (a module shared between layers),
@@ -265,17 +267,21 @@ class Convert:
 
     def transform(self, tensors):
         """{name: tensor} as the file holds them: the `drop` tensors left out, the `transpose` tensors transposed, then
-        cast to `dtype`. Failed when `transpose` names a tensor that is not 2-D."""
+        cast to `dtype`, each under its `rename` name. Failed when `transpose` names a tensor that is not 2-D, or two
+        names are renamed onto one."""
         dtype = getattr(torch, self.dtype) if self.dtype else None
         out = {}
         for key, tensor in self.kept(tensors)[0].items():
+            name = re.sub(self.rename[0], self.rename[1], key) if self.rename else key
+            if name in out:
+                raise Failed(self.target, [f"{key} is renamed onto {name}, which another tensor holds"])
             if self.transpose and re.search(self.transpose, key):
                 if tensor.ndim != 2:
                     raise Failed(self.target, [f"{key} is {tensor.ndim}-D: only a 2-D tensor is transposed"])
                 tensor = tensor.t()
             if dtype is not None and tensor.is_floating_point():
                 tensor = tensor.to(dtype)
-            out[key] = tensor
+            out[name] = tensor
         return out
 
     def make(self, src, out):
@@ -297,6 +303,8 @@ class Convert:
             checks["left_out"] = self.kept(tensors)[1]
         if self.transpose:
             checks["transposed"] = sum(bool(re.search(self.transpose, key)) for key in self.kept(tensors)[0])
+        if self.rename:
+            checks["renamed"] = sum(bool(re.search(self.rename[0], key)) for key in self.kept(tensors)[0])
         if self.dtype:
             checks["cast"] = sorted({f"{_dtype_name(t.dtype)} -> {self.dtype}" for t in tensors.values()
                                      if t.is_floating_point()})
@@ -685,6 +693,11 @@ INDEXTTS2 = "tts/indextts2/IndexTeam--IndexTTS-2.5/"
 W2V_REPO = "facebook/w2v-bert-2.0"
 BIGVGAN_REPO = "nvidia/bigvgan_v2_22khz_80band_256x"
 BIGVGAN = "tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/"
+# Seed-VC (GPL-3.0 code and weights): its v1 offline speech model and Whisper-small, each under tts/seedvc/<owner>--<name>/
+SEEDVC_REPO = "Plachta/Seed-VC"
+SEEDVC = "tts/seedvc/Plachta--Seed-VC/"
+SEEDVC_GITHUB = "github:Plachtaa/seed-vc@51383efd921027683c89e5348211d93ff12ac2a8"
+WHISPER_SMALL = {"model.safetensors": "model_fp32.safetensors", "config.json": None, "preprocessor_config.json": None}
 # the transformers Conv1D weights of its GPT's 24 GPT-2 blocks ([in, out] in gpt.pth, plain Linear weights [out, in]
 # in the files): the layers its int8 ConvRot quantizes. Not quantized: the text, code, language and position tables,
 # the code head, the speaker projection, the emotion encoder (Conformer, Perceiver, its projections) and the LayerNorms.
@@ -851,6 +864,19 @@ ENTRIES = [
     Copy("licenses/IndexTeam_IndexTTS-2.5_LICENSE.txt", "LICENSE", INDEXTTS2_REPO),
     Copy("licenses/IndexTeam_IndexTTS-2_LICENSE_ZH.txt", "LICENSE_ZH.txt", "IndexTeam/IndexTTS-2"),
     Copy("licenses/nvidia_bigvgan_v2_22khz_80band_256x_LICENSE.txt", "LICENSE", BIGVGAN_REPO),
+    # Seed-VC: the speech model's "cfm" and "length_regulator" weights (277 float32 tensors; its unused style encoder
+    # and quantizer left out), the DDP wrapper's `module.` dropped from their names (`cfm.module.estimator.*` ->
+    # `cfm.estimator.*`: the names of IndexTTS-2.5's s2mel file, the S2M both engines build), its config's
+    # model_params as JSON in the metadata; Whisper-small as released (float32; Seed-VC reads its encoder); seed-vc's
+    # licence from its GitHub repository (its Hugging Face repository holds none). CAMPPlus and BigVGAN v2 are
+    # IndexTTS-2.5's files above.
+    Convert(SEEDVC + "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors",
+            "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned.pth", pick=("net",),
+            flatten=("cfm", "length_regulator"), rename=(r"^(cfm|length_regulator)\.module\.", r"\1."),
+            config=("config_dit_mel_seed_uvit_whisper_small_wavenet.yml", "model_params"), count=277,
+            repo=SEEDVC_REPO),
+    *(copied("seedvc", "openai/whisper-small", path, name) for path, name in WHISPER_SMALL.items()),
+    Copy("licenses/Plachtaa_seed-vc_LICENSE.txt", "LICENSE", SEEDVC_GITHUB),
     # int8 ConvRot
     *(qwen3(model) for model in QWEN3_MODELS),
     Int8(QWEN3_TR + "model_int8_convrot.safetensors", QWEN3_TR + "model_bf16.safetensors", None, QWEN3_LAYERS,

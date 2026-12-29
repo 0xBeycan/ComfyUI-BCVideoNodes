@@ -45,7 +45,7 @@ import torch.nn.functional as F
 
 from ..common.tts import decode, sampling
 from ..common.tts.kv_cache import KVCache
-from .campplus import EMBEDDING
+from ..common.tts.campplus import EMBEDDING
 from .text import LANGUAGE_CODES
 
 # infer_v2_5.py's max_mel_tokens: the most codes a line draws by default (60 s at 25 codes a second); config.yaml's

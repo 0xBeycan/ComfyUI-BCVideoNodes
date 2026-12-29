@@ -1,7 +1,8 @@
 """The voice conversion and separation nodes: RVC voice conversion (load a voice, convert a speech on its
-own timeline), RVC training (the golden pack, dataset prep, train), and audio separation (the vocals and
-background stems of an audio). The pipelines are pipelines/rvc.py, golden_pack.py,
-rvc_train.py and separation.py, imported inside the methods."""
+own timeline), RVC training (the golden pack, dataset prep, train), Seed-VC's zero-shot conversion (an audio
+to a reference's voice), and audio separation (the vocals and background stems of an audio). The pipelines
+are pipelines/rvc.py, golden_pack.py, rvc_train.py, seedvc.py and separation.py, imported inside the
+methods."""
 
 from ..libs.av_types import SCRIPT_TYPE, SPEECH_TYPE
 from ..libs.script import VOICE_TYPE
@@ -158,6 +159,35 @@ class BCVRVCTrain:
         from ..pipelines.rvc_train import train_voice
 
         return (train_voice(dataset, _config(self._config_class(), values)),)
+
+
+class BCVSeedVCConvert:
+    @classmethod
+    def _config_class(cls):
+        from ..pipelines.seedvc import SeedVCConvertConfig
+
+        return SeedVCConvertConfig
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "source": ("AUDIO", {"tooltip": "The speech to convert (a TTS line, a recording): one clip, any rate and channels; averaged to mono. Past 30 s it is read in overlapping windows."}),
+                "reference": ("AUDIO", {"tooltip": "The voice to convert to: one clip of clean speech, its first 25 s used (a few seconds to 25 s)."}),
+                **config_inputs(cls._config_class()),
+            }
+        }
+
+    RETURN_TYPES = ("AUDIO",)
+    RETURN_NAMES = ("audio",)
+    FUNCTION = "convert"
+    CATEGORY = AUDIO
+    DESCRIPTION = "Converts a speech to the voice of a reference with Seed-VC (zero-shot, no training; its v1 offline speech model, Whisper-small content features, DiT flow matching, BigVGAN at 22.05 kHz). The output is mono at 22.05 kHz, the source's length times length_adjust. The models (models/tts/seedvc/, and IndexTTS-2.5's CAMPPlus and BigVGAN in models/tts/indextts2/) are downloaded on first use. Code and weights GPL-3.0."
+
+    def convert(self, source, reference, **values):
+        from ..pipelines.seedvc import convert_audio
+
+        return convert_audio(_config(self._config_class(), values), source, reference)
 
 
 class BCVSeparateAudio:

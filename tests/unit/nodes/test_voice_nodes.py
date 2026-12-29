@@ -90,6 +90,35 @@ def test_separate_audio_node(monkeypatch):
     assert cls().separate("a", "htdemucs_ft", 3) == ("a", "htdemucs_ft", 3)
 
 
+def test_seedvc_convert_surface_and_call(monkeypatch):
+    """Seed-VC Convert: source and reference AUDIO, upstream inference.py's defaults, the call's settings handed to the
+    engine, its 22.05 kHz mono samples returned as an AUDIO."""
+    cls = voice.BCVSeedVCConvert
+    spec = cls.INPUT_TYPES()
+    required = spec["required"]
+    assert set(spec) == {"required"} and list(required) == ["source", "reference", "diffusion_steps", "length_adjust",
+                                                            "inference_cfg_rate", "seed"]
+    assert required["source"][0] == "AUDIO" and required["reference"][0] == "AUDIO"
+    defaults = {name: options[1]["default"] for name, options in list(required.items())[2:]}
+    engine = voice.seedvc_engine
+    assert defaults == {"diffusion_steps": engine.STEPS, "length_adjust": engine.LENGTH_ADJUST,
+                        "inference_cfg_rate": engine.CFG_RATE, "seed": 0}
+    assert (engine.STEPS, engine.LENGTH_ADJUST, engine.CFG_RATE) == (30, 1.0, 0.7)
+    assert cls.RETURN_TYPES == ("AUDIO",) and cls.RETURN_NAMES == ("audio",) and "GPL-3.0" in cls.DESCRIPTION
+    seen = []
+
+    def convert(source, reference, steps, length_adjust, cfg_rate, seed):
+        seen.append((source["sample_rate"], reference["sample_rate"], steps, length_adjust, cfg_rate, seed))
+        return torch.zeros(300), 22050
+
+    monkeypatch.setattr(voice, "seedvc_convert", convert)
+    clip = {"waveform": torch.zeros(1, 2, 100), "sample_rate": 24000}
+    (audio,) = cls().convert(clip, dict(clip, sample_rate=44100), diffusion_steps=10, length_adjust=1.2,
+                             inference_cfg_rate=0.0, seed=4)
+    assert seen == [(24000, 44100, 10, 1.2, 0.0, 4)]
+    assert audio["sample_rate"] == 22050 and audio["waveform"].shape == (1, 1, 300)
+
+
 def test_full_clear_drops_the_voice_models():
     def held(value):
         return lambda _: value

@@ -3,7 +3,7 @@ model code, the separators, their pipelines and nodes, and the fakes standing in
 (no weights, no optional engine). Standard library only at module level."""
 import types
 
-from names import Names, Ref, refs, seams
+from names import Names, Ref, Seam, refs, seams
 
 voice = Names("voice", {
     **refs("libs.mel", "hz_to_mel", "mel_to_hz", "mel_filters"),
@@ -61,7 +61,9 @@ voice = Names("voice", {
     **refs("pipelines.golden_pack", "held_out_lines", "summary", "file_name"),
     **seams("pipelines.golden_pack", "build_pack"),
     **refs("nodes.voice", "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain",
-           "BCVSeparateAudio"),
+           "BCVSeedVCConvert", "BCVSeparateAudio"),
+    "seedvc_convert": Seam(Ref("models.seedvc.engine", "convert")),
+    "seedvc_engine": Ref("models.seedvc.engine"),
     **seams("nodes.full_clear", "prompt_server"),
     **refs("nodes.full_clear", "drop_cached_models"),
 })

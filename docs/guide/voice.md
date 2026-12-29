@@ -1,6 +1,7 @@
 # Voice conversion and separation
 
-RVC voice conversion and training, and audio separation, in `BCVideoNodes/Audio`. The node keys,
+RVC voice conversion and training, Seed-VC's zero-shot voice conversion, and audio separation, in
+`BCVideoNodes/Audio`. The node keys,
 names and widgets are provisional until the owner confirms them.
 
 The flows:
@@ -137,6 +138,41 @@ step. Pick the checkpoint by listening and speaker similarity, not by the loss.
 The training loop is upstream's (AdamW 1e-4, betas 0.8 / 0.99, lr decay 0.999875 per epoch, mel loss
 x 45, KL x 1, the v2 multi-period discriminator, length buckets of 0.75-6.75 s: a shorter or longer
 piece is left out), in one process on one GPU.
+
+## `BCVSeedVCConvert` — Seed-VC Convert
+
+- in: `source` (AUDIO, the speech to convert), `reference` (AUDIO, the voice to convert to)
+- widgets: `diffusion_steps` 30, `length_adjust` 1.0, `inference_cfg_rate` 0.7, `seed` 0
+- out: `audio` (AUDIO, mono, 22.05 kHz)
+
+Speaks `source` again in the voice of `reference` with no training: Seed-VC's v1 offline speech
+model (Plachtaa/seed-vc, `DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned`). Whisper-small's
+encoder reads what is said (its content features), a diffusion transformer draws the mel in the
+reference's voice by flow matching (the reference's mel as its prompt, its CAMPPlus speaker style),
+and BigVGAN v2 voices it. Each input is one clip at any rate, its channels averaged.
+
+As upstream's `inference.py` runs it, its defaults the widgets' defaults:
+
+- the source and the reference are read at 22.05 kHz as `librosa.load` reads a file; only the
+  reference's first 25 s are used (a few seconds of clean speech is enough);
+- a source past 30 s is read in 30 s windows overlapping by 5 s, and converted in chunks (30 s of
+  context minus the reference's length each), crossfaded over 16 frames (186 ms);
+- `diffusion_steps`: the solve's steps (upstream's README: 4-10 for the fastest, 30-50 for the best
+  quality); `length_adjust`: the output's length against the source's (below 1 faster speech, above
+  1 slower); `inference_cfg_rate`: classifier-free guidance, 0 off (each step does half the work);
+- the output is the source's mel frames times `length_adjust`, 256 samples a frame: at 1.0 the
+  source's length to under 12 ms.
+
+`seed` picks the noise each chunk's solve starts from (upstream draws it from torch's unseeded
+global generator: every run differs there); the same seed and inputs give the same output.
+Precision as upstream runs it by default on a GPU: on a CUDA GPU ComfyUI runs fp16 on, Whisper in fp16
+and the solve under fp16 autocast; elsewhere fp32 (upstream keeps fp16 there too). The speech model and Whisper-small are downloaded into
+`models/tts/seedvc/`, CAMPPlus and BigVGAN shared with IndexTTS-2.5 from `models/tts/indextts2/`
+([Models](models.md#downloaded-on-first-use)); they stay loaded under ComfyUI's model management
+like the TTS engines. No int8 file: the weights are the release's fp32. Seed-VC's code and weights
+are GPL-3.0.
+
+Time, RAM and VRAM: not measured yet (no GPU run).
 
 ## `BCVSeparateAudio` — Separate Audio
 

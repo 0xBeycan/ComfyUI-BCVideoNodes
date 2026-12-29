@@ -12,7 +12,7 @@ the dropped quantizer prefix, its weight-normalised projection folded into a pla
 import torch
 import torch.nn.functional as F
 
-from .bigvgan import fold_weight_norm
+from ..common.tts.bigvgan import fold_weight_norm
 
 
 class _ConvNeXt(torch.nn.Module):

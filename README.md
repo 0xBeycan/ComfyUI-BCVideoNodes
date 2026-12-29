@@ -135,8 +135,9 @@ Apache-2.0, with a copy of the licence beside the files (`LICENSE-APACHE`):
   and `longform.py`;
 - AntSpeaker's MECT-B2 speaker encoder (Ant Group), as Zyphra re-implemented
   it: `models/zonos3/mect.py`;
-- in IndexTTS-2.5's code, 3D-Speaker's CAMPPlus (`models/indextts2/campplus.py`),
-  WeNet's conformer (`emotion.py`), Xiaomi's NeMo text-normalisation wrapper
+- 3D-Speaker's CAMPPlus (`models/common/tts/campplus.py`, which IndexTTS-2.5 and
+  Seed-VC run); in IndexTTS-2.5's code, WeNet's conformer
+  (`models/indextts2/emotion.py`), Xiaomi's NeMo text-normalisation wrapper
   (`text.py`) and transformers 4.52.1's GPT-2 and beam-sampling code (`gpt.py`).
 
 MIT:
@@ -148,19 +149,22 @@ MIT:
 - the HTDemucs network vendored from facebookresearch/demucs
   (`models/demucs/LICENSE`, Copyright (c) Meta Platforms, Inc. and affiliates),
   keeping that copyright as its header: `models/demucs/net.py` and `apply.py`;
-- in IndexTTS-2.5's code, Amphion's codec and Vocos backbone
-  (`models/indextts2/codec.py`), NVIDIA's BigVGAN v2 (`bigvgan.py`, on ComfyUI
-  core's layers), lucidrains/naturalspeech2-pytorch's perceiver (`emotion.py`)
-  and openai/whisper's tokenizer tables (`text.py`).
+- NVIDIA's BigVGAN v2 (`models/common/tts/bigvgan.py`, on ComfyUI core's
+  layers, which IndexTTS-2.5 and Seed-VC run); in IndexTTS-2.5's code, Amphion's
+  codec and Vocos backbone (`models/indextts2/codec.py`),
+  lucidrains/naturalspeech2-pytorch's perceiver (`emotion.py`) and
+  openai/whisper's tokenizer tables (`text.py`).
 
 IndexTTS-2.5's code (index-tts/index-tts, d9e41aa), which `models/indextts2/`
 ports, is under the bilibili Model Use License Agreement
 (`models/indextts2/LICENSE`), its third-party parts above under their own
-licences. `models/indextts2/s2m.py` ports Plachtaa/seed-vc's S2M modules and is
-GPL-3.0, as seed-vc is (`models/indextts2/LICENSE-GPL-3.0`; marked in its
-header; within it gpt_fast is BSD-3-Clause, CosyVoice's length regulator
-Apache-2.0, VITS' WaveNet and encodec's SConv1d MIT); the rest of the pack stays
-MIT. ComfyUI itself is GPL-3.0.
+licences. The port of Plachtaa/seed-vc (51383ef) is GPL-3.0, as seed-vc is
+(`models/common/tts/LICENSE-GPL-3.0`; marked in each file's header): its S2M
+modules (`models/common/tts/s2m.py`, which IndexTTS-2.5 and Seed-VC run; within
+it gpt_fast is BSD-3-Clause, CosyVoice's length regulator Apache-2.0, VITS'
+WaveNet and encodec's SConv1d MIT), its Whisper content features
+(`models/seedvc/whisper.py`) and its inference (`models/seedvc/engine.py`,
+Seed-VC Convert); the rest of the pack stays MIT. ComfyUI itself is GPL-3.0.
 
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
 (`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
@@ -193,8 +197,10 @@ The model weights keep their own licences:
 | ZAC-1 encoder (ZONOS3-Mini) | `Zyphra/ZAC-1` | Apache-2.0; its teacher from `facebook/w2v-bert-2.0`, MIT |
 | IndexTTS-2.5 | `IndexTeam/IndexTTS-2.5` | bilibili Model Use License Agreement (`models/indextts2/LICENSE`) |
 | w2v-BERT 2.0 (IndexTTS-2.5) | `facebook/w2v-bert-2.0` | MIT |
-| CAMPPlus (IndexTTS-2.5) | `funasr/campplus` | Apache-2.0 |
-| BigVGAN v2 22 kHz (IndexTTS-2.5) | `nvidia/bigvgan_v2_22khz_80band_256x` | MIT |
+| CAMPPlus (IndexTTS-2.5, Seed-VC) | `funasr/campplus` | Apache-2.0 |
+| BigVGAN v2 22 kHz (IndexTTS-2.5, Seed-VC) | `nvidia/bigvgan_v2_22khz_80band_256x` | MIT |
+| Seed-VC (v1 offline speech model) | `Plachta/Seed-VC` | GPL-3.0 |
+| Whisper small (Seed-VC) | `openai/whisper-small` | Apache-2.0 (model card) |
 | RVC pretrained_v2 (RVC Train) | `f0G*_fp16.safetensors`, `f0D*_fp16.safetensors` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
 | ContentVec (RVC's hubert_base) | `hubert_base/model_fp16.safetensors` | MIT card (lj1995)*; ContentVec MIT |
 | RMVPE | `rmvpe_fp16.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |

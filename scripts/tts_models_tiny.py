@@ -24,7 +24,8 @@ import convert_tts_models as convert  # the scripts folder is not a package
 
 IN = 256  # the in_features of every layer an int8 recipe quantizes: one ConvRot group
 CONFIG_YAML = ("gpt:\n    model_dim: 8\n    layers: 24\nsemantic_codec:\n    codebook_size: 16\n"
-               "s2mel:\n    preprocess_params:\n        sr: 22050\nemo_num: [1, 2]\n")
+               "s2mel:\n    preprocess_params:\n        sr: 22050\nemo_num: [1, 2]\n"
+               "model_params:\n    DiT:\n        depth: 13\n")
 
 
 def _g(seed):
@@ -153,7 +154,9 @@ def convert_source(entry):
     if entry.flatten:
         names = list(state)
         half = len(names) // 2
-        state = {"cfm": {k: state[k] for k in names[:half]}, "length_regulator": {k: state[k] for k in names[half:]},
+        wrapped = "module." if entry.rename else ""  # a DDP checkpoint's names (Seed-VC's)
+        state = {"cfm": {wrapped + k: state[k] for k in names[:half]},
+                 "length_regulator": {wrapped + k: state[k] for k in names[half:]},
                  "gpt_layer": {"0.weight": torch.ones(2)}}
     if entry.unwrap:
         state = {"state_dict": state, "epoch": 1}

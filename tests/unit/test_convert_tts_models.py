@@ -39,6 +39,8 @@ from qwen3_tts_fakes import qwen3
 indextts2 = Names("indextts2_files", {"engine": Ref("models.indextts2.engine"),
                                       "qwen_emotion": Ref("models.indextts2.qwen_emotion")})
 fusealign = Names("fusealign_files", {"aligner": Ref("models.fusealign.aligner")})
+seedvc = Names("seedvc_files", {"engine": Ref("models.seedvc.engine"), "campplus": Ref("models.common.tts.campplus"),
+                                "bigvgan": Ref("models.common.tts.bigvgan")})
 loaders = Names("loaders", {"voxcpm2": Ref("models.voxcpm2.engine"), "qwen3_asr": Ref("models.asr.qwen3_asr"),
                             "whisper": Ref("models.asr.whisper"), "rvc": Ref("models.rvc.loader"),
                             "hubert": Ref("models.rvc.hubert"), "roformer": Ref("models.mel_roformer.loader")})
@@ -319,6 +321,41 @@ def test_the_s2m_parts_are_written_under_their_names_and_its_gpt_layer_left_out(
                             "length_regulator.model.0.weight"}
     assert all(convert.same(written[f"{part}.{key}"], tensor)
                for part in ("cfm", "length_regulator") for key, tensor in net[part].items())
+
+
+def test_seed_vcs_s2m_parts_are_written_under_their_names_without_the_ddp_module(tmp_path):
+    """Seed-VC's checkpoint: each part's names carry its training wrapper's `module.` (cfm.module.estimator.*), which
+    the file drops, giving IndexTTS-2.5's s2mel names; its style encoder and quantizer are left out; its config's
+    model_params go to the metadata."""
+    g = torch.Generator().manual_seed(5)
+    net = {"cfm": {"module.estimator.x_embedder.weight_v": torch.randn(4, 3, generator=g),
+                   "module.estimator.input_pos": torch.arange(6)},
+           "length_regulator": {"module.content_in_proj.weight": torch.randn(5, 4, generator=g)},
+           "style_encoder": {"module.fc.weight": torch.randn(2, 2, generator=g)},
+           "vq": {"module.quantizers.0.codebook.weight": torch.randn(3, 2, generator=g)}}
+    entry = next(entry for entry in convert.ENTRIES if entry.target.startswith(convert.SEEDVC))
+    assert isinstance(entry, convert.Convert) and entry.config is not None
+    config_file = entry.config[0]
+    entry = dataclasses.replace(entry, count=3)
+    yaml = "preprocess_params:\n    sr: 22050\nmodel_params:\n    DiT:\n        depth: 13\n"
+    torch.save({"net": net}, tmp_path / entry.source)
+    (tmp_path / config_file).write_text(yaml, encoding="utf-8")
+    src, out = str(tmp_path / entry.source), str(tmp_path / "dit.safetensors")
+    assert entry.make(src, out) == {"tensors": 3, "dropped": {"style_encoder": "dict of 1", "vq": "dict of 1"},
+                                    "renamed": 3}
+    assert entry.verify(src, out, None) == {"identical": 3}
+    written, metadata = read(out)
+    assert metadata == {"config": '{"DiT": {"depth": 13}}'}
+    assert set(written) == {"cfm.estimator.x_embedder.weight_v", "cfm.estimator.input_pos",
+                            "length_regulator.content_in_proj.weight"}
+    assert all(convert.same(written[f"{part}.{key.removeprefix('module.')}"], tensor)
+               for part in ("cfm", "length_regulator") for key, tensor in net[part].items())
+
+
+def test_a_rename_onto_a_name_another_tensor_holds_is_refused(tmp_path):
+    entry = convert.Convert("x_fp32.safetensors", "x.pth", rename=(r"^module\.", ""))
+    with pytest.raises(convert.Failed, match="renamed onto a"):
+        entry.transform({"module.a": torch.zeros(1), "a": torch.ones(1)})
 
 
 def test_the_codec_keeps_its_model_weights_alone(tmp_path):
@@ -894,6 +931,19 @@ def test_the_indextts2_files_are_the_ones_its_engine_reads_where_it_reads_them()
     assert made == {f"tts/{engine.ENGINE}/{repo.replace('/', '--')}/{name}" for repo, name in fetched}
 
 
+def test_the_seedvc_files_are_the_ones_its_engine_reads_where_it_reads_them():
+    """Seed-VC's own files under tts/seedvc/ (its speech model and Whisper-small), and the CAMPPlus and BigVGAN files
+    it reads from IndexTTS-2.5's folders, which the job makes once."""
+    engine = seedvc.engine
+    fetched = [(engine.REPO, engine.DIT_FILE), *((engine.WHISPER_REPO, name) for name in engine.WHISPER_FILES)]
+    made = {entry.target for entry in convert.ENTRIES if entry.target.startswith(f"tts/{engine.ENGINE}/")}
+    assert made == {f"tts/{engine.ENGINE}/{repo.replace('/', '--')}/{name}" for repo, name in fetched}
+    targets = {entry.target for entry in convert.ENTRIES}
+    assert f"tts/{seedvc.campplus.FOLDER}/{seedvc.campplus.REPO.replace('/', '--')}/{seedvc.campplus.FILE}" in targets
+    assert {f"tts/{seedvc.bigvgan.FOLDER}/{seedvc.bigvgan.REPO.replace('/', '--')}/{name}"
+            for name in seedvc.bigvgan.FILES} <= targets
+
+
 def test_the_zonos3_runtime_files_are_where_its_engine_reads_them():
     engine, laci = zonos3.engine, zonos3.laci
     main = f"tts/{engine.ENGINE}/{engine.MAIN_REPO.replace('/', '--')}/"
@@ -906,7 +956,7 @@ def test_the_zonos3_runtime_files_are_where_its_engine_reads_them():
     assert {f"{zac}zac-1-decoder-full_mr_{precision}.safetensors" for precision in engine.DECODER_PRECISIONS.values()} <= made
     # the GitHub files come from the commit the pack's port follows, the extra steering sets under the names it reads
     github = {entry.repo for entry in convert.ENTRIES if entry.repo.startswith(convert.GITHUB)}
-    assert github == {convert.ZONOS3_GITHUB} and convert.ZONOS3_GITHUB.endswith("@9d9dfaae33f8b8303f22966e7b047fb976f261b2")
+    assert github == {convert.ZONOS3_GITHUB, convert.SEEDVC_GITHUB} and convert.ZONOS3_GITHUB.endswith("@9d9dfaae33f8b8303f22966e7b047fb976f261b2")
     steering = zonos3.steering
     assert {name for name, _ in convert.STEERING_EXTRA} == {steering.PERSONA_SET, *steering.EMOTION_SETS.values(),
                                                             "accent_directions"}
@@ -1204,9 +1254,9 @@ def test_every_weight_file_a_loader_opens_is_named_by_its_precision():
     weights = {target for target in targets if target.endswith(".safetensors") and "/voices/" not in target}
     assert all(precision.search(target) for target in weights) and not targets & set(upload.RENAMES)
     # every weight file the job makes was on the Hub under its old name, but the int8 files (named so already; the
-    # ASR ones new)
+    # ASR ones new) and Seed-VC's (new, named so already)
     int8 = {entry.target for entry in convert.ENTRIES if isinstance(entry, convert.Int8)}
-    assert weights - set(upload.RENAMES.values()) == int8
+    assert weights - set(upload.RENAMES.values()) - set(upload.SEEDVC_ADDS) == int8
     assert {target for target in int8 if target.startswith("asr/")} == {
         *(f"{folder}model_int8_convrot.safetensors" for folder, *_ in convert.ASR_INT8),
         f"asr/zyphra-fusealign-v2/{fusealign.aligner.FILES[fusealign.aligner.INT8]}"}
@@ -1260,18 +1310,40 @@ def test_the_adding_commit_adds_the_int8_rows_after_their_sources_and_rewrites_t
         asr = upload._int8_row(f"{folder}model_int8_convrot.safetensors", f"{repo}, `model.safetensors`", "Apache-2.0",
                                upload.QWEN3_ASR_LM)
         hub = upload.edit_readme(hub, [(row, f"{row}\n{asr}")])
-    targets = [entry.target for entry in convert.ENTRIES if entry.target in upload.README_ADDS]
-    assert sorted(targets) == sorted(upload.README_ADDS) and len(targets) == 7
-    new = upload.edit_readme(hub, [upload.README_ADDS[target] for target in targets])
-    removed, added = _changed_lines(hub, new, list(upload.README_ADDS.values()))
+    targets = [entry.target for entry in convert.ENTRIES if entry.target in upload.INT8_ADDS]
+    assert sorted(targets) == sorted(upload.INT8_ADDS) and len(targets) == 7
+    new = upload.edit_readme(hub, [upload.INT8_ADDS[target] for target in targets])
+    removed, added = _changed_lines(hub, new, list(upload.INT8_ADDS.values()))
     lines = new.split("\n")
     for target in targets:
-        old, _ = upload.README_ADDS[target]
+        old, _ = upload.INT8_ADDS[target]
         (at,) = [i for i, line in enumerate(lines) if line.startswith(f"| `{target}` |")]
         assert "*modified*" in lines[at] and "int8 ConvRot" in lines[at]
         assert lines[at - 1] == old or old.startswith(f"| `{target}` |")
     assert len(added) == 7 and len(removed) == 2 and all(upload.QWEN3_ASR_BOTH in line for line in added
                                                           if "Qwen3" in line)
+
+
+def test_the_adding_commit_adds_seed_vcs_section_and_licence_row_once():
+    """Seed-VC's four files share one edit (its section, before the speech recognition one), made once whichever of
+    them the commit adds, and its licence's file adds the GPL-3.0 row after the bilibili one; nothing else changes.
+    Every Seed-VC target is named in the README after it."""
+    hub = upload.edit_readme(README, upload.README_MOVES)
+    targets = [entry.target for entry in convert.ENTRIES if entry.target in upload.SEEDVC_ADDS]
+    assert sorted(targets) == sorted(upload.SEEDVC_ADDS) and len(targets) == 5
+    edits = list(dict.fromkeys(upload.README_ADDS[target] for target in targets))
+    assert len(edits) == 2
+    new = upload.edit_readme(hub, edits)
+    removed, added = _changed_lines(hub, new, edits)
+    rows = {line for line in upload.SEEDVC_SECTION[1].split("\n") if line.startswith("| `")}
+    assert removed == set() and len(rows) == 2 and rows | {"## Seed-VC"} <= added
+    lines = new.split("\n")
+    at = lines.index("## Seed-VC")
+    assert lines[at + 7] == upload.ASR_HEADING and lines.count(upload.ASR_HEADING) == 1
+    assert lines[lines.index(upload.BILIBILI_LICENCE) + 1].startswith("| GPL-3.0 | the `tts/seedvc/Plachta--Seed-VC/`")
+    for target in targets:
+        folders = [target[:i + 1] for i, char in enumerate(target) if char == "/"]
+        assert any(f"`{name}`" in new for name in (target, *folders)), target
 
 
 def test_one_row_edit_touches_only_that_row():

@@ -259,10 +259,10 @@ FUSEALIGN = ("asr/zyphra-fusealign-v2/fusealign-multilingual-v2_fp32_bf16.safete
              "Zyphra/zyphra-fusealign-v2, `fusealign-multilingual-v2.safetensors`")
 QWEN3_ASR_LM = "its language model's transformer blocks"
 QWEN3_ASR_BOTH = "its language model's and its audio tower's transformer blocks"
-# The adding commit's README edits, by the target each adds or changes the row of (a target re-uploaded unchanged has
-# its row already): the speech parts' int8 ConvRot files, and Qwen3-ASR's and its aligner's made again with their
+# The adding commit's int8 README edits, by the target each adds or changes the row of (a target re-uploaded unchanged
+# has its row already): the speech parts' int8 ConvRot files, and Qwen3-ASR's and its aligner's made again with their
 # audio tower's blocks.
-README_ADDS = dict((
+INT8_ADDS = dict((
     _added(f"| `{ZAC}zac-1-decoder-full_mr_fp32.safetensors` | Zyphra/ZAC-1, `zac-1-decoder-full_mr.safetensors` | "
            "Apache-2.0 |", f"{ZAC}zac-1-decoder-full_mr_int8_convrot.safetensors",
            "Zyphra/ZAC-1, `zac-1-decoder-full_mr.safetensors`", "Apache-2.0", "its transformer layers"),
@@ -285,6 +285,33 @@ README_ADDS = dict((
     _requantized("asr/Qwen3-ForcedAligner-0.6B-hf/", "Qwen/Qwen3-ForcedAligner-0.6B-hf", "Apache-2.0", QWEN3_ASR_LM,
                  QWEN3_ASR_BOTH),
 ))
+
+# Seed-VC's files, new to the repository: its section before the speech recognition one (its speech model's row and
+# Whisper-small's folder row, one edit for all four files), and the GPL-3.0 row of the Licences table
+SEEDVC = "tts/seedvc/Plachta--Seed-VC/"
+SEEDVC_DIT = "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned"
+WHISPER_SMALL = "tts/seedvc/openai--whisper-small/"
+SEEDVC_LICENCE = "licenses/Plachtaa_seed-vc_LICENSE.txt"
+ASR_HEADING = "## Speech recognition and forced alignment"
+SEEDVC_SECTION = (ASR_HEADING, "\n".join((
+    "## Seed-VC", "", "| File or folder | Source | Licence |", "|---|---|---|",
+    f"| `{SEEDVC}{SEEDVC_DIT}_fp32.safetensors` | Plachta/Seed-VC, `{SEEDVC_DIT}.pth` (*modified*: its `cfm` and "
+    "`length_regulator` weights as safetensors, each name under its part's without its training wrapper's `module.`, "
+    "tensors unchanged, `config_dit_mel_seed_uvit_whisper_small_wavenet.yml`'s `model_params` in the metadata) | "
+    "GPL-3.0 |",
+    f"| `{WHISPER_SMALL}` | openai/whisper-small (`model.safetensors`, `config.json`, `preprocessor_config.json`) | "
+    "Apache-2.0 (model card) |", "", ASR_HEADING)))
+BILIBILI_LICENCE = (f"| {BILIBILI} | the `tts/indextts2/IndexTeam--IndexTTS-2.5/` files | "
+                    "`licenses/IndexTeam_IndexTTS-2.5_LICENSE.txt` (English), `licenses/IndexTeam_IndexTTS-2_LICENSE_ZH.txt` "
+                    "(Chinese, which prevails) |")
+SEEDVC_ADDS = {
+    **dict.fromkeys((f"{SEEDVC}{SEEDVC_DIT}_fp32.safetensors", f"{WHISPER_SMALL}model_fp32.safetensors",
+                     f"{WHISPER_SMALL}config.json", f"{WHISPER_SMALL}preprocessor_config.json"), SEEDVC_SECTION),
+    SEEDVC_LICENCE: (BILIBILI_LICENCE, f"{BILIBILI_LICENCE}\n| GPL-3.0 | the `{SEEDVC}` files | `{SEEDVC_LICENCE}` "
+                                       "(seed-vc's GitHub repository's; its Hugging Face repository ships none) |"),
+}
+# every README edit of the adding commit, by target; targets that share an edit (a section's files) make it once
+README_ADDS = INT8_ADDS | SEEDVC_ADDS
 
 
 def edit_readme(text, edits):
@@ -408,7 +435,8 @@ def main(argv=None):
             if problems:
                 raise SystemExit("the moving commit does not fit the repository:\n  " + "\n  ".join(problems))
     readme = _readme(args, parent)
-    edits = README_MOVES if args.move else [README_ADDS[target] for target, _ in adds if target in README_ADDS]
+    edits = README_MOVES if args.move else list(dict.fromkeys(README_ADDS[target] for target, _ in adds
+                                                              if target in README_ADDS))
     new_readme = edit_readme(readme, edits)
 
     if args.move:

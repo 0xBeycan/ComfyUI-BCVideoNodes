@@ -1,8 +1,10 @@
 # Derived from NVIDIA/BigVGAN bigvgan.py (BigVGAN.forward, the use_tanh_at_final / use_bias_at_final options of v2),
-# as index-tts/index-tts (d9e41aa) carries it in indextts/s2mel/modules/bigvgan/, MIT.
+# as index-tts/index-tts (d9e41aa) carries it in indextts/s2mel/modules/bigvgan/ (and Plachtaa/seed-vc in
+# modules/bigvgan/), MIT.
 # Modified: ported onto this pack's layers; the layers are ComfyUI core's BigVGANVocoder.
-"""IndexTTS-2.5's vocoder, BigVGAN v2 22 kHz 80-band 256x (nvidia/bigvgan_v2_22khz_80band_256x): the S2M's mel ->
-22.05 kHz audio, and the mel it takes (`mel`).
+"""IndexTTS-2.5's and Seed-VC's vocoder, BigVGAN v2 22 kHz 80-band 256x (nvidia/bigvgan_v2_22khz_80band_256x): the
+S2M's mel -> 22.05 kHz audio, and the mel it takes (`mel`). Its files are beycanai/tts-models' copies in IndexTTS-2.5's
+folder (tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/: FOLDER, REPO, FILES), which both engines read.
 
 ComfyUI core's BigVGANVocoder (comfy/ldm/mmaudio/vae/bigvgan.py, MMAudio's) has this model's layers: the AMP blocks,
 anti-aliased Snake / SnakeBeta activations, the same filters, as NVIDIA's torch path computes them. It does not fit
@@ -15,16 +17,26 @@ The released checkpoint (bigvgan_generator.pt's `generator`) is weight-normalise
 weights, as BigVGAN.remove_weight_norm does before inference."""
 import torch
 
-# the mel BigVGAN and IndexTTS-2.5's S2M share (libs/mel.hifigan_mel): 22.05 kHz, n_fft 1024, hop 256, window 1024,
-# 80 bands from 0 Hz to Nyquist, 1e-9 under the square root, the log floor 1e-5
+# the engine folder its files are downloaded into (models/common/engine.fetch), its repository, its generator and config
+FOLDER, REPO = "indextts2", "nvidia/bigvgan_v2_22khz_80band_256x"
+FILES = ("bigvgan_generator_fp32.safetensors", "config.json")
+# the mel BigVGAN and the S2M share (libs/mel.hifigan_mel; seed-vc's modules/audio.py mel_spectrogram): 22.05 kHz,
+# n_fft 1024, hop 256, window 1024, 80 bands from 0 Hz to Nyquist, 1e-9 under the square root, the log floor 1e-5
 MEL = (22050, 1024, 256, 1024, 80, 0, None, 1e-9, 1e-5)
 
 
 def mel(wave):
     """[batch, samples] at 22.05 kHz -> [batch, 80, frames]: the log-mel BigVGAN was trained on."""
-    from ...libs.mel import hifigan_mel
+    from ....libs.mel import hifigan_mel
 
     return hifigan_mel(wave, *MEL)
+
+
+def frames(samples):
+    """The frames `mel` gives for `samples` samples: the wave reflect-padded by (n_fft - hop) // 2 on each side, frames
+    of n_fft every hop that fit whole."""
+    _, n_fft, hop = MEL[:3]
+    return (samples + 2 * ((n_fft - hop) // 2) - n_fft) // hop + 1
 
 
 def fold_weight_norm(state):
@@ -72,6 +84,6 @@ class BigVGAN(torch.nn.Module):
 
 def build(state, config):
     """BigVGAN holding bigvgan_generator.pt's generator state dict `state` (weight norm folded), in eval mode."""
-    from ..common.tts import weights
+    from . import weights
 
     return weights.build(lambda: BigVGAN(config), fold_weight_norm(state), rename=lambda key: f"generator.{key}").eval()

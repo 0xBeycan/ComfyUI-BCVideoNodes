@@ -38,8 +38,8 @@ from torch.nn.utils import weight_norm
 import tts_fakes
 from names import Names, Ref
 
-ix = Names("indextts2", {name: Ref(f"models.indextts2.{name}") for name in
-                         ("campplus", "codec", "bigvgan", "emotion", "text")})
+ix = Names("indextts2", {**{name: Ref(f"models.indextts2.{name}") for name in ("codec", "emotion", "text")},
+                         **{name: Ref(f"models.common.tts.{name}") for name in ("campplus", "bigvgan")}})
 
 OPS = comfy.ops.disable_weight_init
 

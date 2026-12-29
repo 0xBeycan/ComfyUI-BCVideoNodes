@@ -72,8 +72,9 @@ from ...libs.audio import soxr_resample
 from ...libs.script import language_labels, primary_language
 from ..common import engine
 from ..common.operations import speech_operations
-from ..common.tts import sampling, weights
-from . import bigvgan, campplus, codec, emotion, gpt, qwen_emotion, s2m, text
+from ..common.tts import bigvgan, campplus, sampling, weights
+from ..common.tts import s2m as core_s2m
+from . import codec, emotion, gpt, qwen_emotion, s2m, text
 
 ENGINE = "indextts2"
 MODEL = "IndexTTS-2.5"
@@ -89,9 +90,9 @@ W2V_REPO, W2V_CONFIGS = "facebook/w2v-bert-2.0", ("config.json", "preprocessor_c
 # w2v-BERT's weights and QwenEmotion's files each `precision` loads
 W2V_WEIGHTS = {INT8: "model_int8_convrot.safetensors", BF16: "model_fp32.safetensors"}
 CLASSIFIER_FILES = {INT8: (qwen_emotion.INT8_WEIGHTS, *qwen_emotion.FILES[1:]), BF16: qwen_emotion.FILES}
-CAMPPLUS_REPO, CAMPPLUS_FILE = "funasr/campplus", "campplus_cn_common_fp32.safetensors"
-BIGVGAN_REPO, BIGVGAN_FILES = "nvidia/bigvgan_v2_22khz_80band_256x", ("bigvgan_generator_fp32.safetensors",
-                                                                       "config.json")
+# CAMPPlus' and BigVGAN's files, in this engine's folder (Seed-VC reads them there too)
+CAMPPLUS_REPO, CAMPPLUS_FILE = campplus.REPO, campplus.FILE
+BIGVGAN_REPO, BIGVGAN_FILES = bigvgan.REPO, bigvgan.FILES
 SAMPLE_RATE = 22050
 CLIP_SECONDS = 15  # infer_v2_5.py cuts each reference to its first 15 s
 CODE_RATE = 25  # GPT codes per second of speech (22050 / 256 mel frames a second, 3.44 a code)
@@ -175,7 +176,7 @@ def _build(load):
     codec_state, codec_metadata = weights.read(os.path.join(main, CODEC))
     semantic_codec = codec.build(codec_state, weights.config(codec_metadata), plain)
     s2m_state, s2m_metadata = weights.read(os.path.join(main, S2MEL))
-    s2m_model = s2m.build(s2m_state, weights.config(s2m_metadata), plain)
+    s2m_model = core_s2m.build(s2m_state, weights.config(s2m_metadata), plain)
     speaker_encoder = campplus.build(weights.read(os.path.join(campplus_dir, CAMPPLUS_FILE))[0], plain)
     vocoder = bigvgan.build(weights.read(os.path.join(bigvgan_dir, BIGVGAN_FILES[0]))[0],
                             _json(bigvgan_dir, "config.json"))

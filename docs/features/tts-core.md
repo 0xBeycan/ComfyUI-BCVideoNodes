@@ -163,8 +163,9 @@ takes the CPU's oneDNN matmuls to bfloat16). Every network of the speech nodes c
 before it in the process: the four TTS engines' voices, lines and LoRAs (Qwen3-TTS, VoxCPM2, ZONOS3-Mini with its
 Speech Edit, IndexTTS-2.5), the ASR engines' transcripts (Qwen3-ASR with its aligner, Whisper, Breeze-ASR-25), Silero
 VAD, FuseAlign's word times, Separate Audio (Mel-Band-RoFormer, htdemucs_ft), RVC Convert (ContentVec, RMVPE, the
-synthesizer) and RVC Dataset Prep and Train. Neither RVC node leaves a seed in torch's global generators: RVC
-Convert draws its noise from a generator of its own, seeded with its seed; RVC Train seeds the global generators of the
+synthesizer) and RVC Dataset Prep and Train, Seed-VC Convert (Whisper, CAMPPlus, the S2M, BigVGAN). Neither RVC node
+nor Seed-VC Convert leaves a seed in torch's global generators: RVC Convert and Seed-VC Convert draw their noise from a
+generator of their own, seeded with their seed (Seed-VC upstream draws from the unseeded global one); RVC Train seeds the global generators of the
 CPU and its device with its config's seed (its dropout draws from them) and puts both back after training. Building a
 network leaves torch's global generator as it found it (`weights.rng_kept`): every `weights.build` (transformers'
 w2v-BERT draws its masked_spec_embed through `torch.Tensor` even on the meta device), Qwen3-TTS's Mimi encoder,
@@ -237,6 +238,13 @@ data, named by the voice). Config, tokenizer and other non-weight files keep the
   `tts/indextts2/nvidia--bigvgan_v2_22khz_80band_256x/` (`bigvgan_generator_fp32.safetensors`: the `.pt`'s
   `generator`; `config.json` as released). Licence texts in `licenses/`: the agreement in English and Chinese,
   BigVGAN's MIT.
+- Seed-VC (GPL-3.0, Seed-VC Convert), in `tts/seedvc/Plachta--Seed-VC/`:
+  `DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors` (the `.pth`'s `net` parts `cfm` and
+  `length_regulator`, keys `<part>.<key>` with the DDP wrapper's `module.` dropped: s2mel's names; its
+  `config_dit_mel_seed_uvit_whisper_small_wavenet.yml`'s `model_params` under `config`; its style encoder and quantizer
+  left out); `tts/seedvc/openai--whisper-small/` (`model_fp32.safetensors`, `config.json`, `preprocessor_config.json`
+  as released). CAMPPlus and BigVGAN are IndexTTS-2.5's files above. Licence text in `licenses/`: seed-vc's GPL-3.0,
+  from its GitHub repository at 51383ef.
 - hcfk/qwen3-tts-turkish (MIT by its card), a LoRA fine-tune of Qwen3-TTS 0.6B-Base, in
   `tts/qwen3_tts/loras/hcfk--qwen3-tts-turkish/`: `adapter_model_fp32.safetensors` and `adapter_config.json` from its
   `adapter/`, as released. Its `adapter/code_predictor.pt` (a pickle) is not carried: its train.py saves the code

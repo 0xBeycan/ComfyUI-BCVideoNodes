@@ -1,14 +1,20 @@
 # Derived from 3D-Speaker (alibaba-damo-academy/3D-Speaker) speakerlab/models/campplus/DTDNN.py and layers.py
 # (CAMPPlus, FCM, the TDNN, CAM and dense layers), as index-tts/index-tts (d9e41aa) carries them in
-# indextts/s2mel/modules/campplus/, Apache-2.0; the input as indextts/infer_v2_5.py (IndexTTS2.infer_generator) makes it.
+# indextts/s2mel/modules/campplus/ (and Plachtaa/seed-vc in modules/campplus/), Apache-2.0; the input as
+# indextts/infer_v2_5.py (IndexTTS2.infer_generator) and seed-vc's inference.py make it.
 # Modified: ported onto this pack's layers.
-"""CAM++ (CAMPPlus), the speaker encoder IndexTTS-2.5 conditions its GPT and its S2M on: 80-band Kaldi fbank frames
--> one 192-d embedding (`style`). Its parameter names are funasr/campplus campplus_cn_common.bin's, so that state
-dict loads as it is. Inference only (batch norm on its running statistics)."""
+"""CAM++ (CAMPPlus), the speaker encoder IndexTTS-2.5 conditions its GPT and its S2M on, and Seed-VC its S2M: 80-band
+Kaldi fbank frames -> one 192-d embedding (`style`). Its parameter names are funasr/campplus campplus_cn_common.bin's,
+so that state dict loads as it is. Inference only (batch norm on its running statistics).
+
+Its file is beycanai/tts-models' safetensors copy of campplus_cn_common.bin, in IndexTTS-2.5's folder
+(tts/indextts2/funasr--campplus/: FOLDER, REPO, FILE), which both engines read."""
 import torch
 import torch.nn.functional as F
 
 FEATURES, EMBEDDING = 80, 192
+# the engine folder its file is downloaded into (models/common/engine.fetch), its repository and file
+FOLDER, REPO, FILE = "indextts2", "funasr/campplus", "campplus_cn_common_fp32.safetensors"
 
 
 class _Nonlinear(torch.nn.Module):
@@ -148,7 +154,7 @@ class CAMPPlus(torch.nn.Module):
 
 def build(state, operations):
     """CAMPPlus holding the tensors of campplus_cn_common's state dict `state`, in eval mode."""
-    from ..common.tts import weights
+    from . import weights
 
     return weights.build(lambda: CAMPPlus(operations), state).eval()
 
@@ -156,7 +162,7 @@ def build(state, operations):
 def style(model, wave):
     """[1, 192] speaker embedding of a 16 kHz mono wave [samples]: its 80-band Kaldi fbank (libs/mel.kaldi_fbank), each
     band's mean over the clip removed, through `model`."""
-    from ...libs.mel import kaldi_fbank
+    from ....libs.mel import kaldi_fbank
 
     feats = kaldi_fbank(wave, 16000, n_mels=FEATURES)
     return model((feats - feats.mean(dim=0, keepdim=True)).unsqueeze(0))
