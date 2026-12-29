@@ -15,7 +15,8 @@ float32's epsilon, its log; every mel band normalised to zero mean and unit (unb
 frame count padded with one frame of 1.0 (masked out); frame pairs stacked to 160 features, the mask read from the
 second frame of each pair. The log mel features run on numpy as the extractor runs them (torch's FFT, matrix product
 and mean are other kernels, MKL's on x86, whose float64 ulps the float32 rounding does not always hide), the window and
-the filter bank transformers' own numpy tables; the normalisation runs in float32 with numpy's pairwise sums.
+the filter bank transformers' own numpy tables; the normalisation too, numpy's float32 mean and variance over the
+frames (its reductions take SIMD paths of their own, which a torch sum does not reproduce on every CPU).
 
 Teacher (`Teacher`): a 160 -> hidden projection (LayerNorm, Linear), then `layers` Conformer blocks: half-step
 feed-forward (SiLU), self-attention with relative_key position scores (a learned embedding of the key-query distance
@@ -91,40 +92,14 @@ def fbank(wave: torch.Tensor) -> torch.Tensor:
     return torch.from_numpy(mel.astype(np.float32).T)
 
 
-PAIRWISE_BLOCK = 128  # numpy's PW_BLOCKSIZE
-
-
-def _column_sum(x):
-    """numpy's float32 sum over the first axis of the extractor's features, whose frames axis is the contiguous one
-    (a transposed array): its pairwise summation per mel band, eight running sums in blocks of up to PAIRWISE_BLOCK
-    frames, halves summed apart above (torch's own sum adds them in another order)."""
-    n = x.shape[0]
-    if n < 8:
-        total = torch.full_like(x[0], -0.0)
-        for row in x:
-            total = total + row
-        return total
-    if n > PAIRWISE_BLOCK:
-        half = n // 2 - (n // 2) % 8
-        return _column_sum(x[:half]) + _column_sum(x[half:])
-    sums = [x[j].clone() for j in range(8)]
-    whole = n - n % 8
-    for i in range(8, whole, 8):
-        for j in range(8):
-            sums[j] = sums[j] + x[i + j]
-    total = ((sums[0] + sums[1]) + (sums[2] + sums[3])) + ((sums[4] + sums[5]) + (sums[6] + sums[7]))
-    for row in x[whole:]:
-        total = total + row
-    return total
-
-
 def features(wave: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """(input_features [frames // 2 rounded up, 160] float32, attention_mask [same] bool) of one clip `wave`
     [samples] at 16 kHz: SeamlessM4TFeatureExtractor's __call__ (do_normalize_per_mel_bins, padding to a multiple of
     2 with PADDING_VALUE, stride 2), on the CPU."""
-    x = fbank(wave)
-    centered = x - _column_sum(x) / x.shape[0]
-    x = centered / torch.sqrt(_column_sum(centered * centered) / (x.shape[0] - 1) + 1e-7)
+    # the extractor's normalisation, the same numpy calls on the same (transposed) layout fbank hands back
+    bands = fbank(wave).numpy()
+    bands = (bands - np.expand_dims(bands.mean(0), 0)) / np.sqrt(np.expand_dims(bands.var(0, ddof=1), 0) + 1e-7)
+    x = torch.from_numpy(np.ascontiguousarray(bands))
     mask = torch.ones(x.shape[0], dtype=torch.bool)
     if x.shape[0] % STRIDE:
         x = torch.cat((x, x.new_full((STRIDE - x.shape[0] % STRIDE, x.shape[1]), PADDING_VALUE)))
