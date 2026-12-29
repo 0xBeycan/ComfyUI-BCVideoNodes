@@ -23,8 +23,9 @@ release can change what they compute (its Qwen3-ASR is new in 5.x and still movi
 - Whisper on the pack's layers: the log-mel features (`libs/mel.py`, WhisperFeatureExtractor's numbers), the
   encoder (shared by the ASR engines and Seed-VC Convert: `models/common/tts/whisper.py`), the decoder with its
   self-attention KV cache and cross-attention keys and values computed once per clip, the tokenizer through
-  `tokenizers` from the release's `tokenizer.json`, and the decoding Speech QA runs: greedy, the language and task
-  tokens, timestamps (WhisperTimeStampLogitsProcessor's rules), long-form sequential decoding past 30 s, word times
+  `tokenizers` from the release's `tokenizer.json`, and the decoding Speech QA runs: beam search with 5 beams and 256
+  new tokens (the pipeline's default generation config: neither release's generation_config sets them), the language
+  and task tokens, timestamps (WhisperTimeStampLogitsProcessor's rules), long-form sequential decoding past 30 s, word times
   from the generation config's alignment heads (cross-attention, median filter, DTW), as transformers 5.26's
   AutomaticSpeechRecognitionPipeline runs Whisper with the arguments the engine passes today.
 - Qwen3-ASR on the pack's layers: the audio tower, the projector, the Qwen3 language model on the core's
@@ -42,8 +43,7 @@ release can change what they compute (its Qwen3-ASR is new in 5.x and still movi
 **Out of scope:**
 
 - RVC's HuBERT, IndexTTS-2.5's w2v-BERT, Qwen3-TTS's Mimi encoder (transformers stays for them).
-- Beam search, temperature fallback and prompt conditioning in Whisper's long-form decoding: Speech QA does not pass
-  them today.
+- Temperature fallback and prompt conditioning in Whisper's long-form decoding: Speech QA does not pass them today.
 - New model files: every file this loads is in beycanai/tts-models already.
 
 ## Input contract

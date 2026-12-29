@@ -61,7 +61,7 @@ STEPS, LENGTH_ADJUST, CFG_RATE = 30, 1.0, 0.7
 
 class Runtime(NamedTuple):
     whisper: torch.nn.Module
-    extract: Any  # WhisperFeatureExtractor
+    extract: Any  # models/seedvc/whisper.Features
     campplus: torch.nn.Module
     s2m: torch.nn.Module
     bigvgan: torch.nn.Module

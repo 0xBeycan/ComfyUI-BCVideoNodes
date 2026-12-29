@@ -6,7 +6,9 @@
 - hifigan_mel (hifigan_spectrogram, then log_mel): the HiFi-GAN-style log-mel of Qwen3-TTS's speaker encoder
   input, IndexTTS-2's 22.05 kHz 80-band mel and RVC's training mel.
 - kaldi_fbank: Kaldi's log mel filter-bank features as torchaudio.compliance.kaldi.fbank computes them, the input
-  of ZONOS3's MECT and IndexTTS-2's CAMPPlus speaker encoders."""
+  of ZONOS3's MECT and IndexTTS-2's CAMPPlus speaker encoders.
+- whisper_log_mel (on whisper_filters): Whisper's log-mel as transformers' WhisperFeatureExtractor computes it, the
+  input of the Whisper encoder (the ASR engines', Seed-VC's content encoder)."""
 import functools
 import math
 
@@ -121,3 +123,69 @@ def kaldi_fbank(wave, rate, n_mels=80, frame_length=25.0, frame_shift=10.0, wind
     bank = torch.clamp(torch.min((mel - left) / (center - left), (right - mel) / (right - center)), min=0)
     bank = torch.nn.functional.pad(bank, (0, 1)).to(dtype=wave.dtype, device=wave.device)
     return torch.clamp(torch.mm(power, bank.T), min=torch.finfo(torch.float32).eps).log()
+
+
+# Derived from huggingface/transformers (5.26, Apache-2.0): audio_utils.py (hertz_to_mel, mel_to_hertz,
+# mel_filter_bank, _create_triangular_filter_bank) and models/whisper/feature_extraction_whisper.py
+# (WhisperFeatureExtractor.__call__, _torch_extract_fbank_features).
+# Modified: ported onto this pack's layers.
+
+# Whisper's input: 16 kHz, 25 ms frames (400-point FFT) every 10 ms, windows of 30 s
+WHISPER_RATE, WHISPER_FFT, WHISPER_HOP, WHISPER_SECONDS = 16000, 400, 160, 30
+
+
+def _whisper_hz_to_mel(freq):
+    """transformers' hertz_to_mel on the Slaney scale, for a float."""
+    if freq >= 1000.0:
+        return 15.0 + np.log(freq / 1000.0) * (27.0 / np.log(6.4))
+    return 3.0 * freq / 200.0
+
+
+def whisper_filters(n_mels, rate=WHISPER_RATE, n_fft=WHISPER_FFT):
+    """WhisperFeatureExtractor's mel_filters: [1 + n_fft // 2, n_mels] float64, mel_filter_bank(norm="slaney",
+    mel_scale="slaney") from 0 to 8 kHz, every step in float64 as transformers takes them (no float32 rounding of the
+    triangles, unlike mel_filters' librosa)."""
+    mels = np.linspace(_whisper_hz_to_mel(0.0), _whisper_hz_to_mel(8000.0), n_mels + 2)
+    freqs = 200.0 * mels / 3.0
+    log_region = mels >= 15.0
+    freqs[log_region] = 1000.0 * np.exp(np.log(6.4) / 27.0 * (mels[log_region] - 15.0))
+    fft_freqs = np.linspace(0, rate // 2, 1 + n_fft // 2)
+    diff = np.diff(freqs)
+    slopes = np.expand_dims(freqs, 0) - np.expand_dims(fft_freqs, 1)
+    down = -slopes[:, :-2] / diff[:-1]
+    up = slopes[:, 2:] / diff[1:]
+    bank = np.maximum(np.zeros(1), np.minimum(down, up))
+    bank *= np.expand_dims(2.0 / (freqs[2:n_mels + 2] - freqs[:n_mels]), 0)
+    return bank
+
+
+@functools.cache
+def _whisper_bank(n_mels, rate, n_fft):
+    return torch.from_numpy(whisper_filters(n_mels, rate, n_fft)).to(torch.float32)
+
+
+def whisper_log_mel(samples, n_mels, pad=True, rate=WHISPER_RATE, n_fft=WHISPER_FFT, hop=WHISPER_HOP,
+                    seconds=WHISPER_SECONDS):
+    """Whisper's log-mel of `samples` (1-D float32, numpy or a tensor, at `rate`): [1, n_mels, frames] float32 on the
+    CPU, as WhisperFeatureExtractor's torch path computes it. With `pad` (the extractor's defaults: a clip up to 30 s,
+    Seed-VC's windows) the clip is cut to `seconds` and zero-padded to it, 3000 frames; without (the ASR pipeline's call
+    for a longer clip: truncation=False, padding="longest") it stays as it is, samples // hop frames. A centred STFT
+    (periodic Hann window, reflect padding), the power of each bin through whisper_filters, log10 of it clamped at
+    1e-10, floored at its maximum - 8, then (x + 4) / 4; the last STFT frame dropped."""
+    wave = torch.as_tensor(samples).to("cpu", torch.float32).reshape(1, -1)
+    if pad:
+        length = seconds * rate
+        wave = torch.nn.functional.pad(wave[:, :length], (0, max(0, length - wave.shape[1])))
+    stft = torch.stft(wave, n_fft, hop, window=torch.hann_window(n_fft), return_complex=True)
+    power = (stft[..., :-1].abs() ** 2).contiguous()
+    log_spec = torch.clamp(_whisper_bank(n_mels, rate, n_fft).T @ power, min=1e-10).log10()
+    peak = log_spec.max(dim=2, keepdim=True)[0].max(dim=1, keepdim=True)[0]
+    return (torch.maximum(log_spec, peak - 8.0) + 4.0) / 4.0
+
+
+def whisper_frames(samples, pad=True, rate=WHISPER_RATE, hop=WHISPER_HOP, seconds=WHISPER_SECONDS):
+    """The frames of whisper_log_mel(`samples` samples, `pad`) that hold the clip, as the extractor's attention mask
+    counts them (its sum): ceil(samples / hop), at most the window's, when padded; samples // hop otherwise."""
+    if pad:
+        return -(-min(samples, seconds * rate) // hop)
+    return samples // hop

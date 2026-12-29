@@ -214,6 +214,7 @@ CHECK3_MODULES = [
     "models.common.engine",
     "models.common.tts",
     "models.common.tts.weights",
+    "models.common.tts.whisper",
     "models.common.tts.kv_cache",
     "models.common.tts.sampling",
     "models.common.tts.blocks",

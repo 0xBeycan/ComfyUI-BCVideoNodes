@@ -1,8 +1,9 @@
 """libs/mel.py: the mel features of the TTS engines and of RVC's training, each against the upstream function it
 replaces, copied below and run on noise and a sine with each caller's settings: mel_filters against librosa's bank
 construction, hifigan_mel against Qwen3-TTS's, IndexTTS-2's and RVC's log-mel, kaldi_fbank against ZONOS3-Mini-hf's
-Kaldi fbank (torchaudio, whose compliance.kaldi.fbank it follows, is not in the test environment). Every match is
-exact."""
+Kaldi fbank (torchaudio, whose compliance.kaldi.fbank it follows, is not in the test environment), whisper_filters and
+whisper_log_mel against transformers' WhisperFeatureExtractor (its filters and its torch path, as the ASR pipeline and
+Seed-VC called it). Every match is exact."""
 import math
 
 import numpy as np
@@ -15,7 +16,7 @@ F = torch.nn.functional
 
 mel = Names("mel", {
     **refs("libs.mel", "hz_to_mel", "mel_to_hz", "mel_filters", "hifigan_spectrogram", "log_mel", "hifigan_mel",
-           "kaldi_fbank"),
+           "kaldi_fbank", "whisper_filters", "whisper_log_mel", "whisper_frames"),
 })
 
 
@@ -237,3 +238,30 @@ def test_kaldi_fbank_refuses_what_it_does_not_compute():
         mel.kaldi_fbank(torch.zeros(1, 1600), 16000)
     with pytest.raises(ValueError, match="'povey' or 'hamming'"):
         mel.kaldi_fbank(torch.zeros(1600), 16000, window="hanning")
+
+
+# --- Whisper's log-mel ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("mels", [80, 128])
+def test_whisper_filters_are_the_extractors(mels):
+    transformers = pytest.importorskip("transformers")
+    assert np.array_equal(mel.whisper_filters(mels), transformers.WhisperFeatureExtractor(feature_size=mels).mel_filters)
+
+
+@pytest.mark.parametrize("mels", [80, 128])
+@pytest.mark.parametrize("seconds", [0.7, 3.0, 30.0, 31.5, 41.3])
+@pytest.mark.parametrize("kind", ["noise", "sine"])
+def test_whisper_log_mel_is_the_extractors(mels, seconds, kind):
+    """A clip up to 30 s padded to it (the pipeline's call, Seed-VC's), a longer one cut to it (the extractor's
+    truncation), and whole (the pipeline's call for a clip past 30 s: no truncation, padding to the longest); the frames
+    the attention mask counts."""
+    transformers = pytest.importorskip("transformers")
+    extractor = transformers.WhisperFeatureExtractor(feature_size=mels)
+    wave = waves(seconds, 16000)[kind].numpy()
+    padded = extractor(wave, sampling_rate=16000, return_tensors="pt", return_attention_mask=True)
+    assert torch.equal(mel.whisper_log_mel(wave, mels), padded.input_features)
+    assert mel.whisper_frames(len(wave)) == int(padded.attention_mask.sum())
+    whole = extractor(wave, sampling_rate=16000, truncation=False, padding="longest", return_tensors="pt",
+                      return_attention_mask=True)
+    assert torch.equal(mel.whisper_log_mel(wave, mels, pad=False), whole.input_features)
+    assert mel.whisper_frames(len(wave), pad=False) == int(whole.attention_mask.sum())
