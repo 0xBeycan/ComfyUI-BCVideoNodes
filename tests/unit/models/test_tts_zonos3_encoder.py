@@ -737,8 +737,8 @@ def test_fbank_is_the_extractors_log_mel(samples):
     expected = torch.from_numpy(_extractor()._extract_fbank_features(wave.numpy()))
     ours = z3e.fbank(wave)
     assert ours.dtype == torch.float32 and ours.shape == expected.shape
-    # the spectrum and the mel sums in float64 on both sides (numpy's and torch's FFTs and dot products could round a
-    # float64 ulp apart; the complex64 and float32 roundings hide that here)
+    # the same numpy calls on the same layouts on both sides (torch's FFT and dot products, MKL's on x86, could round a
+    # float64 ulp apart, which the complex64 and float32 roundings do not always hide)
     assert torch.equal(ours, expected)
 
 

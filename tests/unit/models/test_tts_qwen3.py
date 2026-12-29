@@ -441,7 +441,7 @@ def upstream_predictor(lm, cache, inputs_embeds, kwargs, groups):
     logits_processor = processors(kwargs)
     input_ids = torch.zeros(1, 0, dtype=torch.long)
     hidden = predictor.model(predictor.small_to_mtp_projection(inputs_embeds), torch.tensor([0]), cache)
-    logits = predictor.lm_head[0](hidden)[:, -1]
+    logits = predictor.lm_head[0](hidden[:, -1])  # the last row's alone (upstream_generate's prefill)
     generation_steps = 1
     while True:
         token = draw(logits_processor(input_ids, logits.float()), kwargs["do_sample"])
@@ -474,7 +474,9 @@ def upstream_generate(lm, talker_input_embeds, trailing_text_hidden, tts_pad_emb
     predictor_cache = qwen3.KVCache(predictor_config.layers, 1, predictor_config.kv_heads, predictor_config.head_dim,
                                     groups, "cpu", dtype)
     hidden = lm.model(talker_input_embeds, 0, cache)
-    logits, past_hidden = lm.codec_head(hidden)[:, -1], hidden[:, -1:]
+    # the head on the last row alone, the only logits read: over every row it is a matrix product of another shape,
+    # which the GEMM kernel may sum in another order (x86's MKL / oneDNN), a float32 rounding apart
+    logits, past_hidden = lm.codec_head(hidden[:, -1]), hidden[:, -1:]
     input_ids = torch.zeros(1, 0, dtype=torch.long)
     talker_codes = []
     generation_step = 0
@@ -573,12 +575,14 @@ def test_the_prompt_embeds_each_position_as_upstream_adds_its_parts(tokenizer):
     prompt = qwen3.text.clone(tokenizer, config, "Hello there, the world, the world.", "English", "Hello", len(frames))
     embeds, trailing, pad = lm.prompt(prompt, torch.device("cpu"), speaker, frames)
 
-    def projected(ids):
-        return lm.text_projection(lm.model.text_embedding(torch.tensor([ids])))
+    # the text projection (two Linears) of every id at once, as the prompt runs it: a projection of fewer rows is a
+    # matrix product of another shape, whose summation order (so its float32 rounding) the GEMM kernel may change
+    ids = prompt.text + prompt.trailing + [config["tts_pad_token_id"]]
+    projected = lm.text_projection(lm.model.text_embedding(torch.tensor([ids])))
 
     rows, frame = [], 0
-    for token, codec in zip(prompt.text, prompt.codec):
-        row = projected([token])
+    for i, codec in enumerate(prompt.codec):
+        row = projected[:, i:i + 1]
         if codec >= 0:
             row = row + lm.model.codec_embedding(torch.tensor([[codec]]))
         elif codec == qwen3.text.SPEAKER:
@@ -592,8 +596,9 @@ def test_the_prompt_embeds_each_position_as_upstream_adds_its_parts(tokenizer):
         rows.append(row)
     assert frame == len(frames) and qwen3.text.SPEAKER in prompt.codec
     assert torch.equal(embeds, torch.cat(rows, dim=1))
-    assert torch.equal(trailing, projected(prompt.trailing)) and len(prompt.trailing) > 1
-    assert torch.equal(pad, projected([config["tts_pad_token_id"]]))
+    positions = len(prompt.text)
+    assert torch.equal(trailing, projected[:, positions:-1]) and len(prompt.trailing) > 1
+    assert torch.equal(pad, projected[:, -1:])
 
 
 # --- the released files' names and shapes ------------------------------------------------------------------------

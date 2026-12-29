@@ -7,8 +7,10 @@ tts/steering.py released_delta / schedule_delta; the module sizes made parameter
   a LoRA adapter (models/zonos3/adapter.py: linear factors on the attention, Gated DeltaNet, dense, MoE latent,
   router and head projections, router bias shifts, expert factors), the grown speech-edit vocabulary (span-end rows,
   marker rows) and the appended text rows: logits equal with every layer global attention in float32 (the core's
-  attention standing in as Zyphra calls SDPA), the adapter's within float32 rounding (its prefill runs an expert's
-  tokens together where the reference runs them one by one);
+  attention standing in as Zyphra calls SDPA) on a one-row prompt and one-row steps, the shapes the reference runs
+  (a prefill of several rows runs an expert's tokens together and the head on the last row alone, where the reference
+  runs them one by one and on every row: matrix products of other shapes, which the GEMM kernel may sum in another
+  order); the adapter's on a prompt of several rows within float32 rounding;
 - the line (lm.Line through decode.generate) against generate_rows: steering with steer then hold and spans, controls
   CFG, the cold-start delay, an edit fill (the span-end id on the grown head, min_frames), min-p: the same rows.
 
@@ -746,15 +748,15 @@ def test_steering_deltas_on_bank_sources_are_zyphras_hidden_deltas(zyphra_attent
     c = RefConfig(gdn_period=1)
     ref = reference_lm(c, dtype=dtype)
     ours = ours_from(ref, c)
-    rows, embedding = rows_of(1, 6), torch.randn(8, generator=generator(2))
-    steps = rows_of(3, 4)[-4:]
+    rows, steps = rows_of(1, 1)[-1:], rows_of(3, 4)[-4:]  # a one-row prompt, then one-row steps (the docstring)
     sources = (0, 3, 6)  # the embedding, layer 1's attention output, layer 2's feed-forward output
     deltas = torch.randn(4, len(sources), c.dim, generator=generator(4)) * 0.3
-    got = ours_logits(ours, rows, embedding, steps, (sources, deltas.to(dtype)))
-    want = reference_logits(ref, rows, embedding, steps,
-                            lambda i: {s: deltas[i, j] for j, s in enumerate(sources)})
+    got = ours_logits(ours, rows, None, steps, (sources, deltas.to(dtype)), conditions=False)
+    want = reference_logits(ref, rows, None, steps, lambda i: {s: deltas[i, j] for j, s in enumerate(sources)},
+                            conditions=False)
     assert torch.equal(got, want)
-    assert not torch.equal(got, ours_logits(ours, rows, embedding, steps))  # the deltas move the logits
+    # the deltas move the logits
+    assert not torch.equal(got, ours_logits(ours, rows, None, steps, conditions=False))
 
 
 def adapter_export(c, seed=7, grown=None, rank=3):
@@ -859,12 +861,11 @@ def test_the_grown_vocabulary_reads_and_scores_the_span_end_and_marker_rows_as_z
     plain = ours_logits(ours, rows_of(1, 4), None, [])
     ours.grow(z3.GrownVocabulary(4098, 3, grown["rows"]))
     ref.grow(z3.GrownVocabulary(4098, 3, grown["rows"]))
-    rows = rows_of(1, 4)
-    rows[-2, :N] = 4098  # a span-end row in the audio, a marker in the text
-    rows[-3, N] = 8198
-    embedding = torch.randn(8, generator=generator(2))
-    got = ours_logits(ours, rows, embedding, [rows_of(5, 1)[-1]], grown=True)
-    want = reference_logits(ref, rows, embedding, [rows_of(5, 1)[-1]])
+    rows, steps = rows_of(1, 1)[-1:], rows_of(5, 3)[-3:]  # a one-row prompt, then one-row steps (the docstring)
+    steps[0, :N] = 4098  # a span-end row in the audio, then a marker in the text
+    steps[1, N] = 8198
+    got = ours_logits(ours, rows, None, steps, grown=True, conditions=False)
+    want = reference_logits(ref, rows, None, steps, conditions=False)
     assert got.shape[-1] == 4099
     assert torch.equal(got, want)
     # a line that never reads the new rows on the plain head: the release model's logits
@@ -897,9 +898,10 @@ def test_appended_text_rows_embed_their_ids_as_zyphras_appended_table(zyphra_att
     with torch.no_grad():
         ours.text_extra[3:].copy_(rows)
     ref.append_text_rows(torch.cat((markers, rows)))  # Zyphra's ids after the edit markers
-    prompt = rows_of(1, 2, text_ids=(2, 8200, 40, 8204, 3))
-    embedding = torch.randn(8, generator=generator(2))
-    assert torch.equal(ours_logits(ours, prompt, embedding, []), reference_logits(ref, prompt, embedding, []))
+    # a one-row prompt, then the text rows one by one (the docstring)
+    prompt, steps = rows_of(1, 1)[-1:], rows_of(1, 0, text_ids=(2, 8200, 40, 8204, 3))[4:]
+    got = ours_logits(ours, prompt, None, steps, conditions=False)
+    assert torch.equal(got, reference_logits(ref, prompt, None, steps, conditions=False))
 
 
 def test_an_attached_adapter_keeps_its_factors_where_a_captured_step_reads_them():

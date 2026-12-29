@@ -3,7 +3,8 @@ here, on the CPU, with no download:
 
 - parity: Zonos3LM against Zyphra's ZONOS3-Mini-hf Zonos3MiniLM (which follows reference/lm.py op for op, its
   prefill vectorised), copied below, on the same weights mapped through release_state: bit-identical in float32 and
-  bfloat16 with every layer global attention, its attention computed as Zyphra calls SDPA; the core's own attention
+  bfloat16 with every layer global attention, its attention computed as Zyphra calls SDPA (a CFG pair's steps, batched
+  where the reference runs each line alone, within float32 rounding); the core's own attention
   (blocks.attend) a few float32 ulps apart; with Gated DeltaNet layers within gdn.py's tolerance of the reference (its
   chunked prefill solves where the reference loops). The line (lm.Line through decode.generate) against
   ZONOS3-Mini-hf's generate_rows and _sample_row (sampler.py's order and ops), with and without speaker CFG, in both
@@ -578,8 +579,9 @@ def reference_attend(q, k, v, mask, is_causal):
 
 # the reference's config dict and ours at a tiny size: 4 layers (gdn_period 2: Gated DeltaNet, attention, Gated
 # DeltaNet, attention; gdn_period 1: all attention), the release's vocabularies (the codes and text ids are absolute).
-# 8 heads: a batch row's head gate is then one whole CPU vector, so torch's vectorised sigmoid computes it whatever
-# the batch (with fewer it takes its scalar tail for one row and its vector loop for two, an ulp apart)
+# 8 heads: on arm64 a batch row's head gate is then one whole step of torch's vectorised sigmoid (2 NEON vectors), so
+# it is computed alike whatever the batch; x86's steps are 16 (AVX2) or 32 (AVX-512) floats, where one row takes the
+# scalar tail and two rows the vector loop, an ulp apart (the CFG pair's steps compare within float32 rounding)
 TINY = dict(dim=32, n_heads=8, n_kv_heads=2, head_dim=8, gdn_heads=2, gdn_head_dim=16, gdn_kernel=4, ffn_hidden=48,
             moe_hidden=24, moe_routed_dim=16, n_experts=6, moe_topk=2, n_layers=4, n_codebooks=10, codebook_size=4096,
             text_rows=8197, text_vocab=8196, audio_pad_id=4097, eoa_id=4096, condition_bucket_counts=[10, 10, 30],
@@ -713,13 +715,16 @@ def test_the_lm_is_zyphras_lm_op_for_op(zyphra_attention, dtype, voice):
 
 def test_the_cfg_pair_steps_as_two_lines(zyphra_attention):
     """The line and its twin, prefilled apart (their prompts differ in length) and stepped as one batch, each give
-    the logits it gives alone in the reference."""
+    the logits it gives alone in the reference: the prefills bit for bit; the steps within float32 rounding, as each
+    step's projections and head are matrix products of two rows where the reference runs one, which the GEMM kernel
+    may sum in another order (x86's MKL / oneDNN), a few ulps carried through the layers."""
     reference, c = reference_lm(period=1)
     ours = ours_from(reference, c)
     laid, embedding = tiny_prompt(voice="codes")
     with torch.no_grad():
         expected, got = both_logits(reference, ours, c, laid, embedding, steps=5, cfg=1.5)
-    assert got.shape == (6, 2, N, 4098) and torch.equal(got, expected)
+    assert got.shape == (6, 2, N, 4098) and torch.equal(got[0], expected[0])
+    torch.testing.assert_close(got, expected, rtol=1e-5, atol=1e-5)
 
 
 def test_the_cores_one_query_attention_rounds_within_float32_ulps_of_zyphras():

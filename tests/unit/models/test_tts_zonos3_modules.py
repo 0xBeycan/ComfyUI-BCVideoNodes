@@ -114,7 +114,9 @@ def test_gdn_prefill_matches_zyphras_eager_reference(count):
         out = gdn_of(w)(x, c.state[0], c.history[0])
         expected, history, state = reference_gdn(w, x[0], None, None)
     torch.testing.assert_close(out[0], expected, rtol=1e-4, atol=1e-5)
-    torch.testing.assert_close(c.history[0, 0], history, rtol=0, atol=0)
+    # the qkv projection's own Linear (3 * inner outputs) where the reference splits the fused in_proj's: a matrix
+    # product of another width, which the GEMM kernel may block (so sum) otherwise, a float32 ulp apart
+    torch.testing.assert_close(c.history[0, 0], history)
     torch.testing.assert_close(c.state[0, 0], state.transpose(-1, -2), rtol=1e-4, atol=1e-5)
 
 

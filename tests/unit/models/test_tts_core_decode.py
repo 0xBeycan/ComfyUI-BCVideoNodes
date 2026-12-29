@@ -277,6 +277,7 @@ class FakeTupleGraphs:
             self.error = RuntimeError("operation not permitted when stream is capturing")
             raise self.error
         self.captures += 1
+        assert self.warmed is not None  # warm_up runs before capture
         output = tuple(torch.empty_like(t) for t in self.warmed)
 
         def replay():
