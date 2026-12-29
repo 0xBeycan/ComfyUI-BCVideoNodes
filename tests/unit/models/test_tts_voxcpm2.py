@@ -661,14 +661,14 @@ def stand_in_graphs(monkeypatch, fail_frame=False):
         if frame and fail_frame:
             raise RuntimeError("operation not permitted when stream is capturing")
         captured.append("frame" if frame else "step")
-        output = tuple(torch.empty_like(t) for t in result) if frame else torch.empty_like(result)
+        buffers = tuple(torch.empty_like(t) for t in result) if frame else (torch.empty_like(result),)
 
         def replay():
             fresh = run()
-            for buffer, value in zip(*((output, fresh) if frame else ((output,), (fresh,))), strict=True):
+            for buffer, value in zip(buffers, fresh if frame else (fresh,), strict=True):
                 buffer.copy_(value)
 
-        return replay, output
+        return replay, buffers if frame else buffers[0]
 
     monkeypatch.setattr(vox.decode, "_eager_reason", lambda device: None)
     monkeypatch.setattr(vox.decode, "_warm_up", warm_up)
