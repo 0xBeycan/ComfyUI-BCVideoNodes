@@ -349,6 +349,8 @@ CHECK3_MODULES = [
     "models.hunyuan_foley.features",
     "models.hunyuan_foley.wrapper",
     "models.hunyuan_foley.loader",
+    "models.hunyuan_foley.clap_text",
+    "models.hunyuan_foley.siglip_vision",
     "models.ltx_foley",
     "models.ltx_foley.adapter",
     "models.cointeract",

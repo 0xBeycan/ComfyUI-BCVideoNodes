@@ -63,9 +63,8 @@ class HunyuanFoley:
         """(the prompt's CLAP features, the negative prompt's) [1, L, 768] float32 on the CPU, tokenized
         together (padded to the longer) and cut to the model's 77 tokens, as the reference encodes them."""
         clap, device = on_device(self.clap)
-        tokens = self.tokenizer([negative, prompt], padding=True, return_tensors="pt")
-        out = clap(input_ids=tokens["input_ids"].to(device),
-                               attention_mask=tokens["attention_mask"].to(device)).last_hidden_state
+        input_ids, attention_mask = self.tokenizer([negative, prompt])
+        out = clap(input_ids.to(device), attention_mask.to(device))
         out = out[:, :features.TEXT_LENGTH].float().cpu()
         return out[1:], out[:1]
 
@@ -73,7 +72,7 @@ class HunyuanFoley:
     def encode_siglip(self, frames):
         """SigLIP2's pooled features [1, K, 768] (float32, CPU) of `frames` [K, 3, 512, 512] (siglip_input)."""
         siglip, device = on_device(self.siglip)
-        out = siglip(pixel_values=frames.to(device)).pooler_output
+        out = siglip(frames.to(device))
         return out.float().cpu()[None]
 
     @torch.inference_mode()

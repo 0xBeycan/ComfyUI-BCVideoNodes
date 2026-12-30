@@ -190,7 +190,9 @@ Seed-VC Convert); the rest of the pack stays MIT. ComfyUI itself is GPL-3.0.
 `models/hunyuan_foley/` is ported from Tencent HunyuanVideo-Foley and stays under the Tencent
 Hunyuan Community License (`models/hunyuan_foley/LICENSE`; each file names its source and what
 was changed), with the parts it took from Synchformer (MIT, `LICENSE-synchformer`), Motionformer
-(Apache-2.0, `LICENSE-motionformer`) and descript-audio-codec (MIT, `LICENSE-dac`). That licence
+(Apache-2.0, `LICENSE-motionformer`) and descript-audio-codec (MIT, `LICENSE-dac`); its CLAP text model and SigLIP
+vision tower (`clap_text.py`, `siglip_vision.py`) are ported from huggingface/transformers (5.26), Apache-2.0
+(`LICENSE-APACHE`). That licence
 does not apply in the European Union, the United Kingdom and South Korea, where neither the code,
 the weights nor their output may be used, distributed or displayed; `NOTICE` quotes its conditions.
 

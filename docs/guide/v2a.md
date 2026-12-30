@@ -52,7 +52,8 @@ below).
 The widgets list the files by name: `vae` the files with "vae" in their name,
 `synchformer` those with "synch", `model` the others; `siglip2` and `clap` the
 folders with a `config.json`. Only SigLIP2's vision tower and CLAP's text model
-are loaded.
+are loaded, by the pack's own port of them (no transformers model class), from
+the folder's `config.json`, `model.safetensors` and, for CLAP, `tokenizer.json`.
 
 The models are loaded once and kept while the same files are asked for, under
 ComfyUI's model management: kept on the offload device, brought to the GPU

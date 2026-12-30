@@ -17,8 +17,10 @@ import torch
 from ...libs import log
 from ..common.folders import find_in_folder, model_folder
 from ..common.quant import quantized_operations
+from . import clap_text as clap_module
 from . import dac as dac_module
 from . import net as net_module
+from . import siglip_vision as siglip_module
 from . import synchformer as synchformer_module
 
 FOLDER = "foley"
@@ -152,20 +154,33 @@ def load_synchformer(path):
     return _loaded_module(visual, state_dict, f"Synchformer {os.path.basename(path)}")
 
 
+def _encoder(path, module, what):
+    """The module `module` (clap_text or siglip_vision) of the Hugging Face folder `path`: built on the meta device
+    from its config.json with ComfyUI's casting operations, its weights (model.safetensors, below the module's
+    PREFIX; the other tower's are not read into it) assigned in float32."""
+    import json
+
+    import comfy.ops
+    import comfy.utils
+
+    with open(os.path.join(path, "config.json"), encoding="utf-8") as f:
+        cfg = module.config(json.load(f))
+    weights = comfy.utils.load_torch_file(os.path.join(path, "model.safetensors"), safe_load=True)
+    state_dict = {key[len(module.PREFIX):]: value.float() for key, value in weights.items()
+                  if key.startswith(module.PREFIX)}
+    with torch.device("meta"):
+        built = (module.ClapText if module is clap_module else module.SiglipVision)(cfg, comfy.ops.manual_cast)
+    return _loaded_module(built, state_dict, f"{what} {os.path.basename(path)}")
+
+
 def load_siglip(path):
     """SigLIP2's vision tower of the Hugging Face folder `path` (the text tower is not loaded), float32."""
-    from transformers import SiglipVisionModel
-
-    return SiglipVisionModel.from_pretrained(path, dtype=torch.float32, local_files_only=True, use_safetensors=True).eval()
+    return _encoder(path, siglip_module, "SigLIP2")
 
 
 def load_clap(path):
     """(CLAP's text model, its tokenizer) of the Hugging Face folder `path`, float32."""
-    from transformers import AutoTokenizer, ClapTextModelWithProjection
-
-    model = ClapTextModelWithProjection.from_pretrained(path, dtype=torch.float32, local_files_only=True,
-                                                         use_safetensors=True).eval()
-    return model, AutoTokenizer.from_pretrained(path, local_files_only=True)
+    return _encoder(path, clap_module, "CLAP"), clap_module.tokenizer(path)
 
 
 def compute_dtype():

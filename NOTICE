@@ -46,6 +46,8 @@ Third-party code in the port, under its own licence:
   (models/hunyuan_foley/LICENSE-motionformer).
 - descript-audio-codec, which the DAC VAE decoder derives from (models/hunyuan_foley/dac.py): Copyright
   (c) 2023-present, Descript, MIT (models/hunyuan_foley/LICENSE-dac).
+- huggingface/transformers 5.26, which the CLAP text model and the SigLIP vision tower are ported from
+  (models/hunyuan_foley/clap_text.py, siglip_vision.py): Apache-2.0 (models/hunyuan_foley/LICENSE-APACHE).
 
 The encoders HunyuanVideo-Foley runs: google/siglip2-base-patch16-512 (Apache-2.0),
 laion/larger_clap_general (Apache-2.0).
