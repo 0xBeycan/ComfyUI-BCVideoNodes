@@ -8,7 +8,8 @@ from names import Names, Ref, Seam, refs
 video = Names("video", {
     **refs("libs.video_decode", "select_frames", "frame_times", "grid_rate", "kept_frames", "read_audio", "rgb", "FrameCountChanged"),
     "probe": Seam(Ref("libs.video_decode", "probe")),
-    **refs("libs.resize", "fit", "fit_each", "WORKERS", "crop_box", "contain_box", "CROP", "PAD", "CUT", "FITS", "LANCZOS", "METHODS"),
+    **refs("libs.resize", "fit", "fit_each", "WORKERS", "crop_box", "contain_box", "CROP", "PAD", "CUT", "STRETCH", "FITS",
+           "LANCZOS", "METHODS", "resized", "center_crop", "KERNELS", "BILINEAR_AA", "BICUBIC_AA", "BICUBIC", "CORE_BILINEAR"),
     **refs("libs.video_sizes", "FPS_MODES", "MODELS", "RESOLUTIONS", "ORIENTATIONS", "CONFORM_SIZES", "conform_size",
            "model_size", "orientation_of", "oriented"),
     **refs("libs.video_info", "VideoInfo", "COMFY_TYPES"),

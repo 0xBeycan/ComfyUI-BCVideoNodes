@@ -2,8 +2,9 @@
 
 Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
 repositories (each a copy of its source, named in the table): the preprocess models, Kandinsky Video
-Upscale's, FlashVSR+ Upscale's, and the speech, ASR, voice-conversion and separation models. The samplers'
-models are not downloaded: you load them with core's loader nodes ([Models you load yourself](#models-you-load-yourself)).
+Upscale's, FlashVSR+ Upscale's, the speech, ASR, voice-conversion and separation models, Stand-In, the S2V module,
+CoInteract's checkpoints and audio encoder, and HunyuanVideo-Foley's. The samplers' models are not
+downloaded: you load them with core's loader nodes ([Models you load yourself](#models-you-load-yourself)).
 
 ## Downloaded on first use
 
@@ -45,6 +46,13 @@ models are not downloaded: you load them with core's loader nodes ([Models you l
 | RVC pretrained_v2 (RVC Train) | `f0G<rate>_fp16.safetensors`, `f0D<rate>_fp16.safetensors` at 32k, 40k or 48k (the `.pth` files' weights) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `rvc_base/pretrained_v2/` (`lj1995/VoiceConversionWebUI`) | `ComfyUI/models/rvc_base/pretrained_v2/` | fp16 | MIT card*; trained on VCTK (CC-BY-4.0) |
 | Mel-Band-RoFormer (Kim's vocal model) | `MelBandRoformer_fp32.safetensors` (`MelBandRoformer.ckpt`'s state dict) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/` (`KimberleyJSN/melbandroformer`) | `ComfyUI/models/separation/` | fp32 | MIT |
 | htdemucs_ft (its vocals model) | `04573f0d_fp16.safetensors` (the author's `04573f0d.safetensors`) | [beycanai/tts-models](https://huggingface.co/beycanai/tts-models), `separation/htdemucs_ft/` (`adefossez/HTDemucs-ft`) | `ComfyUI/models/separation/htdemucs_ft/` | fp16, computing in fp32 | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
+| Stand-In (Wan 2.2 T2V A14B) | `Stand-In_wan2.2_T2V_A14B_high_fp32.safetensors`, `Stand-In_wan2.2_T2V_A14B_low_fp32.safetensors` (the released `.ckpt` files' tensors) | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `stand_in/` (`BowenXue/Stand-In`) | `ComfyUI/models/stand_in/` | fp32 | Apache-2.0 (model card) |
+| Wan 2.2 S2V module | `wan22_s2v_module_bf16.safetensors` (4.0 GB), `wan22_s2v_module_int8_convrot.safetensors` (2.8 GB) | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `diffusion_models/wan_2.2/s2v/` (`drozbay/Wan2.2-S2V-14B-module`'s bf16 file, and its int8 convrot conversion) | `ComfyUI/models/diffusion_models/wan_2.2/s2v/` | bf16; int8 convrot | Apache-2.0 (model card) |
+| CoInteract | `checkpoint.safetensors` (standard), `checkpoint_pose.safetensors` (with a pose video), 2.8 GB each | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `cointeract/` (`georgexin/cointeract`) | `ComfyUI/models/cointeract/` | as released | Apache-2.0 (model card) |
+| CoInteract's audio encoder | `wav2vec2_large_xlsr53_zh_cn_fp16.safetensors` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `audio_encoders/` (`jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, without its CTC head) | `ComfyUI/models/audio_encoders/` | fp16 | Apache-2.0; fine-tune data includes ST-CMDS (CC BY-NC-ND 4.0) |
+| HunyuanVideo-Foley transformer | `hunyuanvideo_foley_int8_convrot.safetensors` (XXL, the default), `hunyuanvideo_foley_xl_int8_convrot.safetensors` (XL) | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `foley/` (`tencent/HunyuanVideo-Foley`'s `hunyuanvideo_foley.pth`, `hunyuanvideo_foley_xl.pth`) | `ComfyUI/models/foley/` | int8 convrot | Tencent Hunyuan Community License |
+| HunyuanVideo-Foley DAC VAE, Synchformer | `vae_128d_48k_fp32.safetensors`, `synchformer_fp32.safetensors` (the released `vae_128d_48k.pth`'s and `synchformer_state_dict.pth`'s tensors; the VAE's `metadata` in the file's metadata) | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `foley/` (`tencent/HunyuanVideo-Foley`) | `ComfyUI/models/foley/` | as released | Tencent Hunyuan Community License |
+| SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | the folders `siglip2-base-patch16-512/`, `larger_clap_general/` | [beycanai/video-models](https://huggingface.co/beycanai/video-models), `foley/` (`google/siglip2-base-patch16-512`, `laion/larger_clap_general`) | `ComfyUI/models/foley/` | as released | Apache-2.0 |
 
 `<size>` is `5b`, `1b`, `0.8b` or `0.4b` and `<precision>` `int8_convrot` or `bf16`: one file per
 Sapiens2 choice of Pose Detection's `pose_model` ("Sapiens2 1b int8 convrot" is
@@ -54,10 +62,11 @@ Which node fetches which:
 
 - YOLOv10x: Pose Detection without `bboxes` (with every `pose_model`); WanAnimate Preprocess,
   always (it has no `bboxes` input); SCAIL-2 Preprocess in `box_keypoint` and `prompt_pose` mode,
-  and in every mode with `face_crop` on (it finds the face on `reference_source`).
+  and in every mode with `face_crop` on (it finds the face on `reference_source`); Stand-In
+  Preprocess, always.
 - ViTPose-H: Pose Detection, with `bboxes` connected too and with every `pose_model` (a Sapiens2
   `pose_model` takes the 68 face keypoints from ViTPose-H); WanAnimate Preprocess; SCAIL-2
-  Preprocess wherever it runs the pose (the modes and `face_crop` above).
+  Preprocess wherever it runs the pose (the modes and `face_crop` above); Stand-In Preprocess.
 - Sapiens2 pose: the file of the chosen Sapiens2 `pose_model` only, in the same runs.
 - SAM 3.1 Multiplex: SAM 3.1 Multiplex Video Track; SCAIL-2 Preprocess, always; WanAnimate
   Preprocess unless none of `mask`, `final_mask` and `bg_images` is connected; Mask Guard and
@@ -84,6 +93,11 @@ Which node fetches which:
   Seed-VC Convert, its first run.
 - CAMPPlus alone, in IndexTTS-2.5's folder: Speech Gate, its first run with `reference_audio`.
 - Mel-Band-RoFormer and htdemucs_ft: Separate Audio, the `separator` picked.
+- Stand-In: the Wan T2V Sampler, the first time it runs Stand-In.
+- The S2V module: Wan S2V Model Loader, the `s2v_module` picked.
+- CoInteract: CoInteract Long Video Sampler, the variant it runs, and its audio encoder.
+- HunyuanVideo-Foley: HunyuanVideo-Foley Loader, the files and folders its widgets pick (each lists
+  them before they are there; another file in `models/foley` is read as it is).
 
 Every file the TTS engines, the ASR engines, Seed-VC, RVC and the separators load is safetensors; they refuse any other file
 (a voice of your own may also be a `.pth`, [below](#voice-models-of-your-own)). A speech, ASR, voice or
@@ -95,7 +109,7 @@ A file already in a folder ComfyUI lists for its model folder (`extra_model_path
 is used as it is; only a missing one is downloaded, with a progress bar on the node and console
 lines: the start (`downloading <file> from <url>`), a new 10% step at most every 5 seconds (none for
 a file that comes in a few seconds) and the end with the size and the time. A model that is a folder
-(the speech and ASR engines', ContentVec, htdemucs_ft) is used where a folder holds all
+(the speech and ASR engines', ContentVec, htdemucs_ft, SigLIP2, CLAP) is used where a folder holds all
 of its files, without network; otherwise only its missing files are downloaded. Each model is built
 once per process and kept between runs; ComfyUI's model management moves its weights between devices,
 and ComfyUI-BCNodes' full clear drops it (the next run builds it again). The detector and the pose
@@ -118,6 +132,14 @@ How the files are made:
   with convert_to_quant) and `scripts/upload_tts_models.py`; the other files are copies of their sources,
   from their Hugging Face repositories or, for ZONOS3-Mini's assets, its GitHub repository at a pinned
   commit.
+- The S2V module's int8 convrot conversion (`wan22_s2v_module_int8_convrot.safetensors`, 2.8 GB) is
+  made from the bf16 file with convert_to_quant ([the recipe](wan-audio.md#bcvwans2vmodelloader--wan-s2v-model-loader)).
+- HunyuanVideo-Foley's two transformers: int8 convrot conversions made with convert_to_quant
+  ([the recipe](v2a.md#int8-convrot)).
+- CoInteract's audio encoder: the zh-cn model's `pytorch_model.bin` without its CTC head (`lm_head`), in
+  fp16, as safetensors ([CoInteract](cointeract.md#models)).
+- The Stand-In weights and HunyuanVideo-Foley's DAC VAE, Synchformer and CLAP: `scripts/convert_video_models.py`
+  (each pickle's tensors written as safetensors, unchanged, and checked against the source as ComfyUI reads both).
 - Kandinsky 6.0 VSR 2.0: from kandinskylab's Diffusers bundle
   `Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers`. The KVAE file holds the bundle's KVAE in bf16;
   each latent upscaler file holds one scale's entry of the bundle's upscaler bank, its tensors
@@ -178,8 +200,8 @@ loads.
 
 ## Models you load yourself
 
-The three samplers take their models as inputs, and the pack downloads none of them. Load them
-with core's loader nodes; [beycanai/video-models](https://huggingface.co/beycanai/video-models)
+The Animate and SCAIL-2 samplers take their models as inputs, and the pack downloads none of them.
+Load them with core's loader nodes; [beycanai/video-models](https://huggingface.co/beycanai/video-models)
 holds the files:
 
 | Sampler input | Core node | ComfyUI folder | File in beycanai/video-models |
@@ -193,6 +215,20 @@ holds the files:
 Which LoRAs each sampler takes, at which strength and with which settings:
 [Long video samplers](long-video-samplers.md).
 
-Frame Interpolate and Frame Resample take the frame interpolation model from
-`ComfyUI/models/frame_interpolation/` (e.g. Comfy-Org's `rife_v4.25.safetensors`), loaded by
-core's Load Frame Interpolation Model.
+The other nodes' models are loaded with core's loaders too, except the Wan S2V trunk, which the
+pack's Wan S2V Model Loader loads with the S2V module:
+
+- The Wan T2V Sampler and the Wan I2V Long Video Sampler: the Wan 2.2 A14B experts (`high_model`,
+  `low_model`; T2V or I2V), their LoRAs (the SVI 2.0 Pro LoRAs for `svi_pro`:
+  [Wan video](wan.md)), the Wan VAE and the text encoder.
+- Wan S2V: the trunk into `ComfyUI/models/diffusion_models/` (a Wan 2.2 14B T2V / I2V or Bernini-R
+  expert, int8 convrot; or a full S2V file such as `wan2.2_s2v_14B_int8_convrot.safetensors` of
+  [beycanai/video-models](https://huggingface.co/beycanai/video-models)), loaded by
+  Wan S2V Model Loader with the module; the wav2vec2 audio encoder into
+  `ComfyUI/models/audio_encoders/` (Comfy-Org's `wav2vec2_large_english_fp16`), loaded by core's
+  Load Audio Encoder. CoInteract runs on Wan 2.2 S2V 14B as Wan S2V Model Loader loads it.
+- Frame Interpolate and Frame Resample: the frame interpolation model from
+  `ComfyUI/models/frame_interpolation/` (e.g. Comfy-Org's `rife_v4.25.safetensors`), loaded by
+  core's Load Frame Interpolation Model.
+- LTX Foley: the LTX-2.x model (with the Foley LoRA applied by a LoRA loader), the text encoder, the
+  video VAE and the audio VAE ([Video to audio](v2a.md#bcvltxfoley--ltx-foley)).

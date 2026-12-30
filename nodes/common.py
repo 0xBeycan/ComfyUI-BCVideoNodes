@@ -1,5 +1,6 @@
-"""What the nodes share: their categories, the config built from a node's widget values, the config
-node base, ComfyUI's server, and the last result a compact node keeps of an expensive step.
+"""What the nodes share: their categories, the widget specs the samplers share, the config built from
+a node's widget values, the config node base, ComfyUI's server, and the last result a compact node
+keeps of an expensive step.
 
 The preprocess nodes (pose, SAM 3.1 mask, face crop, guards) each call one function of
 pipelines/ (the pose node also models/common/loader), imported inside the method on first use.
@@ -14,9 +15,20 @@ from ..libs.server import prompt_server
 
 PREPROCESS = "BCVideoNodes"
 VIDEO = "BCVideoNodes/Video"
-# the audio nodes' category (script, speech, voice, mix)
+# the AV nodes' categories: Wan conditioning and the chunk loop; the audio-driven Wan nodes; the
+# audio nodes (script, speech, voice, V2A, mix); Stand-In
+WAN = "BCVideoNodes/Wan"
+WAN_AUDIO = "BCVideoNodes/Wan/Audio"
 AUDIO = "BCVideoNodes/Audio"
+WAN_STAND_IN = "BCVideoNodes/Wan/Stand-In"
 
+# the sampler widgets the long-video samplers share, one spec each: the same name, meaning, default and tooltip
+# on every sampler that has them (the Wan Animate and SCAIL-2 samplers, nodes/sampler.py, and the AV samplers)
+CHUNK_SEED = ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True, "tooltip": "Noise seed of the first chunk; seed_mode says which seed each later chunk uses."})
+DENOISE = ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01, "tooltip": "Below 1.0 the schedule is the last steps of a longer one (steps / denoise), as BasicScheduler builds it. Ignored when sigmas_override is connected."})
+# sigmas_override on a sampler of one model, and on one of two (two experts, or a model and model_low)
+SIGMAS_OVERRIDE = ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the model."})
+SIGMAS_OVERRIDE_MODELS = ("SIGMAS", {"tooltip": "Replaces the internal schedule; scheduler, steps and denoise are then ignored. shift still applies to the models."})
 # where a speech input's speech comes from, after what the node does with it ({what}): the speech inputs' tooltip
 SPEECH_SOURCES = ("{what}: from Speech Router, or an outside recording through Load Audio -> (Separate Audio's vocals) "
                   "-> Speech Segments -> speech.")
@@ -60,6 +72,25 @@ def _chosen_file(name, kind, input_name):
     return folder_paths.get_annotated_filepath(name)
 
 
+def _annotated_path(name):
+    """The path of the file `name` names as core's annotated file path does (Load Image's value): a file
+    of ComfyUI's input folder, or of the output or temp folder its annotation names ("name [output]");
+    None when `name` leaves that folder: an absolute path, a `..` (refused as core's /view refuses
+    them), or a path that resolves outside the folder. A request's file (Load Video's plan route, the
+    Prompt Timeline's thumbnails) goes through it."""
+    import os
+
+    import folder_paths
+
+    bare, _ = folder_paths.annotated_filepath(name)
+    if not bare or bare[0] in "/\\" or os.path.isabs(bare) or ".." in bare:
+        return None
+    try:
+        return folder_paths.get_annotated_filepath(name)  # refuses a path that resolves outside the folder
+    except ValueError:
+        return None
+
+
 def _file_changed(name):
     """IS_CHANGED of a node that loads the file `name` (annotated as _missing_file reads it): the
     file's modification time; None when no file is chosen (_chosen_file: the run stops in the node's
@@ -86,7 +117,8 @@ def _workflow_metadata(prompt, extra_pnginfo):
 # ComfyUI-BCNodes' Process Monitor publishes the running prompt's performance through this (the contract, shared
 # with ComfyUI-BCNodes): an attribute of PromptServer.instance, a no-argument callable returning a JSON-serialisable
 # dict {"elapsed_s", "ram_peak_bytes", "ram_limit_bytes", "vram_device_peak_bytes", "vram_allocated_peak_bytes",
-# "source"}, or None. Missing when ComfyUI-BCNodes is not installed or is older.
+# "source", "nodes" (the times of the nodes that ended before the call; since ComfyUI-BCNodes 2.6.0)}, or None. Missing
+# when ComfyUI-BCNodes is not installed or is older.
 PERFORMANCE_METADATA = "bc_performance_metadata"
 _performance_failed = []  # holds True once a failing callable was logged
 
@@ -132,31 +164,70 @@ def tensor_key(tensor):
     return id(tensor), tensor.data_ptr(), tuple(tensor.shape), tensor.dtype, tensor.device
 
 
+_ABSENT = object()  # a `same` input that was None (an unconnected optional input)
+
+
+def _held(value):
+    """`value` held weakly (None as _ABSENT), so a kept result never keeps an input alive."""
+    import weakref
+
+    return _ABSENT if value is None else weakref.ref(value)
+
+
+def _is_held(held, value):
+    """Whether `value` is the object `held` holds (None: whether it held None); a dropped object is no input."""
+    return value is None if held is _ABSENT else value is not None and held() is value
+
+
 class LastResult:
     """The last result of one expensive step of a compact node (several steps in one node) and what
     decided it: the image tensor (held weakly, so a dropped input is never kept alive and its id never
-    matches a new tensor; its identity, tensor_key) and the scalar inputs (`key`, compared with ==).
-    ComfyUI re-runs the whole node when any widget changes; a widget of a later step then reuses this
-    step's result. One entry: the next result replaces it, and it stays in RAM until then. Held at
-    module level, so the node's next run finds it."""
+    matches a new tensor; its identity, tensor_key; None for a step that reads no image), the inputs
+    compared by identity (`same`: models, an optional tensor or None; held weakly too) and the scalar
+    inputs (`key`, compared with ==). ComfyUI re-runs the whole node when any widget changes; a widget
+    of a later step then reuses this step's result. One entry: the next result replaces it, and it
+    stays in RAM until then. Held at module level, so the node's next run finds it."""
 
     def __init__(self):
-        self._image = None
+        self._held = ()
         self._key = None
         self._result = None
 
-    def reused(self, image, key):
-        """The kept result when `image` and `key` decided it; else None."""
-        if self._result is None or self._image is None or self._image() is not image:
+    def reused(self, image, key, same=()):
+        """The kept result when `image`, `same` and `key` decided it; else None."""
+        given = (image, *same)
+        if self._result is None or len(given) != len(self._held):
             return None
-        return self._result if self._key == (tensor_key(image), key) else None
+        if not all(_is_held(held, value) for held, value in zip(self._held, given)):
+            return None
+        return self._result if self._key == (None if image is None else tensor_key(image), key) else None
 
-    def keep(self, image, key, result):
-        import weakref
-
-        self._image = weakref.ref(image)
-        self._key = (tensor_key(image), key)
+    def keep(self, image, key, result, same=()):
+        self._held = tuple(_held(value) for value in (image, *same))
+        self._key = (None if image is None else tensor_key(image), key)
         self._result = result
+
+
+class KeptSteps:
+    """A compact node's expensive steps, each its LastResult, for a pipeline that names its steps:
+    called as reuse(step, compute, image, key, same), it returns the step's kept result when its inputs
+    decided it (and logs `<node>: <step> reused (inputs unchanged)`), else compute() kept for the next run."""
+
+    def __init__(self, node):
+        self._node = node
+        self._last = {}
+
+    def __call__(self, step, compute, image=None, key=(), same=()):
+        last = self._last.setdefault(step, LastResult())
+        result = last.reused(image, key, same)
+        if result is None:
+            result = compute()
+            last.keep(image, key, result, same)
+        else:
+            from ..libs import log
+
+            log.info(f"{self._node}: {step} reused (inputs unchanged)")
+        return result
 
 
 class _ConfigNode:

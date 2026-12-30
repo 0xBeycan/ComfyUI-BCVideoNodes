@@ -131,8 +131,8 @@ def test_the_default_pose_of_the_preprocesses_is_not_kept_by_the_node(poses):
     from bcvideonodes.nodes import pose as node
 
     images = torch.full((2, 160, 120, 3), 0.5)
-    kept = (node._LAST_POSE._image, node._LAST_POSE._key, node._LAST_POSE._result)
+    kept = (node._LAST_POSE._held, node._LAST_POSE._key, node._LAST_POSE._result)
     pose_data = node.default_pose_data(images, None, node.VITPOSE)
-    assert (node._LAST_POSE._image, node._LAST_POSE._key, node._LAST_POSE._result) == kept
+    assert (node._LAST_POSE._held, node._LAST_POSE._key, node._LAST_POSE._result) == kept
     expected = node.BCVPoseDetection().detect(images.clone(), -1, -1, True, 0.5)[1]
     assert same(pose_data, expected)

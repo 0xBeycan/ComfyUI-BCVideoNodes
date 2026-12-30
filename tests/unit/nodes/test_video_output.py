@@ -98,7 +98,9 @@ def test_the_workflow_in_the_file(folders, monkeypatch):
 
 
 PERFORMANCE = {"elapsed_s": 12.5, "ram_peak_bytes": 3 << 30, "ram_limit_bytes": None, "vram_device_peak_bytes": 5 << 30,
-               "vram_allocated_peak_bytes": None, "source": "BCNodes Process Monitor"}
+               "vram_allocated_peak_bytes": None, "source": "BCNodes Process Monitor",
+               "nodes": [{"id": "3", "node": "3", "class_type": "KSampler", "title": "KSampler", "state": "executed",
+                          "seconds": 4.2}]}
 
 
 @pytest.fixture
@@ -121,12 +123,16 @@ def performance(folders, comfy_runtime, monkeypatch):
     return tags
 
 
-def test_the_process_monitor_s_performance_in_the_file(performance, monkeypatch):
+def test_the_process_monitor_s_performance_in_the_file(performance, folders, monkeypatch):
+    """In the file's tags and beside it as <file>.performance.json; neither with save_metadata or metadata off."""
+    output, _ = folders
     written = performance(lambda: PERFORMANCE)
     assert json.loads(written["bc_performance"]) == PERFORMANCE and json.loads(written["prompt"]) == {"1": {}}
+    assert json.loads((output / "p_00001_.performance.json").read_text()) == PERFORMANCE
     assert "bc_performance" not in performance(lambda: PERFORMANCE, save_metadata=False)
     monkeypatch.setattr(cli_args.args, "disable_metadata", True)
     assert "bc_performance" not in performance(lambda: PERFORMANCE)
+    assert [f.name for f in output.glob("*.json")] == ["p_00001_.performance.json"]
 
 
 @pytest.mark.parametrize("provider", [None, lambda: None], ids=["no attribute (BCNodes missing or older)", "None"])

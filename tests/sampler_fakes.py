@@ -9,7 +9,6 @@ official padding, and the `sampler` Names the test bodies read the sampler throu
 
 import functools
 import gc
-import types
 from typing import Any
 
 import comfy.ldm.wan.model
@@ -19,6 +18,7 @@ import torch
 
 from _prompt import node_class
 from names import Names, Ref, refs, seams
+from while_sampling_fakes import sampling  # noqa: F401  (the tests that run a body as core's sampler import it here)
 
 ANIMATE1 = "BCVWanAnimateLongVideoSampler"
 ANIMATE2 = "BCVWanAnimate2LongVideoSampler"
@@ -28,6 +28,7 @@ LATENT_DOWN = 8
 sampler = Names("sampler", {
     **refs("nodes.sampler", "BCVWanAnimateLongVideoSampler", "BCVWanAnimate2LongVideoSampler", "BCVSCAIL2LongVideoSampler",
            "_combo_default"),
+    **refs("nodes.common", "CHUNK_SEED", "DENOISE", "SIGMAS_OVERRIDE"),
     **refs("nodes.sigmas", "BCVDynamicSigmas"),
     "_StepLogger": Ref("pipelines.long_video", "_StepLogger"),
     "_fix_replacement_mask": Ref("models.wan_animate.mask_repair", "fix_replacement_mask"),
@@ -38,7 +39,8 @@ sampler = Names("sampler", {
     **refs("models.wan_animate2.adapter", "WanAnimate2Adapter"),
     "_call_node": Ref("models.common.core_nodes", "call_node"),
     **refs("libs.sigmas", "bc_beta_sigmas", "dynamic_sigmas"),
-    **refs("models.common.animate", "AnimateAdapter", "WHILE_SAMPLING"),
+    **refs("models.common.animate", "AnimateAdapter"),
+    **refs("models.common.while_sampling", "WHILE_SAMPLING"),
     "registry": Ref("models.common.registry"),
     **refs("models.wan_animate.adapter", "WanAnimateAdapter"),
     **refs("models.scail2.adapter", "SCAIL2Adapter", "mask_convention"),
@@ -57,28 +59,6 @@ adapters = Names("adapters", {
 fused = Names("fused", seams("models.wan_animate2.attention", "COMBINE_TOKENS"))
 pose_cache = Names("pose_cache", refs("models.wan_animate2.pose_cache", "reusing_pose_cache"))
 CPU = torch.device("cpu")
-
-
-def sampling(patched, inside, devices=None):
-    """``inside()`` run as core's CFGGuider runs its sampler on ``patched`` (comfy/samplers.py
-    sample and inner_sample): within the SAMPLER_SAMPLE wrappers the sampling options take from the
-    patcher (comfy/sampler_helpers.py prepare_model_patcher), on a guider sampling ``patched``.
-    ``devices``, {device: patcher}, are core's multigpu clones, put in the options as
-    prepare_model_patcher_multigpu_clones puts them. Core ComfyUI's own functions; returns what
-    ``inside`` returns."""
-    import comfy.model_patcher
-    import comfy.patcher_extension
-    import comfy.sampler_helpers
-
-    options = comfy.model_patcher.create_model_options_clone(patched.model_options)
-    comfy.sampler_helpers.prepare_model_patcher(patched, {}, options)
-    if devices:
-        options["multigpu_clones"] = devices
-    wrappers = comfy.patcher_extension.get_all_wrappers(comfy.patcher_extension.WrappersMP.SAMPLER_SAMPLE, options,
-                                                        is_model_options=True)
-    sampler = types.SimpleNamespace(sample=lambda guider: inside())
-    return comfy.patcher_extension.WrapperExecutor.new_class_executor(sampler.sample, sampler, wrappers).execute(
-        types.SimpleNamespace(model_patcher=patched, model_options=options))
 
 
 class LSEKernel:

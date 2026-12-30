@@ -289,3 +289,95 @@ def aligned(node_module):
 def animate_aligned(aligned):
     """`aligned`: core's real Animate nodes put the pose window they read in the conditioning themselves."""
     return aligned
+
+
+class _CoreNodes:
+    """The `core` fixture's mappings: entries of ComfyUI's real nodes.NODE_CLASS_MAPPINGS, each one set through the
+    test's monkeypatch, so the registry is as it was after the test."""
+
+    def __init__(self, monkeypatch):
+        import nodes
+
+        self._registry = nodes.NODE_CLASS_MAPPINGS
+        self._monkeypatch = monkeypatch
+
+    def __setitem__(self, node_id, cls):
+        self._monkeypatch.setitem(self._registry, node_id, cls)
+
+    def __getitem__(self, node_id):
+        return self._registry[node_id]
+
+    def __delitem__(self, node_id):
+        self._monkeypatch.delitem(self._registry, node_id)
+
+    def update(self, **classes):
+        for node_id, cls in classes.items():
+            self[node_id] = cls
+
+
+@pytest.fixture
+def core(monkeypatch):
+    """A Recorder of recording core nodes (tests/wan_fakes.py) for the A/V samplers' tests: SamplerCustom,
+    KSamplerSelect, ModelSamplingSD3, BasicScheduler and VAEDecode, each set in ComfyUI's real node registry
+    (one entry of the real module replaced, never the module); `mappings` sets more of them, `node(node_id, run)`
+    makes one."""
+    from wan_fakes import FakeSamplerCustom, Recorder, lightx2v_sigmas, model_sampling_sd3, recording_node, vae_decode
+
+    recorder = Recorder()
+    recorder.mappings = _CoreNodes(monkeypatch)
+    recorder.node = lambda node_id, run: recording_node(node_id, recorder, run)
+    recorder.mappings["SamplerCustom"] = recording_node("SamplerCustom", recorder, FakeSamplerCustom.run)
+    recorder.mappings["KSamplerSelect"] = recording_node("KSamplerSelect", recorder,
+                                                         lambda sampler_name: (("sampler", sampler_name),))
+    recorder.mappings["ModelSamplingSD3"] = recording_node("ModelSamplingSD3", recorder, model_sampling_sd3)
+    recorder.mappings["BasicScheduler"] = recording_node("BasicScheduler", recorder,
+                                                         lambda model, scheduler, steps, denoise: (lightx2v_sigmas(),))
+    recorder.mappings["VAEDecode"] = recording_node("VAEDecode", recorder, vae_decode)
+    return recorder
+
+
+@pytest.fixture
+def s2v_model(tmp_path):
+    """The tiny Wan S2V model of tests/s2v_fakes.py, loaded by the pack's S2V loader on the CPU in float32."""
+    import torch
+    from s2v_fakes import cpu_options, s2v, tiny_s2v, write_files
+
+    paths = write_files(str(tmp_path), tiny_s2v())
+    return s2v.load_s2v_model(paths["full"], None, dict(cpu_options(), dtype=torch.float32), disable_dynamic=True)
+
+
+@pytest.fixture
+def stubs(core):
+    """The `core` recording nodes, for the CoInteract chunk loop, with SamplerCustom: the empty latent plus its seed,
+    latent t plus t / 100 (each chunk's latents carry its seed and their order); VAEDecode: 4T - 3 frames, frame 0
+    latent 0's value, frames 4g-3..4g latent g's."""
+    import torch
+
+    def sample(model, add_noise, noise_seed, cfg, positive, negative, sampler, sigmas, latent_image):
+        samples = latent_image["samples"].clone()
+        samples += noise_seed + torch.arange(samples.shape[2]).reshape(1, 1, -1, 1, 1) / 100
+        out = dict(latent_image, samples=samples)
+        return out, dict(out)
+
+    def decode(vae, samples):
+        latent = samples["samples"]
+        values = latent[0, 0, :, 0, 0]
+        per_frame = torch.cat([values[:1], values[1:].repeat_interleave(4)])
+        return (per_frame.reshape(-1, 1, 1, 1).expand(-1, latent.shape[3] * 8, latent.shape[4] * 8, 3).clone(),)
+
+    core.mappings["SamplerCustom"] = core.node("SamplerCustom", sample)
+    core.mappings["VAEDecode"] = core.node("VAEDecode", decode)
+    return core
+
+
+@pytest.fixture
+def folders(comfy_folders):
+    """ComfyUI's input, output and temp folders (and every other) in tmp_path (tmp_path / "input", ...)."""
+    return comfy_folders
+
+
+@pytest.fixture
+def encode(core):
+    """Core CLIPTextEncode recorded among the `core` nodes: the text it encoded, as an entry's tensor."""
+    core.mappings["CLIPTextEncode"] = core.node("CLIPTextEncode", lambda clip, text: ([[text, {"pooled_output": None}]],))
+    return core

@@ -49,4 +49,5 @@ def test_a_wrong_clock_raises():
 
 def test_the_categories():
     assert av.BCVAVClock.CATEGORY == av.VIDEO == "BCVideoNodes/Video"
-    assert av.AUDIO == "BCVideoNodes/Audio"
+    assert (av.WAN, av.WAN_AUDIO, av.AUDIO, av.WAN_STAND_IN) == (
+        "BCVideoNodes/Wan", "BCVideoNodes/Wan/Audio", "BCVideoNodes/Audio", "BCVideoNodes/Wan/Stand-In")

@@ -2,9 +2,9 @@
 
 Load a video at the generation size of the model it is for, fit the reference
 image to it, save the result, compare two videos, set the timing of an
-audio-video generation (AV Clock) and retime the generated frames on it (Frame
-Interpolate, Frame Resample), and match a video's colour to a reference (Color
-Match). Decoding and encoding use
+audio-video generation (AV Clock), retime the generated frames on it (Frame
+Interpolate, Frame Resample), match their colours chunk by chunk (Segment
+Color Match) and match a video's colour to a reference (Color Match). Decoding and encoding use
 PyAV, which comes with ComfyUI. Load Video, Save Video, the Video Comparer and
 Preview Video play in the node: the pack's player, drawn on the node, with a
 play button, a seek bar and, when the clip has sound, a mute button. Nothing plays until
@@ -360,20 +360,30 @@ cannot play this file (it is saved)", and the file is saved as chosen.
 With `save_metadata` on and ComfyUI-BCNodes installed, the file also carries
 the running prompt's performance up to the save, read from ComfyUI-BCNodes'
 Process Monitor, as a JSON string under the container tag `bc_performance`
-(next to `prompt` and `workflow`):
+(next to `prompt` and `workflow`), and the same JSON beside the video as
+`<file>.performance.json` (`ComfyUI_00001_.performance.json` next to
+`ComfyUI_00001_.mp4`, in the same folder and checked the same way):
 
 ```json
 {"elapsed_s": 412.7, "ram_peak_bytes": 30064771072, "ram_limit_bytes": null,
  "vram_device_peak_bytes": 25769803776, "vram_allocated_peak_bytes": null,
- "source": "BCNodes Process Monitor"}
+ "source": "BCNodes Process Monitor",
+ "nodes": [{"id": "12", "node": "12", "class_type": "BCVWanAnimateLongVideoSampler",
+            "title": "Wan Animate Long Video Sampler", "state": "executed", "seconds": 398.2}]}
 ```
+
+`nodes` (ComfyUI-BCNodes 2.6.0 or newer) holds the time of every node that
+ended before the save, in that order, as the canvas shows them; its fields are
+on ComfyUI-BCNodes' Process Monitor page.
 
 The two packs share it through an attribute of ComfyUI's server,
 `PromptServer.instance.bc_performance_metadata`: a callable without
 arguments that returns that dict, or None. Without ComfyUI-BCNodes, with a
 version that does not publish it, or when it returns None, nothing more is
-written. When it fails (raises, or returns no JSON-serialisable dict) the
-save goes on without the tag and the console says why, the first time only.
+written, neither tag nor file; with `save_metadata` off (or ComfyUI's
+`--disable-metadata`) neither either. When it fails (raises, or returns no
+JSON-serialisable dict) the save goes on without them and the console says
+why, the first time only.
 
 ## `BCVVideoComparer` — Video Comparer
 
@@ -428,8 +438,8 @@ restart), the node says "the file is gone: run the workflow again".
 
 ## `BCVAVClock` — AV Clock
 
-The one timing of an audio-video generation, read by Frame Interpolate and
-Frame Resample; its `out_fps` goes to Save Video's `fps`.
+The one timing of an audio-video generation, read by the nodes that map audio
+to frames, plan chunks, interpolate, resample, add sound and save.
 
 - widgets: `gen_fps` 16 (the model's generation rate: 16 for Wan 2.2, 25 for
   CoInteract), `multiplier` 2 (how many times the frames are
@@ -469,7 +479,7 @@ cropped back; x2 is the midpoint, x4 the midpoint and then the midpoint of each 
 frame an input of the next level), and so on, each frame's features computed once. So FILM takes
 multipliers 2, 4, 8 and 16 (1 passes the frames as they are); any other is refused, naming RIFE
 (rife_v4.25), which takes any timestep. Core gives FILM the fraction directly, unpadded: the pod
-experiment `film_direct_t` (see [Pod A/B switches](#pod-ab-switches)),
+experiment `film_direct_t` (see [Pod A/B experiment switches](wan-audio.md#pod-ab-switches)),
 not a widget.
 
 ## `BCVFrameResample` — Frame Resample
@@ -537,13 +547,22 @@ frames go to the GPU in chunks sized from its free memory (core's per-method est
 colour maths in float32; a float16 clip is read a chunk at a time, each value rounded to its
 8-bit level, never widened whole. The output is allocated once.
 
-## Pod A/B switches
+## `BCVSegmentColorMatch` — Segment Color Match
 
-Experiments that only bring back core's behaviour or pick one of the pack's own variants are not
-widgets: the pod harness sets them per job in the node's entry of the API prompt, `bcv_ab`
-({switch: value}; unknown switches and wrong types raise, every switch away from its default is
-logged as a warning). The defaults are the official behaviour above.
+Matches a clip's colours to a reference, one transfer per segment, so the drift of each chunk of a
+generation is corrected and the frames of a chunk move alike.
 
-| Node | Switch | Default | Arm |
-|------|--------|---------|-----|
-| Frame Interpolate, Frame Resample | `film_direct_t` | false | true: FILM gets core's direct fractional t on unpadded frames |
+- in: `images`, `reference` (IMAGE: the anchor or start image, or frames of the first chunk,
+  their statistics together), `method` `mkl` (or `reinhard`), `strength` 1, `first_segment_frames`
+  81, `segment_frames` 76; optional `av_plan`
+- out: `images`
+
+`mkl` is the Monge-Kantorovich linear transfer: the segment's RGB mean and covariance mapped onto
+the reference's by the symmetric linear map that moves the colours least (Pitie and Kokaram
+2007), which also corrects casts that mix channels. `reinhard` matches the Lab mean and std per
+channel, as the samplers' colour anchor. The transfer's scales are kept between 0.5 and 2, so a
+flat segment cannot blow up. The segments are the chunks of an AV plan when one is connected
+(Wan S2V Long Video Sampler's `av_plan`; match before Frame Interpolate or Frame Resample, on the
+frames the plan counts), else a first segment of `first_segment_frames` and segments of
+`segment_frames` after it: for the Wan I2V Long Video Sampler on svi_pro from a start image,
+`frames_per_chunk` and `frames_per_chunk` - 1 - 4 x `continue_motion` (the defaults, 81 and 76).

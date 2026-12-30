@@ -67,7 +67,7 @@ class BCVSaveVideo:
                 "pix_fmt": (union("pix_fmt"), {"default": CODECS[FIRST_CODEC]["pix_fmt"]["default"],
                                                "tooltip": "yuv420p plays everywhere. yuv420p10le: 10 bits, less banding, not every player. yuv444p (h264): no chroma subsampling, for editing; browsers do not play it."}),
                 "save_output": ("BOOLEAN", {"default": True, "tooltip": "On: into the output folder. Off: into the temp folder, which ComfyUI empties when it starts."}),
-                "save_metadata": ("BOOLEAN", {"default": True, "tooltip": "Writes the workflow and the prompt into the file, so dropping the file on ComfyUI loads the workflow, and, with ComfyUI-BCNodes' Process Monitor, the run's performance so far (bc_performance). ComfyUI's --disable-metadata turns it off for every saver."}),
+                "save_metadata": ("BOOLEAN", {"default": True, "tooltip": "Writes the workflow and the prompt into the file, so dropping the file on ComfyUI loads the workflow, and, with ComfyUI-BCNodes' Process Monitor, the run's performance so far with its node times (bc_performance), also written beside the file as <file>.performance.json. ComfyUI's --disable-metadata turns it off for every saver."}),
             },
             "optional": {
                 "audio": ("AUDIO", {"tooltip": "Muxed in and cut to the video's length. Take it from Get Video Info's audio output, not Load Video's: a link to Load Video keeps its whole decoded clip in memory until this node has run, at the end of the run."}),
@@ -98,19 +98,25 @@ class BCVSaveVideo:
         folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(filename_prefix, root, images.shape[2], images.shape[1])
         file = f"{name}_{counter:05}_.{CODECS[codec]['extension']}"
         path = os.path.join(folder, file)
-        # core checked the folder; the file the node opens is checked too, at the write
+        sidecar = os.path.join(folder, f"{name}_{counter:05}_.performance.json")  # the performance, beside the video
+        # core checked the folder; the files the node opens are checked too, at the write
         # (docs/process/security.md, Untrusted input)
-        if not folder_paths.is_within_directory(root, path):
+        if not all(folder_paths.is_within_directory(root, p) for p in (path, sidecar)):
             raise ValueError(f"Save Video: {filename_prefix!r} leads out of ComfyUI's "
                              f"{'output' if save_output else 'temp'} folder. Change filename_prefix, or remove the "
                              "link that leads out.")
         metadata = _workflow_metadata(prompt, extra_pnginfo) if save_metadata else None
+        # ComfyUI-BCNodes' Process Monitor, when it publishes it: in the file and beside it
+        performance = None
         if metadata is not None:
-            performance = performance_metadata()  # ComfyUI-BCNodes' Process Monitor, when it publishes it
+            performance = performance_metadata()
             if performance is not None:
                 metadata["bc_performance"] = performance
         audio = audio if has_audio(audio) else None
         frames = write_video(path, _counted(images), fps, codec, crf, preset, pix_fmt, audio, metadata)
+        if performance is not None:
+            with open(sidecar, "w", encoding="utf-8") as f:
+                f.write(performance)
         entry = _preview(file, subfolder, "output" if save_output else "temp", fps, frames, audio is not None,
                          format=f"video/{CODECS[codec]['extension']}")
         config: SaveConfig = {"codec": codec, "crf": crf, "preset": preset, "pix_fmt": pix_fmt}

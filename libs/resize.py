@@ -1,7 +1,9 @@
 """The one resize of the video nodes: a frame fitted to a target size, by cropping (cut to the
 target's aspect, centred, then resized: a cover) or by padding (resized to fit inside, centred
-between black bars: a contain), with one of the methods of comfy.utils.common_upscale; or cut
-(the centred region of the target size, no resampling: Load Video's resolution source).
+between black bars: a contain, or the frame a given fraction of the contain size), with one of the
+methods of comfy.utils.common_upscale; or cut (the centred
+region of the target size, no resampling: Load Video's resolution source); or stretched (resized
+to the target size, its aspect not kept: the CoInteract person image).
 
 A frame is [H, W] or [H, W, C], either uint8 pixels (numpy; what a decoder gives) or a float
 tensor in [0, 1] (an IMAGE frame). It is written into `out`, a float tensor of the target size,
@@ -10,7 +12,11 @@ threads, each frame by the same call.
 
 center_crop is core's own rule for the same cut (comfy.utils.common_upscale, "center"), for code
 that has to land where core lands: the guards placing a reference, the pose drawn at a ControlNet's
-size."""
+size.
+
+resized is the samplers' resize of their images (a batch on core's centre crop) with a model's own
+kernel (KERNELS): the antialiased bilinear and bicubic of the official S2V and SVI pipelines, the
+plain bicubic of the official Wan I2V, or core's bilinear."""
 import os
 
 import numpy as np
@@ -18,11 +24,27 @@ import torch
 
 CROP, PAD = "crop", "pad"
 FITS = [CROP, PAD]
-# not one of Conform Video's fits: the centred region of the target size, no resampling
+# not one of Conform Video's fits: the centred region of the target size, no resampling; the frame
+# resized to the target size whatever its aspect
 CUT = "cut"
+STRETCH = "stretch"
 LANCZOS = "lanczos"
 # comfy.utils.common_upscale's methods; lanczos is PIL's, the others torch's interpolate and bislerp
 METHODS = [LANCZOS, "bicubic", "bilinear", "area", "nearest-exact", "bislerp"]
+# not one of the widgets' methods: PIL's default filter (Image.resize without a resample argument is
+# BICUBIC), on 8-bit pixels as lanczos: the official CoInteract person and product images
+PIL_BICUBIC = "pil_bicubic"
+# the methods PIL runs on 8-bit pixels, and their PIL filter
+_PIL_FILTERS = {LANCZOS: "LANCZOS", PIL_BICUBIC: "BICUBIC"}
+
+# resized's kernels: torch interpolate with antialias (bilinear: torchvision Resize, the official S2V
+# reference and pose frames; bicubic: PIL's BICUBIC to 8-bit rounding, the official SVI 2.0 Pro
+# image), plain bicubic (the official Wan I2V and FLF2V frames), core's bilinear (core's Wan nodes)
+BILINEAR_AA, BICUBIC_AA, BICUBIC, CORE_BILINEAR = "bilinear_aa", "bicubic_aa", "bicubic", "core_bilinear"
+KERNELS = (BILINEAR_AA, BICUBIC_AA, BICUBIC, CORE_BILINEAR)
+# kernel -> (torch interpolate mode, antialias)
+_INTERPOLATE = {BILINEAR_AA: ("bilinear", True), BICUBIC_AA: ("bicubic", True), BICUBIC: ("bicubic", False),
+                CORE_BILINEAR: ("bilinear", False)}
 # fit_each's threads: PIL's resampling and torch's copies release the GIL, so frames resize side by
 # side; past 8 the gain is gone on a 1080p source (each thread holds a frame and its resize)
 WORKERS = max(1, min(8, os.cpu_count() or 1))
@@ -53,24 +75,25 @@ def center_crop(width, height, new_width, new_height):
     return x, y
 
 
-def contain_box(width, height, target_width, target_height):
+def contain_box(width, height, target_width, target_height, scale=1.0):
     """(x, y, w, h): where a `width` x `height` frame, resized to fit inside the target with its
-    own aspect, sits centred in it."""
-    ratio = min(target_width / width, target_height / height)
+    own aspect (times `scale`: 1 / 1.25 for CoInteract's product image), sits centred in it."""
+    ratio = min(target_width / width, target_height / height) * scale
     w, h = round(width * ratio), round(height * ratio)
     return (target_width - w) // 2, (target_height - h) // 2, w, h
 
 
-def fit(frame, out, how=CROP, method=LANCZOS):
-    """Writes `frame` fitted to `out`'s size into `out`: `how` is CROP, PAD (black bars) or CUT
-    (`out` no larger than the frame; `method` unused), `method` one of METHODS."""
+def fit(frame, out, how=CROP, method=LANCZOS, scale=1.0):
+    """Writes `frame` fitted to `out`'s size into `out`: `how` is CROP, PAD, CUT (`out` no larger
+    than the frame; `method` unused) or STRETCH, `method` one of METHODS or PIL_BICUBIC. PAD only:
+    the frame at `scale` times the contain size (contain_box), the bars black."""
     height, width = frame.shape[:2]
     target_height, target_width = out.shape[:2]
     if how == CROP:
         x, y, w, h = crop_box(width, height, target_width, target_height)
         _resize(frame[y:y + h, x:x + w], out, method)
     elif how == PAD:
-        x, y, w, h = contain_box(width, height, target_width, target_height)
+        x, y, w, h = contain_box(width, height, target_width, target_height, scale)
         out[:y].zero_()
         out[y + h:].zero_()
         out[y:y + h, :x].zero_()
@@ -79,8 +102,29 @@ def fit(frame, out, how=CROP, method=LANCZOS):
     elif how == CUT:
         x, y = (width - target_width) // 2, (height - target_height) // 2
         store(frame[y:y + target_height, x:x + target_width], out)
+    elif how == STRETCH:
+        _resize(frame, out, method)
     else:
-        raise ValueError(f"fit {how!r} is not one of {', '.join([*FITS, CUT])}.")
+        raise ValueError(f"fit {how!r} is not one of {', '.join([*FITS, CUT, STRETCH])}.")
+
+
+def resized(images, width, height, kernel):
+    """`images` [frames, H, W, C] (a float tensor) cut to the target's aspect by core's centre crop
+    (center_crop) and resized to width x height with `kernel` (one of KERNELS), a new tensor; images
+    already at that size come back as they are. Bicubic overshoots: its output is clamped to 0..1.
+    CORE_BILINEAR is comfy.utils.common_upscale(..., "bilinear", "center")."""
+    import torch.nn.functional as F
+
+    if kernel not in _INTERPOLATE:
+        raise ValueError(f"kernel {kernel!r} is not one of {', '.join(KERNELS)}.")
+    old_height, old_width = images.shape[1:3]
+    if (old_height, old_width) == (height, width):
+        return images
+    x, y = center_crop(old_width, old_height, width, height)
+    planes = images[:, y:old_height - y, x:old_width - x].movedim(-1, 1)
+    mode, antialias = _INTERPOLATE[kernel]
+    out = F.interpolate(planes, size=(height, width), mode=mode, antialias=antialias).movedim(1, -1)
+    return out.clamp_(0.0, 1.0) if mode == "bicubic" else out
 
 
 def fit_each(jobs, how=CROP, method=LANCZOS, prepare=None, done=None):
@@ -122,12 +166,13 @@ def _resize(frame, out, method):
     height, width = out.shape[:2]
     if frame.shape[:2] == (height, width):
         store(frame, out)
-    elif method == LANCZOS:
-        # comfy.utils.lanczos: PIL LANCZOS on 8-bit pixels, then / 255
+    elif method in _PIL_FILTERS:
+        # comfy.utils.lanczos: PIL LANCZOS on 8-bit pixels, then / 255 (PIL_BICUBIC: the same with BICUBIC)
         from PIL import Image
 
         image = Image.fromarray(np.ascontiguousarray(_pixels(frame)))
-        store(np.array(image.resize((width, height), resample=Image.Resampling.LANCZOS)), out)
+        resample = getattr(Image.Resampling, _PIL_FILTERS[method])
+        store(np.array(image.resize((width, height), resample=resample)), out)
     elif method in METHODS:
         from comfy.utils import common_upscale
 
@@ -136,7 +181,7 @@ def _resize(frame, out, method):
         resized = common_upscale(planes[None], width, height, method, "disabled")[0]
         out.copy_(resized[0] if out.ndim == 2 else resized.movedim(0, -1))
     else:
-        raise ValueError(f"method {method!r} is not one of {', '.join(METHODS)}.")
+        raise ValueError(f"method {method!r} is not one of {', '.join([*METHODS, PIL_BICUBIC])}.")
 
 
 def store(frame, out):

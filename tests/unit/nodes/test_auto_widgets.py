@@ -2,7 +2,7 @@
 takes -1 for it, never 0: its range starts there and its tooltip says what -1 does; a widget that is
 automatic by default defaults to -1.
 An INT one steps by 1: ComfyUI's frontend snaps an INT widget to min + k * step, so a step of 32 from
--1 would turn 960 into 959."""
+-1 would turn 960 into 959. The S2V and CoInteract samplers' duration is the Prompt Timeline's."""
 import pytest
 
 from names import spec
@@ -13,6 +13,7 @@ pytest.importorskip("torch")
 AUTO = {
     ("BCVAudioMix", "length_s"): ("-1: the speech's length", -1),
     ("BCVRVCConvert", "out_sample_rate"): ("-1: the input's", -1),
+    ("BCVLTXFoley", "long_side"): ("-1: the clip's size", 960),  # the Foley LoRA's training size
 }
 
 

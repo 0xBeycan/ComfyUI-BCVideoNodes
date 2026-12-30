@@ -25,9 +25,10 @@ SAM nodes core's SAM 3.1 Multiplex tracker.
 
 Every model only this pack's nodes load is downloaded on first use, from the beycanai Hugging Face
 repositories (each a copy of its source): the preprocess, Kandinsky Video Upscale, FlashVSR+ Upscale, speech, ASR, voice
-conversion and separation models. The
+conversion, separation, Stand-In, S2V module, CoInteract and HunyuanVideo-Foley models. The
 samplers' models (the diffusion model, the VAE, the text encoder, the CLIP vision model and the
-LoRAs) you load yourself with core's loader nodes, from
+LoRAs) you load yourself with core's loader nodes (the Wan S2V and CoInteract samplers' model with
+this pack's Wan S2V Model Loader), from
 [beycanai/video-models](https://huggingface.co/beycanai/video-models).
 [Models](docs/guide/models.md) lists every file, where it comes from, where it goes and which node
 needs it. ComfyUI-BCNodes' full clear also drops the models this pack keeps loaded between runs.
@@ -48,7 +49,8 @@ needs, and `faiss-cpu` for RVC's retrieval index, come with the requirements, an
 ## Documentation
 
 - [Video nodes](docs/guide/video-nodes.md): loading a video at the model's size, the video info, the
-  reference image, conforming, colour matching, saving and comparing, and the player in the node.
+  reference image, conforming, colour matching, saving and comparing, and the player in the node; the AV clock,
+  retiming the generated frames on it, and the segment colour match.
 - [Video upscale](docs/guide/video-upscale.md): Kandinsky 6.0 VSR 2.0 upscaling a video of any length by
   2x, 2.25x or 4x, and FlashVSR+ streaming a video of any length to 720p-2160p; their settings, passes and memory.
 - [Pose and Face Crop](docs/guide/pose.md): wholebody pose with ViTPose-H or Sapiens2, its settings,
@@ -64,6 +66,16 @@ needs, and `faiss-cpu` for RVC's retrieval index, come with the requirements, an
 - [Long video samplers](docs/guide/long-video-samplers.md): the three samplers, their wiring and
   defaults, the Dynamic Sigmas schedule, frames_per_chunk by VRAM, the length math, tail padding and
   the color anchor.
+- [Wan video](docs/guide/wan.md): one Wan 2.2 T2V clip, and long I2V videos chained chunk by chunk
+  (SVI 2.0 Pro in latent space, or the official I2V conditioning) from a start image or after a
+  given clip.
+- [Stand-In](docs/guide/stand-in.md): one person's identity from a reference face on the Wan T2V
+  sampler.
+- [Prompt Timeline](docs/guide/prompt-timeline.md): prompts and keyframes placed on the video's timeline
+  in seconds, applied by the Wan samplers chunk by chunk.
+- [Audio-driven Wan (S2V)](docs/guide/wan-audio.md): Wan 2.2 S2V from a speech, its timing, the plan,
+  the model patches, the presets and the Bernini redub.
+- [CoInteract](docs/guide/cointeract.md): a person handling a product while speaking, on Wan 2.2 S2V.
 - [Audio Mix, Speech Segments and Speech QA](docs/guide/audio-mix-and-qa.md): the final mix, the speech
   segments of a recording, and the ASR check of each line.
 - [Speech nodes](docs/guide/speech-nodes.md): speech from a script with designed, cloned, released
@@ -71,6 +83,7 @@ needs, and `faiss-cpu` for RVC's retrieval index, come with the requirements, an
   speech is locked, and a speech kept as one FLAC file with its lines.
 - [Voice conversion and separation](docs/guide/voice.md): RVC voice conversion and training, and the
   vocals and background stems of a recording.
+- [Video to audio](docs/guide/v2a.md): Foley for the final clip, exactly as long as it.
 - [Models](docs/guide/models.md): what is downloaded, from where, into which folder and by which node,
   and the models you load yourself.
 - [Unused outputs](docs/guide/unused-outputs.md): which outputs come out empty when nothing is
@@ -174,6 +187,13 @@ WaveNet and encodec's SConv1d MIT), its Whisper content features
 (`models/seedvc/whisper.py`) and its inference (`models/seedvc/engine.py`,
 Seed-VC Convert); the rest of the pack stays MIT. ComfyUI itself is GPL-3.0.
 
+`models/hunyuan_foley/` is ported from Tencent HunyuanVideo-Foley and stays under the Tencent
+Hunyuan Community License (`models/hunyuan_foley/LICENSE`; each file names its source and what
+was changed), with the parts it took from Synchformer (MIT, `LICENSE-synchformer`), Motionformer
+(Apache-2.0, `LICENSE-motionformer`) and descript-audio-codec (MIT, `LICENSE-dac`). That licence
+does not apply in the European Union, the United Kingdom and South Korea, where neither the code,
+the weights nor their output may be used, distributed or displayed; `NOTICE` quotes its conditions.
+
 The RVC code vendored from RVC-Project/Retrieval-based-Voice-Conversion-WebUI is MIT
 (`models/rvc/LICENSE`, Copyright (c) 2023 liujing04, 源文雨, Ftps) and keeps that copyright as
 its header: `models/rvc/{commons,modules,attentions,synthesizer,rmvpe,hubert,slicer,convert,training}.py`.
@@ -214,6 +234,14 @@ The model weights keep their own licences:
 | RMVPE | `rmvpe_fp16.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
 | Mel-Band-RoFormer (Kim) | `MelBandRoformer_fp32.safetensors` | MIT |
 | htdemucs_ft (its vocals model) | `htdemucs_ft/04573f0d_fp16.safetensors` | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
+| Stand-In (Wan 2.2 T2V A14B) | `BowenXue/Stand-In` `Stand-In_wan2.2_T2V_A14B_{high,low}.ckpt` | Apache-2.0 (model card) |
+| HunyuanVideo-Foley XXL / XL, its DAC VAE, Synchformer | `tencent/HunyuanVideo-Foley` (or `phazei/HunyuanVideo-Foley` conversions) | Tencent Hunyuan Community License: not in the EU, the UK and South Korea (output included); above 100M monthly active users a licence from Tencent |
+| SigLIP2, CLAP (HunyuanVideo-Foley's encoders) | `google/siglip2-base-patch16-512`, `laion/larger_clap_general` | Apache-2.0 |
+| LTX-2.3, LTX-2.5 (LTX Foley) | `Lightricks/LTX-2.3`, `Lightricks/LTX-2.5` | LTX-2 / LTX-2.x Community License: a paid licence from USD 10M annual revenue |
+| LTX-2.3 Foley V2A LoRA | `Lightricks/LTX-2.3-22b-LoRA-Foley-V2A` | LTX-2 Community License; its training data includes FoleyBench (CC BY-NC-SA, "academic / non-commercial terms apply to that portion") |
+| Wan 2.2 S2V module (Wan S2V Model Loader) | `drozbay/Wan2.2-S2V-14B-module` `wan22_s2v_module_bf16.safetensors` | Apache-2.0 (model card; extracted from `Wan-AI/Wan2.2-S2V-14B`, Apache-2.0) |
+| CoInteract (on Wan 2.2 S2V 14B) | `georgexin/cointeract` `checkpoint.safetensors`, `checkpoint_pose.safetensors` | Apache-2.0 (model card) |
+| wav2vec2 XLSR-53 zh-cn (CoInteract's audio encoder) | `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`, converted | Apache-2.0 |
 | FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | Apache-2.0 (Wan-AI) |
 
@@ -225,10 +253,25 @@ is unaffected; offering a service over a network that runs them (a hosted
 workflow, a SaaS) brings AGPL-3.0's network clause into play, which requires
 making the corresponding source available to that service's users. The
 detector runs in Pose Detection without `bboxes` (with every `pose_model`), in
-WanAnimate Preprocess (always: it has no `bboxes` input), and in SCAIL-2
-Preprocess in `box_keypoint` and `prompt_pose` mode and, in every mode, with
-`face_crop` on. Pose Detection with `bboxes` connected, and SCAIL-2 Preprocess
-in `prompt` mode with `face_crop` off, neither download, load nor run it.
+WanAnimate Preprocess (always: it has no `bboxes` input), in Stand-In Preprocess
+(always), and in SCAIL-2 Preprocess in `box_keypoint` and `prompt_pose` mode
+and, in every mode, with `face_crop` on. Pose Detection with `bboxes`
+connected, and SCAIL-2 Preprocess in `prompt` mode with `face_crop` off,
+neither download, load nor run it.
+
+The Stand-In weights (`BowenXue/Stand-In`'s) are downloaded from
+`beycanai/video-models` into `models/stand_in/` on first use; their model card
+states Apache-2.0, and the source repository holds no licence file. Stand-In Preprocess uses neither the official
+preprocessors' face models (insightface antelopev2 and BiSeNet: research-only
+terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
+background from the mask it is given.
+
+The CoInteract checkpoint is downloaded into `models/cointeract/` on first use, and its audio
+encoder into `models/audio_encoders/`, both from `beycanai/video-models` ([CoInteract](docs/guide/cointeract.md#models)).
+The Hugging Face repository of the checkpoint holds no licence file; its card and the code repository state
+Apache-2.0. The zh-cn audio encoder was fine-tuned on data that includes
+ST-CMDS, whose page gives CC BY-NC-ND 4.0; whether that binds the weights is a
+legal question no licence file answers.
 
 SAM 3.1 (`Comfy-Org/sam3.1`'s file, unchanged) is fetched from
 `beycanai/utility-models` under Meta's SAM License, which that repository

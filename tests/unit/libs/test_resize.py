@@ -1,7 +1,8 @@
 """libs/resize.py and libs/video_sizes.py: the crop and contain boxes (hand-computed), the fit
 against comfy.utils.lanczos and comfy.utils.common_upscale on the same crop, no resampling at the
-target size, the centred cut, the model table, the orientation rule and Conform Video's target
-table."""
+target size, the centred cut, the samplers' kernels (resized) against the official resizes
+(torchvision Resize, PIL BICUBIC, torch bicubic) and core's, the model table, the orientation rule
+and Conform Video's target table."""
 import comfy.utils
 import numpy as np
 import pytest
@@ -170,11 +171,113 @@ def test_cut_is_the_centred_region_without_resampling(frame_size, out_size, x, y
     assert video.CUT not in video.FITS  # not one of Conform Video's fits
 
 
+def test_pad_at_a_scale():
+    """CoInteract's product pad: the contain size / 1.25 (64x64 into 64x64: 51x51, rounded), centred
+    ((64 - 51) // 2 = 6), black bars, written over whatever `out` held."""
+    pixels = random_pixels(64, 64, seed=6)
+    out = torch.full((64, 64, 3), 0.5)
+    video.fit(pixels, out, video.PAD, scale=1 / 1.25)
+    x, y, w, h = video.contain_box(64, 64, 64, 64, 1 / 1.25)
+    assert (x, y, w, h) == (6, 6, 51, 51)
+    bars = torch.ones_like(out, dtype=torch.bool)
+    bars[y:y + h, x:x + w] = False
+    assert torch.all(out[bars] == 0.0)
+    assert torch.equal(out[y:y + h, x:x + w], comfy_lanczos(pixels, w, h))
+
+
+def test_stretch_resizes_to_the_target_without_keeping_the_aspect():
+    frame = torch.rand((48, 30, 3), generator=torch.Generator().manual_seed(7))
+    out = torch.empty((20, 40, 3))
+    video.fit(frame, out, video.STRETCH, "bilinear")
+    expected = comfy.utils.common_upscale(frame.movedim(-1, 0)[None], 40, 20, "bilinear", "disabled")[0].movedim(0, -1)
+    assert torch.equal(out, expected)
+    assert video.STRETCH not in video.FITS  # not one of Conform Video's fits
+
+
 def test_unknown_fit_and_method_raise():
-    with pytest.raises(ValueError, match="fit 'stretch' is not one of crop, pad, cut"):
-        video.fit(random_pixels(8, 8), torch.empty((4, 4, 3)), "stretch")
+    with pytest.raises(ValueError, match="fit 'squash' is not one of crop, pad, cut, stretch"):
+        video.fit(random_pixels(8, 8), torch.empty((4, 4, 3)), "squash")
     with pytest.raises(ValueError, match="method 'cubic' is not one of"):
         video.fit(random_pixels(8, 8), torch.empty((4, 4, 3)), video.CROP, "cubic")
+
+
+# --- resized: the samplers' kernels ------------------------------------------------------------------
+
+def photo(width, height, seed=0):
+    """A synthetic photo [1, height, width, 3] in 0..1: a smooth gradient, band-limited noise (a 9-tap
+    Gaussian, sigma 1.2 px) and 1 px dark lines every 37 px (hair, thin limbs)."""
+    import torch.nn.functional as F
+
+    generator = torch.Generator().manual_seed(seed)
+    y, x = torch.meshgrid(torch.linspace(0, 1, height), torch.linspace(0, 1, width), indexing="ij")
+    base = torch.stack((0.25 + 0.5 * x, 0.3 + 0.4 * y, 0.6 - 0.3 * x * y))
+    taps = torch.exp(-torch.arange(-4, 5, dtype=torch.float32) ** 2 / (2 * 1.2 ** 2))
+    taps = taps / taps.sum()
+    noise = torch.randn((3, 1, height, width), generator=generator)
+    noise = F.conv2d(F.pad(noise, (4, 4, 0, 0), mode="reflect"), taps.view(1, 1, 1, -1))
+    noise = F.conv2d(F.pad(noise, (0, 0, 4, 4), mode="reflect"), taps.view(1, 1, -1, 1))[:, 0]
+    image = base + 0.12 * noise / noise.std()
+    image[:, ::37, :] = 0.05
+    image[:, :, ::37] = 0.05
+    return image.clamp(0, 1).movedim(0, -1)[None]
+
+
+def psnr(a, b):
+    import math
+
+    return 10 * math.log10(1.0 / float(((a - b) ** 2).mean()))
+
+
+def test_bilinear_aa_is_torchvision_resize():
+    tf = pytest.importorskip("torchvision.transforms.functional")
+    image = photo(512, 296)  # 832:480 to 4 px: no crop
+    expected = tf.resize(image.movedim(-1, 1), [120, 208]).movedim(1, -1)  # bilinear, antialias: the official S2V
+    assert torch.equal(video.resized(image, 208, 120, video.BILINEAR_AA), expected)
+
+
+def test_bicubic_aa_is_pil_bicubic_on_8_bit_pixels():
+    Image = pytest.importorskip("PIL.Image")
+    image = photo(2048, 1181)  # core's centre crop to 832:480 cuts nothing here (x = round(0.46) = 0)
+    pixels = (image[0] * 255).round().to(torch.uint8).numpy()
+    pil = Image.fromarray(pixels).resize((832, 480), resample=Image.Resampling.BICUBIC)  # the official SVI image
+    reference = torch.from_numpy(np.array(pil).astype(np.float32) / 255)
+    ours = video.resized(torch.from_numpy(pixels.astype(np.float32) / 255)[None], 832, 480, video.BICUBIC_AA)[0]
+    assert psnr(ours, reference) >= 55.0
+
+
+def test_plain_bicubic_is_torch_bicubic_clamped():
+    image = photo(160, 96, seed=1)
+    out = video.resized(image, 40, 24, video.BICUBIC)
+    unclamped = torch.nn.functional.interpolate(image.movedim(-1, 1), size=(24, 40), mode="bicubic").movedim(1, -1)
+    assert torch.equal(out, unclamped.clamp(0, 1))  # the official Wan I2V resize
+    # an upscaled hard edge overshoots in both bicubics: clamped to 0..1
+    edge = torch.zeros(1, 8, 8, 3)
+    edge[:, :, 4:] = 1.0
+    for kernel in (video.BICUBIC, video.BICUBIC_AA):
+        raw = torch.nn.functional.interpolate(edge.movedim(-1, 1), size=(32, 32), mode="bicubic",
+                                              antialias=kernel == video.BICUBIC_AA)
+        assert raw.min() < 0 and raw.max() > 1
+        out = video.resized(edge, 32, 32, kernel)
+        assert out.min() == 0 and out.max() == 1
+
+
+def test_core_bilinear_is_core_s_wan_resize():
+    image = photo(90, 70, seed=2)  # cropped to 64:48 first, core's centre-crop margins
+    expected = comfy.utils.common_upscale(image.movedim(-1, 1), 64, 48, "bilinear", "center").movedim(1, -1)
+    assert torch.equal(video.resized(image, 64, 48, video.CORE_BILINEAR), expected)
+    # the other kernels cut the same region
+    x, y = video.center_crop(90, 70, 64, 48)
+    crop = image[:, y:70 - y, x:90 - x]
+    expected = torch.nn.functional.interpolate(crop.movedim(-1, 1), size=(48, 64), mode="bilinear", antialias=True)
+    assert torch.equal(video.resized(image, 64, 48, video.BILINEAR_AA), expected.movedim(1, -1))
+
+
+def test_an_image_at_the_target_size_is_not_resized():
+    image = photo(64, 48, seed=3)
+    for kernel in video.KERNELS:
+        assert video.resized(image, 64, 48, kernel) is image
+    with pytest.raises(ValueError, match="kernel 'lanczos' is not one of bilinear_aa, bicubic_aa, bicubic, core_bilinear"):
+        video.resized(image, 32, 24, "lanczos")
 
 
 # --- sizes ----------------------------------------------------------------------------------------

@@ -24,6 +24,14 @@ NODE_OUTPUT = "a loader node's output: ComfyUI's cache holds it, as core's loade
 ONE_RUN = "read for one run, held by nobody"
 # file -> why the model center does not hold what it loads (NODE_OUTPUT or ONE_RUN)
 ALLOWED: dict[str, str] = {
+    # Wan S2V Model Loader's MODEL (the trunk with the S2V module attached)
+    "models/wan_s2v/loader.py": NODE_OUTPUT,
+    # CoInteract's LoRA and MoE, patched onto the sampler's model clone for its run
+    "models/cointeract/checkpoint.py": ONE_RUN,
+    # Stand-In's weights, patched onto the two experts' clones for the run
+    "models/stand_in/weights.py": ONE_RUN,
+    # the umt5 tokenizer tensor of a Wan text encoder file, for the token count; the encoder is not loaded
+    "pipelines/prompt_timeline.py": ONE_RUN,
     # RVC Train's pretrained bases and its own checkpoints, read into the networks it trains
     "pipelines/rvc_train.py": ONE_RUN,
     # the TTS core's safetensors reader: it holds nothing; the speech engines' cache (models/common/engine.py, which

@@ -1,7 +1,8 @@
 """Model download on first use, from the owner's beycanai Hugging Face repositories: a file missing from its
 ComfyUI model folder is fetched into it (the pose loader's and SAM 3.1 Multiplex's models, Kandinsky Video
-Upscale's, and the files no core loader reads: the separators'), and so are the missing files of a model
-folder (model_dir: the speech engines', RVC's base models)."""
+Upscale's, and the files no core loader reads: the Wan S2V module, the Stand-In weights, CoInteract's
+checkpoints and audio encoder, HunyuanVideo-Foley's, the separators'), and so are the missing files of a
+model folder (model_dir: the speech engines', RVC's base models, HunyuanVideo-Foley's encoders)."""
 import glob
 import os
 import re
@@ -54,9 +55,10 @@ def repo_url(repo):
 # the top of that one.
 MODEL_URL = repo_url("beycanai/utility-models") + "detection/"
 
-# The beycanai repository of the speech models the pack downloads, in the layout of ComfyUI's models folder
-# (model_dir): the speech engines', RVC's and the separators' files.
+# The beycanai repositories of the other models the pack downloads, each in the layout of ComfyUI's models folder
+# (model_dir): the speech engines', RVC's and the separators' files; the video models' and their encoders' files.
 TTS_MODELS = "beycanai/tts-models"
+VIDEO_MODELS = "beycanai/video-models"
 
 # The models live in ComfyUI's own models/detection folder.
 DETECTION_FOLDER = "detection"

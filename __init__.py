@@ -12,7 +12,9 @@ from .nodes.flashvsr_plus import BCVFlashVSRPlusOptions, BCVFlashVSRPlusUpscale
 from .nodes.kandinsky_vsr import BCVKandinskyVideoUpscale
 from .nodes.av import BCVAVClock
 from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
+from .nodes.wan import BCVWanI2VLongVideoSampler, BCVWanT2VSampler
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
+from .nodes.color import BCVSegmentColorMatch
 from .nodes.tts import (BCVIndexTTSClone, BCVIndexTTSOptions, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice,
                         BCVQwen3TTSOptions, BCVQwen3TTSVoiceDesign, BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone,
                         BCVVoxCPM2Options, BCVVoxCPM2VoiceDesign, BCVZonos3Clone, BCVZonos3Options, BCVZonos3Voice,
@@ -21,6 +23,11 @@ from .nodes.tts_lora import BCVTTSLoRA
 from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
                           BCVSeedVCConvert, BCVSeparateAudio, BCVSpeechGate)
 from .nodes.speech_edit import BCVZonos3SpeechEdit
+from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader
+from .nodes.stand_in import BCVStandInPreprocess
+from .nodes.prompt_timeline import BCVPromptTimeline, register_timeline_routes
+from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
+from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
 from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
 from .nodes.sigmas import BCVDynamicSigmas
 from .nodes.color_match import BCVColorMatch
@@ -55,8 +62,11 @@ NODE_CLASS_MAPPINGS = {
     "BCVAudioMix": BCVAudioMix,
     "BCVSpeechSegments": BCVSpeechSegments,
     "BCVSpeechQA": BCVSpeechQA,
+    "BCVWanT2VSampler": BCVWanT2VSampler,
+    "BCVWanI2VLongVideoSampler": BCVWanI2VLongVideoSampler,
     "BCVFrameInterpolate": BCVFrameInterpolate,
     "BCVFrameResample": BCVFrameResample,
+    "BCVSegmentColorMatch": BCVSegmentColorMatch,
     "BCVScriptParse": BCVScriptParse,
     "BCVQwen3TTSVoiceDesign": BCVQwen3TTSVoiceDesign,
     "BCVQwen3TTSClone": BCVQwen3TTSClone,
@@ -73,6 +83,11 @@ NODE_CLASS_MAPPINGS = {
     "BCVIndexTTSOptions": BCVIndexTTSOptions,
     "BCVTTSLoRA": BCVTTSLoRA,
     "BCVSpeechRouter": BCVSpeechRouter,
+    "BCVWanS2VModelLoader": BCVWanS2VModelLoader,
+    "BCVWanS2VLongVideoSampler": BCVWanS2VLongVideoSampler,
+    "BCVBerniniConfig": BCVBerniniConfig,
+    "BCVStandInPreprocess": BCVStandInPreprocess,
+    "BCVPromptTimeline": BCVPromptTimeline,
     "BCVRVCLoader": BCVRVCLoader,
     "BCVRVCConvert": BCVRVCConvert,
     "BCVRVCGoldenPack": BCVRVCGoldenPack,
@@ -82,6 +97,11 @@ NODE_CLASS_MAPPINGS = {
     "BCVSeedVCConvert": BCVSeedVCConvert,
     "BCVSeparateAudio": BCVSeparateAudio,
     "BCVZonos3SpeechEdit": BCVZonos3SpeechEdit,
+    "BCVHunyuanFoleyLoader": BCVHunyuanFoleyLoader,
+    "BCVHunyuanFoley": BCVHunyuanFoley,
+    "BCVLTXFoley": BCVLTXFoley,
+    "BCVCoInteractLongVideoSampler": BCVCoInteractLongVideoSampler,
+    "BCVCoInteractConfig": BCVCoInteractConfig,
     "BCVSpeechPreview": BCVSpeechPreview,
     "BCVSaveSpeech": BCVSaveSpeech,
     "BCVLoadSpeech": BCVLoadSpeech,
@@ -119,8 +139,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVAudioMix": "Audio Mix",
     "BCVSpeechSegments": "Speech Segments",
     "BCVSpeechQA": "Speech QA",
+    "BCVWanT2VSampler": "Wan T2V Sampler",
+    "BCVWanI2VLongVideoSampler": "Wan I2V Long Video Sampler",
     "BCVFrameInterpolate": "Frame Interpolate",
     "BCVFrameResample": "Frame Resample",
+    "BCVSegmentColorMatch": "Segment Color Match",
     "BCVScriptParse": "Script Parse",
     "BCVQwen3TTSVoiceDesign": "Qwen3-TTS Voice Design",
     "BCVQwen3TTSClone": "Qwen3-TTS Clone",
@@ -137,6 +160,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVIndexTTSOptions": "IndexTTS-2.5 Options",
     "BCVTTSLoRA": "TTS LoRA",
     "BCVSpeechRouter": "Speech Router",
+    "BCVWanS2VModelLoader": "Wan S2V Model Loader",
+    "BCVWanS2VLongVideoSampler": "Wan S2V Long Video Sampler",
+    "BCVBerniniConfig": "Bernini Config",
+    "BCVStandInPreprocess": "Stand-In Preprocess",
+    "BCVPromptTimeline": "Prompt Timeline",
     "BCVRVCLoader": "RVC Loader",
     "BCVRVCConvert": "RVC Convert",
     "BCVRVCGoldenPack": "RVC Golden Pack",
@@ -146,6 +174,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVSeedVCConvert": "Seed-VC Convert",
     "BCVSeparateAudio": "Separate Audio",
     "BCVZonos3SpeechEdit": "ZONOS3-Mini Speech Edit",
+    "BCVHunyuanFoleyLoader": "HunyuanVideo-Foley Loader",
+    "BCVHunyuanFoley": "HunyuanVideo-Foley",
+    "BCVLTXFoley": "LTX Foley",
+    "BCVCoInteractLongVideoSampler": "CoInteract Long Video Sampler",
+    "BCVCoInteractConfig": "CoInteract Config",
     "BCVSpeechPreview": "Speech Preview",
     "BCVSaveSpeech": "Save Speech",
     "BCVLoadSpeech": "Load Speech",
@@ -162,6 +195,8 @@ register_link_stamp(NODE_CLASS_MAPPINGS)
 register_full_clear_hook()
 # what Load Video will load, for its preview (nodes/video_input.py)
 register_plan_route()
+# the Prompt Timeline editor's token meter, keyframe gallery and thumbnails (nodes/prompt_timeline.py)
+register_timeline_routes()
 
 # the frontend: the video player of Save Video, Video Comparer, Preview Video and Load Video, the output
 # groups of Get Video Info; the speech view of Speech Preview, Save Speech and Load Speech

@@ -18,7 +18,8 @@ import comfy.ldm.wan.model_animate2 as animate2
 import comfy.model_patcher
 import comfy.ops
 
-from sampler_fakes import LSEKernel, adapters, fused, sampling
+from sampler_fakes import LSEKernel, adapters, fused
+from while_sampling_fakes import sampling
 
 DIM, HEADS = 64, 4
 GH, GW = 2, 3

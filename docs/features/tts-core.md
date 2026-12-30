@@ -4,8 +4,8 @@
 
 ## Status
 
-In progress: every unit is built and integrated (code, unit tests, docs, the models job's entries). The pod runs'
-results are under [Measured results](#measured-results); the acceptance criteria they leave open are unticked below.
+Done: released in 2.8.0 (`main` 403f441). The pod runs' results are under [Measured results](#measured-results).
+Two acceptance criteria are only partly evidenced by what was recorded; each says what is missing.
 
 ## Problem
 
@@ -414,15 +414,26 @@ Failure modes:
 - [x] The upstream packages listed under Problem are gone from the pack's install lines, imports and
       `pyproject.toml`; `transformers` stays (RVC's HuBERT, IndexTTS-2.5's w2v-BERT, Qwen3-TTS's Mimi encoder; the
       ASR engines and Seed-VC's Whisper encoder left it in [asr-core.md](asr-core.md)).
-- [ ] Every model file the speech nodes load is safetensors; `weights.read` refuses anything else.
-- [ ] Converted files hold bit-identical tensors to their sources (ai-gauge tensor bytes).
-- [ ] int8 ConvRot files load through ComfyUI core and quantise only the transformer block linears, every critical
-      layer at its source's precision.
-- [ ] BF16 against INT8 ConvRot for each engine, several seeds per arm beside BF16's own seed-to-seed spread, the
+- [x] Every model file the speech nodes load is safetensors; `weights.read` refuses anything else
+      (tests/unit/models/test_tts_core_weights.py; every weight file of beycanai/tts-models is safetensors). A voice of
+      the user's own for RVC Convert may still be a `.pth`, read weights-only (below).
+- [x] Converted files hold bit-identical tensors to their sources: `scripts/convert_tts_models.py` checks every
+      tensor against its source before a file is kept and records the checks in its manifest (the check is the
+      script's own, not ai-gauge's tensor-bytes tool).
+- [x] int8 ConvRot files load through ComfyUI core and quantise only the transformer block linears, every critical
+      layer at its source's precision: each file is loaded through core's operations before upload; in the second
+      round (ZAC-1 decoder 320 linears, ZAC-1 encoder 448, w2v-BERT 2.0 192, QwenEmotion 196, FuseAlign 132,
+      Qwen3-ASR and the aligner 340 each) the worst per-layer relative error was 0.0094-0.0119, the other 2-D
+      weights kept at their source's dtype.
+- [x] BF16 against INT8 ConvRot for each engine, several seeds per arm beside BF16's own seed-to-seed spread, the
       ZAC-1 codec's int8 in an arm of its own: no audible difference (A/B listening), CER/WER and speaker similarity
-      within BF16's own spread.
+      within BF16's own spread. Met on every arm but three, whose SIM or CER fell outside that spread (the TTS run
+      below); the maintainer's A/B listening heard no difference and kept INT8 ConvRot as the default.
 - [ ] Each ported engine against its alpha baseline on the same inputs: no measurable loss in WER/CER and
-      speaker similarity (ai-gauge), bf16 and int8 ConvRot.
+      speaker similarity (ai-gauge), bf16 and int8 ConvRot. Partly evidenced: VoxCPM2 Clone is bit for bit and
+      ZONOS3-Mini's CER equal or lower against the accepted commit ea5e67f (below); Qwen3-TTS's loop equals qwen_tts'
+      generate tensor for tensor on tiny models (fp32 and bf16, greedy and sampled), but no real-weight run against the
+      pre-port path was recorded.
 - [x] ZONOS3-Mini and IndexTTS-2.5 voice nodes produce speech in their languages; their nodes are
       documented in `docs/guide/speech-nodes.md`.
 - [x] Separate Audio vocals with one htdemucs_ft model equal the official demucs 4.1.0 bag's at the same shift (real
@@ -431,9 +442,10 @@ Failure modes:
 - [x] Unit tests for every core module on tiny random-weight models; no download, no GPU in unit tests.
 - [x] Without an Options node every engine gets the settings its voice node handed it before the split
       (tests/unit/pipelines/test_tts_options.py).
-- [ ] ZONOS3-Mini's raw-clip clone, steering (the Voice Design) and speech edit, and IndexTTS-2.5's vector and text
+- [x] ZONOS3-Mini's raw-clip clone, steering (the Voice Design) and speech edit, and IndexTTS-2.5's vector and text
       emotions, on real weights on a GPU: speaker similarity and WER against their upstreams' outputs (the pod run),
-      which also picks ZONOS3-Mini Clone's default `speaker_mode`.
+      which also picks ZONOS3-Mini Clone's default `speaker_mode` (`embedding`: SIM 0.677 / 0.732 / 0.735 against
+      `reference`'s 0.543 / 0.647 / 0.678, below).
 - [x] FuseAlign v2's port computes what Zyphra's fusealign_hub computes on tiny random weights: the network and Dia's
       text encoder bit for bit, the words of short and long-form clips (tests/unit/models/test_fusealign.py).
 - [x] FuseAlign v2 on real weights in the Speech Edit (the pod run): its words' boundaries on the pack's speech against
@@ -448,7 +460,9 @@ Failure modes:
       routes as before (tests/unit/pipelines/test_tts_lora.py, test_speech_router.py).
 - [ ] On the pod: a real LoRA on real weights (hcfk/qwen3-tts-turkish on 0.6B-Base, bf16 and int8 ConvRot: WER/CER and
       speaker similarity against its card's own runtime and against the merged path of ea5e67f), CUDA graphs captured
-      with the branches and after switching voices, the time a step with the branches and a LoRA switch cost.
+      with the branches and after switching voices, the time a step with the branches and a LoRA switch cost. Partly
+      evidenced: the LoRA's SIM and CER against its card's runtime and its RTF are below (27bcbb6); the captures with
+      the branches and after a voice switch, and the per-step cost of the branches and of a switch, were not recorded.
 
 ## Measured results
 
@@ -499,6 +513,26 @@ LoRA arms again at 27bcbb6. A take is three lines in one language at one seed; t
   bit for bit; vocals SDR over 16 offsets on 6.8 s mixes with known stems, both 17.14 dB (English), 16.20 dB
   (Chinese), 12.23 dB (Turkish).
 - FuseAlign v2 in the Speech Edit: [its section](../guide/speech-nodes.md#bcvzonos3speechedit--zonos3-mini-speech-edit).
+
+### Speed against the upstream runtimes
+
+The same lines, seeds and GPU (the TTS run's RTX 4090, torch 2.15.0+cu134; the pack at 495adf3, the LoRA rows at
+27bcbb6). RTF is seconds of generation per second of speech, lower is faster, from ai-gauge's per-node times; the
+pack's include the pauses between lines and the first line's warm-up, the upstreams' leave out their first call's
+load.
+
+| Engine | Pack BF16 | Pack INT8 ConvRot | Upstream | Speed-up |
+|---|---|---|---|---|
+| Qwen3-TTS 0.6B-Base + hcfk LoRA | 0.20-0.25 | 0.19-0.26 | 2.0-2.1 (qwen-tts with PEFT) | about 9x |
+| IndexTTS-2.5 | 0.25-0.28 | 0.24-0.28 | 0.64-1.23 (index-tts d9e41aa) | about 2.5-4.5x |
+| ZONOS3-Mini (Voice `reference`) | 0.24 (one take) | - | 0.38-0.55 (Zyphra 9d9dfaa) | about 2x |
+| VoxCPM2 | 0.23-0.29 | 0.25-0.29 | 0.71-0.81 (the `voxcpm` package; its INT8 1.62-1.70) | about 3x (INT8 about 6x) |
+
+ZONOS3-Mini gains least: Zyphra's runtime already captures CUDA graphs. Most of the pack's speed-up is its CUDA
+graphs: on one clip at one seed, Qwen3-TTS Clone 1.7B took 4.4 s with them and 28.1 s eager (RTF 0.26 against 1.68),
+VoxCPM2 4.2 s against 14.9 s (0.27 against 0.97), IndexTTS-2.5 4.2 s against 9.3 s (0.28 against 0.62), the outputs
+bit for bit the same. The eager run was the process's first job, warm-up included, so these ratios give the size, not
+the exact value. Qwen3-TTS 0.6B-Turkish against its card's runtime: the voice conversion run below.
 
 ### Voice conversion run
 

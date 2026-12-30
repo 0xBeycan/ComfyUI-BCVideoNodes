@@ -148,7 +148,8 @@ def generate(
         total = kept
 
     plan = plan_chunks(total, frames_per_chunk, overlap, chunk_length)
-    logging.info("%s chunk plan: %s", log_prefix, format_plan(plan, produced_frames(plan, overlap), total, pose_frames, overlap))
+    logging.info("%s chunk plan: %s", log_prefix, format_plan(plan, produced_frames(plan, overlap), total, f"pose {pose_frames}",
+                                                             f"overlap {overlap}"))
 
     # Every video must reach the last frame the plan samples: past total_frames
     # (longer than the input) and past total itself when the last chunk is snapped
@@ -372,7 +373,7 @@ def generate(
         adapter.after_run()
 
     assert output is not None  # plan_chunks gives at least one chunk (or raises), and every chunk sets output
-    plan_text = format_plan(lengths, produced, total, pose_frames, overlap)
+    plan_text = format_plan(lengths, produced, total, f"pose {pose_frames}", f"overlap {overlap}")
     if lengths != plan:
         logging.info("%s ran: %s", log_prefix, plan_text)
     return (output, int(output.shape[0]), plan_text)

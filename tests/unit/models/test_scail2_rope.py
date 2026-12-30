@@ -16,8 +16,9 @@ import comfy.ldm.wan.model as wan
 import comfy.model_patcher
 import comfy.ops
 
-from sampler_fakes import SCAIL2, adapters, sampling
+from sampler_fakes import SCAIL2, adapters
 from scail2_fakes import scail2
+from while_sampling_fakes import sampling
 
 HEAD_DIM = 128  # the 14B model's dim / num_heads, which sets the three rotary axes' sizes
 FRAMES, H, W = 3, 8, 24  # latent video frames and size: 4 x 12 video tokens, the pose's 2 x 6; widths 120..131 cross 128
