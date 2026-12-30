@@ -17,6 +17,10 @@ max(IoU, IoM), it has no false-positive guard and no reconditioning.
 
 The model is ComfyUI's own SAM3 implementation, loaded by loader.py.
 """
+import functools
+import types
+from typing import Any
+
 import torch
 import torch.nn.functional as F
 
@@ -50,6 +54,31 @@ def multiplex_parts(model):
     return sam3, detector, tracker, backbone
 
 
+@functools.cache
+def core_signs_frames():
+    """Whether core's image encoder maps the [0, 1] frame it is given to [-1, 1] itself (ComfyUI 0.50 does, in
+    ViTDet.forward; earlier ones encode it as it is). Asked of the encoder, not of a version: its forward runs on
+    a black pixel up to the patch embedding, which needs no weights."""
+    from comfy.ldm.sam3.sam import ViTDet
+
+    class Seen(Exception):
+        pass
+
+    def patch_embed(x):
+        raise Seen(float(x.flatten()[0]))
+
+    encoder: Any = types.SimpleNamespace(patch_embed=patch_embed)
+    try:
+        ViTDet.forward(encoder, torch.zeros(1, 3, 1, 1))
+    except Seen as seen:
+        black = seen.args[0]
+        if black in (0.0, -1.0):
+            return black == -1.0
+        raise RuntimeError(f"this ComfyUI's SAM3 image encoder reads a black pixel as {black}, expected 0 or -1: "
+                           "its frame range changed; update ComfyUI-BCVideoNodes") from None
+    raise RuntimeError("this ComfyUI's SAM3 image encoder has no patch embedding; update ComfyUI-BCVideoNodes")
+
+
 def propagation_backbone(backbone):
     """The backbone function the tracker's `_compute_backbone_frame` calls: the trunk once,
     then the propagation neck on the cached trunk."""
@@ -65,18 +94,21 @@ def backbone_frame(tracker, backbone_fn, frames, frame_idx, device, dtype, size,
     """Frame `frame_idx` of `frames` [N, 3, H, W] (values in [0, 1]) as the tracker takes it, and
     its backbone features: (frame, vision_feats, vision_pos, feat_sizes, high_res, trunk_out).
 
-    Core hands the image encoder the resized frame in [0, 1]. `signed_input` maps it to [-1, 1],
+    The image encoder's patch embedding sees the resized frame in [-1, 1] with `signed_input`,
     x * 2 - 1: SAM's (x - 0.5) / 0.5, applied after the resize as Meta's SAM 3.1 preprocessing
-    does. A half-precision clip's frame goes to `device` as it is (half the bytes) and is
+    does; in [0, 1] without. Core's encoder may apply x * 2 - 1 itself (core_signs_frames): the frame
+    is handed over so that either way it is applied once, or not at all. A half-precision clip's frame goes to `device` as it is (half the bytes) and is
     requantized there (libs/video.requantized), so core resizes the values a float32 clip holds.
-    The returned frame is the one the encoder saw."""
+    The returned frame is the one the encoder was given."""
     from comfy.ldm.sam3.tracker import _prep_frame
     index = slice(frame_idx, frame_idx + 1)
     if is_half(frames):
         frames, index = requantized(frames[index].to(device)), slice(0, 1)
     frame = _prep_frame(frames, index, device, dtype, size)
-    if signed_input:
+    if signed_input and not core_signs_frames():
         frame = frame * 2 - 1
+    elif not signed_input and core_signs_frames():
+        frame = (frame + 1) / 2
     vision_feats, vision_pos, feat_sizes, high_res, trunk_out = tracker._compute_backbone_frame(
         backbone_fn, frame, frame_idx=frame_idx)
     return frame, vision_feats, vision_pos, feat_sizes, high_res, trunk_out
@@ -95,7 +127,8 @@ def track_frame(tracker, frame_idx, vision_feats, vision_pos, feat_sizes, output
     """The tracker's output for frame `frame_idx`, propagated from the memory in `output_dict`,
     with no memory encoded for it yet (track_step, run_mem_encoder=False).
 
-    Core builds the frame's object pointer from mask token 0 of the propagation decoder. With
+    Core builds the frame's object pointer from mask token 0 of the propagation decoder (from
+    ComfyUI 0.50 on, from the selected mask's token, so `best_iou_pointer` changes nothing). With
     `best_iou_pointer` it is built from the output token of the mask the decoder selects - the
     highest predicted IoU, the mask the frame shows - as Meta's SAM 3.1 does
     (use_multimask_token_for_obj_ptr), and the output carries that mask's index per object,

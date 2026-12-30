@@ -105,6 +105,8 @@ export class Comfy {
 			"Comfy.VueNodes.Enabled": this.renderer === "vue",
 			"Comfy.TutorialCompleted": true,
 			"Comfy.Minimap.Visible": false,
+			// the release notes of a new ComfyUI open over the canvas and take the clicks
+			"Comfy.Notification.ShowVersionUpdates": false,
 		};
 		for (const [id, value] of Object.entries(settings)) {
 			const response = await this.page.request.post(`/api/settings/${encodeURIComponent(id)}`, { data: value });

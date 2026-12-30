@@ -1,9 +1,9 @@
 import type { DOMWidgetOptions, LGraphNode } from "@comfyorg/comfyui-frontend-types";
 import { app } from "../../../scripts/app.js";
+import { takeEdit } from "./frontend.js";
 import {
 	PlayerWidget,
 	TOP_H,
-	changeTracker,
 	drawError,
 	fitText,
 	guard,
@@ -848,7 +848,7 @@ class EditWidget extends PlayerWidget {
 		if (target.value !== value) {
 			target.value = value;
 			self?.node.setDirtyCanvas(true, true);
-			changeTracker()?.captureCanvasState();
+			takeEdit();
 		}
 		this.redraw();
 	}

@@ -284,10 +284,12 @@ What changed, and why:
 
 - `input_range` `-1..1` (was `0..1`): the range SAM 3.1 was trained on. On
   `0..1` black reads as mid-grey and contrast is halved, so dark, blurred limbs
-  dropped out.
+  dropped out. The setting is what the encoder sees on every ComfyUI: 0.50 maps
+  the frames to `-1..1` itself, and the node then does not do it again.
 - `obj_ptr_token` `best_iou` (was `token_0`): a propagated frame's object
   pointer, which the next frames read, is built from the mask the frame
-  shows, as Meta's SAM 3.1 and easy-sam3 do.
+  shows, as Meta's SAM 3.1 and easy-sam3 do. ComfyUI does the same from 0.50
+  on, where `token_0` therefore equals `best_iou`.
 - `anchor_mask` `propagated` (was `detection`): a re-anchor frame keeps the
   tracker's own mask as its memory; the detection only gives it its object
   pointer. A detector mask missing a limb no longer blacks it out for the

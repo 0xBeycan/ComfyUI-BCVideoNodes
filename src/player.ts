@@ -1,6 +1,7 @@
 import type { IBaseWidget, IWidgetOptions, LGraphNode, Point, Size } from "@comfyorg/comfyui-frontend-types";
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
+import { growsByLayoutSizeAlone, resizeCorner } from "./frontend.js";
 
 // The pack's video player, drawn straight onto the node canvas so it moves with the node and
 // never lags behind it. Used by the Save Video and Load Video previews and the Video Comparer.
@@ -102,11 +103,6 @@ export function graphNodes(type: string): LGraphNode[] {
 // A number as text: at most 3 decimals, no trailing zeros (2.5, 0.267, 15).
 export function shortNumber(x: number) {
 	return String(+x.toFixed(3));
-}
-
-// The active workflow's change tracker (the frontend's undo history).
-export function changeTracker() {
-	return app.extensionManager.workflow.activeWorkflow?.changeTracker;
 }
 
 // The node's last output, keyed the way the frontend stores it: the node id at the root,
@@ -576,7 +572,7 @@ export class Player {
 		const t = Math.min(Math.max(this.time(v) - start, 0), d);
 		const top = h - BAR_H;
 		const cy = top + BAR_H / 2;
-		const corner = LiteGraph.LGraphNode.resizeHandleSize;
+		const corner = resizeCorner();
 		const tx = corner + KNOB_R;
 		const tw = w - 2 * tx;
 		const px = tx + (d > 0 ? (tw * t) / d : 0);
@@ -768,15 +764,6 @@ export class Player {
 	}
 }
 
-// Whether the frontend is `major`.`minor` or newer, from the version it sets on the window (App.vue); false when it
-// sets none.
-function frontendFrom(major: number, minor: number): boolean {
-	const version: unknown = Reflect.get(window, "__COMFYUI_FRONTEND_VERSION__");
-	if (typeof version !== "string") return false;
-	const [ma = 0, mi = 0] = version.split(".").map(Number);
-	return ma > major || (ma === major && mi >= minor);
-}
-
 // A canvas widget that spans the node below the node's other widgets. On the node canvas litegraph
 // gives it a small row (computeSize), and `draw` paints from that row down to the node's bottom
 // edge, so the preview scales with the node and never makes the node grow. The Vue node renderer
@@ -832,11 +819,9 @@ export class PlayerWidget {
 	}
 
 	// deprecated-kept: the node canvas reads computeSize before computeLayoutSize for the widget's small row (above).
-	// Under Vue nodes from frontend 1.61 there is none: 1.61 takes a widget with computeSize as a fixed row, drawn and
-	// pressed only within its height (the top row), and one with computeLayoutSize alone as a row that grows. Up to
-	// 1.59 the Vue renderer reads computeLayoutSize first, and litegraph places a press in the row computeSize gives.
+	// There is none where the frontend would take it as a fixed row (frontend.ts).
 	get computeSize(): ((width: number) => Size) | undefined {
-		if (LiteGraph.vueNodesMode && frontendFrom(1, 61)) return undefined;
+		if (growsByLayoutSizeAlone()) return undefined;
 		return (width: number): Size => [width, TOP_H];
 	}
 

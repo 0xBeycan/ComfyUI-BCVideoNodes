@@ -188,6 +188,7 @@ def pose_rig(monkeypatch):
         monkeypatch.setattr(sam3, "_multiplex_parts", lambda model: (FakeSam3(tracker), None, tracker, None))
         monkeypatch.setattr(sam3, "decode", decode)
         monkeypatch.setattr(sam3, "_prep_frame", lambda frames, idx, device, dtype, size: idx.start)
+        monkeypatch.setattr(sam3, "core_signs_frames", lambda: False)
         monkeypatch.setattr(sam3, "MultiplexState", lambda *a: object())
         metas, boxes = pose_metas_and_boxes()
         result = {}
@@ -455,6 +456,7 @@ def test_a_carried_frame_whose_prompt_failed_is_not_re_seeded_forever(monkeypatc
     monkeypatch.setattr(sam3.mm, "intermediate_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(sam3, "_multiplex_parts", lambda model: (FakeSam3(FakeTracker()), None, FakeTracker(), None))
     monkeypatch.setattr(sam3, "_prep_frame", lambda frames, idx, device, dtype, size: idx.start)
+    monkeypatch.setattr(sam3, "core_signs_frames", lambda: False)
     monkeypatch.setattr(sam3, "MultiplexState", lambda *a: object())
     monkeypatch.setattr(sam3, "decode", decode)
     monkeypatch.setattr(sam3, "propagate", propagate)
@@ -493,6 +495,7 @@ def test_only_the_carried_frame_itself_is_exempt_from_the_recall_re_seed(monkeyp
     monkeypatch.setattr(sam3.mm, "intermediate_device", lambda: torch.device("cpu"))
     monkeypatch.setattr(sam3, "_multiplex_parts", lambda model: (FakeSam3(FakeTracker()), None, FakeTracker(), None))
     monkeypatch.setattr(sam3, "_prep_frame", lambda frames, idx, device, dtype, size: idx.start)
+    monkeypatch.setattr(sam3, "core_signs_frames", lambda: False)
     monkeypatch.setattr(sam3, "MultiplexState", lambda *a: object())
     monkeypatch.setattr(sam3, "decode", decode)
     monkeypatch.setattr(sam3, "propagate", propagate)
@@ -645,13 +648,57 @@ def test_the_logits_dump_names_birth_and_anchor_frames(rig):
 CPU = torch.device("cpu")
 
 
+def encoded(frame):
+    """`frame`, as backbone_frame hands it over, as this core's image encoder sees it."""
+    return frame * 2 - 1 if sam3.core_signs_frames() else frame
+
+
+@pytest.fixture(params=[False, True], ids=["core encodes the frame as given", "core maps it to -1..1"])
+def core_signs(request, monkeypatch):
+    """Both kinds of core: up to ComfyUI 0.49 and from 0.50."""
+    monkeypatch.setattr(sam3, "core_signs_frames", lambda: request.param)
+
+
 class FrameRecorder:
-    """What backbone_frame hands the tracker's backbone, recorded."""
+    """What the image encoder behind backbone_frame sees, recorded."""
     def _compute_backbone_frame(self, backbone_fn, frame, frame_idx=None):
-        self.frame = frame
+        self.frame = encoded(frame)
         return [frame], None, [(1, 1)], None, frame
 
 
+@pytest.mark.parametrize("signed", [False, True])
+def test_core_s_own_encoder_sees_the_configured_range_once(signed):
+    """Core's real ViTDet (one tiny block, no checkpoint) behind backbone_frame: its patch embedding is given black as
+    -1 with -1..1 and 0 with 0..1, white as 1, on any ComfyUI."""
+    import comfy.ops
+    from comfy.ldm.sam3.sam import ViTDet
+
+    vit = ViTDet(img_size=28, patch_size=14, embed_dim=16, depth=1, num_heads=2, window_size=2, global_att_blocks=(0,),
+                 pretrain_img_size=28, operations=comfy.ops.disable_weight_init)
+    seen = []
+
+    class Reached(Exception):
+        pass
+
+    def record(module, args):
+        seen.append(args[0])
+        raise Reached
+
+    vit.patch_embed.register_forward_pre_hook(record)
+
+    class Encoder:
+        def _compute_backbone_frame(self, backbone_fn, frame, frame_idx=None):
+            vit(frame)
+
+    for value in (0.0, 1.0):
+        with pytest.raises(Reached):
+            sam3.backbone_frame(Encoder(), None, torch.full((1, 3, 20, 20), value), 0, CPU, torch.float32, 28, signed_input=signed)
+    black, white = seen
+    assert torch.allclose(black, torch.tensor(-1.0 if signed else 0.0), atol=1e-6)
+    assert torch.allclose(white, torch.tensor(1.0), atol=1e-6)
+
+
+@pytest.mark.usefixtures("core_signs")
 def test_input_range_maps_the_resized_frame_to_minus_one_one():
     torch.manual_seed(0)
     frames = torch.rand(3, 3, 12, 20)
@@ -660,7 +707,7 @@ def test_input_range_maps_the_resized_frame_to_minus_one_one():
     sam3.backbone_frame(signed, None, frames, 1, CPU, torch.float32, 16, signed_input=True)
     # 0..1: core's frame, untouched; -1..1: SAM's (x - 0.5) / 0.5 of it
     core = sam3._prep_frame(frames, slice(1, 2), CPU, torch.float32, 16)
-    assert torch.equal(unit.frame, core)
+    assert torch.allclose(unit.frame, core, atol=1e-6)
     assert torch.equal(signed.frame, core * 2 - 1)
     black, white = FrameRecorder(), FrameRecorder()
     sam3.backbone_frame(black, None, torch.zeros(1, 3, 12, 20), 0, CPU, torch.float32, 16, signed_input=True)
@@ -671,14 +718,14 @@ def test_input_range_maps_the_resized_frame_to_minus_one_one():
 class RangeTracker(FakeTracker):
     """FakeTracker given frames that hold their index / 100, a value in [0, 1] (`range_prep`), or
     that value's x * 2 - 1 when `signed`: it reads the index back and records every value its
-    backbone was given."""
+    image encoder sees."""
     def __init__(self, signed=False, **kwargs):
         super().__init__(**kwargs)
         self.signed = signed
         self.seen = []
 
     def _compute_backbone_frame(self, backbone_fn, frame, frame_idx=None):
-        value = float(frame)
+        value = float(encoded(frame))
         real = round(((value + 1) / 2 if self.signed else value) * 100)
         self.seen.append((real, value))
         return super()._compute_backbone_frame(backbone_fn, real, frame_idx)
@@ -688,6 +735,7 @@ def range_prep(frames, idx, device, dtype, size):
     return torch.tensor(idx.start / 100)
 
 
+@pytest.mark.usefixtures("core_signs")
 @pytest.mark.parametrize("multi", [0, 2])
 def test_input_range_reaches_every_frame_the_backbone_is_given(rig, multi):
     """Detector and tracker share the backbone call; the forward pass, the births and anchors and
@@ -703,7 +751,7 @@ def test_input_range_reaches_every_frame_the_backbone_is_given(rig, multi):
     (unit, unit_log, unit_result, unit_seen), (signed, signed_log, signed_result, signed_seen) = runs[False], runs[True]
     assert unit_result.get("tracked backwards") or multi   # the backwards fill ran
     assert len(signed_seen) == len(unit_seen) > N
-    assert all(value == float(torch.tensor(real / 100)) for real, value in unit_seen)
+    assert all(value == pytest.approx(real / 100, abs=1e-6) for real, value in unit_seen)
     assert all(value == float(torch.tensor(real / 100) * 2 - 1) for real, value in signed_seen)
     assert [real for real, _ in signed_seen] == [real for real, _ in unit_seen]
     assert torch.equal(signed, unit) and signed_log == unit_log and signed_result == unit_result
@@ -858,7 +906,7 @@ class CorePropagation(torch.nn.Module):
 def test_best_iou_pointer_is_meta_s_on_core_s_decoder(best, present):
     """On core's decoder: best_iou leaves the frame's mask and score alone, records the mask
     core selected, and builds the pointer as Meta's SAM 3.1 does from the output token that
-    mask was decoded from; with mask 0 selected that is core's pointer, bit for bit."""
+    mask was decoded from. Core's own pointer is mask token 0's, from ComfyUI 0.50 on that same one."""
     tracker = CorePropagation(best, present)
     M, T, C = 16, 3, C_TINY
     feats, high_res = torch.randn(1, C, 4, 4), [torch.randn(1, C, 16, 16), torch.randn(1, C, 8, 8)]
@@ -879,10 +927,14 @@ def test_best_iou_pointer_is_meta_s_on_core_s_decoder(best, present):
         decoded = dec.output_hypernetworks_mlps[best](token) @ upscaled.flatten(2)
         assert torch.allclose(decoded.view(core["pred_masks"].shape), core["pred_masks"], atol=1e-5)
     # Meta: the token projected, blended toward the no-object pointer when the object is absent
-    ptr = tracker.obj_ptr_proj(token)
-    is_obj = 1.0 if present else 0.0
-    assert torch.equal(ours["obj_ptr"], mux.mux(is_obj * ptr + (1 - is_obj) * tracker.no_obj_ptr_linear(ptr)))
-    assert torch.equal(ours["obj_ptr"], core["obj_ptr"]) == (best == 0)
+    def pointer(token):
+        ptr = tracker.obj_ptr_proj(token)
+        is_obj = 1.0 if present else 0.0
+        return mux.mux(is_obj * ptr + (1 - is_obj) * tracker.no_obj_ptr_linear(ptr))
+
+    first = mux.demux(seen["hs"][:, 2 * M:2 * M + M * T].view(1, M, T, -1))[:, 0]
+    assert torch.equal(ours["obj_ptr"], pointer(token))
+    assert any(torch.equal(core["obj_ptr"], pointer(t)) for t in (first, token))
 
 
 def encodes(log):

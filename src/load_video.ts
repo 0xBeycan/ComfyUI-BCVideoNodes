@@ -2,9 +2,9 @@ import type { ComfyNodeDef, LGraphNode, TWidgetValue } from "@comfyorg/comfyui-f
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { fileUrl, installFileInput } from "./file_input.js";
+import { writeAsLoaded } from "./frontend.js";
 import {
 	PlayerWidget,
-	changeTracker,
 	drawError,
 	drawMessage,
 	drawTag,
@@ -265,65 +265,10 @@ function rangeKey(get: (name: string) => unknown) {
 	return RANGE_PARAMS.map((name) => valueText(get(name))).join("\n");
 }
 
-// Whether `value` is the change tracker's class, with the static member answerWrite reads (comfy.d.ts).
-function isTrackerClass(value: unknown): value is ChangeTrackerClass {
-	return typeof value === "function" && "graphEqual" in value && typeof value.graphEqual === "function";
-}
-
-// Whether the tracker loads a graph, or null when neither place has the flag: a getter of the tracker from frontend
-// 1.61 (its own workflow's graph), a static member of its class up to 1.59 (comfy.d.ts).
-function isLoadingGraph(tracker: object, Tracker: object): boolean | null {
-	for (const owner of [tracker, Tracker]) {
-		if ("isLoadingGraph" in owner && typeof owner.isLoadingGraph === "boolean") return owner.isLoadingGraph;
-	}
-	return null;
-}
-
-// Runs `write`, what a plan answer sets on `node` (frame_count fitted into a new range, the slider),
-// as part of the state the frontend's change tracker holds (frontend 1.59.15,
-// src/scripts/changeTracker.ts). On a mouseup or a key the tracker takes any difference between the
-// graph and its current state as an edit: an undo step, the redo history cleared
-// (captureCanvasState). An answer lands after the tracker took a state it then changes (the graph as
-// opened, afterLoadNewGraph -> reset; a state an undo or a redo restored, updateState; a file
-// picked, taken as the menu closed), so the next mouseup marked a workflow just opened as modified,
-// and after an undo dropped the redo history. When the graph is the tracker's current state just
-// before the writes, that state becomes the graph with them and the history stays as it is (through
-// the tracker's own reset() while it is also the initial state: the workflow unmodified since it was
-// opened or saved); else the graph holds an edit the tracker has yet to take, and the writes go into
-// that step with it. While the tracker loads or restores a graph (isLoadingGraph, _restoringState)
-// its current state is not the graph yet, and the writes wait for it.
+// Runs `write`, what a plan answer sets on `node` (frame_count fitted into a new range, the slider), so the undo
+// history holds it as part of the workflow as loaded; while the history loads a graph, at the next frame.
 function answerWrite(node: LGraphNode, write: () => void) {
-	const tracker = changeTracker();
-	if (!tracker) return write();
-	const Tracker: unknown = tracker.constructor;
-	const loading = isTrackerClass(Tracker) ? isLoadingGraph(tracker, Tracker) : null;
-	if (!isTrackerClass(Tracker) || loading === null) {
-		throw new Error("Load Video: the change tracker has no isLoadingGraph or graphEqual");
-	}
-	if (tracker._restoringState || loading) {
-		requestAnimationFrame(() => guard(() => answerWrite(node, write)));
-		return;
-	}
-	const graph = app.rootGraph;
-	// The graph as the tracker takes it: the serialized graph through the tracker's own clone, a JSON round-trip that
-	// drops undefined keys (src/scripts/changeTracker.ts:40-42), so graphEqual compares like with like (a state
-	// loaded from a file has none). Typed as its states, as its captureCanvasState casts the same object (:517-519).
-	const state = () => {
-		// LGraph.serialize is deprecated for asSerialisable, which returns another schema version; the tracker's own
-		// captureCanvasState (changeTracker.ts:518) makes the states graphEqual compares with serialize.
-		const json: unknown = JSON.parse(JSON.stringify(graph.serialize())); // deprecated-kept: the tracker's states are serialize's
-		return json as ComfyWorkflowJSON;
-	};
-	const before = node.graph?.rootGraph === graph ? state() : null;
-	const held = !!before && Tracker.graphEqual(tracker.activeState, before);
-	const opened = held && Tracker.graphEqual(tracker.initialState, before);
-	write();
-	if (!held) return;
-	const after = state();
-	if (Tracker.graphEqual(before, after)) return;
-	if (opened) tracker.reset(after);
-	else tracker.activeState = after;
-	tracker.updateModified();
+	if (!writeAsLoaded(node, write)) requestAnimationFrame(() => guard(() => answerWrite(node, write)));
 }
 
 // Keeps frame_count and seconds in sync, with the frame_range of the last plan answer. Values are

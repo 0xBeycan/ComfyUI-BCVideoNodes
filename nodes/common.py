@@ -86,7 +86,8 @@ def _workflow_metadata(prompt, extra_pnginfo):
 # ComfyUI-BCNodes' Process Monitor publishes the running prompt's performance through this (the contract, shared
 # with ComfyUI-BCNodes): an attribute of PromptServer.instance, a no-argument callable returning a JSON-serialisable
 # dict {"elapsed_s", "ram_peak_bytes", "ram_limit_bytes", "vram_device_peak_bytes", "vram_allocated_peak_bytes",
-# "source"}, or None. Missing when ComfyUI-BCNodes is not installed or is older.
+# "source", "nodes" (the times of the nodes that ended before the call; since ComfyUI-BCNodes 2.6.0)}, or None. Missing
+# when ComfyUI-BCNodes is not installed or is older.
 PERFORMANCE_METADATA = "bc_performance_metadata"
 _performance_failed = []  # holds True once a failing callable was logged
 

@@ -33,6 +33,7 @@ sam3 = Names("sam3", {
     **refs("comfy.ldm.sam3.sam", "MLP", "PositionEmbeddingRandom"),
     "ops": Ref("comfy.ops"),
     **seams("comfy.ldm.sam3.tracker", "MultiplexState", "_prep_frame"),
+    "core_signs_frames": Seam(Ref("models.sam3_1_multiplex.adapter", "core_signs_frames")),
     "SAM3Config": Ref("pipelines.sam3_1_multiplex.config", "SAM3_1MultiplexConfig"),
     # the names each caller looks up in its own module when called
     "_multiplex_parts": Seam(Ref("pipelines.sam3_1_multiplex.prompt", "multiplex_parts"),
