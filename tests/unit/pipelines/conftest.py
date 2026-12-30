@@ -41,6 +41,8 @@ def rig(monkeypatch):
             monkeypatch.setattr(sam3, "encode_prompt", lambda *a: (None, None))
             monkeypatch.setattr(sam3, "detect_person", detect)
             monkeypatch.setattr(sam3, "_prep_frame", prep or (lambda frames, idx, device, dtype, size: idx.start))
+            if prep is None:  # a frame that is its index is handed over as it is
+                monkeypatch.setattr(sam3, "core_signs_frames", lambda: False)
             monkeypatch.setattr(sam3, "MultiplexState", core_multiplex_state if core_mux else (lambda *a: object()))
             images = torch.zeros(N, H, W, 3)
             config = config or sam3.SAM3Config(**EARLIER)

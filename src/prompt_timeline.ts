@@ -2,10 +2,10 @@ import type { DOMWidgetOptions, LGraph, LGraphNode, NodeId } from "@comfyorg/com
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { ASSET_INFO, assetValue, draggedAsset, uploadInput } from "./file_input.js";
+import { takeEdit, undoOrRedo } from "./frontend.js";
 import { openGallery, shownName, thumbUrl } from "./image_gallery.js";
 import {
 	Player,
-	changeTracker,
 	fitText,
 	guard,
 	isRecord,
@@ -851,7 +851,7 @@ class TimelineEditor {
 		this.node.setDirtyCanvas(true, false);
 		// an edit from a button, a menu or the gallery lands after the frontend's change tracker has
 		// looked at the graph: ask it now, so the tab shows the edit (modified, an undo step of its own)
-		changeTracker()?.captureCanvasState();
+		takeEdit();
 		this.askTokens();
 		this.draw();
 	}
@@ -1374,7 +1374,7 @@ class TimelineEditor {
 		const queueOnChange = app.ui.autoQueueEnabled && app.ui.autoQueueMode !== "instant"; // the frontend takes it
 		if (!this.untouched || !undoRedo || e.repeat || queueOnChange) return;
 		e.preventDefault();
-		void changeTracker()?.undoRedo(e);
+		undoOrRedo(e);
 	}
 
 	// ---- view ----------------------------------------------------------------------------------

@@ -26,8 +26,8 @@ declare module "*/scripts/api.js" {
 declare var LiteGraph: import("@comfyorg/comfyui-frontend-types").LiteGraphGlobal;
 
 // The change tracker's class: the package declares only the instance side (WorkflowChangeTracker), and neither it nor
-// the states' type is exported. Load Video reads the static side through the active tracker's constructor, narrowed by
-// a check (load_video.ts, isTrackerClass).
+// the states' type is exported. frontend.ts reads the static side through the active tracker's constructor, narrowed by
+// a check (frontend.ts, isTrackerClass).
 
 // src/platform/workflow/validation/schemas/workflowSchema.ts:693: the tracker's states. The package's own type,
 // reached through ComfyApp.loadGraphData's parameter, as the package does not export its name.
@@ -37,7 +37,7 @@ type ComfyWorkflowJSON = NonNullable<
 
 // src/scripts/changeTracker.ts:828 (frontend 1.59.15), :957 (1.61.13): ChangeTracker's static graphEqual. Its
 // isLoadingGraph is a static member up to 1.59 (:344) and a getter of each tracker from 1.61 (:426, each workflow has a
-// graph of its own): read where it is (load_video.ts, isLoadingGraph).
+// graph of its own): read where it is (frontend.ts, isLoadingGraph).
 interface ChangeTrackerClass {
 	graphEqual(a: ComfyWorkflowJSON | null | undefined, b: ComfyWorkflowJSON | null | undefined): boolean;
 }

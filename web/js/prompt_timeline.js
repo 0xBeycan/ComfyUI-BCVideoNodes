@@ -1,8 +1,9 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { ASSET_INFO, assetValue, draggedAsset, uploadInput } from "./file_input.js";
+import { takeEdit, undoOrRedo } from "./frontend.js";
 import { openGallery, shownName, thumbUrl } from "./image_gallery.js";
-import { Player, changeTracker, fitText, guard, isRecord, shortNumber, storedOutput, viewUrl, widget, } from "./player.js";
+import { Player, fitText, guard, isRecord, shortNumber, storedOutput, viewUrl, widget, } from "./player.js";
 import { SpeechView, isSpeechPayload, rgba } from "./speech_view.js";
 // Prompt Timeline: the editor of the `timeline` widget, which it hides and writes.
 //
@@ -695,7 +696,7 @@ class TimelineEditor {
         this.node.setDirtyCanvas(true, false);
         // an edit from a button, a menu or the gallery lands after the frontend's change tracker has
         // looked at the graph: ask it now, so the tab shows the edit (modified, an undo step of its own)
-        changeTracker()?.captureCanvasState();
+        takeEdit();
         this.askTokens();
         this.draw();
     }
@@ -1206,7 +1207,7 @@ class TimelineEditor {
         if (!this.untouched || !undoRedo || e.repeat || queueOnChange)
             return;
         e.preventDefault();
-        void changeTracker()?.undoRedo(e);
+        undoOrRedo(e);
     }
     // ---- view ----------------------------------------------------------------------------------
     // Shows [from, to] (null: everything), kept inside the timeline and at least MIN_VIEW wide.

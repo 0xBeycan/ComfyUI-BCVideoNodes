@@ -14,5 +14,27 @@
     "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-return": "error",
     "typescript/no-unsafe-argument": "error"
-  }
+  },
+  // What the frontend does not promise to keep is taken in one module, so a release that moves it is met there.
+  "overrides": [
+    {
+      "files": ["src/*.ts"],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          { "property": "vueNodesMode", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "changeTracker", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "getSlotInPosition", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "getSlotMenuOptions", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "title_buttons", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "link_type_colors", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "node_colors", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "overlayCanvas", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "overlayCtx", "message": "the frontend's inside is read in src/frontend.ts alone" },
+          { "property": "resizeHandleSize", "message": "the frontend's inside is read in src/frontend.ts alone" }
+        ]
+      }
+    },
+    { "files": ["src/frontend.ts"], "rules": { "eslint/no-restricted-properties": "off" } }
+  ]
 }
