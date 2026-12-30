@@ -274,7 +274,8 @@ neither download, load nor run it.
 
 The Stand-In weights (`BowenXue/Stand-In`'s) are downloaded from
 `beycanai/video-models` into `models/stand_in/` on first use; their model card
-states Apache-2.0, and the source repository holds no licence file. Stand-In Preprocess uses neither the official
+states Apache-2.0 and the code repository (WeChatCV/Stand-In) carries the Apache-2.0 licence; the
+Hugging Face weights repository holds no licence file. Stand-In Preprocess uses neither the official
 preprocessors' face models (insightface antelopev2 and BiSeNet: research-only
 terms) nor their code: its face comes from YOLOv10x and ViTPose-H above, its
 background from the mask it is given.
