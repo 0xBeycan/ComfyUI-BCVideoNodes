@@ -66,6 +66,11 @@ on the previous ComfyUI-Docker release's Mac image (ComfyUI-Docker's `dev/`, `BA
 ComfyUI the pack ran on keeps working; the pack is released; then ComfyUI-Docker releases the image, which installs
 the pack's release.
 
+Where an upgrade is likely to break, and what answers for it: the frontend's inside, in
+`src/frontend.ts` and the UI tests; ComfyUI's own model code the pack drives, in the unit tests that
+run on its real layers. A pack that reads one more thing of ComfyUI's model code gets such a test
+with it: a stand-in keeps passing when ComfyUI changes.
+
 ## What a change runs
 
 The Python tests, the checks (lint, typecheck, import time, audit) and the web gates do not depend on

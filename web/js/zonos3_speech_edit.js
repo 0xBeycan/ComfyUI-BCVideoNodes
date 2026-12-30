@@ -1,5 +1,6 @@
 import { app } from "../../../scripts/app.js";
-import { PlayerWidget, TOP_H, changeTracker, drawError, fitText, guard, installPlayer, isRecord, isViewFile, storedOutput, viewUrl, widget, } from "./player.js";
+import { takeEdit } from "./frontend.js";
+import { PlayerWidget, TOP_H, drawError, fitText, guard, installPlayer, isRecord, isViewFile, storedOutput, viewUrl, widget, } from "./player.js";
 import { SpeechView, isSpeechLine, rgba } from "./speech_view.js";
 // ZONOS3-Mini Speech Edit: the speech view (speech_view.ts) over the node, on the pack's player, where the edits are
 // picked. Its last run's output (the "bcv_speech_edit" entry, pipelines' payload) holds the original speech, the
@@ -757,7 +758,7 @@ class EditWidget extends PlayerWidget {
         if (target.value !== value) {
             target.value = value;
             self?.node.setDirtyCanvas(true, true);
-            changeTracker()?.captureCanvasState();
+            takeEdit();
         }
         this.redraw();
     }

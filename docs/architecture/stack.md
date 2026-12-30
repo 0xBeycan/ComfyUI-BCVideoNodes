@@ -26,11 +26,20 @@ the pack's rules is accepted.
 
 None wired in this repo.
 
+## The frontend's inside
+
+What an extension takes from the frontend beyond its documented hooks (its canvas's own methods and
+menus, the Vue renderer's state, its stores and undo history) is taken in one module,
+`src/frontend.ts`, which also tells apart the frontends that differ. A frontend release that moves
+one of them is met there, for every node at once. The lint (`.oxlintrc.json`,
+`no-restricted-properties`) refuses these names anywhere else in `src/`; a new one joins the list.
+
 ## Frontend types
 
 The web extensions and the UI tests take the frontend's types from the published
 `@comfyorg/comfyui-frontend-types`, at the newest version not above the frontend the CI image runs
-(`comfyui-frontend-package` in its ComfyUI's `requirements.txt`; today 1.59.1 for 1.59.15).
+(`comfyui-frontend-package` in its ComfyUI's `requirements.txt`; today 1.59.1: 1.62.3, for ComfyUI 0.50's frontend, imports
+six modules that are not on npm).
 `src/comfy.d.ts` fills only what that package lacks, on top of it: the module paths the extensions
 import (`scripts/app.js` and the like), the packages it imports that are not on npm (or whose
 published version asks for peers the frontend does not use), a member a pack uses that the
