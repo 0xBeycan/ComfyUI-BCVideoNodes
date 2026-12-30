@@ -102,8 +102,8 @@ def fold_weight_norm(g, v):
 
 
 def decoder_state_dict(state_dict):
-    """The decoder's weights out of a DAC VAE state dict (the official vae_128d_48k.pth or a safetensors
-    conversion), weight norms folded, in float32; the encoder and the quantizer convs are left out."""
+    """The decoder's weights out of a DAC VAE state dict (vae_128d_48k_fp32.safetensors, the official
+    vae_128d_48k.pth's tensors, or another safetensors conversion), weight norms folded, in float32; the encoder and the quantizer convs are left out."""
     out = {}
     for key, value in state_dict.items():
         if not key.startswith(("decoder.", "post_quant_conv.")):
@@ -118,6 +118,6 @@ def decoder_state_dict(state_dict):
         else:
             out[key] = value.float()
     if not out:
-        raise ValueError("this file holds no DAC decoder (decoder.* keys); pick vae_128d_48k.pth or a safetensors "
-                         "conversion of it.")
+        raise ValueError("this file holds no DAC decoder (decoder.* keys); pick vae_128d_48k_fp32.safetensors or "
+                         "another safetensors conversion of vae_128d_48k.pth.")
     return out

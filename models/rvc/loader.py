@@ -1,13 +1,16 @@
-"""RVC's files and loaded models: the voice models (.pth) and their retrieval indexes (.index) in
-ComfyUI's models/rvc, the shared models in models/rvc_base (RVC's assets folder: hubert_base/,
-rmvpe.pt, pretrained_v2/), each loaded once and held by the model center (models/shared/center.py, the
-kinds of this pack's FAMILY), and run through ComfyUI's model management (ModelPatcher, load_models_gpu),
-so Wan and the other models can evict them. A missing shared model is downloaded into models/rvc_base
-from its copy in beycanai/tts-models' rvc_base/.
+"""RVC's files and loaded models: the voice models (.safetensors, RVC Train's; .pth, RVC WebUI's) and their
+retrieval indexes (.index) in ComfyUI's models/rvc, the shared models in models/rvc_base (RVC's assets folder as
+safetensors: hubert_base/, rmvpe_fp16.safetensors, pretrained_v2/), each loaded once and held by the model center
+(models/shared/center.py, the kinds of this pack's FAMILY), and run through ComfyUI's model management
+(ModelPatcher, load_models_gpu), so Wan and the other models can evict them. A missing shared model is downloaded
+into models/rvc_base from its copy in beycanai/tts-models' rvc_base/. A .pth voice is the one pickle the pack reads,
+and only with torch.load(weights_only=True).
 
 Precision: fp16 on a CUDA device ComfyUI runs fp16 on, as upstream's GPU configs; float32
 elsewhere."""
+import json
 import os
+import pickle
 
 import torch
 
@@ -16,19 +19,22 @@ from ...libs.optional import missing_package
 from ...libs.tensor_bytes import module_bytes
 from ..common.engine import container_patcher
 from ..common.folders import model_folder
-from .hubert import FEATURE_DIMS
+from .hubert import FEATURE_DIMS, WEIGHTS
 
 VOICE_FOLDER = "rvc"
 BASE_FOLDER = "rvc_base"
 HUBERT_DIR = "hubert_base"
-RMVPE_FILE = "rmvpe.pt"
+RMVPE_FILE = "rmvpe_fp16.safetensors"
 PRETRAINED_DIR = "pretrained_v2"
-# the files of hubert_base/: ContentVec as a transformers HuBERT
-HUBERT_FILES = ("config.json", "preprocessor_config.json", "pytorch_model.bin")
-VOICE_EXTENSION = ".pth"
+# the files of hubert_base/: ContentVec as a transformers HuBERT, its weights float16 (hubert.WEIGHTS)
+HUBERT_FILES = ("config.json", "preprocessor_config.json", WEIGHTS)
+VOICE_EXTENSIONS = (".safetensors", ".pth")
+# a voice's entries besides its weights ("weight"): a .pth holds them beside the weights, a .safetensors voice as
+# JSON in its metadata, each under its own name
+VOICE_ENTRIES = ("config", "f0", "version", "info", "sr")
 INDEX_EXTENSION = ".index"
 # an RVC retrieval index (convert with an index, training); numpy and packaging come with ComfyUI
-FAISS_INSTALL = "pip install --no-deps faiss-cpu==1.15.1"
+FAISS_INSTALL = "pip install faiss-cpu==1.15.1"
 
 # The model center kinds of RVC's models (models/shared/center.py), all of FAMILY: ContentVec (its folder) and
 # RMVPE (its file) one each; a voice (its file) per index it is used with, an index (its file) shared by the voices
@@ -66,8 +72,8 @@ def _files(extension):
 
 
 def voice_files():
-    """The .pth voice models in models/rvc (subfolders included)."""
-    return _files(VOICE_EXTENSION)
+    """The .safetensors and .pth voice models in models/rvc (subfolders included)."""
+    return _files(VOICE_EXTENSIONS)
 
 
 def index_files():
@@ -106,12 +112,32 @@ def _patcher(net):
     return container_patcher({"model": net})
 
 
-def read_voice(path):
-    """The checkpoint dict of the voice model `path` (weights_only), checked: weight, config, f0, version."""
+def _read_pth(path):
+    """The dict a .pth voice holds, unpickled by torch.load(weights_only=True): tensors and plain values only, so no
+    code in the file runs; a file that needs any other object is refused."""
+    name = os.path.basename(path)
     try:
-        checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+        return torch.load(path, map_location="cpu", weights_only=True)
+    except pickle.UnpicklingError as error:
+        raise ValueError(f"{name} is refused: it holds pickled Python objects besides tensors and plain values, and a "
+                         f".pth voice is read only with torch.load(weights_only=True), so that no code in it runs. Use "
+                         f"the voice as .safetensors, or a .pth that holds only its weights and config (RVC WebUI's "
+                         f"voices do).") from error
     except Exception as error:
-        raise ValueError(f"{os.path.basename(path)} could not be read as an RVC voice model ({error}).") from error
+        raise ValueError(f"{name} could not be read as an RVC voice model ({error}).") from error
+
+
+def read_voice(path):
+    """The voice model `path` as a checkpoint dict (its weights under "weight", the VOICE_ENTRIES it has), checked:
+    weight, config, version. A .pth through _read_pth; any other file through the TTS core's safetensors reader, its
+    entries JSON in the file's metadata (write_voice)."""
+    from ..common.tts import weights
+
+    if path.lower().endswith(".pth"):
+        checkpoint = _read_pth(path)
+    else:
+        state, metadata = weights.read(path)
+        checkpoint = {"weight": state, **{key: json.loads(metadata[key]) for key in VOICE_ENTRIES if key in metadata}}
     if not isinstance(checkpoint, dict) or "weight" not in checkpoint or "config" not in checkpoint:
         raise ValueError(f"{os.path.basename(path)} is not an RVC voice model (no 'weight' and 'config'): a "
                          f"training checkpoint (G_*.pth, D_*.pth) or a pretrained base cannot be loaded as a voice.")
@@ -119,6 +145,18 @@ def read_voice(path):
     if version not in FEATURE_DIMS:
         raise ValueError(f"{os.path.basename(path)} has RVC version {version!r}; expected v1 or v2.")
     return checkpoint
+
+
+def write_voice(checkpoint, path):
+    """The voice `checkpoint` (training.voice_checkpoint) as the safetensors file `path`: its weights the tensors,
+    every other entry JSON in the metadata under its own name. Written beside `path` and moved onto it, so a voice
+    the model center still holds from the old file (its tensors mapped from it) keeps them."""
+    from safetensors.torch import save_file
+
+    part = path + ".tmp"
+    save_file(checkpoint["weight"], part,
+              metadata={key: json.dumps(value) for key, value in checkpoint.items() if key != "weight"})
+    os.replace(part, path)
 
 
 def voice_metadata(checkpoint):
@@ -131,18 +169,21 @@ def voice_metadata(checkpoint):
 
 
 def build_synthesizer(checkpoint):
-    """The voice checkpoint's synthesizer, its weights loaded, without the posterior encoder (enc_q:
-    training only), in eval mode on the CPU."""
+    """The voice checkpoint's synthesizer without the posterior encoder (enc_q: training only), in eval mode on the
+    CPU, holding the checkpoint's own tensors in their dtype (weights.build: strict, no second copy)."""
+    from ..common.tts import weights
     from .synthesizer import SYNTHESIZERS
 
     version, f0, _, speakers = voice_metadata(checkpoint)
     config = list(checkpoint["config"])
     config[-3] = speakers
-    net = SYNTHESIZERS[(version, int(f0))](*config)
-    del net.enc_q
-    weights = {k: v for k, v in checkpoint["weight"].items() if not k.startswith("enc_q.")}
-    net.load_state_dict(weights, strict=True)
-    return net.eval()
+
+    def synthesizer():
+        net = SYNTHESIZERS[(version, int(f0))](*config)
+        del net.enc_q
+        return net
+
+    return weights.build(synthesizer, checkpoint["weight"], drop=lambda key: key.startswith("enc_q.")).eval()
 
 
 def _stamp(path):
@@ -229,19 +270,19 @@ def load_hubert():
 
 
 def load_rmvpe():
-    """(RMVPE network, mel extractor, patcher), built once from models/rvc_base/rmvpe.pt and held by the model
-    center."""
+    """(RMVPE network, mel extractor, patcher), built once from models/rvc_base/rmvpe_fp16.safetensors and held by the
+    model center."""
     from ..common.download import TTS_MODELS, model_file
     from ..shared import center
 
     def build(path):
         from comfy import model_management as mm
 
+        from ..common.tts import weights
         from .rmvpe import E2E, MelSpectrogram
 
         with log.step("loading RMVPE"):
-            network = E2E(4, 1, (2, 2))
-            network.load_state_dict(torch.load(path, map_location="cpu", weights_only=True), strict=True)
+            network = weights.build(lambda: E2E(4, 1, (2, 2)), weights.read(path)[0])
             network = network.eval().to(_precision(mm.get_torch_device()))
             return network, MelSpectrogram(), _patcher(network)
 

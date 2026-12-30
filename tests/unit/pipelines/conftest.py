@@ -132,9 +132,10 @@ def server(comfy_runtime, monkeypatch):
 
 @pytest.fixture
 def stand_in_files(tmp_path, monkeypatch):
-    """The official weights of the two experts as plain checkpoints of different LoRAs (seed 1: HIGH,
+    """The two experts' weights as safetensors files of different LoRAs, as beycanai/video-models holds them (seed 1: HIGH,
     seed 2: LOW), returned by a mocked models/common/download.model_path, which records what it was
     asked for (nothing is downloaded): {"calls": [(folder, filename, url)], file name: its blocks}."""
+    import safetensors.torch
     from stand_in_fakes import lora_blocks, stand_in, state_dict
 
     files = {"calls": []}
@@ -142,7 +143,7 @@ def stand_in_files(tmp_path, monkeypatch):
     for filename, seed in ((stand_in.HIGH, 1), (stand_in.LOW, 2)):
         files[filename] = lora_blocks(seed=seed)
         paths[filename] = str(tmp_path / filename)
-        torch.save(state_dict(files[filename]), paths[filename])
+        safetensors.torch.save_file(state_dict(files[filename]), paths[filename])
 
     def model_path(folder, filename, url):
         files["calls"].append((folder, filename, url))

@@ -53,27 +53,24 @@ def test_fill_unvoiced():
 
 
 def test_pitch_track_unvoiced_modes(monkeypatch):
-    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: np.array([0, 100.0, 0, 200.0]))
+    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, rmvpe_model: np.array([0, 100.0, 0, 200.0]))
     audio = np.zeros(640)
-    coarse, hz = voice.pitch_track(audio, "pm", 12, voice.INTERPOLATE)
+    coarse, hz = voice.pitch_track(audio, 12, voice.INTERPOLATE, None)
     assert hz.tolist() == [200, 200, 300, 400]  # filled, then an octave up
-    coarse, hz = voice.pitch_track(audio, "pm", 0, voice.ZERO)
+    coarse, hz = voice.pitch_track(audio, 0, voice.ZERO, None)
     assert hz.tolist() == [0, 100, 0, 200] and coarse[0] == 1 and coarse[2] == 1
     with pytest.raises(ValueError, match="unvoiced_f0"):
-        voice.pitch_track(audio, "pm", 0, "hold")
+        voice.pitch_track(audio, 0, "hold", None)
 
 
-def test_missing_pitch_engine_says_what_to_install(monkeypatch):
-    import sys
+def test_the_pitch_is_rmvpes_alone():
+    # pm (praat-parselmouth: no Linux aarch64 wheel) and harvest (pyworld: no wheel for Python 3.14) are gone, and
+    # with them the f0_method widget of RVC Convert and RVC Dataset Prep (their configs' fields) and the dataset's key
+    import dataclasses
 
-    monkeypatch.setitem(sys.modules, "pyworld", None)
-    monkeypatch.setitem(sys.modules, "parselmouth", None)
-    from bcvideonodes.models.rvc import convert
-
-    with pytest.raises(ImportError, match="pip install pyworld"):
-        convert.pitch_hz(np.zeros(1600), 10, "harvest")
-    with pytest.raises(ImportError, match="pip install praat-parselmouth"):
-        convert.pitch_hz(np.zeros(1600), 10, "pm")
+    for config in (voice.RVCConvertConfig, voice.RVCDatasetConfig):
+        assert "f0_method" not in {f.name for f in dataclasses.fields(config)}, config
+    assert "f0_method" not in voice.RVCDataset.__annotations__
 
 
 def test_rmvpe_decodes_the_salience_peak():
@@ -107,8 +104,7 @@ def test_rmvpe_audio_reaches_the_device_as_float32(monkeypatch):
         return np.zeros(audio.shape[0] // 160 + 1)
 
     monkeypatch.setattr(voice, "infer_from_audio", infer)
-    f0 = voice.pitch_hz(np.zeros(1600, dtype=np.float64), 10, "rmvpe", ("network", "mel", torch.device("cpu"),
-                                                                       torch.float32))
+    f0 = voice.pitch_hz(np.zeros(1600, dtype=np.float64), 10, ("network", "mel", torch.device("cpu"), torch.float32))
     assert seen == [torch.float32] and f0.shape == (10,)
 
 
@@ -266,13 +262,13 @@ def test_tiny_input_is_silence():
 
 def test_pitch_guided_voice_gets_matching_pitch_frames(monkeypatch):
     seen = []
-    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: np.full(frames, 150.0))
+    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, rmvpe_model: np.full(frames, 150.0))
     v = fake_voice(f0=True)
     original = v.net.infer
 
-    def infer(phone, lengths, pitch, pitchf, sid):
+    def infer(phone, lengths, pitch, pitchf, sid, generator=None):
         seen.append((phone.shape[1], pitch.shape[1], pitchf.shape[1]))
-        return original(phone, lengths, pitch, pitchf, sid)
+        return original(phone, lengths, pitch, pitchf, sid, generator=generator)
 
     v.net.infer = infer
     out = voice.convert(v, FakeHubert(), None, tone_bursts(2.0, [(0.5, 1.0)]), 80000, dict(SETTINGS))
@@ -309,7 +305,7 @@ def test_voice_file_round_trip(tmp_path):
     built = voice.build_synthesizer(checkpoint)  # strict load
     assert not hasattr(built, "enc_q")
     for k, v in built.state_dict().items():
-        assert torch.equal(v, net.state_dict()[k].half().float())
+        assert v.dtype == torch.float16 and torch.equal(v, net.state_dict()[k].half())  # the file's own tensors
 
 
 def test_the_checkpoints_of_a_voice_share_its_index(tmp_path, monkeypatch):
@@ -337,6 +333,13 @@ def test_the_checkpoints_of_a_voice_share_its_index(tmp_path, monkeypatch):
     assert held_kinds() == []
 
 
+def test_building_a_voice_leaves_the_global_generator_as_it_found_it(tmp_path, keeps_global_rng):
+    """The synthesizer (attentions' relative embeddings drawn with torch.randn in __init__) built on the meta device
+    from a voice file leaves torch's global generator as it was."""
+    checkpoint = voice.read_voice(save_tiny_voice(tmp_path / "voice.pth"))
+    keeps_global_rng(lambda: voice.build_synthesizer(checkpoint))
+
+
 def test_read_voice_rejects_training_checkpoints(tmp_path):
     path = tmp_path / "G_latest.pth"
     torch.save({"model": {}, "iteration": 3}, path)
@@ -357,6 +360,32 @@ def test_v1_and_no_pitch_synthesizers():
     assert out.shape == (1, 1, 2000)
 
 
+def test_a_generator_of_its_own_draws_the_seeded_global_generators_noise():
+    """infer's noise from a generator given to it, seeded with s, is the noise torch's global generator seeded with s
+    gives (no generator: upstream's draws, what RVC Convert took through torch.manual_seed), with and without pitch;
+    the global generator is not drawn from."""
+    config = tiny_config("40k")
+    model = {k: v for k, v in config["model"].items() if k != "use_spectral_norm"}
+    pitched = voice.build_generator(config, 40000).eval()
+    nono = voice.SYNTHESIZERS[("v2", 0)](1025, 32, *model.values(), 40000).eval()
+    frames = 11
+    g = torch.Generator().manual_seed(0)
+    phone, pitch = torch.randn(1, frames, 768, generator=g), torch.randint(1, 255, (1, frames), generator=g)
+    pitchf, lengths, sid = torch.rand(1, frames, generator=g) * 200 + 80, torch.tensor([frames]), torch.tensor([0])
+    calls = {"pitch": lambda **kw: pitched.infer(phone, lengths, pitch, pitchf, sid, **kw)[0],
+             "no pitch": lambda **kw: nono.infer(phone, lengths, sid, **kw)[0]}
+    with torch.no_grad():
+        for name, call in calls.items():
+            with torch.random.fork_rng():
+                torch.manual_seed(1234)
+                upstream = call()
+            state = torch.random.get_rng_state()
+            own = call(generator=torch.Generator().manual_seed(1234))
+            assert torch.equal(torch.random.get_rng_state(), state), name
+            assert torch.equal(own, upstream), name
+            assert not torch.equal(call(generator=torch.Generator().manual_seed(1235)), upstream), name
+
+
 def test_discriminator_v2_periods():
     d = voice.MultiPeriodDiscriminatorV2()
     assert [getattr(x, "period", None) for x in d.discriminators] == [None, 2, 3, 5, 7, 11, 17, 23, 37]
@@ -367,7 +396,10 @@ def test_discriminator_v2_periods():
 
 def save_tiny_contentvec(folder):
     """A tiny random RVC ContentVec (a transformers HubertModel with final_proj: hidden 32 -> 8) saved as a
-    transformers folder in `folder`, as hubert_base is: no download."""
+    transformers folder in `folder`, as hubert_base is (its weights as model_fp16.safetensors, the pack's name; the
+    model.safetensors transformers wrote beside it): no download."""
+    import shutil
+
     import transformers
 
     config = transformers.HubertConfig(hidden_size=32, num_hidden_layers=12, num_attention_heads=2,
@@ -380,15 +412,38 @@ def save_tiny_contentvec(folder):
             self.final_proj = torch.nn.Linear(config.hidden_size, config.classifier_proj_size)
 
     Saved(config).save_pretrained(folder)
+    shutil.copyfile(os.path.join(folder, "model.safetensors"), os.path.join(folder, voice.HUBERT_WEIGHTS))
+    return Saved
 
 
-def test_contentvec_loads_from_a_transformers_folder(tmp_path):
+def test_contentvec_from_its_renamed_file_is_from_pretrained(tmp_path, keeps_global_rng):
+    """load_hubert reads hubert_base's model_fp16.safetensors and has transformers load it (weights.pretrained): the
+    model from_pretrained(folder) builds from model.safetensors, every tensor (the weight-norm parametrization of its
+    positional conv, the masked_spec_embed) bit-identical in fp16 and fp32, the same features."""
+    from bcvideonodes.models.rvc.hubert import load_hubert
+
+    Saved = save_tiny_contentvec(tmp_path)
+    audio = torch.randn(1, 16000, generator=torch.Generator().manual_seed(0))
+    for dtype in (torch.float16, torch.float32):
+        ours = keeps_global_rng(lambda: load_hubert(str(tmp_path), dtype))
+        theirs = Saved.from_pretrained(str(tmp_path), local_files_only=True, dtype=dtype).eval()
+        mine, upstream = ours.state_dict(), theirs.state_dict()
+        assert mine.keys() == upstream.keys()
+        assert all(mine[key].dtype == value.dtype and torch.equal(mine[key], value) for key, value in upstream.items())
+        if dtype == torch.float32:  # the CPU computes no float16 convolutions
+            for version in ("v1", "v2"):
+                assert torch.equal(voice.extract_features(ours, audio, version),
+                                   voice.extract_features(theirs, audio, version))
+
+
+def test_contentvec_loads_from_a_transformers_folder(tmp_path, keeps_global_rng):
     """load_hubert builds RVC's HubertModelWithFinalProj (final_proj: hidden -> classifier_proj_size) from a
     transformers folder, offline; a tiny random one stands in for hubert_base."""
     from bcvideonodes.models.rvc.hubert import load_hubert
 
     save_tiny_contentvec(tmp_path)
-    model = load_hubert(str(tmp_path), torch.float32)
+    # transformers' HuBERT draws its masked_spec_embed through torch.Tensor while it builds: not left drawn
+    model = keeps_global_rng(lambda: load_hubert(str(tmp_path), torch.float32))
     assert not model.training and model.final_proj.out_features == 8
     audio = torch.randn(1, 16000)
     assert voice.extract_features(model, audio, "v2").shape == (1, 49, 32)
@@ -490,7 +545,7 @@ def test_a_voice_and_an_index_written_again_are_read_again(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("load, first", [
     ("load_hubert", "rvc_base/hubert_base/config.json"),
-    ("load_rmvpe", "rvc_base/rmvpe.pt"),
+    ("load_rmvpe", "rvc_base/rmvpe_fp16.safetensors"),
 ])
 def test_a_missing_shared_model_is_downloaded_from_the_mirror(monkeypatch, tmp_path, load, first):
     import folder_paths

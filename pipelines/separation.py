@@ -7,12 +7,15 @@ the input sample for sample: replacing the vocals (an RVC conversion of them) an
 background back keeps everything else as it was.
 
 Mel-Band-RoFormer (Kim's vocal model) runs on 8 s chunks with linear fades, overlap-added
-(`overlap_add`, after ZFTurbo's demix); htdemucs_ft runs through demucs' own apply_model.
+(`overlap_add`, after ZFTurbo's demix); htdemucs_ft runs its vocals model alone through demucs' apply
+(models/demucs/apply.py). Either runs at PyTorch's default float32 precision whatever another node's job left set
+(models/common/engine.default_precision).
 """
 import torch
 
 from ..libs import log
 from ..libs.audio import audio_dict, check_audio, fit_length, resample
+from ..models.common.engine import default_precision
 
 ROFORMER = "mel_band_roformer_kim"
 HTDEMUCS = "htdemucs_ft"
@@ -106,25 +109,26 @@ def _roformer(mix, overlap):
 
 
 def _htdemucs(mix):
-    """htdemucs_ft's vocals of `mix` [2, samples] at 44.1 kHz, normalised as demucs' separator does
-    (demucs/api.py: the mono mix's mean and std + 1e-8, so a silent input stays silent)."""
+    """htdemucs_ft's vocals of `mix` [2, samples] at 44.1 kHz, from the bag's models that make them (its vocals
+    model alone), normalised as demucs' separator does (demucs/api.py: the mono mix's mean and std + 1e-8, so a
+    silent input stays silent); its shift drawn from the fixed SEED, so the same mix gives the same vocals every run."""
     from comfy import model_management as mm
 
-    from ..models.demucs.loader import OVERLAP, SHIFTS, VOCALS, load_htdemucs_ft
+    from ..models.demucs.apply import apply_bag
+    from ..models.demucs.loader import OVERLAP, SEED, SHIFTS, VOCALS, WEIGHTS, load_htdemucs_ft
 
-    model, patcher = load_htdemucs_ft()
-    from demucs.apply import apply_model
-
-    mm.load_models_gpu([patcher], force_full_load=True)
+    models, patchers = load_htdemucs_ft(VOCALS)
+    mm.load_models_gpu(patchers, force_full_load=True)
     ref = mix.mean(0)
     mean, std = ref.mean(), ref.std() + 1e-8
     normalised = (mix - mean) / std
     with torch.inference_mode():
-        sources = apply_model(model, normalised[None], device=patcher.load_device, shifts=SHIFTS, split=True,
-                              overlap=OVERLAP, progress=False)[0]
-    return sources[model.sources.index(VOCALS)].to(mix) * std + mean
+        vocals = apply_bag(models, WEIGHTS, VOCALS, normalised[None], SHIFTS, OVERLAP, patchers[0].load_device,
+                           SEED)[0]
+    return vocals.to(mix) * std + mean
 
 
+@default_precision()
 def separate_audio(audio, separator, overlap):
     """(vocals, background): AUDIO stems of `audio`, each with its rate, channels and length, adding
     up to it. `separator`: ROFORMER or HTDEMUCS; `overlap`: the RoFormer chunks covering each

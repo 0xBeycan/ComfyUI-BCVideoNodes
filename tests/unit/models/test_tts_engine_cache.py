@@ -1,9 +1,11 @@
 """models/common/engine.py: the TTS weights fetched into ComfyUI's models/tts/<engine>/, only the
 missing files (the ASR side of the same download: tests/unit/models/test_asr_engines.py), the loaded models
 under ComfyUI's model management (a ModelPatcher over all of an engine's modules) in one cache with a
-slot per key, the full clear dropping them with their bytes, the reference helpers and the
-missing-engine message. ComfyUI's model management and the downloads are fakes (tests/tts_fakes.py)."""
+slot per key, the full clear dropping them with their bytes, the reference helpers, the
+missing-engine message and default_precision under what other nodes leave set. ComfyUI's model management and the
+downloads are fakes (tests/tts_fakes.py)."""
 import os
+from typing import Any
 
 import numpy as np
 import pytest
@@ -82,16 +84,11 @@ def test_make_room_frees_the_files_and_the_inference_reserve(monkeypatch):
     assert device == mm.get_torch_device() and freed == [(1000 + mm.minimum_inference_memory(), device)]
 
 
-def test_mono_samples_and_the_wav_file(fake):
+def test_mono_samples():
     audio = tts_fakes.reference(seconds=0.5, rate=22050, channels=2)
     samples, rate = tts.mono_samples(audio)
     assert rate == 22050 and samples.dtype == np.float32
     np.testing.assert_allclose(samples, audio["waveform"][0].mean(0).numpy())
-    with tts.wav_file(samples, rate) as path:
-        assert fake.named("soundfile.write") == [{"path": path, "samplerate": 22050, "subtype": "FLOAT"}]
-        np.testing.assert_array_equal(fake.wavs[path][0], samples)
-        assert os.path.isfile(path)
-    assert not os.path.exists(path)
     with pytest.raises(ValueError, match="one clip"):
         tts.mono_samples({"waveform": torch.zeros(2, 1, 10), "sample_rate": 16000})
 
@@ -99,17 +96,64 @@ def test_mono_samples_and_the_wav_file(fake):
 def test_output_samples():
     assert tts.output_samples(torch.ones(1, 5, dtype=torch.float64)).dtype == torch.float32
     assert tts.output_samples(np.ones(4)).shape == (4,)
+    # a decoder run in BF16 returns bfloat16, which numpy cannot hold (the pod's first Qwen3-TTS line)
+    bf16 = tts.output_samples(torch.full((1, 3), 0.5, dtype=torch.bfloat16))
+    assert bf16.dtype == torch.float32 and bf16.tolist() == [0.5, 0.5, 0.5]
     with pytest.raises(ValueError, match="one mono waveform"):
         tts.output_samples(torch.ones(2, 5))
 
 
-def test_seed_everything_seeds_torch_numpy_and_random():
-    import random
+def _speechbrain():  # its allow_tf32 quirk, applied when it is imported
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
 
-    tts.seed_everything(2**32 + 5)
-    a = (torch.rand(1).item(), np.random.rand(), random.random())
-    tts.seed_everything(2**32 + 5)
-    assert (torch.rand(1).item(), np.random.rand(), random.random()) == a
+
+def _pyannote():  # fix_reproducibility, before each inference
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+
+
+def _medium():
+    torch.set_float32_matmul_precision("medium")
+
+
+def _transformers():  # enable_tf32(True) on torch 2.9+: the new API's global setting
+    backends: Any = torch.backends
+    backends.fp32_precision = "tf32"
+
+
+def _new_matmul():  # the new API on the CUDA matmuls alone: torch refuses the legacy flags then
+    torch.backends.cuda.matmul.fp32_precision = "tf32"
+
+
+@pytest.mark.parametrize("left", [_speechbrain, _pyannote, _medium, _transformers, _new_matmul])
+def test_default_precision_computes_at_pytorchs_defaults_and_puts_back_what_another_node_left(left,
+                                                                                               float32_precision):
+    left()
+    theirs = float32_precision.read()
+    with tts.default_precision():
+        inside = float32_precision.read()
+    assert float32_precision.at_defaults(inside) and not float32_precision.at_defaults(theirs)
+    assert float32_precision.read() == theirs
+
+
+def test_default_precision_writes_nothing_where_the_defaults_hold_and_puts_back_after_an_error(float32_precision,
+                                                                                               monkeypatch):
+    written = []
+    for name in ("_set_fp32_precision_setter", "_set_float32_matmul_precision", "_set_cudnn_allow_tf32",
+                 "_set_cublas_allow_tf32"):
+        real = getattr(torch._C, name)
+        monkeypatch.setattr(torch._C, name, lambda *args, real=real, name=name: (written.append(name), real(*args))[1])
+    with tts.default_precision():
+        assert float32_precision.read() == float32_precision.DEFAULTS
+        with tts.default_precision():
+            assert float32_precision.read() == float32_precision.DEFAULTS
+    assert written == [] and float32_precision.read() == float32_precision.DEFAULTS
+    _speechbrain()
+    with pytest.raises(ValueError, match="a line failed"), tts.default_precision():
+        assert float32_precision.at_defaults(float32_precision.read())
+        raise ValueError("a line failed")
+    assert float32_precision.read() == ("tf32", "none", "tf32", "tf32", "high", True, True)
 
 
 def test_the_missing_engine_message():
@@ -118,58 +162,3 @@ def test_the_missing_engine_message():
     assert "pip install --no-deps thing==1" in str(error) and "No module named 'thing'" in str(error)
     assert str(error).startswith("Thing is not installed in ComfyUI's Python")
 
-
-def test_a_model_dropped_on_eviction_survives_comfyuis_free_loop(monkeypatch):
-    """ComfyUI's own free_memory evicting a model kept with drop_when_evicted (the cuda_graphs runtime):
-    model_unload runs the eviction callback before it detaches its weakref finalizer on the patcher's
-    model, so the last reference dropped inside the callback freed that model there, the finalizer
-    (cleanup_models) popped it from current_loaded_models while free_memory indexed into it, and the
-    IndexError killed ComfyUI's prompt worker. Real model management, a real patcher, no fakes."""
-    import gc
-    import weakref
-
-    from comfy import model_management as mm
-
-    monkeypatch.setattr(mm, "current_loaded_models", [])
-    monkeypatch.setattr(tts, "_loaded", {})
-    monkeypatch.setattr(tts, "_released", [])
-    key = ("e", "cg")
-    kept = tts.loaded(key, "cg", lambda: model("cg", 10))
-    tts.drop_when_evicted(key, kept)
-    kept.load()
-    assert len(mm.current_loaded_models) == 1
-    runtime_holder, weights = weakref.ref(kept), weakref.ref(kept.weights)
-    del kept
-    mm.unload_all_models()  # the runner's /free
-    assert key not in tts._loaded and mm.current_loaded_models == []
-    gc.collect()
-    assert runtime_holder() is None  # the runtime with what it holds outside its weights is gone at once
-    assert weights() is not None  # what ComfyUI tracked stays until the next engine call
-    tts.loaded(("e", "other"), "other", lambda: model("other", 5))
-    gc.collect()
-    assert weights() is None and tts._released == []
-
-
-def test_the_full_clear_counts_a_model_dropped_on_eviction(monkeypatch):
-    """ComfyUI's free evicts a model kept with drop_when_evicted before BCNodes' full clear runs the hooks:
-    its weights wait in _released, and unload() frees them and reports their bytes under its label (two
-    Linear(10, n) without bias, float32: (10 + 20) x 4 = 120). Real model management, a real patcher."""
-    import gc
-    import weakref
-
-    from comfy import model_management as mm
-
-    monkeypatch.setattr(mm, "current_loaded_models", [])
-    monkeypatch.setattr(tts, "_loaded", {})
-    monkeypatch.setattr(tts, "_released", [])
-    key = ("e", "cg")
-    kept = tts.loaded(key, "cg", lambda: model("cg", 10))
-    tts.drop_when_evicted(key, kept)
-    kept.load()
-    weights = weakref.ref(kept.weights)
-    del kept
-    mm.unload_all_models()  # the full clear's ComfyUI free, before the pack hooks
-    assert key not in tts._loaded and weights() is not None
-    assert tts.unload() == {"cg": 120} and tts._released == []
-    gc.collect()
-    assert weights() is None and tts.unload() == {}

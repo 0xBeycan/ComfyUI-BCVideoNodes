@@ -1,6 +1,7 @@
-"""pipelines/speech_qa.py: Speech Segments on a fake Silero VAD (the lines on the audio's own sample grid,
-torch's thread count kept), and Speech QA on fake ASR engines (the engine per line language, each
-line's clip, the reference texts, CER and WER per line and overall, the word times in the speech).
+"""pipelines/speech_qa.py: Speech Segments on a fake Silero VAD (the lines on the audio's own sample grid, torch's
+thread count kept, PyTorch's default float32 precision whatever another node left set), and Speech QA on fake ASR
+engines (the engine per line language, each line's clip, the reference texts, CER and WER per line and overall, the
+word times in the speech).
 """
 import json
 import math
@@ -101,6 +102,17 @@ def test_silero_gets_the_16k_mono_copy_and_the_widgets(silero):
     assert [kept.model for kept in audio.engines._loaded.values()] == [model]
 
 
+def test_silero_runs_at_pytorchs_default_precision(silero, float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered (on a CPU with bfloat16 it moves Silero's speech probabilities):
+    get_speech_timestamps runs at PyTorch's defaults; the node's setting is back after it."""
+    seen = float32_precision.watch(monkeypatch, (silero, "get_speech_timestamps"))
+    monkeypatch.setitem(sys.modules, "silero_vad", silero.module())
+    theirs = float32_precision.lower()
+    audio.speech_segments(tone(1.0, 16000), segments_config())
+    assert len(seen) == 1 and float32_precision.at_defaults(seen[0][1])
+    assert float32_precision.read() == theirs
+
+
 def test_the_model_is_built_once_and_dropped_by_unload(silero):
     for _ in range(2):
         audio.speech_segments(tone(0.5, 16000), segments_config())
@@ -188,14 +200,16 @@ def make_script():
 @pytest.fixture
 def engines(monkeypatch):
     fakes: dict[str, FakeEngine | list[str]] = {name: FakeEngine(name, HEARD) for name in audio.ENGINES}
-    loads = []
+    loads, precisions = [], []
 
-    def load_engine(name):
+    def load_engine(name, precision):
         loads.append(name)
+        precisions.append(precision)
         return fakes[name]
 
     monkeypatch.setattr(audio, "load_engine", load_engine)
     fakes["loads"] = loads
+    fakes["precisions"] = precisions
     return fakes
 
 
@@ -233,7 +247,16 @@ def test_the_word_times_are_in_the_speech(engines):
     assert rows[1]["word_times"] == [{"word": "你", "start_s": 1.2, "end_s": 1.4}]
     assert rows[2]["word_times"] == [{"word": "merhaba", "start_s": 2.55, "end_s": 2.8}]
     assert "  words:  olá@0.10-0.40" in report
-    assert all(engine.calls[0][2] is True for name, engine in engines.items() if name != "loads")
+    assert all(engine.calls[0][2] is True for name, engine in engines.items() if name not in ("loads", "precisions"))
+
+
+def test_every_engine_loads_at_the_precision(engines):
+    _, metrics = audio.speech_qa(make_speech(), make_script(), "auto", False)
+    assert engines["precisions"] == ["INT8 ConvRot"] * 3 and json.loads(metrics)["precision"] == "INT8 ConvRot"
+    _, metrics = audio.speech_qa(make_speech(), make_script(), "auto", False, "BF16")
+    assert engines["precisions"][3:] == ["BF16"] * 3 and json.loads(metrics)["precision"] == "BF16"
+    with pytest.raises(ValueError, match="precision must be one of INT8 ConvRot, BF16, got 'fp8'"):
+        audio.speech_qa(make_speech(), make_script(), "auto", False, "fp8")
 
 
 def test_a_forced_engine_runs_every_line(engines):

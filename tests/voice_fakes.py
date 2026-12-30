@@ -3,7 +3,7 @@ model code, the separators, their pipelines and nodes, and the fakes standing in
 (no weights, no optional engine). Standard library only at module level."""
 import types
 
-from names import Names, Ref, refs, seams
+from names import Names, Ref, Seam, refs, seams
 
 voice = Names("voice", {
     **refs("libs.mel", "hz_to_mel", "mel_to_hz", "mel_filters"),
@@ -16,10 +16,12 @@ voice = Names("voice", {
     **refs("models.rvc.rmvpe", "E2E", "MelSpectrogram", "CENTS_MAPPING", "decode", "to_local_average_cents"),
     **seams("models.rvc.rmvpe", "infer_from_audio"),
     **refs("models.rvc.hubert", "feature_frames", "extract_features", "FEATURE_DIMS", "V1_LAYER"),
+    "HUBERT_WEIGHTS": Ref("models.rvc.hubert", "WEIGHTS"),
+    **refs("models.rvc.loader", "RMVPE_FILE"),
     **refs("models.rvc.slicer", "get_rms", "Slicer"),
     **refs("models.rvc.convert", "SAMPLE_RATE", "WINDOW", "X_PAD", "X_MAX", "X_CENTER", "split_points", "output_bounds",
            "fill_unvoiced", "coarse_f0", "retrieve", "protect_blend", "change_rms", "convert", "pitch_track",
-           "F0_METHODS", "UNVOICED", "INTERPOLATE", "ZERO"),
+           "UNVOICED", "INTERPOLATE", "ZERO"),
     **seams("models.rvc.convert", "pitch_hz"),
     **refs("models.rvc.loader", "Voice", "read_voice", "voice_metadata", "build_synthesizer", "unload",
            "VOICE_FOLDER", "BASE_FOLDER"),
@@ -59,7 +61,15 @@ voice = Names("voice", {
     **refs("pipelines.golden_pack", "held_out_lines", "summary", "file_name"),
     **seams("pipelines.golden_pack", "build_pack"),
     **refs("nodes.voice", "BCVRVCLoader", "BCVRVCConvert", "BCVRVCGoldenPack", "BCVRVCDatasetPrep", "BCVRVCTrain",
-           "BCVSeparateAudio"),
+           "BCVSeedVCConvert", "BCVSeparateAudio", "BCVSpeechGate"),
+    # Speech Gate: its pipeline, CAMPPlus on its own and the engines' fetch its file comes through
+    **refs("pipelines.speech_gate", "SpeechGateConfig", "speech_gate", "loudness_db", "SIMILARITY_OFF", "CER_OFF",
+           "LOUDNESS_OFF", "DURATION_OFF"),
+    "speaker": Ref("models.common.speaker"),
+    "campplus": Ref("models.common.tts.campplus"),
+    **seams("models.common.engine", "fetch"),
+    "seedvc_convert_speech": Seam(Ref("pipelines.seedvc", "convert_speech")),
+    "seedvc_engine": Ref("models.seedvc.engine"),
     **seams("nodes.full_clear", "prompt_server"),
     **refs("nodes.full_clear", "drop_cached_models"),
 })
@@ -103,14 +113,17 @@ class FakeHubert:
 
 class FakeSynth:
     """A synthesizer as convert calls net.infer: frame i of the output is feats[i, 0] repeated `upp`
-    samples (upp = rate / 100), so the output's envelope is the input's at its own time."""
+    samples (upp = rate / 100), so the output's envelope is the input's at its own time; the generator each
+    call is given in `generators`."""
 
     def __init__(self, upp=400):
         self.upp = upp
         self.calls = []
+        self.generators = []
 
-    def infer(self, phone, lengths, *rest):
+    def infer(self, phone, lengths, *rest, generator=None):
         self.calls.append((phone.shape[1], int(lengths[0]), len(rest)))
+        self.generators.append(generator)
         frames = int(lengths[0])
         return (phone[:, :frames, 0].repeat_interleave(self.upp, dim=1).unsqueeze(1).float(),)
 
@@ -123,5 +136,5 @@ def fake_voice(rate=40000, f0=False, version="v2", speakers=1, index=None, vecto
                                  dtype=torch.float32)
 
 
-SETTINGS = {"pitch_shift": 0, "f0_method": "rmvpe", "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 1.0,
+SETTINGS = {"pitch_shift": 0, "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 1.0,
             "speaker_id": 0, "unvoiced_f0": "interpolate", "seed": 0}

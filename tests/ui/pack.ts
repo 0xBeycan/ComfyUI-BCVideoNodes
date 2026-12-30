@@ -62,7 +62,28 @@ for name, encoder, audio, frames in spec["clips"]:
                 container.mux(packet)
 `;
 
+// The sound the speech view specs show as a speech's audio, written into input/ beside the clips: SPEECH_SECONDS of a
+// 440 Hz tone, mono WAV at 48 kHz (a file the browser seeks in anywhere).
+export const SPEECH_TONE = "speech_tone.wav";
+export const SPEECH_SECONDS = 2;
+const MAKE_SPEECH = `
+import sys
+import av
+import numpy as np
+
+path, seconds = sys.argv[1], float(sys.argv[2])
+with av.open(path, "w", format="wav") as container:
+    stream = container.add_stream("pcm_s16le", rate=48000, layout="mono")
+    n = round(48000 * seconds)
+    tone = (0.2 * 32767 * np.sin(2 * np.pi * 440 * np.arange(n) / 48000)).astype(np.int16)
+    frame = av.AudioFrame.from_ndarray(tone[None], format="s16", layout="mono")
+    frame.sample_rate = 48000
+    for packet in [*stream.encode(frame), *stream.encode()]:
+        container.mux(packet)
+`;
+
 export async function prepare(base: string): Promise<void> {
+	await promisify(execFile)("python", ["-c", MAKE_SPEECH, join(base, "input", SPEECH_TONE), String(SPEECH_SECONDS)]);
 	const spec = {
 		width: CLIP_WIDTH,
 		height: CLIP_HEIGHT,

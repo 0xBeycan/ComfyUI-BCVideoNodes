@@ -4,7 +4,8 @@ model management (models/common/engine.managed).
 
 An engine transcribes a list of clips, 16 kHz mono float32 numpy arrays, one per script line, each in
 its line's language (a BCP-47 code, "" for unknown), and returns one Transcript per clip, its word
-times in seconds from the clip's start.
+times in seconds from the clip's start; it transcribes at PyTorch's default float32 precision whatever another
+node's job left set (models/common/engine.default_precision).
 """
 from typing import List, Optional, TypedDict
 
@@ -14,6 +15,11 @@ import torch
 SAMPLE_RATE = 16000
 # the weights live in ComfyUI's models/asr/<repository name>
 FOLDER = "asr"
+# the precision an engine loads (Speech QA's precision widget), named as every speech model's: its int8 ConvRot file
+# (the block Linears on ComfyUI core's int8 kernels) or BF16, the release's own file (bf16; Whisper large-v3's fp16)
+INT8, BF16 = "INT8 ConvRot", "BF16"
+PRECISIONS = (INT8, BF16)
+INT8_WEIGHTS = "model_int8_convrot.safetensors"
 
 
 class Word(TypedDict):
@@ -45,7 +51,8 @@ class AsrEngine:
     name = None
 
     @classmethod
-    def load(cls):
+    def load(cls, precision):
+        """The engine with its weights at `precision` (PRECISIONS)."""
         raise NotImplementedError
 
     def transcribe(self, clips, languages, word_timestamps):

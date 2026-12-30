@@ -92,6 +92,7 @@ def test_the_clock_sets_the_frame_rate(monkeypatch):
 def test_the_loader_lists_models_foley(monkeypatch, tmp_path):
     import folder_paths
 
+    # a pickle is not listed: the loader reads safetensors only
     for name in ("hunyuanvideo_foley.pth", "hunyuanvideo_foley_xl_fp8_e4m3fn.safetensors", "vae_128d_48k.pth",
                  "synchformer_state_dict_fp16.safetensors", "notes.txt"):
         (tmp_path / name).write_bytes(b"")
@@ -104,16 +105,16 @@ def test_the_loader_lists_models_foley(monkeypatch, tmp_path):
     required = spec("BCVHunyuanFoleyLoader")["required"]
     assert list(required) == ["model", "vae", "synchformer", "siglip2", "clap"]
     # beycanai/video-models' foley/ listed before it is there, beside what models/foley holds
-    assert required["model"][0] == ["hunyuanvideo_foley.pth", "hunyuanvideo_foley_int8_convrot.safetensors",
+    assert required["model"][0] == ["hunyuanvideo_foley_int8_convrot.safetensors",
                                     "hunyuanvideo_foley_xl_fp8_e4m3fn.safetensors",
                                     "hunyuanvideo_foley_xl_int8_convrot.safetensors"]
-    assert required["vae"][0] == ["vae_128d_48k.pth"]
-    assert required["synchformer"][0] == ["synchformer_state_dict.pth", "synchformer_state_dict_fp16.safetensors"]
+    assert required["vae"][0] == ["vae_128d_48k_fp32.safetensors"]
+    assert required["synchformer"][0] == ["synchformer_fp32.safetensors", "synchformer_state_dict_fp16.safetensors"]
     assert required["siglip2"][0] == required["clap"][0] == ["larger_clap_general", "siglip2-base-patch16-512"]
     # the defaults: the XXL transformer (the owner's pick until the two are compared), each other part's one file
     assert defaults("BCVHunyuanFoleyLoader") == {
-        "model": "hunyuanvideo_foley_int8_convrot.safetensors", "vae": "vae_128d_48k.pth",
-        "synchformer": "synchformer_state_dict.pth", "siglip2": "siglip2-base-patch16-512", "clap": "larger_clap_general"}
+        "model": "hunyuanvideo_foley_int8_convrot.safetensors", "vae": "vae_128d_48k_fp32.safetensors",
+        "synchformer": "synchformer_fp32.safetensors", "siglip2": "siglip2-base-patch16-512", "clap": "larger_clap_general"}
 
 
 def test_before_any_download_the_loader_lists_beycanais_files(monkeypatch, tmp_path):
@@ -124,7 +125,8 @@ def test_before_any_download_the_loader_lists_beycanais_files(monkeypatch, tmp_p
     required = spec("BCVHunyuanFoleyLoader")["required"]
     assert required["model"][0] == ["hunyuanvideo_foley_int8_convrot.safetensors",
                                     "hunyuanvideo_foley_xl_int8_convrot.safetensors"]
-    assert (required["vae"][0], required["synchformer"][0]) == (["vae_128d_48k.pth"], ["synchformer_state_dict.pth"])
+    assert (required["vae"][0], required["synchformer"][0]) == (["vae_128d_48k_fp32.safetensors"],
+                                                                ["synchformer_fp32.safetensors"])
     assert required["siglip2"][0] == required["clap"][0] == ["larger_clap_general", "siglip2-base-patch16-512"]
 
 

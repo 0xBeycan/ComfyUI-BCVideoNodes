@@ -15,13 +15,17 @@ from .nodes.audio import BCVAudioMix, BCVSpeechQA, BCVSpeechSegments
 from .nodes.wan import BCVWanI2VLongVideoSampler, BCVWanT2VSampler
 from .nodes.interpolation import BCVFrameInterpolate, BCVFrameResample
 from .nodes.color import BCVSegmentColorMatch
-from .nodes.tts import (BCVQwen3TTSClone, BCVQwen3TTSCustomVoice, BCVQwen3TTSVoiceDesign, BCVScriptParse,
-                        BCVSpeechRouter, BCVVoxCPM2Clone, BCVVoxCPM2VoiceDesign)
+from .nodes.tts import (BCVIndexTTSClone, BCVIndexTTSOptions, BCVQwen3TTSClone, BCVQwen3TTSCustomVoice,
+                        BCVQwen3TTSOptions, BCVQwen3TTSVoiceDesign, BCVScriptParse, BCVSpeechRouter, BCVVoxCPM2Clone,
+                        BCVVoxCPM2Options, BCVVoxCPM2VoiceDesign, BCVZonos3Clone, BCVZonos3Options, BCVZonos3Voice,
+                        BCVZonos3VoiceDesign)
+from .nodes.tts_lora import BCVTTSLoRA
+from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
+                          BCVSeedVCConvert, BCVSeparateAudio, BCVSpeechGate)
+from .nodes.speech_edit import BCVZonos3SpeechEdit
 from .nodes.wan_audio import BCVBerniniConfig, BCVWanS2VLongVideoSampler, BCVWanS2VModelLoader
 from .nodes.stand_in import BCVStandInPreprocess
 from .nodes.prompt_timeline import BCVPromptTimeline, register_timeline_routes
-from .nodes.voice import (BCVRVCConvert, BCVRVCDatasetPrep, BCVRVCGoldenPack, BCVRVCLoader, BCVRVCTrain,
-                          BCVSeparateAudio)
 from .nodes.v2a import BCVHunyuanFoley, BCVHunyuanFoleyLoader, BCVLTXFoley
 from .nodes.cointeract import BCVCoInteractConfig, BCVCoInteractLongVideoSampler
 from .nodes.speech_io import BCVLoadSpeech, BCVSaveSpeech, BCVSpeechPreview
@@ -69,6 +73,15 @@ NODE_CLASS_MAPPINGS = {
     "BCVQwen3TTSCustomVoice": BCVQwen3TTSCustomVoice,
     "BCVVoxCPM2VoiceDesign": BCVVoxCPM2VoiceDesign,
     "BCVVoxCPM2Clone": BCVVoxCPM2Clone,
+    "BCVZonos3Clone": BCVZonos3Clone,
+    "BCVZonos3Voice": BCVZonos3Voice,
+    "BCVIndexTTSClone": BCVIndexTTSClone,
+    "BCVQwen3TTSOptions": BCVQwen3TTSOptions,
+    "BCVVoxCPM2Options": BCVVoxCPM2Options,
+    "BCVZonos3Options": BCVZonos3Options,
+    "BCVZonos3VoiceDesign": BCVZonos3VoiceDesign,
+    "BCVIndexTTSOptions": BCVIndexTTSOptions,
+    "BCVTTSLoRA": BCVTTSLoRA,
     "BCVSpeechRouter": BCVSpeechRouter,
     "BCVWanS2VModelLoader": BCVWanS2VModelLoader,
     "BCVWanS2VLongVideoSampler": BCVWanS2VLongVideoSampler,
@@ -78,9 +91,12 @@ NODE_CLASS_MAPPINGS = {
     "BCVRVCLoader": BCVRVCLoader,
     "BCVRVCConvert": BCVRVCConvert,
     "BCVRVCGoldenPack": BCVRVCGoldenPack,
+    "BCVSpeechGate": BCVSpeechGate,
     "BCVRVCDatasetPrep": BCVRVCDatasetPrep,
     "BCVRVCTrain": BCVRVCTrain,
+    "BCVSeedVCConvert": BCVSeedVCConvert,
     "BCVSeparateAudio": BCVSeparateAudio,
+    "BCVZonos3SpeechEdit": BCVZonos3SpeechEdit,
     "BCVHunyuanFoleyLoader": BCVHunyuanFoleyLoader,
     "BCVHunyuanFoley": BCVHunyuanFoley,
     "BCVLTXFoley": BCVLTXFoley,
@@ -134,6 +150,15 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVQwen3TTSCustomVoice": "Qwen3-TTS Custom Voice",
     "BCVVoxCPM2VoiceDesign": "VoxCPM2 Voice Design",
     "BCVVoxCPM2Clone": "VoxCPM2 Clone",
+    "BCVZonos3Clone": "ZONOS3-Mini Clone",
+    "BCVZonos3Voice": "ZONOS3-Mini Voice",
+    "BCVIndexTTSClone": "IndexTTS-2.5 Clone",
+    "BCVQwen3TTSOptions": "Qwen3-TTS Options",
+    "BCVVoxCPM2Options": "VoxCPM2 Options",
+    "BCVZonos3Options": "ZONOS3-Mini Options",
+    "BCVZonos3VoiceDesign": "ZONOS3-Mini Voice Design",
+    "BCVIndexTTSOptions": "IndexTTS-2.5 Options",
+    "BCVTTSLoRA": "TTS LoRA",
     "BCVSpeechRouter": "Speech Router",
     "BCVWanS2VModelLoader": "Wan S2V Model Loader",
     "BCVWanS2VLongVideoSampler": "Wan S2V Long Video Sampler",
@@ -143,9 +168,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BCVRVCLoader": "RVC Loader",
     "BCVRVCConvert": "RVC Convert",
     "BCVRVCGoldenPack": "RVC Golden Pack",
+    "BCVSpeechGate": "Speech Gate",
     "BCVRVCDatasetPrep": "RVC Dataset Prep",
     "BCVRVCTrain": "RVC Train",
+    "BCVSeedVCConvert": "Seed-VC Convert",
     "BCVSeparateAudio": "Separate Audio",
+    "BCVZonos3SpeechEdit": "ZONOS3-Mini Speech Edit",
     "BCVHunyuanFoleyLoader": "HunyuanVideo-Foley Loader",
     "BCVHunyuanFoley": "HunyuanVideo-Foley",
     "BCVLTXFoley": "LTX Foley",

@@ -1,11 +1,11 @@
-"""The error an optional library raises when it is not installed: the pack imports such a library
-(an engine: Qwen3-TTS, Silero VAD, pyloudnorm, faiss, ...) inside the function that needs it, so a
-missing one never breaks the pack's import and fails only the node that needs it, with the command
-that installs it."""
+"""The error a library imported on use raises when it is not installed: the pack imports such a library
+(an optional one: Silero VAD, pyloudnorm, a TTS engine's Japanese or Spanish normaliser; or a requirement an
+install left out: faiss, zyphra-textnorm, wetext) inside the function that needs it, so a missing one never
+breaks the pack's import and fails only the node that needs it, with the command that installs it."""
 
 
 def missing_package(name, install, error):
-    """The ImportError for the optional library `name` (with what needs it: "pyworld (the harvest f0
-    method)"), the import that failed (`error`) and the command that installs it (`install`); raise it
+    """The ImportError for the optional library `name` (with what needs it: "faiss-cpu (an RVC retrieval
+    index)"), the import that failed (`error`) and the command that installs it (`install`); raise it
     from `error`."""
     return ImportError(f"{name} is not installed in ComfyUI's Python ({error}). Install it with: {install}")

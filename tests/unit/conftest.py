@@ -67,6 +67,103 @@ def comfy_folders(tmp_path, monkeypatch):
     return tmp_path
 
 
+class Float32Precision:
+    """torch's float32 precision, process-wide, for a test that sets it as another node's job does (the
+    float32_precision fixture puts PyTorch's defaults back after it)."""
+
+    # PyTorch's defaults as read() reads them when torch starts
+    DEFAULTS = ("none", "none", "tf32", "tf32", "highest", False, True)
+
+    @staticmethod
+    def read():
+        """(the CUDA and oneDNN matmuls', cuDNN's convolutions' and RNNs' fp32_precision; then the legacy
+        get_float32_matmul_precision, cuda.matmul.allow_tf32 and cudnn.allow_tf32, RuntimeError where torch refuses to
+        read one: the legacy and the new API disagree)."""
+        import torch
+
+        backends: Any = torch.backends  # its cudnn and mkldnn modules become objects when imported
+
+        def legacy(get):
+            try:
+                return get()
+            except RuntimeError:
+                return RuntimeError
+
+        return (backends.cuda.matmul.fp32_precision, backends.mkldnn.matmul.fp32_precision,
+                backends.cudnn.conv.fp32_precision, backends.cudnn.rnn.fp32_precision,
+                legacy(torch.get_float32_matmul_precision), legacy(lambda: backends.cuda.matmul.allow_tf32),
+                legacy(lambda: backends.cudnn.allow_tf32))
+
+    @classmethod
+    def at_defaults(cls, settings):
+        """Whether `settings` (read()'s) compute as PyTorch's defaults do: a matmul's "ieee" is its "none"."""
+        return (settings[0] in ("none", "ieee") and settings[1] in ("none", "ieee")
+                and settings[2:] == cls.DEFAULTS[2:])
+
+    @classmethod
+    def lower(cls):
+        """What another node's job may leave set: torch.set_float32_matmul_precision("medium") (TF32 for CUDA's
+        matmuls, bfloat16 for the CPU's oneDNN ones, which a CPU with bfloat16 computes, an arm64 Mac's) and cuDNN's
+        TF32 off (pyannote's inference); read() then."""
+        import torch
+
+        torch.set_float32_matmul_precision("medium")
+        torch.backends.cudnn.allow_tf32 = False
+        return cls.read()
+
+    @classmethod
+    def watch(cls, monkeypatch, *calls):
+        """[(name, read() at the call)] of every call of each (owner, name) of `calls`, which still run."""
+        seen = []
+        for owner, name in calls:
+            real = getattr(owner, name)
+
+            def spy(*args, _real=real, _name=name, **kwargs):
+                seen.append((_name, cls.read()))
+                return _real(*args, **kwargs)
+
+            monkeypatch.setattr(owner, name, spy)
+        return seen
+
+    @staticmethod
+    def reset():
+        import torch
+
+        backends: Any = torch.backends
+        for group in (backends, backends.cudnn, backends.mkldnn):
+            group.fp32_precision = "none"
+        torch.set_float32_matmul_precision("highest")
+        backends.cudnn.allow_tf32 = True
+        for setting in (backends.cuda.matmul, backends.mkldnn.matmul, backends.mkldnn.conv, backends.mkldnn.rnn):
+            setting.fp32_precision = "none"
+
+
+@pytest.fixture
+def float32_precision():
+    """Float32Precision, PyTorch's defaults put back after the test."""
+    yield Float32Precision
+    Float32Precision.reset()
+
+
+def _keeps_global_rng(build):
+    """build()'s result, asserting that a draw from torch's global CPU generator after it equals the one without it
+    (a network built with its default init, or drawing in its __init__, would move every later unseeded draw)."""
+    import torch
+
+    torch.manual_seed(20261228)
+    expected = torch.rand(4)
+    torch.manual_seed(20261228)
+    result = build()
+    assert torch.equal(torch.rand(4), expected), "building drew from torch's global generator"
+    return result
+
+
+@pytest.fixture
+def keeps_global_rng():
+    """_keeps_global_rng: build() run, the global CPU generator asserted as it was."""
+    return _keeps_global_rng
+
+
 class Events:
     """The executor's server, as ComfyUI's own unit tests give it (tests-unit/execution_test): the events it is
     sent, in order."""

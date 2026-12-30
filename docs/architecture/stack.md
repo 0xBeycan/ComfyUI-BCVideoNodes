@@ -8,7 +8,7 @@ the pack's rules is accepted.
 | Host | ComfyUI | 0.47.0 or later (`requires-comfyui`); CI runs ComfyUI-Docker's `ui-rc` image (its newest), the ComfyUI before it is tested locally ([A ComfyUI upgrade](../process/commands.md#a-comfyui-upgrade)) | `comfy.*`, `folder_paths`, `nodes` where used, inside the function; internals only as [ComfyUI's APIs](../process/conventions.md#comfyuis-apis) says |
 | Python | CPython | development and CI on 3.14; `requires-python` `>=3.11` (`pyproject.toml` says why); ty checks 3.11 and 3.14 | — |
 | Runtime libraries | torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp, PyAV (`av`) | ComfyUI's: never pinned here, a pin would fight ComfyUI's own (`pyproject.toml`) | — |
-| Runtime dependency | `opencv-python` | unpinned (`requirements.txt`) | — |
+| Runtime dependencies | `opencv-python`; `soxr` (the TTS engines' reference resampler) and `tiktoken` (IndexTTS-2.5's tokenizer), which ComfyUI does not carry | `opencv-python` unpinned; `soxr==1.2.0`, `tiktoken==0.14.0` (`requirements.txt`, `pyproject.toml`) | `libs/audio.py` (soxr), `models/indextts2/text.py` (tiktoken) |
 | Optional attention | SageAttention | — | `pipelines/kandinsky_vsr.py` |
 | Model files | Hugging Face repositories, each file listed in [Models](../guide/models.md) | — | `models/common/download.py` (plain HTTP; `aria2c` where it is installed) |
 | Frontend | TypeScript in `src/`, built into `web/js/` and served from `WEB_DIRECTORY` | ComfyUI's frontend | — |

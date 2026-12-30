@@ -15,7 +15,7 @@ def test_convert_surface_and_call(monkeypatch):
     assert list(required)[:2] == ["speech", "rvc_model"] and set(spec) == {"required"}
     assert required["speech"][0] == "BCV_SPEECH" and required["rvc_model"][0] == voice.RVC_MODEL_TYPE
     assert "Speech Segments" in required["speech"][1]["tooltip"] and "vocals" in required["speech"][1]["tooltip"]
-    assert required["f0_method"][0] == ["rmvpe", "harvest", "pm"] and required["f0_method"][1]["default"] == "rmvpe"
+    assert "f0_method" not in required  # the pitch is RMVPE's alone
     defaults = {name: required[name][1]["default"] for name in ("pitch_shift", "index_rate", "protect", "rms_mix_rate",
                                                                 "out_sample_rate", "speaker_id", "unvoiced_f0", "seed")}
     assert defaults == {"pitch_shift": 0, "index_rate": 0.75, "protect": 0.33, "rms_mix_rate": 0.25, "out_sample_rate": -1,
@@ -90,17 +90,54 @@ def test_separate_audio_node(monkeypatch):
     assert cls().separate("a", "htdemucs_ft", 3) == ("a", "htdemucs_ft", 3)
 
 
+def test_seedvc_convert_surface_and_call(monkeypatch):
+    """Seed-VC Convert: a speech and reference_audio in, as RVC Convert and the clone nodes take them, 20 steps
+    (measured) and upstream inference.py's other defaults, speech and audio out; the call's settings handed to its pipeline."""
+    cls = voice.BCVSeedVCConvert
+    spec = cls.INPUT_TYPES()
+    required = spec["required"]
+    assert set(spec) == {"required"} and list(required) == ["speech", "reference_audio", "diffusion_steps",
+                                                            "inference_cfg_rate", "out_sample_rate", "seed"]
+    assert required["speech"][0] == "BCV_SPEECH" and required["reference_audio"][0] == "AUDIO"
+    assert required["speech"][1]["tooltip"] == voice.BCVRVCConvert.INPUT_TYPES()["required"]["speech"][1]["tooltip"]
+    defaults = {name: options[1]["default"] for name, options in list(required.items())[2:]}
+    engine = voice.seedvc_engine
+    assert defaults == {"diffusion_steps": 20, "inference_cfg_rate": engine.CFG_RATE, "out_sample_rate": -1,
+                        "seed": 0}
+    assert (engine.STEPS, engine.CFG_RATE) == (30, 0.7)
+    assert cls.RETURN_TYPES == voice.BCVRVCConvert.RETURN_TYPES == ("BCV_SPEECH", "AUDIO")
+    assert cls.RETURN_NAMES == ("speech", "audio") and "GPL-3.0" in cls.DESCRIPTION
+    seen = []
+
+    def convert_speech(config, speech, reference):
+        seen.append((config, speech, reference))
+        return "speech", "audio"
+
+    monkeypatch.setattr(voice, "seedvc_convert_speech", convert_speech)
+    out = cls().convert(speech="speech in", reference_audio="ref", diffusion_steps=10, inference_cfg_rate=0.0,
+                        out_sample_rate=48000, seed=4)
+    assert out == ("speech", "audio")
+    (config, speech, reference), = seen
+    assert (speech, reference) == ("speech in", "ref")
+    assert (config.diffusion_steps, config.inference_cfg_rate, config.out_sample_rate, config.seed) == (10, 0.0, 48000, 4)
+
+
 def test_full_clear_drops_the_voice_models():
     def held(value):
         return lambda _: value
 
     net = torch.nn.Linear(10, 1, bias=False)
-    voice.center.load(f"{voice.VOICE_FAMILY}:/m/v.pth|:1:2|", "/m/v.pth", held(types.SimpleNamespace(net=net)))
+    voice.center.load(f"{voice.VOICE_FAMILY}:/m/v.safetensors|:1:2|", "/m/v.safetensors",
+                      held(types.SimpleNamespace(net=net)))
     voice.center.load(voice.CONTENTVEC_KIND, "/m/hubert_base", held((torch.nn.Linear(5, 1, bias=False), None)))
-    voice.center.load(voice.RMVPE_KIND, "/m/rmvpe.pt", held((torch.nn.Linear(2, 1, bias=False), None, None)))
-    voice.center.load(voice.roformer_kind, "/m/MelBandRoformer.ckpt", held((torch.nn.Linear(3, 1, bias=False), None)))
-    voice.center.load(voice.demucs_kind, "/m/htdemucs_ft", held((torch.nn.Linear(4, 1, bias=False), None)))
+    voice.center.load(voice.RMVPE_KIND, "/m/rmvpe_fp16.safetensors",
+                      held((torch.nn.Linear(2, 1, bias=False), None, None)))
+    voice.center.load(voice.roformer_kind, "/m/MelBandRoformer_fp32.safetensors",
+                      held((torch.nn.Linear(3, 1, bias=False), None)))
+    voice.center.load(voice.demucs_kind, "/m/htdemucs_ft/04573f0d_fp16.safetensors",
+                      held((torch.nn.Linear(4, 1, bias=False), None)))
     dropped = voice.drop_cached_models()
-    assert {k: dropped[k] for k in ("v.pth", "hubert_base", "rmvpe.pt", "MelBandRoformer.ckpt", "htdemucs_ft")} == \
-        {"v.pth": 40, "hubert_base": 20, "rmvpe.pt": 8, "MelBandRoformer.ckpt": 12, "htdemucs_ft": 16}
+    names = ("v.safetensors", "hubert_base", "rmvpe_fp16.safetensors", "MelBandRoformer_fp32.safetensors",
+             "04573f0d_fp16.safetensors")
+    assert {k: dropped[k] for k in names} == dict(zip(names, (40, 20, 8, 12, 16)))
     assert voice.drop_cached_models() == {}

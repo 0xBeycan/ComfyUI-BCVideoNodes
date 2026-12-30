@@ -68,16 +68,14 @@ computes its own. They hold about 0.84 GB of VRAM per expert during its run at
 512 px (40 blocks x keys and values of 1024 tokens x 5120, bf16); the reference
 adds 1024 tokens to every self-attention.
 
-Weights: the official `Stand-In_wan2.2_T2V_A14B_high.ckpt` (the high-noise
-expert) and `..._low.ckpt` (the low-noise one) of `BowenXue/Stand-In` (fp32,
-629 MB each), downloaded from the copies in
+Weights: `Stand-In_wan2.2_T2V_A14B_high_fp32.safetensors` (the high-noise expert)
+and `..._low_fp32.safetensors` (the low-noise one), the tensors of
+`BowenXue/Stand-In`'s official `.ckpt` files unchanged (fp32, 629 MB each),
+downloaded from
 [beycanai/video-models](https://huggingface.co/beycanai/video-models) (`stand_in/`)
 into `ComfyUI/models/stand_in/` the first time a
 sampler runs Stand-In (a file already there, or in a `stand_in` path of
 ComfyUI's extra model paths, is used as it is). No core loader loads them:
-Stand-In is a patch of the model, not a ComfyUI LoRA. They are read with
-torch's weights-only reader; a checkpoint it refuses (one that would run code)
-is refused with an error. To turn such a checkpoint into one of tensors only,
-once, from a source you trust (this load runs the checkpoint's pickle code):
-
-    python -c "import torch; sd = torch.load('in.ckpt', weights_only=False); sd = sd.get('state_dict', sd); torch.save({k: v.contiguous() for k, v in sd.items()}, 'out.ckpt')"
+Stand-In is a patch of the model, not a ComfyUI LoRA. Only safetensors files are
+read (another conversion with the keys under `diffusion_model.`, as Kijai's fp16
+files, loads too); any other file is refused before it is opened.

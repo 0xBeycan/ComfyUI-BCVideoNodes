@@ -1,6 +1,6 @@
 """The `audio` Names the mix, VAD and ASR QA test bodies read pack names through (tests/names.py), and
 the fakes of the engines they run on: Silero VAD, pyloudnorm and the transformers objects of
-Qwen3-ASR and Whisper (Whisper large-v3, Breeze-ASR-25). Standard library only at module level."""
+Qwen3-ASR. Standard library only at module level."""
 import sys
 import types
 
@@ -29,14 +29,13 @@ audio = Names("audio", {
     **refs("models.common.engine", "managed"),
     # the names the engine modules import from engine.py, patched where they are read, and the GPU load
     # every EngineModel.load goes through
-    "engine_weights_dir": Seam(Ref("models.asr.qwen3_asr", "weights_dir"), Ref("models.asr.whisper", "weights_dir")),
+    "engine_weights_dir": Seam(Ref("models.asr.qwen3_asr", "weights_dir")),
     "engine_load_models": Seam(Ref("models.common.wrapper", "load_models")),
-    "engine_managed": Seam(Ref("models.asr.qwen3_asr", "managed"), Ref("models.asr.whisper", "managed")),
     **refs("models.asr.qwen3_asr", "Qwen3Asr", "ALIGNED", "aligned", "MAX_NEW_TOKENS", "BATCH"),
-    **refs("models.asr.whisper", "WhisperAsr", "BreezeAsr"),
-    "WHISPER_FILES": Ref("models.asr.whisper", "FILES"),
     "QWEN3_ASR_FILES": Ref("models.asr.qwen3_asr", "FILES"),
     "QWEN3_ALIGNER_FILES": Ref("models.asr.qwen3_asr", "ALIGNER_FILES"),
+    "QWEN3_ASR_WEIGHTS": Ref("models.asr.qwen3_asr", "WEIGHTS"),
+    "pretrained": Ref("models.common.tts.weights", "pretrained"),
     # the pack's downloader, where the ASR folders' missing files are fetched through
     **seams("models.common.download", "download"),
     **refs("nodes.audio", "BCVAudioMix", "BCVSpeechSegments", "BCVSpeechQA"),

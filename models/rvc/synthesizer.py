@@ -7,7 +7,9 @@ multi-period discriminator, vendored from RVC-Project/Retrieval-based-Voice-Conv
 (81eed5e8, infer/module/models.py). The four synthesizers load every RVC voice model (v1 256-dim
 and v2 768-dim features, with and without pitch); the streaming arguments of `infer` (skip_head,
 return_length) and the v1 discriminator are left out. The parameter names are upstream's, so the
-checkpoints load as they are."""
+checkpoints load as they are. `infer` draws its noise from the `generator` it is given (the conversion's own,
+seeded with its seed) in upstream's order, the same numbers torch's global generator seeded alike gives; without one
+from the global generator, as upstream."""
 import math
 
 import numpy as np
@@ -19,6 +21,13 @@ from torch.nn.utils import remove_weight_norm, spectral_norm, weight_norm
 
 from . import attentions, commons, modules
 from .commons import get_padding, init_weights
+
+
+def _randn_like(x, generator):
+    """torch.randn_like(x), from `generator` when one is given."""
+    if generator is None:
+        return torch.randn_like(x)
+    return torch.randn(x.shape, generator=generator, dtype=x.dtype, device=x.device)
 
 
 class TextEncoder(nn.Module):
@@ -259,28 +268,28 @@ class SineGen(torch.nn.Module):
         return uv
 
     # @yxlllc
-    def _f02sine(self, f0, upp):
+    def _f02sine(self, f0, upp, generator=None):
         rad = f0 / self.sampling_rate * torch.arange(1, upp + 1, device=f0.device)
         rad2 = torch.fmod(rad[..., -1:].float() + 0.5, 1.0) - 0.5
         rad_acc = rad2.cumsum(dim=1).fmod(1.0).to(f0)
         rad += F.pad(rad_acc, (0, 0, 1, -1))
         rad = rad.reshape(f0.shape[0], -1, 1)
         rad = torch.multiply(rad, torch.arange(1, self.dim + 1, device=f0.device).reshape(1, 1, -1))
-        rand_ini = torch.rand(1, 1, self.dim, device=f0.device)
+        rand_ini = torch.rand(1, 1, self.dim, device=f0.device, generator=generator)
         rand_ini[..., 0] = 0
         rad += rand_ini
         return torch.sin(2 * np.pi * rad)
 
-    def forward(self, f0, upp):
+    def forward(self, f0, upp, generator=None):
         """f0 [batch, length] (0 where unvoiced) -> (sine waves, uv, noise), each
         [batch, length * upp, dim]."""
         with torch.no_grad():
             f0 = f0[:, None].transpose(1, 2)
-            sine_waves = self._f02sine(f0, upp) * self.sine_amp
+            sine_waves = self._f02sine(f0, upp, generator) * self.sine_amp
             uv = self._f02uv(f0)
             uv = F.interpolate(uv.transpose(2, 1), scale_factor=float(upp), mode="nearest").transpose(2, 1)
             noise_amp = uv * self.noise_std + (1 - uv) * self.sine_amp / 3
-            noise = noise_amp * torch.randn_like(sine_waves)
+            noise = noise_amp * _randn_like(sine_waves, generator)
             sine_waves = sine_waves * uv + noise
         return sine_waves, uv, noise
 
@@ -300,8 +309,8 @@ class SourceModuleHnNSF(torch.nn.Module):
         self.l_linear = torch.nn.Linear(harmonic_num + 1, 1)
         self.l_tanh = torch.nn.Tanh()
 
-    def forward(self, x, upp=1):
-        sine_wavs, uv, _ = self.l_sin_gen(x, upp)
+    def forward(self, x, upp=1, generator=None):
+        sine_wavs, uv, _ = self.l_sin_gen(x, upp, generator)
         sine_wavs = sine_wavs.to(dtype=self.l_linear.weight.dtype)
         sine_merge = self.l_tanh(self.l_linear(sine_wavs))
         return sine_merge, None, None  # noise, uv
@@ -351,8 +360,8 @@ class GeneratorNSF(torch.nn.Module):
 
         self.lrelu_slope = modules.LRELU_SLOPE
 
-    def forward(self, x, f0, g=None):
-        har_source, noi_source, uv = self.m_source(f0, self.upp)
+    def forward(self, x, f0, g=None, generator=None):
+        har_source, noi_source, uv = self.m_source(f0, self.upp, generator)
         har_source = har_source.transpose(1, 2)
         x = self.conv_pre(x)
         if g is not None:
@@ -488,12 +497,12 @@ class SynthesizerTrnMs256NSFsid(nn.Module):
         o = self.dec(z_slice, pitchf, g=g)
         return o, ids_slice, x_mask, y_mask, (z, z_p, m_p, logs_p, m_q, logs_q)
 
-    def infer(self, phone, phone_lengths, pitch, nsff0, sid):
+    def infer(self, phone, phone_lengths, pitch, nsff0, sid, generator=None):
         g = self.emb_g(sid).unsqueeze(-1)
         m_p, logs_p, x_mask = self.enc_p(phone, pitch, phone_lengths)
-        z_p = (m_p + torch.exp(logs_p) * torch.randn_like(m_p) * 0.66666) * x_mask
+        z_p = (m_p + torch.exp(logs_p) * _randn_like(m_p, generator) * 0.66666) * x_mask
         z = self.flow(z_p, x_mask, g=g, reverse=True)
-        o = self.dec(z * x_mask, nsff0, g=g)
+        o = self.dec(z * x_mask, nsff0, g=g, generator=generator)
         return o, x_mask, (z, z_p, m_p, logs_p)
 
 
@@ -586,10 +595,10 @@ class SynthesizerTrnMs256NSFsid_nono(nn.Module):
         if hasattr(self, "enc_q"):
             self.enc_q.remove_weight_norm()
 
-    def infer(self, phone, phone_lengths, sid):
+    def infer(self, phone, phone_lengths, sid, generator=None):
         g = self.emb_g(sid).unsqueeze(-1)
         m_p, logs_p, x_mask = self.enc_p(phone, None, phone_lengths)
-        z_p = (m_p + torch.exp(logs_p) * torch.randn_like(m_p) * 0.66666) * x_mask
+        z_p = (m_p + torch.exp(logs_p) * _randn_like(m_p, generator) * 0.66666) * x_mask
         z = self.flow(z_p, x_mask, g=g, reverse=True)
         o = self.dec(z * x_mask, g=g)
         return o, x_mask, (z, z_p, m_p, logs_p)

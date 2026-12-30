@@ -2,9 +2,8 @@
 the official table (WeChatCV/Stand-In models/wan_video_dit.py precompute_freqs_cis with positions from
 -1, pipelines/wan_video.py offset 1), the patched model's output against the official forward written
 out (one joint sequence [video, reference] under the restricted attention mask), the reference keys
-computed once per sampling run and per latent grid, the trunk checks, and the weights' two layouts."""
-import pickle
-
+computed once per sampling run and per latent grid, the trunk checks, and the weights' two layouts, from
+safetensors only."""
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -277,22 +276,20 @@ def test_a_file_that_is_not_stand_in_is_refused():
         stand_in.parse({k.replace("blocks.1.", "blocks.2."): v for k, v in state_dict(lora_blocks()).items()})
 
 
-def test_the_files_load_safetensors_and_a_plain_checkpoint(tmp_path):
+def test_the_files_load_both_layouts_from_safetensors(tmp_path):
     import safetensors.torch
 
     blocks = lora_blocks()
     safetensors.torch.save_file(state_dict(blocks, "diffusion_model."), str(tmp_path / "kijai.safetensors"))
-    torch.save({"state_dict": state_dict(blocks)}, str(tmp_path / "official.ckpt"))
+    safetensors.torch.save_file(state_dict(blocks), str(tmp_path / "official_fp32.safetensors"))
     assert same_blocks(stand_in.load(str(tmp_path / "kijai.safetensors")), blocks)
-    assert same_blocks(stand_in.load(str(tmp_path / "official.ckpt")), blocks)
+    assert same_blocks(stand_in.load(str(tmp_path / "official_fp32.safetensors")), blocks)
 
 
-class Payload:
-    """An object a weights-only unpickler refuses: unpickling it would run code from the file."""
+def test_a_pickle_is_refused_unopened(tmp_path, monkeypatch):
+    import comfy.utils
 
-
-def test_a_checkpoint_with_code_is_refused_without_running_it(tmp_path):
-    torch.save({"state_dict": state_dict(lora_blocks()), "extra": Payload()}, str(tmp_path / "code.ckpt"))
-    with pytest.raises(ValueError, match="weights-only.*tensors only") as error:
-        stand_in.load(str(tmp_path / "code.ckpt"))
-    assert isinstance(error.value.__cause__, pickle.UnpicklingError)
+    torch.save({"state_dict": state_dict(lora_blocks())}, str(tmp_path / "official.ckpt"))
+    monkeypatch.setattr(comfy.utils, "load_torch_file", lambda *a, **k: pytest.fail("the pickle was opened"))
+    with pytest.raises(ValueError, match="safetensors only"):
+        stand_in.load(str(tmp_path / "official.ckpt"))

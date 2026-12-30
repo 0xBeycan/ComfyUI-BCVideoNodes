@@ -3,10 +3,11 @@ with einops (the official repository's rearranges, RoPE, modulate, divided atten
 layouts it reads its weights in, the token orders of its attention, the final layer the reference leaves
 unmodulated, the Euler flow sampler with classifier-free guidance, the encoders' frame preprocessing, the
 model built from ComfyUI's casting operations, an int8 convrot file (its recipe on the released layouts,
-a tiny one converted by it) built with core's mixed-precision operations, and the loaders of the
-transformers encoders on tiny synthetic checkpoints. No real weights."""
+a tiny one converted by it) built with core's mixed-precision operations, and the SigLIP2 and CLAP encoders
+ported off transformers against transformers' own on tiny synthetic checkpoints. No real weights."""
 import re
 import types
+from typing import Any
 
 import einops
 import pytest
@@ -488,46 +489,88 @@ def test_latent_length_is_twice_the_sync_frames():
     assert v2a.latent_length(125) == 250 == int(125 / 25 * 50)
 
 
-# --- the transformers encoders, on tiny synthetic checkpoints ------------------------------------------------
+# --- the encoders, ported off transformers, against transformers on tiny synthetic checkpoints ----------------
 
-def test_siglip_vision_tower_loads_from_a_full_siglip_checkpoint(tmp_path):
+def test_siglip_vision_tower_is_transformers_pooled_output(tmp_path):
+    """The port of models/hunyuan_foley/siglip_vision.py, loaded from a full SigLIP checkpoint (its text tower
+    skipped), gives transformers' SiglipVisionModel's pooled output tensor for tensor."""
     from transformers import SiglipConfig, SiglipModel
 
     config = SiglipConfig(text_config={"vocab_size": 32, "hidden_size": 16, "intermediate_size": 32,
                                        "num_hidden_layers": 1, "num_attention_heads": 2},
                           vision_config={"image_size": 32, "patch_size": 16, "hidden_size": 16, "intermediate_size": 32,
-                                         "num_hidden_layers": 1, "num_attention_heads": 2})
+                                         "num_hidden_layers": 2, "num_attention_heads": 2})
     torch.manual_seed(0)
     full = SiglipModel(config).eval()
     full.save_pretrained(tmp_path)
     vision = v2a.load_siglip(str(tmp_path))
-    pixels = torch.randn(2, 3, 32, 32)
+    pixels = torch.randn(3, 3, 32, 32)
     with torch.inference_mode():
         expected = full.vision_model(pixel_values=pixels).pooler_output
-        assert torch.allclose(vision(pixel_values=pixels).pooler_output, expected, atol=1e-6)
-    assert vision.dtype == torch.float32
+        assert torch.equal(vision(pixels), expected)
+    assert all(p.dtype == torch.float32 for p in vision.parameters())
+    with pytest.raises(ValueError, match="32x32"):
+        vision(torch.randn(1, 3, 48, 48))
 
 
-def test_clap_text_model_and_tokenizer_load(tmp_path):
+def _clap_folder(tmp_path):
+    """A tiny CLAP checkpoint with a RoBERTa tokenizer saved as transformers saves them; (the model, its folder)."""
     import json
 
     from transformers import ClapConfig, ClapModel, RobertaTokenizer
 
-    vocab = {token: i for i, token in enumerate(["<s>", "<pad>", "</s>", "<unk>", "<mask>", "r", "a", "i", "n", "Ġ"])}
+    tokens = ["<s>", "<pad>", "</s>", "<unk>", "<mask>", "r", "a", "i", "n", "Ġ", "Ġr", "Ġa", "ra", "in"]
+    vocab = {token: i for i, token in enumerate(tokens)}
     (tmp_path / "vocab.json").write_text(json.dumps(vocab))
-    (tmp_path / "merges.txt").write_text("#version: 0.2\n")
+    (tmp_path / "merges.txt").write_text("#version: 0.2\nĠ r\nĠ a\nr a\ni n\n")
     RobertaTokenizer(str(tmp_path / "vocab.json"), str(tmp_path / "merges.txt")).save_pretrained(tmp_path)
     config = ClapConfig(text_config={"vocab_size": len(vocab), "hidden_size": 16, "intermediate_size": 32,
-                                     "num_hidden_layers": 1, "num_attention_heads": 2, "projection_dim": 8},
+                                     "num_hidden_layers": 2, "num_attention_heads": 2, "projection_dim": 8},
                         audio_config={"hidden_size": 16, "depths": [1, 1], "num_attention_heads": [1, 1],
                                       "patch_embeds_hidden_size": 8, "projection_dim": 8},
                         projection_dim=8)
-    ClapModel(config).save_pretrained(tmp_path)
-    model, tokenizer = v2a.load_clap(str(tmp_path))
-    tokens = tokenizer(["", "rain"], padding=True, return_tensors="pt")
-    with torch.inference_mode():
-        hidden = model(input_ids=tokens["input_ids"], attention_mask=tokens["attention_mask"]).last_hidden_state
-    assert hidden.shape[:2] == tokens["input_ids"].shape and hidden.shape[2] == 16
+    torch.manual_seed(0)
+    model = ClapModel(config).eval()
+    model.save_pretrained(tmp_path)
+    return model, tmp_path
+
+
+def test_clap_tokens_are_transformers_tokenizers(tmp_path):
+    """The `tokenizers` backend on the folder's tokenizer.json gives the ids and mask transformers' tokenizer gives
+    with padding=True: the special tokens around each text, right-padded with <pad> to the longest."""
+    from transformers import AutoTokenizer
+
+    _, folder = _clap_folder(tmp_path)
+    reference: Any = AutoTokenizer.from_pretrained(str(folder))
+    encode = v2a.clap_tokenizer(str(folder))
+    for texts in (["", "rain"], ["a rain rain", "rain", "ra in a"], ["rain"]):
+        expected = reference(texts, padding=True, return_tensors="pt")
+        input_ids, attention_mask = encode(texts)
+        assert torch.equal(input_ids, expected["input_ids"]) and torch.equal(attention_mask, expected["attention_mask"])
+
+
+def test_clap_text_model_is_transformers_last_hidden_state(tmp_path):
+    """The port of models/hunyuan_foley/clap_text.py, loaded from a full CLAP checkpoint (its audio side skipped), gives
+    the last hidden state of transformers' ClapTextModelWithProjection tensor for tensor, on a padded batch (the pad
+    keys masked, the pad positions kept at pad_token_id) and on one without padding (no mask)."""
+    from transformers import ClapTextModelWithProjection
+
+    _, folder = _clap_folder(tmp_path)
+    reference = ClapTextModelWithProjection.from_pretrained(str(folder)).eval()
+    model, encode = v2a.load_clap(str(folder))
+    for texts in (["", "rain a rain"], ["rain", "a ra"]):
+        input_ids, attention_mask = encode(texts)
+        with torch.inference_mode():
+            expected = reference(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
+            assert torch.equal(model(input_ids, attention_mask), expected)
+
+
+def test_encoders_refuse_what_they_do_not_build():
+    with pytest.raises(ValueError, match="only gelu"):
+        v2a.clap_config({"text_config": {"hidden_act": "relu"}})
+    with pytest.raises(ValueError, match="pooling head"):
+        v2a.siglip_config({"vision_config": {"vision_use_head": False}})
+    assert v2a.clap_config({})["layer_norm_eps"] == 1e-12 and v2a.siglip_config({})["image_size"] == 224
 
 
 def test_synchformer_forward_is_the_reference_motionformer():

@@ -2,13 +2,15 @@
 voice's seed plus its line_id and the voice's language when it has one; resampled to the master rate
 by core's resampler (libs/audio.resample) and laid end to end with the script's pauses as zeros; each
 line's start_s and end_s sample-exact at the master rate. A recording engine stands in for the TTS
-engines, and the fake libraries of tests/tts_fakes.py for a run through two real engines."""
+engines, and two real engines run on tiny random-weight models (tests/qwen3_tts_fakes.py, tests/voxcpm2_fakes.py)."""
 import typing
 
 import pytest
 import torch
 
+import qwen3_tts_fakes
 import tts_fakes
+import voxcpm2_fakes
 from tts_fakes import tts
 
 
@@ -103,27 +105,39 @@ def test_a_bad_routing_table_raises(recorder):
     assert tts.SLOTS == 4
 
 
-def test_two_real_engines_through_their_libraries(monkeypatch, tmp_path):
-    fake = tts_fakes.install(monkeypatch, tmp_path)
-    qwen = tts_fakes.voice("qwen3_tts_clone", tts_fakes.reference(), x_vector_only=True, seed=5)
-    vox = tts_fakes.voice("voxcpm2_clone", tts_fakes.reference(), control="a calm voice", seed=9)
+@pytest.fixture
+def inference():
+    """ComfyUI runs a node under inference mode (execution.py), the engines within it."""
+    with torch.inference_mode():
+        yield
+
+
+def test_two_real_engines_on_tiny_models(monkeypatch, tmp_path, inference):
+    tts_fakes.install(monkeypatch, tmp_path)
+    qwen3_tts_fakes.place("1.7B-Base")
+    voxcpm2_fakes.place()
+    spoken = tts_fakes.record_speech(monkeypatch, tts.qwen3.Qwen3TTSEngine, tts.voxcpm2.VoxCPM2Engine)
+    qwen = tts_fakes.voice("qwen3_tts_clone", tts_fakes.reference(seconds=1.0), x_vector_only=True, seed=5)
+    vox = tts_fakes.voice("voxcpm2_clone", tts_fakes.reference(seconds=0.05), control="a calm voice", seed=9)
     script = tts.parse_script("[B|pt-BR] Olá.\n[A|zh-TW] 你好。", pause_s=0.2)
     speech = tts.speak(script, {1: qwen, 2: vox}, "B|* = 1\n*|* = 2", 48000)
-    assert [(c["text"], c["language"], c["seed"]) for c in fake.named("generate_voice_clone")] == [
-        ("Olá.", "Portuguese", 5)]
-    assert [(c["target_text"], c["seed"]) for c in fake.named("generate_with_prompt_cache")] == [
-        ("(a calm voice)你好。", 10)]
-    first = tts.resample(tts.audio_dict(torch.ones(1, 1, len("Olá.") * 1920), 24000), 48000)["waveform"].shape[-1]
-    assert speech["lines"][0]["end_s"] == first / 48000
-    assert speech["lines"][1]["start_s"] == (first + round(0.2 * 48000)) / 48000
-    # VoxCPM2 speaks at 48 kHz: its line is not resampled (the fake speaks 2000 samples per character)
-    assert speech["audio"]["waveform"].shape[-1] == first + 9600 + len("(a calm voice)你好。") * 2000
+    assert [(c.engine, c.text, c.lang, c.seed, c.rate) for c in spoken] == [
+        ("qwen3_tts", "Olá.", "pt-BR", 5, 24000), ("voxcpm2", "你好。", "zh-TW", 10, 48000)]
+    first = tts.resample(tts.audio_dict(spoken[0].samples[None, None], 24000), 48000)["waveform"][0, 0]
+    assert speech["lines"][0]["end_s"] == len(first) / 48000
+    assert speech["lines"][1]["start_s"] == (len(first) + round(0.2 * 48000)) / 48000
+    # VoxCPM2 speaks at 48 kHz: its line is not resampled
+    waveform = speech["audio"]["waveform"][0, 0]
+    assert torch.equal(waveform[:len(first)], first) and torch.equal(waveform[-len(spoken[1].samples):], spoken[1].samples)
+    assert len(waveform) == len(first) + 9600 + len(spoken[1].samples)
 
 
-def test_a_real_engine_refuses_a_language_before_anything_is_spoken(monkeypatch, tmp_path):
-    fake = tts_fakes.install(monkeypatch, tmp_path)
+def test_a_real_engine_refuses_a_language_before_anything_is_spoken(monkeypatch, tmp_path, inference):
+    tts_fakes.install(monkeypatch, tmp_path)
+    qwen3_tts_fakes.place("1.7B-CustomVoice")
+    spoken = tts_fakes.record_speech(monkeypatch, tts.qwen3.Qwen3TTSEngine)
     qwen = tts_fakes.voice("qwen3_tts_custom_voice", speaker=tts_fakes.speaker("Serena"))
     script = tts.parse_script("[A|zh-TW] 你好。\n[B|tr] Merhaba.")
     with pytest.raises(ValueError, match=r"Line 1 \(B\|tr\), voice_1: Qwen3-TTS does not speak 'tr'"):
         tts.speak(script, {1: qwen}, "*|* = 1", 48000)
-    assert not fake.named("generate_custom_voice")
+    assert spoken == []

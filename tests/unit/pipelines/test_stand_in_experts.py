@@ -31,7 +31,8 @@ MIRROR = "https://huggingface.co/beycanai/video-models/resolve/main/stand_in/"
 
 def test_the_weights_come_from_the_mirror_into_their_own_folder():
     assert stand_in.FOLDER == "stand_in"
-    assert (stand_in.HIGH, stand_in.LOW) == ("Stand-In_wan2.2_T2V_A14B_high.ckpt", "Stand-In_wan2.2_T2V_A14B_low.ckpt")
+    assert (stand_in.HIGH, stand_in.LOW) == ("Stand-In_wan2.2_T2V_A14B_high_fp32.safetensors",
+                                            "Stand-In_wan2.2_T2V_A14B_low_fp32.safetensors")
 
 
 def test_each_expert_runs_stand_in_with_its_own_file(stand_in_files):
@@ -70,6 +71,7 @@ def test_a_missing_file_is_downloaded_once_into_models_stand_in(tmp_path, monkey
     import os
 
     import folder_paths
+    import safetensors.torch
 
     monkeypatch.setattr(folder_paths, "models_dir", str(tmp_path))
     monkeypatch.setitem(folder_paths.folder_names_and_paths, stand_in.FOLDER, ([], set()))
@@ -78,7 +80,7 @@ def test_a_missing_file_is_downloaded_once_into_models_stand_in(tmp_path, monkey
 
     def download(url, path):
         fetched.append((url, path))
-        torch.save(state_dict(blocks[os.path.basename(path)]), path)
+        safetensors.torch.save_file(state_dict(blocks[os.path.basename(path)]), path)
 
     monkeypatch.setattr(stand_in, "download", download)
     identity = {"reference": torch.rand(1, 32, 32, 3), "strength": 1.0}

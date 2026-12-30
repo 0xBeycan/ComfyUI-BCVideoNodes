@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-bcvideonodes"
-version = "2.7.0"
+version = "2.8.0"
 description = "Video and audio nodes for ComfyUI: load, prepare, generate, check and save videos of any length, with their speech, voice and sound, from small nodes that work in any video pipeline. Every node is built to be fast and light on RAM and VRAM."
 authors = [{ name = "0xBeycan" }]
 license = { text = "MIT" }
@@ -12,13 +12,20 @@ requires-python = ">=3.11"
 # torch, numpy, scipy, safetensors, tqdm, Pillow, aiohttp and av (PyAV) come from the ComfyUI
 # runtime (its own requirements.txt); pinning them here would risk conflicting with ComfyUI's versions.
 # The models are native torch modules loaded from safetensors: onnx is not needed at runtime.
-dependencies = ["opencv-python"]
+# soxr: the TTS engines' reference resampler (librosa.load's, as their upstreams read a reference); tiktoken:
+# IndexTTS-2.5's tokenizer. The text normalisers the default settings need for English: zyphra-textnorm (ZONOS3-Mini,
+# every line), wetext (IndexTTS-2.5's English and Chinese lines), with inflect (VoxCPM2's `normalize`); faiss-cpu: an
+# RVC retrieval index (RVC Train builds one every run). None is in ComfyUI's environment, so they are pinned; the
+# narrower normalisers (Japanese, Spanish, Speech Edit's Chinese and Japanese) stay optional installs.
+dependencies = ["opencv-python", "soxr==1.2.0", "tiktoken==0.14.0", "zyphra-textnorm==0.4.3", "wetext==0.1.8",
+                "inflect==7.5.0", "faiss-cpu==1.15.1"]
 
 [project.optional-dependencies]
 # offline model conversion and upload (scripts/), and the tests
 dev = ["pytest==9.2.0", "pytest-testmon==2.4.1", "onnx==1.23.2", "huggingface_hub", "transformers>=5.16"]
-# the voice nodes' optional engines, each imported only by the node that needs it (docs/guide/voice.md)
-voice = ["faiss-cpu", "pyworld", "praat-parselmouth", "demucs", "scikit-learn"]
+# ZONOS3-Mini Speech Edit's word tokens of Chinese and Japanese text (ICU's word break), imported only for such text
+# (docs/guide/speech-nodes.md)
+zonos3-edit = ["pyicu-wheels==2.15.2"]
 
 [project.urls]
 Homepage = "https://github.com/0xBeycan/ComfyUI-BCVideoNodes"
@@ -47,16 +54,19 @@ ignore = ["E501", "E722", "E731", "E712", "E402", "E741"]
 [tool.ty.environment]
 root = [".."]
 
-# Optional packages, imported inside the function that uses them (README.md, Install); `name.**` also covers the
-# package's submodules.
+# Packages imported inside the function that uses them, optional ones (README.md, Install) and required ones a broken
+# install may lack; `name.**` also covers the package's submodules.
 [tool.ty.analysis]
 allowed-unresolved-imports = [
     "sageattention", "triton",
-    # the speech nodes' engines (docs/guide/speech-nodes.md, Installing the engines; docs/guide/audio-mix-and-qa.md)
-    "qwen_tts.**", "faster_qwen3_tts", "voxcpm.**", "soundfile",
-    "silero_vad", "pyloudnorm",
-    # the voice conversion and separation nodes' engines (the `voice` extra above)
-    "faiss", "pyworld", "parselmouth", "demucs.**", "sklearn.**",
+    # the TTS engines' text normalisers (docs/guide/speech-nodes.md, Installing the text normalisers)
+    "wetext", "inflect", "nemo_text_processing.**", "fugashi", "zyphra_textnorm",
+    # Speech QA's and Audio Mix's (docs/guide/audio-mix-and-qa.md); Qwen3-ForcedAligner's Japanese and Korean words
+    "silero_vad", "pyloudnorm", "nagisa", "soynlp.**",
+    # RVC's retrieval index
+    "faiss",
+    # ZONOS3-Mini Speech Edit's ICU word break (the `zonos3-edit` extra above)
+    "icu",
 ]
 
 # A `ty: ignore` that suppresses nothing fails the gate.

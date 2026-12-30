@@ -1,7 +1,8 @@
 """pipelines/rvc.py: a speech converted on its own timeline. The voice is a fake (voice_fakes), so
 what is checked is the length contract (resampled_length(n, rate in, rate out), asserted for every
-line and the whole), the lines' placement and timings, the silent gaps, the batch and channels, and
-the guards."""
+line and the whole), the lines' placement and timings, the silent gaps, the batch and channels, the
+guards, the noise from the conversion's own seeded generator (torch's global one left alone) and the float32
+precision another node left set."""
 import types
 
 import pytest
@@ -103,15 +104,14 @@ def test_guards(fake_rvc):
         voice.convert_speech(MODEL, config, speech=outside)
 
 
-def test_rmvpe_loaded_only_for_pitch_guided_rmvpe(fake_rvc, monkeypatch):
+def test_rmvpe_loaded_only_for_a_pitch_guided_voice(fake_rvc, monkeypatch):
     speech = speech_of(48000, [(0.1, 0.5)], 1.0)
-    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="rmvpe"), speech=speech)
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(), speech=speech)
     assert fake_rvc.prepared == [False]  # the fake voice has no pitch
     fake_rvc.voice = fake_voice(f0=True)
-    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, method, model=None: torch.full((frames,), 120.0).numpy())
-    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="rmvpe"), speech=speech)
-    voice.convert_speech(MODEL, voice.RVCConvertConfig(f0_method="harvest"), speech=speech)
-    assert fake_rvc.prepared == [False, True, False]
+    monkeypatch.setattr(voice, "pitch_hz", lambda audio, frames, rmvpe_model: torch.full((frames,), 120.0).numpy())
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(), speech=speech)
+    assert fake_rvc.prepared == [False, True]
 
 
 def test_peak_guard():
@@ -121,13 +121,54 @@ def test_peak_guard():
     assert voice.peak_guard(quiet) is quiet
 
 
-def test_seed_makes_it_repeatable(fake_rvc):
+def noisy_voice(fake_rvc, global_draws=False):
+    """The fake voice with noise added to every synthesis: drawn from the generator convert hands net.infer, or from
+    torch's global generator (`global_draws`), as RVC's synthesizer drew it before."""
     noisy = fake_voice()
     original = noisy.net.infer
-    noisy.net.infer = lambda *args: (original(*args)[0] + 0.01 * torch.randn(1),)
+
+    def infer(*args, generator):
+        noise = torch.randn(1) if global_draws else torch.randn(1, generator=generator)
+        return (original(*args, generator=generator)[0] + 0.01 * noise,)
+
+    noisy.net.infer = infer
     fake_rvc.voice = noisy
+    return noisy
+
+
+def test_seed_makes_it_repeatable(fake_rvc):
+    noisy_voice(fake_rvc)
     speech = speech_of(48000, [(0.1, 0.9)], 1.0)
     first = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=5), speech=speech)[1]["waveform"]
     second = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=5), speech=speech)[1]["waveform"]
     other = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=6), speech=speech)[1]["waveform"]
     assert torch.equal(first, second) and not torch.equal(first, other)
+
+
+def test_the_noise_is_the_seeded_global_generators_and_the_global_generator_is_left_alone(fake_rvc):
+    """Every line draws from one generator of the conversion's own, on the voice's device, seeded with `seed` and
+    continuing line after line: the same noise as torch's global generator seeded with `seed` (what the node did
+    before, torch.manual_seed inside fork_rng); a global draw after the node is the one it would be without it."""
+    speech = speech_of(48000, [(0.1, 0.4), (0.5, 0.9)], 1.0)
+    noisy_voice(fake_rvc, global_draws=True)
+    with torch.random.fork_rng():
+        torch.manual_seed(5)
+        before = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=5), speech=speech)[1]["waveform"]
+    noisy = noisy_voice(fake_rvc)
+    torch.manual_seed(99)
+    expected = torch.rand(3)
+    torch.manual_seed(99)
+    now = voice.convert_speech(MODEL, voice.RVCConvertConfig(seed=5), speech=speech)[1]["waveform"]
+    assert torch.equal(torch.rand(3), expected)
+    assert torch.equal(now, before)
+    assert len(noisy.net.generators) == 2 and noisy.net.generators[0] is noisy.net.generators[1]
+
+
+def test_the_conversion_runs_at_pytorchs_default_precision(fake_rvc, float32_precision, monkeypatch):
+    """Another node's job left float32 math lowered: ContentVec, the pitch and the synthesizer run at PyTorch's
+    defaults; the node's setting is back after them."""
+    seen = float32_precision.watch(monkeypatch, (fake_rvc.voice.net, "infer"))
+    theirs = float32_precision.lower()
+    voice.convert_speech(MODEL, voice.RVCConvertConfig(), speech=speech_of(48000, [(0.1, 0.9)], 1.0))
+    assert seen and all(float32_precision.at_defaults(state) for _, state in seen)
+    assert float32_precision.read() == theirs

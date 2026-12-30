@@ -13,8 +13,8 @@ other dependencies come with ComfyUI, so they are installed with `--no-deps`:
 |--------|---------|---------|
 | pyloudnorm (ITU-R BS.1770) | Audio Mix, `normalize_loudness` on | `pip install --no-deps pyloudnorm` |
 | Silero VAD | Speech Segments | `pip install --no-deps silero-vad==6.2.3` |
-| Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: transformers' native Qwen3-ASR (transformers 5.x, in ComfyUI's Python); once librosa is installed (a speech engine's), the line every engine needs complete ([Installing the engines](speech-nodes.md#installing-the-engines)) |
-| Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: transformers' Whisper; with librosa, as for Qwen3-ASR |
+| Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: the pack's own code; word times in Japanese need `pip install nagisa`, in Korean `pip install soynlp` |
+| Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: the pack's own code |
 
 ## `BCVAudioMix` — Audio Mix
 
@@ -22,7 +22,7 @@ The speech and up to four other stems (music, ambience, V2A foley) into one
 AUDIO at the master rate. Not core's Audio Merge, which cuts the second input
 to the first and peak-normalises the sum.
 
-- in: `speech` (`BCV_SPEECH`: Speech Router, RVC Convert;
+- in: `speech` (`BCV_SPEECH`: Speech Router, ZONOS3-Mini Speech Edit, RVC Convert, Seed-VC Convert;
   a plain recording goes through Speech Segments first), `stem_1` .. `stem_4`
   (AUDIO, optional)
 - widgets: `sample_rate` 48000, `length_s` -1 (the speech's length),
@@ -94,7 +94,8 @@ error rates against its text.
 
 - in: `speech` (BCV_SPEECH), `script` (BCV_SCRIPT, optional)
 - widgets: `engine` `auto` (or `qwen3-asr`, `whisper-large-v3`,
-  `breeze-asr-25`), `word_timestamps` off
+  `breeze-asr-25`), `word_timestamps` off, `precision` `INT8 ConvRot` (or
+  `BF16`)
 - out: `report` (STRING, readable), `metrics` (STRING, JSON)
 
 Each line's reference text is the script's line of the same `line_id` when a
@@ -126,14 +127,59 @@ that writes Simplified ones counts every differing character: use
 Qwen3-ForcedAligner-0.6B (11 languages: zh, en, yue, fr, de, it, ja, ko, pt,
 ru, es; a line in another language keeps `word_times` null), `whisper-large-v3`
 and `breeze-asr-25` with Whisper's own cross-attention alignment. The report
-lists them per line; `metrics` holds per line the labels, the times, the
-reference, the transcript, the counts and rates and `word_times`, and the
-overall totals.
+lists them per line; `metrics` holds the `engine` choice, the `precision` and
+`word_timestamps`, per line the labels, the times, the reference, the
+transcript, the counts and rates and `word_times`, and the overall totals.
 
-Memory: every engine is a transformers model under ComfyUI's model management
-(Qwen3-ASR and its aligner; Whisper large-v3 and Breeze-ASR-25 share one code
-path), kept in RAM and moved to the GPU for a run. The full clear drops every
-engine.
+`precision` picks each engine's weight file
+([Models](models.md#downloaded-on-first-use)): `INT8 ConvRot` (the default:
+the transformer block Linears in ComfyUI core's int8 ConvRot format, on
+core's int8 kernels, every other layer as released) or `BF16` (the release's
+own file: bf16; Whisper large-v3's fp16). The aligner loads at the ASR's
+precision. Every engine computes in bf16 where the device runs it, else in
+fp32.
 
-The engine code is written from the libraries' sources and model cards and
-tested against fakes; it has not been run against the weights yet.
+How the engines decode, as transformers 5.26 decoded them for this node
+before the pack ran them on its own code:
+
+- `qwen3-asr`: the lines in batches of 8, greedy (the release's generation
+  config), at most 512 new tokens a line; the language forced when the line
+  has one (a language it does not know raises), detected when not. A line
+  whose clip, with 512 new tokens, does not fit the model's context raises,
+  naming the line and the limit; a line still going after 512 tokens is read
+  as far as it went, with a warning in the log.
+- `whisper-large-v3`, `breeze-asr-25`: each line on its own, beam search with
+  5 beams (the transformers ASR pipeline's default), with timestamps; a line
+  past 30 s in 30 s windows, each window starting at the previous one's last
+  timestamp. The line's language is passed as its code (its primary subtag:
+  `zh-TW` is `zh`); a code Whisper does not know raises, and a line without
+  one has its language detected.
+
+Memory: every engine runs on the pack's own code under ComfyUI's model
+management (Qwen3-ASR and its aligner; Whisper large-v3 and Breeze-ASR-25
+share one code path), one per engine and precision, kept in RAM and moved to
+the GPU for a run. On CUDA each decoding step runs as a CUDA graph (Whisper's
+eagerly when `word_timestamps` is on, which reads the attention weights). The
+full clear drops every engine.
+
+The engines are tested against transformers 5.26 on tiny random weights: the
+same features, tokens, text and word times, for short and long clips, forced
+and detected languages, and batches. On the real weights (42 generated lines in
+en, zh and tr, three lines of 35-37 s) they hear what the transformers path
+heard: Qwen3-ASR and Breeze-ASR-25 every line the same, Whisper large-v3 28 of
+30 (one line lost its punctuation, one unclear line was misheard differently),
+the word times the same (median 0 ms).
+
+Speed and memory, each engine forced on every line with `word_timestamps` on,
+the node's call after a first run that loaded the engine (RTX 3090, torch 2.15
+cu134, ComfyUI 0.48.2; 28 lines of 0.9-7 s, 121 s of speech for Qwen3-ASR and
+Whisper, 14 lines, 57 s for Breeze):
+
+| Engine | BF16: time, peak VRAM | INT8 ConvRot: time, peak VRAM |
+|--------|------------------------|-------------------------------|
+| `qwen3-asr` (with its aligner) | 1.5 s, 6.5 GiB | 1.9 s, 4.2 GiB |
+| `whisper-large-v3` | 22.3 s, 3.7 GiB | 44.9 s, 2.3 GiB |
+| `breeze-asr-25` | 7.6 s, 3.7 GiB | 21.5 s, 2.3 GiB |
+
+INT8 ConvRot heard every line as BF16 did (Whisper large-v3 one line closer to
+its text); on this card it holds less VRAM and runs slower.

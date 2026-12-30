@@ -8,7 +8,7 @@ from .common import AUDIO, _chosen_file, _file_changed, _input_files, _missing_f
 UI_KEY = "bcv_speech"  # the ui payload the speech view reads (pipelines/speech_io.view_payload)
 PREVIEW_PREFIX = "bcv.speech"  # Speech Preview's files in the temp folder
 FOLDER_TYPES = ("input", "output", "temp")  # the folders an annotated file name names; none: the input folder
-SPEECH_TOOLTIP = "The speech: its audio and its lines' times (Speech Router, Speech Segments, RVC Convert, Load Speech)."
+SPEECH_TOOLTIP = "The speech: its audio and its lines' times (Speech Router, Speech Segments, ZONOS3-Mini Speech Edit, RVC Convert, Seed-VC Convert, Load Speech)."
 
 
 def _speech_files():

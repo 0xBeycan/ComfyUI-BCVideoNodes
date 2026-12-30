@@ -69,6 +69,11 @@ AV = {
     "BCVQwen3TTSCustomVoice": ("Qwen3-TTS Custom Voice", "BCVideoNodes/Audio", ("voice",)),
     "BCVVoxCPM2VoiceDesign": ("VoxCPM2 Voice Design", "BCVideoNodes/Audio", ("reference_audio",)),
     "BCVVoxCPM2Clone": ("VoxCPM2 Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVZonos3Clone": ("ZONOS3-Mini Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVZonos3Voice": ("ZONOS3-Mini Voice", "BCVideoNodes/Audio", ("voice",)),
+    "BCVIndexTTSClone": ("IndexTTS-2.5 Clone", "BCVideoNodes/Audio", ("voice",)),
+    "BCVZonos3VoiceDesign": ("ZONOS3-Mini Voice Design", "BCVideoNodes/Audio", ("design",)),
+    "BCVTTSLoRA": ("TTS LoRA", "BCVideoNodes/Audio", ("voice",)),
     "BCVSpeechRouter": ("Speech Router", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVWanS2VModelLoader": ("Wan S2V Model Loader", "BCVideoNodes/Wan/Audio", ("model",)),
     "BCVWanS2VLongVideoSampler": ("Wan S2V Long Video Sampler", "BCVideoNodes/Wan/Audio",
@@ -79,9 +84,12 @@ AV = {
     "BCVRVCLoader": ("RVC Loader", "BCVideoNodes/Audio", ("rvc_model",)),
     "BCVRVCConvert": ("RVC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVRVCGoldenPack": ("RVC Golden Pack", "BCVideoNodes/Audio", ("dataset_path", "summary")),
+    "BCVSpeechGate": ("Speech Gate", "BCVideoNodes/Audio", ("speech", "report", "metrics")),
     "BCVRVCDatasetPrep": ("RVC Dataset Prep", "BCVideoNodes/Audio", ("dataset",)),
     "BCVRVCTrain": ("RVC Train", "BCVideoNodes/Audio", ("rvc_model",)),
+    "BCVSeedVCConvert": ("Seed-VC Convert", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVSeparateAudio": ("Separate Audio", "BCVideoNodes/Audio", ("vocals", "background")),
+    "BCVZonos3SpeechEdit": ("ZONOS3-Mini Speech Edit", "BCVideoNodes/Audio", ("speech", "audio")),
     "BCVHunyuanFoleyLoader": ("HunyuanVideo-Foley Loader", "BCVideoNodes/Audio", ("hunyuan_foley",)),
     "BCVHunyuanFoley": ("HunyuanVideo-Foley", "BCVideoNodes/Audio", ("audio",)),
     "BCVLTXFoley": ("LTX Foley", "BCVideoNodes/Audio", ("audio",)),
@@ -101,11 +109,17 @@ OUTPUT = {
     "BCVSaveSpeech": ("Save Speech", "BCVideoNodes/Audio", ()),
 }
 
-# id -> (display name, category, output names, output types): the diffusion video nodes and their options
+# id -> (display name, category, output names, output types): the diffusion video nodes and their options, the
+# TTS engines' options
 VIDEO_DIFFUSION = {
     "BCVKandinskyVideoUpscale": ("Kandinsky Video Upscale", "BCVideoNodes/Video", ("images",), ("IMAGE",)),
     "BCVFlashVSRPlusUpscale": ("FlashVSR+ Upscale", "BCVideoNodes/Video", ("images",), ("IMAGE",)),
     "BCVFlashVSRPlusOptions": ("FlashVSR+ Options", "BCVideoNodes/Video", ("options",), ("FLASHVSR_PLUS_OPTIONS",)),
+    # the TTS engines' options, each node's `options`
+    "BCVQwen3TTSOptions": ("Qwen3-TTS Options", "BCVideoNodes/Audio", ("options",), ("BCV_QWEN3_TTS_OPTIONS",)),
+    "BCVVoxCPM2Options": ("VoxCPM2 Options", "BCVideoNodes/Audio", ("options",), ("BCV_VOXCPM2_OPTIONS",)),
+    "BCVZonos3Options": ("ZONOS3-Mini Options", "BCVideoNodes/Audio", ("options",), ("BCV_ZONOS3_OPTIONS",)),
+    "BCVIndexTTSOptions": ("IndexTTS-2.5 Options", "BCVideoNodes/Audio", ("options",), ("BCV_INDEXTTS_OPTIONS",)),
 }
 
 # id -> (display name, category, output names): the schedules

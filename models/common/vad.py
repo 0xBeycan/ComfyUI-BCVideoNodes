@@ -5,7 +5,11 @@
 command (libs/optional.missing_package) and never breaks the pack's import. The package ships its model
 (silero_vad.jit), so nothing is downloaded. The model runs on the CPU, as Silero runs it (a 2 MB
 TorchScript model, under a millisecond per 32 ms window), so ComfyUI's model management never holds
-it; it is built once and kept in the engines' cache until the full clear (engine.unload).
+it; it is built once and kept in the engines' cache until the full clear (engine.unload). It runs at PyTorch's
+default float32 precision whatever another node's job left set (engine.default_precision): the CPU's oneDNN
+matmuls in bfloat16 (torch.set_float32_matmul_precision("medium")) move its speech probabilities, while
+speechbrain's other import-time quirk, its TorchScript profiling executor turned off, leaves them bit for bit
+(both measured with silero-vad 6.2.3 and torch 2.15 on an arm64 CPU with bfloat16).
 """
 import torch
 
@@ -41,6 +45,7 @@ class SileroVad:
         return {MODEL_NAME: module_bytes(self.model)}
 
 
+@engine.default_precision()
 def speech_timestamps(waveform, **settings):
     """get_speech_timestamps of `waveform`, a 1-D float tensor at SAMPLE_RATE: [{"start", "end"}] in
     samples at SAMPLE_RATE. `settings` are its keyword arguments (threshold, min_speech_duration_ms,

@@ -36,8 +36,8 @@ def config_from_state_dict(state_dict):
     block counts, checked against the released XXL and XL models. Raises ValueError for anything else."""
     weight = state_dict.get("audio_embedder.proj.weight")
     if weight is None:
-        raise ValueError("this file is not a HunyuanVideo-Foley model (no audio_embedder.proj.weight); pick "
-                         "hunyuanvideo_foley.pth / hunyuanvideo_foley_xl.pth or a safetensors conversion of them.")
+        raise ValueError("this file is not a HunyuanVideo-Foley model (no audio_embedder.proj.weight); pick a "
+                         "safetensors conversion of hunyuanvideo_foley.pth / hunyuanvideo_foley_xl.pth.")
     hidden = int(weight.shape[0])
 
     def depth(prefix):

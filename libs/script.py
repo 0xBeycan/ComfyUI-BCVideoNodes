@@ -19,7 +19,7 @@ routing table says which voice slot speaks which line, by speaker and language.
 Standard library only: the node module reads the type names at import.
 """
 import re
-from typing import Any, Dict, NamedTuple, TypedDict
+from typing import Any, Dict, NamedTuple, NotRequired, Tuple, TypedDict
 
 VOICE_TYPE = "BCV_TTS_VOICE"
 
@@ -36,7 +36,9 @@ class TtsVoice(TypedDict):
     the model is loaded with (with engine and model, the key of the loaded-model cache), the language
     it speaks every line in ("" = each line's own), the generation settings, the seed (line k is
     generated with seed + its line_id), and the speaker prompt the engine computed from the
-    reference, or None."""
+    reference, or None. A voice node's voice also keeps what it was made from (`source`: its engine
+    settings and its reference AUDIO, from which the speech router makes a fine-tune's voice for a
+    language), and the TTS LoRA nodes add their LoRAs (`loras`)."""
     engine: str
     model: str
     load: Dict[str, Any]
@@ -44,6 +46,8 @@ class TtsVoice(TypedDict):
     params: Dict[str, Any]
     seed: int
     prompt: Any
+    source: NotRequired[Dict[str, Any]]
+    loras: NotRequired[Tuple[Any, ...]]
 
 
 class Route(NamedTuple):
@@ -173,13 +177,16 @@ def primary_language(code):
 # language codes -> English names: the pack's one table. The engines' own language tables (Qwen3-TTS, Qwen3-ASR)
 # are taken from it, since their models name a language by these English names; the widgets show "code — Name".
 NAMES = {
-    "ar": "Arabic", "cs": "Czech", "da": "Danish", "de": "German", "el": "Greek", "en": "English", "es": "Spanish",
-    "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fr": "French", "he": "Hebrew", "hi": "Hindi",
-    "hu": "Hungarian", "id": "Indonesian", "it": "Italian", "ja": "Japanese", "km": "Khmer", "ko": "Korean",
-    "lo": "Lao", "mk": "Macedonian", "ms": "Malay", "my": "Burmese", "nl": "Dutch", "no": "Norwegian",
-    "pl": "Polish", "pt": "Portuguese", "pt-BR": "Portuguese (Brazil)", "ro": "Romanian", "ru": "Russian",
-    "sv": "Swedish", "sw": "Swahili", "th": "Thai", "tl": "Tagalog", "tr": "Turkish", "vi": "Vietnamese",
-    "yue": "Cantonese", "zh": "Chinese", "zh-TW": "Chinese (Taiwan)",
+    "ar": "Arabic", "bg": "Bulgarian", "bn": "Bengali", "cs": "Czech", "da": "Danish", "de": "German", "el": "Greek",
+    "en": "English", "es": "Spanish", "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fr": "French",
+    "gu": "Gujarati", "he": "Hebrew", "hi": "Hindi", "hu": "Hungarian", "id": "Indonesian", "it": "Italian",
+    "ja": "Japanese", "ka": "Georgian", "km": "Khmer", "kn": "Kannada", "ko": "Korean", "lo": "Lao",
+    "mk": "Macedonian", "ml": "Malayalam", "mr": "Marathi", "ms": "Malay", "my": "Burmese", "nl": "Dutch",
+    "no": "Norwegian", "or": "Odia", "pa": "Punjabi", "pl": "Polish", "pt": "Portuguese",
+    "pt-BR": "Portuguese (Brazil)", "ro": "Romanian", "ru": "Russian", "sk": "Slovak", "sv": "Swedish",
+    "sw": "Swahili", "ta": "Tamil", "te": "Telugu", "th": "Thai", "tl": "Tagalog", "tr": "Turkish",
+    "uk": "Ukrainian", "ur": "Urdu", "vi": "Vietnamese", "yue": "Cantonese", "zh": "Chinese",
+    "zh-TW": "Chinese (Taiwan)",
 }
 
 

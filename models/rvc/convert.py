@@ -3,12 +3,14 @@
 # Copyright (c) 2023 Ftps
 # MIT License, see models/rvc/LICENSE.
 """One RVC conversion, ported from RVC-Project/Retrieval-based-Voice-Conversion-WebUI (81eed5e8,
-infer/vc/pipeline.py; harvest from 2.2.231006 infer/modules/vc/pipeline.py): the 48 Hz high-pass,
-reflect padding, pitch (rmvpe, harvest or pm), ContentVec features, index retrieval (k = 8, weights
-1 / score^2), consonant protection, the synthesizer, and the RMS envelope mix.
+infer/vc/pipeline.py): the 48 Hz high-pass, reflect padding, pitch (RMVPE), ContentVec features,
+index retrieval (k = 8, weights 1 / score^2), consonant protection, the synthesizer, and the RMS
+envelope mix.
 
 What differs from upstream, on purpose:
 
+- Pitch from RMVPE alone, upstream's default. Upstream's pm (praat-parselmouth: no Linux aarch64
+  wheel) and harvest (pyworld: no wheel for Python 3.14) are left out.
 - Exact length. Upstream crops `t_pad_tgt` samples off both ends of every segment's output; the
   output is aligned at its start but up to ~25 ms short of the input (HuBERT's
   floor((n - 400) / 320) + 1 frames), so the end loses speech, and every split segment of a long
@@ -25,14 +27,12 @@ What differs from upstream, on purpose:
 - The segment constants are upstream's fp16 tier (x_pad 3, x_query 10, x_center 60, x_max 65 s) on
   every device, so the output does not depend on the GPU.
 
-numpy and torch only at module level; scipy, pyworld and parselmouth are imported inside the
-functions that use them.
+numpy and torch only at module level; scipy is imported inside the functions that use it.
 """
 import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ...libs.optional import missing_package
 from . import hubert as hubert_features
 from . import rmvpe
 from .slicer import get_rms
@@ -48,7 +48,6 @@ F0_MAX = 1100.0
 F0_MEL_MIN = 1127 * np.log(1 + F0_MIN / 700)
 F0_MEL_MAX = 1127 * np.log(1 + F0_MAX / 700)
 RETRIEVAL_K = 8
-F0_METHODS = ("rmvpe", "harvest", "pm")
 INTERPOLATE, ZERO = "interpolate", "zero"
 UNVOICED = (INTERPOLATE, ZERO)
 # the score below which a neighbour counts as an exact match (squared L2 distance)
@@ -109,51 +108,24 @@ def coarse_f0(f0):
     return np.rint(f0_mel).astype(np.int64)
 
 
-def pitch_hz(audio, frames, method, rmvpe_model=None):
-    """f0 in Hz of 16 kHz `audio` (float64 numpy), `frames` values at 10 ms, 0 where unvoiced.
-    rmvpe_model: (network, mel extractor, device, dtype) for "rmvpe"."""
-    if method == "rmvpe":
-        assert rmvpe_model is not None  # the callers load RMVPE for the rmvpe method (loader.prepare)
-        network, mel, device, dtype = rmvpe_model
-        # float32 before the move, as upstream's rmvpe does: MPS has no float64
-        f0 = rmvpe.infer_from_audio(network, mel, torch.from_numpy(audio).float().to(device), dtype)
-    elif method == "harvest":
-        try:
-            import pyworld
-        except ImportError as error:
-            raise missing_package("pyworld (the harvest f0 method)", "python -m pip install pyworld", error) from error
-        from scipy import signal
-
-        x = audio.astype(np.double)
-        f0, t = pyworld.harvest(x, fs=SAMPLE_RATE, f0_ceil=F0_MAX, f0_floor=F0_MIN, frame_period=10)
-        f0 = signal.medfilt(pyworld.stonemask(x, f0, t, SAMPLE_RATE), 3)
-    elif method == "pm":
-        try:
-            import parselmouth
-        except ImportError as error:
-            raise missing_package("praat-parselmouth (the pm f0 method)", "python -m pip install praat-parselmouth",
-                                  error) from error
-        f0 = (parselmouth.Sound(audio, SAMPLE_RATE)
-              .to_pitch_ac(time_step=WINDOW / SAMPLE_RATE, voicing_threshold=0.6, pitch_floor=F0_MIN,
-                           pitch_ceiling=F0_MAX)
-              .selected_array["frequency"])
-        pad = (frames - len(f0) + 1) // 2
-        if pad > 0 or frames - len(f0) - pad > 0:
-            f0 = np.pad(f0, [[pad, frames - len(f0) - pad]], mode="constant")
-    else:
-        raise ValueError(f"unknown f0 method {method!r}; expected one of {', '.join(F0_METHODS)}")
+def pitch_hz(audio, frames, rmvpe_model):
+    """f0 in Hz of 16 kHz `audio` (float64 numpy) by RMVPE, `frames` values at 10 ms, 0 where unvoiced.
+    rmvpe_model: (network, mel extractor, device, dtype), loader.prepare's."""
+    network, mel, device, dtype = rmvpe_model
+    # float32 before the move, as upstream's rmvpe does: MPS has no float64
+    f0 = rmvpe.infer_from_audio(network, mel, torch.from_numpy(audio).float().to(device), dtype)
     f0 = np.asarray(f0, dtype=np.float64)[:frames]
     if f0.shape[0] < frames:
-        raise RuntimeError(f"the {method} pitch has {f0.shape[0]} frames for {frames} audio frames")
+        raise RuntimeError(f"the RMVPE pitch has {f0.shape[0]} frames for {frames} audio frames")
     return f0
 
 
-def pitch_track(audio, method, pitch_shift, unvoiced, rmvpe_model=None):
+def pitch_track(audio, pitch_shift, unvoiced, rmvpe_model):
     """(coarse bins, f0 in Hz) of the padded 16 kHz input, len // 160 frames: unvoiced frames filled
     or kept at 0 (`unvoiced`), then shifted by `pitch_shift` semitones."""
     if unvoiced not in UNVOICED:
         raise ValueError(f"unknown unvoiced_f0 {unvoiced!r}; expected one of {', '.join(UNVOICED)}")
-    f0 = pitch_hz(audio, audio.shape[0] // WINDOW, method, rmvpe_model)
+    f0 = pitch_hz(audio, audio.shape[0] // WINDOW, rmvpe_model)
     if unvoiced == INTERPOLATE:
         f0 = fill_unvoiced(f0)
     f0 = f0 * pow(2, pitch_shift / 12)
@@ -200,9 +172,9 @@ def change_rms(source, source_rate, output, output_rate, rate):
     return output * gain.numpy()
 
 
-def _synthesize(voice, hubert, segment, pitch, pitchf, sid, settings):
+def _synthesize(voice, hubert, segment, pitch, pitchf, sid, settings, generator):
     """The synthesizer's output (float32 numpy at the voice's rate) for one padded 16 kHz segment and
-    its pitch frames (None for a voice without pitch)."""
+    its pitch frames (None for a voice without pitch), its noise drawn from `generator`."""
     device, dtype = voice.device, voice.dtype
     source = torch.from_numpy(segment).to(device=device, dtype=dtype).view(1, -1)
     feats = hubert_features.extract_features(hubert, source, voice.version)
@@ -220,19 +192,21 @@ def _synthesize(voice, hubert, segment, pitch, pitchf, sid, settings):
     lengths = torch.tensor([p_len], device=device).long()
     with torch.no_grad():
         if pitch is None:
-            audio = voice.net.infer(feats, lengths, sid)[0]
+            audio = voice.net.infer(feats, lengths, sid, generator=generator)[0]
         else:
             pitch, pitchf = pitch[:, :p_len], pitchf[:, :p_len]
             if protect:
                 feats = protect_blend(feats, feats0, pitchf, settings["protect"])
-            audio = voice.net.infer(feats, lengths, pitch, pitchf, sid)[0]
+            audio = voice.net.infer(feats, lengths, pitch, pitchf, sid, generator=generator)[0]
     return audio[0, 0].float().cpu().numpy()
 
 
-def convert(voice, hubert, rmvpe_model, audio, samples_out, settings):
+def convert(voice, hubert, rmvpe_model, audio, samples_out, settings, generator=None):
     """`audio` (16 kHz mono float numpy) converted by `voice`: exactly `samples_out` float32 samples at
-    voice.sample_rate, aligned with the input. settings: pitch_shift, f0_method, index_rate,
-    protect, rms_mix_rate, speaker_id, unvoiced_f0. An input under 2 samples converts to silence."""
+    voice.sample_rate, aligned with the input. rmvpe_model: loader.prepare's RMVPE, which a
+    pitch-guided voice reads its pitch with. settings: pitch_shift, index_rate, protect,
+    rms_mix_rate, speaker_id, unvoiced_f0. The synthesizer's noise comes from `generator` (a torch.Generator on
+    voice.device; None: torch's global one, as upstream). An input under 2 samples converts to silence."""
     if audio.shape[0] < 2:
         return np.zeros(samples_out, dtype=np.float32)
     t_pad = SAMPLE_RATE * X_PAD
@@ -244,8 +218,7 @@ def convert(voice, hubert, rmvpe_model, audio, samples_out, settings):
     sid = torch.tensor([settings["speaker_id"]], device=voice.device).long()
     pitch = pitchf = None
     if voice.f0:
-        coarse, hz = pitch_track(padded, settings["f0_method"], settings["pitch_shift"], settings["unvoiced_f0"],
-                                 rmvpe_model)
+        coarse, hz = pitch_track(padded, settings["pitch_shift"], settings["unvoiced_f0"], rmvpe_model)
         pitch = torch.from_numpy(coarse).to(voice.device).unsqueeze(0)
         pitchf = torch.from_numpy(hz.astype(np.float32)).to(voice.device).unsqueeze(0)
     out = np.empty(samples_out, dtype=np.float32)
@@ -258,7 +231,7 @@ def convert(voice, hubert, rmvpe_model, audio, samples_out, settings):
         frames = slice(start // WINDOW, None if k == last else (stop + 2 * t_pad) // WINDOW)
         synthesized = _synthesize(voice, hubert, segment,
                                   None if pitch is None else pitch[:, frames],
-                                  None if pitchf is None else pitchf[:, frames], sid, settings)
+                                  None if pitchf is None else pitchf[:, frames], sid, settings, generator)
         need = out_bounds[k + 1] - out_bounds[k]
         piece = synthesized[t_pad_tgt:t_pad_tgt + need]
         if piece.shape[0] != need:

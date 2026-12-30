@@ -3,15 +3,15 @@ self-attention block, one file per Wan 2.2 T2V A14B expert (high noise, low nois
 downloaded from beycanai/video-models' stand_in/ into ComfyUI's models/stand_in/ on first use
 (models/common/download.model_path: no core loader loads them).
 
-Two layouts of the same tensors are read: the official checkpoints (`blocks.<i>.self_attn.<q|k|v>_
-loras.<down|up>.weight`, fp32, a torch pickle, read with torch's weights-only unpickler, which runs
-no code from the file) and safetensors conversions (the same keys, or with `diffusion_model.` in
-front, as Kijai's fp16 files)."""
+The files are safetensors: beycanai/video-models holds the official checkpoints' tensors unchanged
+(`blocks.<i>.self_attn.<q|k|v>_loras.<down|up>.weight`, fp32; BowenXue/Stand-In releases them as torch
+pickles), and another conversion may carry the same keys with `diffusion_model.` in front, as Kijai's
+fp16 files. Any other file is refused, so no pickle is ever read."""
 import re
 
 # each expert's file, and the models folder it goes into (and beycanai/video-models holds it in)
-HIGH = "Stand-In_wan2.2_T2V_A14B_high.ckpt"
-LOW = "Stand-In_wan2.2_T2V_A14B_low.ckpt"
+HIGH = "Stand-In_wan2.2_T2V_A14B_high_fp32.safetensors"
+LOW = "Stand-In_wan2.2_T2V_A14B_low_fp32.safetensors"
 FOLDER = "stand_in"
 
 PROJECTIONS = ("q", "k", "v")
@@ -55,15 +55,10 @@ def parse(state_dict):
 
 
 def load(path):
-    """`parse` of the file at `path`: safetensors, or a torch checkpoint read weights-only."""
-    import pickle
-
+    """`parse` of the safetensors file at `path`; any other file is refused before it is opened."""
     import comfy.utils
 
-    try:
-        state_dict = comfy.utils.load_torch_file(path, safe_load=True)
-    except pickle.UnpicklingError as error:
-        raise ValueError(f"{path}: torch's weights-only reader refuses this checkpoint (it holds more than "
-                         f"tensors, and reading it would run code from the file). Replace it with a checkpoint "
-                         f"that holds the tensors only (docs/guide/stand-in.md shows the conversion). ({error})") from error
-    return parse(state_dict)
+    if not path.lower().endswith((".safetensors", ".sft")):
+        raise ValueError(f"{path}: Stand-In weights are read from safetensors only; take the files of "
+                         f"beycanai/video-models' stand_in/ (docs/guide/stand-in.md).")
+    return parse(comfy.utils.load_torch_file(path, safe_load=True))
