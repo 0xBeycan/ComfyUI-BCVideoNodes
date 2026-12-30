@@ -5,7 +5,7 @@
 [![Comfy Registry](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.comfy.org%2Fnodes%2Fcomfyui-bcvideonodes&query=%24.downloads&label=Comfy%20Registry&suffix=%20installs&color=blue)](https://registry.comfy.org/publishers/beycanai/nodes/comfyui-bcvideonodes)
 [![License](https://img.shields.io/github/license/0xBeycan/ComfyUI-BCVideoNodes)](https://github.com/0xBeycan/ComfyUI-BCVideoNodes/blob/main/LICENSE)
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2F0xBeycan%2FComfyUI-BCVideoNodes%2Fmain%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python&color=3776AB)](https://github.com/0xBeycan/ComfyUI-BCVideoNodes/blob/main/pyproject.toml)
-[![ComfyUI](https://img.shields.io/badge/ComfyUI-tested%200.48.2-green)](https://github.com/comfyanonymous/ComfyUI)
+[![ComfyUI](https://img.shields.io/badge/ComfyUI-tested%200.50.0-green)](https://github.com/comfyanonymous/ComfyUI)
 
 [![Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2F9NN4MPxacZ%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&logo=discord&logoColor=white&label=Discord&suffix=%20members&color=5865F2)](https://discord.com/invite/9NN4MPxacZ)
 [![Civitai](https://img.shields.io/badge/Civitai-beycanai-1971C2)](https://civitai.com/user/beycanai)
