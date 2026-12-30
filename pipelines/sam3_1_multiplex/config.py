@@ -177,15 +177,16 @@ class SAM3_1MultiplexConfig:
 
     # --- [prompt] how SAM 3.1 Multiplex is run: the defaults are Meta's / easy-sam3's side ---
     # Last, so the widgets of saved workflows keep their positions.
-    # Core hands the image encoder the frames in [0, 1]. SAM 3.1 was trained on [-1, 1],
+    # Core hands the image encoder the frames in [0, 1] (ComfyUI 0.50 maps them to [-1, 1] itself, which
+    # models/sam3_1_multiplex/adapter.backbone_frame accounts for). SAM 3.1 was trained on [-1, 1],
     # (x - 0.5) / 0.5, as Meta's preprocessing and easy-sam3 feed it; the checkpoint does not
     # fold that in. On [0, 1] black reads as mid-grey and contrast is halved, so a dark,
     # blurred limb dropped out.
-    input_range: str = _choice(SIGNED_RANGE, (UNIT_RANGE, SIGNED_RANGE), "[prompt] the range of the frames SAM 3.1 Multiplex's image encoder sees, for the detector and the tracker alike. -1..1 (default): x * 2 - 1, the range SAM 3.1 was trained on; 0..1: as core hands them over, the earlier default, which halves contrast and loses dark, blurred limbs")
+    input_range: str = _choice(SIGNED_RANGE, (UNIT_RANGE, SIGNED_RANGE), "[prompt] the range of the frames SAM 3.1 Multiplex's image encoder sees, for the detector and the tracker alike. -1..1 (default): x * 2 - 1, the range SAM 3.1 was trained on; 0..1: the earlier default, which halves contrast and loses dark, blurred limbs")
     # Every propagated frame's object pointer is attended by the frames after it. Meta's SAM 3.1
-    # and easy-sam3 build it from the token of the mask the decoder selects; core from mask
+    # and easy-sam3 build it from the token of the mask the decoder selects; core before ComfyUI 0.50 from mask
     # token 0, which can describe a different mask than the one the frame shows.
-    obj_ptr_token: str = _choice(BEST_IOU, (TOKEN_0, BEST_IOU), "[prompt] which decoder token a propagated frame's object pointer, read by the frames after it, is built from. best_iou (default): the token of the mask the decoder selects (the highest predicted IoU), as Meta's SAM 3.1 and easy-sam3 do, so the pointer describes the mask the frame shows; token_0: mask token 0, core's, the earlier default")
+    obj_ptr_token: str = _choice(BEST_IOU, (TOKEN_0, BEST_IOU), "[prompt] which decoder token a propagated frame's object pointer, read by the frames after it, is built from. best_iou (default): the token of the mask the decoder selects (the highest predicted IoU), as Meta's SAM 3.1 and easy-sam3 do, so the pointer describes the mask the frame shows; token_0: core's own pointer, the earlier default: mask token 0 before ComfyUI 0.50, the same as best_iou from 0.50 on")
     # easy-sam3 encodes a propagated frame's memory from its cleaned logits; Meta's own code from
     # the decoder's, with no hole filling.
     memory_mask: str = _choice(CLEANED, (CLEANED, RAW), "[prompt] which mask logits a propagated frame's spatial memory is encoded from. cleaned (default): the ones the frame shows, after the fill_hole_area cleaning, as in easy-sam3; raw: the decoder's, before it. The frame shows the cleaned mask either way")
