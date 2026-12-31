@@ -383,7 +383,7 @@ def test_convert_fetches_its_files_and_indextts2s_keeps_one_model_and_seeds_its_
                             ("seedvc", "openai/whisper-small", (engine.WHISPER_WEIGHTS[0], *engine.WHISPER_CONFIGS)),
                             ("indextts2", "funasr/campplus", (sv.campplus.FILE,)),
                             ("indextts2", "nvidia/bigvgan_v2_22khz_80band_256x", sv.bigvgan.FILES)]
-    assert engine.DIT_FILES[0] == "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp16_fp32.safetensors"
+    assert engine.DIT_FILES[0] == "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_inference_fp16_fp32.safetensors"
     assert engine.WHISPER_WEIGHTS[0] == "encoder_fp16.safetensors"
     loaded = tts_fakes.tts._loaded[(engine.ENGINE, engine.MODEL)]
     assert list(loaded.weights) == ["whisper", "campplus", "s2m", "bigvgan"] and not loaded.runtime.half

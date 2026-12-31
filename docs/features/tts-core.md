@@ -262,7 +262,7 @@ data, named by the voice). Config, tokenizer and other non-weight files keep the
 - The smaller copies the loaders download (`scripts/slim_models.py`; the files above they are made from stay, for the
   versions before 2.8.2), a weight cast only where the code computes it in that dtype on CUDA, every other tensor's
   bytes unchanged: `separation/MelBandRoformer_fp16_fp32.safetensors`, Seed-VC's
-  `DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp16_fp32.safetensors` (weight norm folded first, its unread
+  `DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_inference_fp16_fp32.safetensors` (weight norm folded first, its unread
   embedders left out) and whisper-small's `encoder_fp16.safetensors`, each Qwen3-TTS model's
   `speech_tokenizer/model_bf16.safetensors`, `asr/zyphra-fusealign-v2/fusealign-multilingual-v2_bf16_fp32.safetensors`,
   and w2v-BERT 2.0's `model_17_layers_fp32.safetensors` and `model_17_layers_int8_convrot.safetensors` (its last 7

@@ -50,7 +50,7 @@ MODEL = "Seed-VC"
 REPO = "Plachta/Seed-VC"
 # each: the file downloaded, then the all-float32 one earlier versions downloaded
 DIT = "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned"
-DIT_FILES = (f"{DIT}_fp16_fp32.safetensors", f"{DIT}_fp32.safetensors")
+DIT_FILES = (f"{DIT}_inference_fp16_fp32.safetensors", f"{DIT}_fp32.safetensors")
 WHISPER_REPO = "openai/whisper-small"
 WHISPER_WEIGHTS = ("encoder_fp16.safetensors", "encoder_fp32.safetensors")
 WHISPER_CONFIGS = ("config.json", "preprocessor_config.json")

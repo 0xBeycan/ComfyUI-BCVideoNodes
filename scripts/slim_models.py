@@ -55,7 +55,7 @@ ENTRIES = [
     Slim("tts-models", "separation/MelBandRoformer_fp32.safetensors", "separation/MelBandRoformer_fp16_fp32.safetensors",
          "float16", keep=r"\.(gamma|freqs)$"),
     # the length regulator runs outside the autocast; s2m._UNUSED's tensors are never read
-    Slim("tts-models", f"{SEEDVC}_fp32.safetensors", f"{SEEDVC}_fp16_fp32.safetensors", "float16",
+    Slim("tts-models", f"{SEEDVC}_fp32.safetensors", f"{SEEDVC}_inference_fp16_fp32.safetensors", "float16",
          keep=r"^length_regulator\.|\.freqs$|_norm\.norm\.weight$|\.transformer\.norm\.norm\.weight$",
          drop=r"^cfm\.estimator\.(x_embedder|cond_embedder|content_mask_embedder|f0_embedder)\."
               r"|^cfm\.estimator\.input_pos|^length_regulator\.(mask_token|embedding\.)|^gpt_layer\.", fold=True),
