@@ -13,7 +13,7 @@ fvsr = Names("flashvsr_plus", {
     **refs("models.flashvsr_plus.tiny_decoder", "TCDecoder"),
     **refs("models.flashvsr_plus.wan_vae", "WanStreamDecoder"),
     **refs("models.flashvsr_plus.loader", "Decoder", "DIT_FOLDER", "VAE_FOLDER", "DIT_FILES", "LQ_FILES",
-           "CONTEXT_FILE", "TCDECODER_FILE", "WAN_VAE_FILE", "FAMILY", "unload"),
+           "CONTEXT_FILE", "TCDECODER_FILES", "WAN_VAE_FILE", "FAMILY", "unload"),
     "loader": Ref("models.flashvsr_plus.loader"),
     "DiTModel": Ref("models.flashvsr_plus.loader", "DiT"),
     **seams("models.flashvsr_plus.loader", "load_dit", "load_decoder"),

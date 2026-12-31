@@ -247,10 +247,10 @@ def write_files(root, models):
     def save(state, path, metadata=None):
         save_file({k: v.contiguous() for k, v in state.items()}, str(path), metadata=metadata)
 
-    save(checkpoint(dit, regulator), folders[engine.REPO] / engine.DIT_FILE, {"config": json.dumps(MODEL_PARAMS)})
+    save(checkpoint(dit, regulator), folders[engine.REPO] / engine.DIT_FILES[0], {"config": json.dumps(MODEL_PARAMS)})
     small = folders[engine.WHISPER_REPO]
     save({f"model.{k}": v for k, v in whisper.state_dict().items() if k.startswith("encoder.")},
-         small / engine.WHISPER_FILES[0], {"format": "pt"})
+         small / engine.WHISPER_WEIGHTS[0], {"format": "pt"})
     whisper.config.to_json_file(str(small / "config.json"))
     extractor().save_pretrained(str(small))
     save(speaker.state_dict(), folders[sv.campplus.REPO] / sv.campplus.FILE)
@@ -379,12 +379,12 @@ def test_convert_fetches_its_files_and_indextts2s_keeps_one_model_and_seeds_its_
         patch.setattr(engine, "reference_prompt", counted)
         waves = engine.convert(sources, reference, steps=2, seed=7)
     assert torch.equal(torch.get_rng_state(), before) and len(prompts) == 1
-    assert fake.fetches == [("seedvc", "Plachta/Seed-VC", (engine.DIT_FILE,)),
-                            ("seedvc", "openai/whisper-small", engine.WHISPER_FILES),
+    assert fake.fetches == [("seedvc", "Plachta/Seed-VC", (engine.DIT_FILES[0],)),
+                            ("seedvc", "openai/whisper-small", (engine.WHISPER_WEIGHTS[0], *engine.WHISPER_CONFIGS)),
                             ("indextts2", "funasr/campplus", (sv.campplus.FILE,)),
                             ("indextts2", "nvidia/bigvgan_v2_22khz_80band_256x", sv.bigvgan.FILES)]
-    assert engine.DIT_FILE == "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors"
-    assert engine.WHISPER_FILES[0] == "encoder_fp32.safetensors"
+    assert engine.DIT_FILES[0] == "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_inference_fp16_fp32.safetensors"
+    assert engine.WHISPER_WEIGHTS[0] == "encoder_fp16.safetensors"
     loaded = tts_fakes.tts._loaded[(engine.ENGINE, engine.MODEL)]
     assert list(loaded.weights) == ["whisper", "campplus", "s2m", "bigvgan"] and not loaded.runtime.half
     assert loaded.runtime.whisper.dtype == torch.float32 and not hasattr(loaded.runtime.whisper, "decoder")

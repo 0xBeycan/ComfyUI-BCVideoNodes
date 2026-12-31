@@ -5,6 +5,9 @@ config builds s2mel.pth's tensors.
 
     PYTHONPATH="$COMFYUI_DIR" python -m pytest tests/unit/models/test_tts_indextts2_s2m.py
 """
+import importlib.util
+from pathlib import Path
+
 import comfy.ops
 import torch
 from torch import nn
@@ -49,6 +52,33 @@ def test_estimator_is_seed_vcs_dit_on_s2mels_tensors():
     with torch.no_grad():
         expected = dit(x, prompt_x, torch.LongTensor([frames]), t, style, mu)
         assert torch.equal(ours.estimator(x, prompt_x, t, style, mu), expected)
+
+
+def test_the_weights_stored_as_the_solves_autocast_rounds_them_give_the_float32_files_output():
+    """scripts/slim_models.py's Seed-VC file under float16 autocast: the float32 file's velocity, bit for bit (the
+    rotary table follows the norm, which stays float32, not the Linears)."""
+    path = Path(__file__).parents[3] / "scripts" / "slim_models.py"
+    spec = importlib.util.spec_from_file_location("slim_models_s2m", path)
+    assert spec is not None and spec.loader is not None
+    slim = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(slim)
+    (entry,) = [entry for entry in slim.ENTRIES if "DiT_seed" in entry.target]
+    _, _, state = upstream(1)
+    stored, _, done = slim.recipe(entry, state, {})
+    generator = torch.Generator().manual_seed(2)
+    x, prompt_x = torch.randn(2, 6, 21, generator=generator), torch.randn(2, 6, 21, generator=generator)
+    style, mu = torch.randn(2, 8, generator=generator), torch.randn(2, 21, 24, generator=generator)
+    outputs = []
+    for weights in (state, stored):
+        model = ix.s2m.build(weights, S2MEL, OPS)
+        with torch.no_grad(), torch.autocast("cpu", dtype=torch.float16):
+            outputs.append(model.estimator(x, prompt_x, torch.tensor([0.3, 0.3]), style, mu))
+        # every Linear and convolution of the estimator is in the file as the autocast rounds it, nothing else is
+        dtypes = {module.weight.dtype for module in model.estimator.modules() if isinstance(module, (nn.Linear, nn.Conv1d))}
+        assert dtypes == {torch.float16 if weights is stored else torch.float32}
+        assert model.estimator.transformer.norm.norm.weight.dtype == torch.float32
+        assert {p.dtype for p in model.length_regulator.parameters()} == {torch.float32}
+    assert done["cast"] and torch.equal(*outputs)
 
 
 def test_length_regulator_is_interpolate_regulator():

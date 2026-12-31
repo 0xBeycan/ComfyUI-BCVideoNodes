@@ -110,7 +110,7 @@ def prompts(monkeypatch):
                                              ("BF16", "model_bf16.safetensors")])
 def test_the_files_and_the_load(models, fake, precision, name):
     assert tts.qwen3.FILES == ("config.json", "generation_config.json", "merges.txt", "tokenizer_config.json",
-                               "vocab.json", "speech_tokenizer/config.json", "speech_tokenizer/model_fp32.safetensors")
+                               "vocab.json", "speech_tokenizer/config.json")
     models("1.7B-VoiceDesign", names=(name,))  # a plain file under either name: the loader reads what the file holds
     voice = engine().make_voice(settings("design", precision=precision), None)
     assert fake.fetched == []  # every file the engine reads was there: nothing else is asked for

@@ -44,10 +44,11 @@ BATCH = 64
 BATCH_SAMPLES = 960 * SAMPLE_RATE
 REPO = "Zyphra/zyphra-fusealign-v2"
 # the file each precision loads: the int8 ConvRot one (scripts/convert_tts_models.py) or the release's
-# fusealign-multilingual-v2.safetensors, named by its precisions (the TTS engines' precision names)
+# fusealign-multilingual-v2.safetensors with cast_autocast_weights' layers in bf16 (scripts/slim_models.py; then the
+# release's own, which earlier versions downloaded), named by their precisions (the TTS engines' precision names)
 INT8, BF16 = "INT8 ConvRot", "BF16"
-FILES = {INT8: "fusealign-multilingual-v2_int8_convrot.safetensors",
-         BF16: "fusealign-multilingual-v2_fp32_bf16.safetensors"}
+FILES = {INT8: ("fusealign-multilingual-v2_int8_convrot.safetensors",),
+         BF16: ("fusealign-multilingual-v2_bf16_fp32.safetensors", "fusealign-multilingual-v2_fp32_bf16.safetensors")}
 FORMAT = "fusealign-hub/1"
 FOLDER = "asr"  # ComfyUI's model folder, as the ASR engines' (models/asr/engine.FOLDER)
 LABEL = "FuseAlign v2"
@@ -240,9 +241,9 @@ class Aligner:
 
 
 def _build(precision):
-    from ..common.download import TTS_MODELS, model_dir
+    from ..common.download import TTS_MODELS, file_held, model_dir
 
-    name = FILES[precision]
+    name = file_held(FOLDER, REPO.rsplit("/", 1)[-1], FILES[precision])
     folder = model_dir(FOLDER, REPO.rsplit("/", 1)[-1], (name,), TTS_MODELS)
     state, metadata = weights.read(os.path.join(folder, name))
     if metadata.get("format") != FORMAT:
@@ -254,6 +255,8 @@ def _build(precision):
         if prefix is None:
             raise ValueError(f"{name} holds an unexpected tensor {key!r}: use the file the node downloads.")
         parts[prefix][key.removeprefix(prefix)] = value
+    # the network computes in fp32 but for what cast_autocast_weights stores in bf16 again
+    parts["model."] = weights.widened(parts["model."])
     device = engine.compute_device()
     args, config = Args(**weights.config(metadata, "model_args")), DiaConfig.of(weights.config(metadata,
                                                                                                 "text_encoder_config"))

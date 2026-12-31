@@ -5,14 +5,14 @@ keys, names and widgets are provisional). Audio Mix makes the final audio from
 the speech and the other stems; Speech Segments turns a recording into a
 `BCV_SPEECH`; Speech QA hears each line back and scores it against its text.
 
-The engines are optional installs into ComfyUI's Python: a missing one never
-breaks the pack's import, the node that needs it says what to install. Their
-other dependencies come with ComfyUI, so they are installed with `--no-deps`:
+The engines come with the pack's requirements or are its own code; only the
+word times of two languages need an install of their own. A missing package
+never breaks the pack's import, the node that needs it says what to install:
 
 | Engine | Used by | Install |
 |--------|---------|---------|
-| pyloudnorm (ITU-R BS.1770) | Audio Mix, `normalize_loudness` on | `pip install --no-deps pyloudnorm` |
-| Silero VAD | Speech Segments | `pip install --no-deps silero-vad==6.2.3` |
+| pyloudnorm (ITU-R BS.1770) | Audio Mix, `normalize_loudness` on | nothing: in the requirements (`pyloudnorm==0.2.0`) |
+| Silero VAD | Speech Segments | nothing: in the requirements (`silero-vad==6.2.3`) |
 | Qwen3-ASR + Qwen3-ForcedAligner | Speech QA, `qwen3-asr` | nothing: the pack's own code; word times in Japanese need `pip install nagisa`, in Korean `pip install soynlp` |
 | Whisper large-v3, Breeze-ASR-25 | Speech QA, `whisper-large-v3`, `breeze-asr-25` | nothing: the pack's own code |
 

@@ -89,11 +89,12 @@ MODELS = {**BASE_MODELS, **{name: BASE_MODELS[tune.base] for name, tune in FINE_
 # sharded fine-tune's joined in bfloat16 by scripts/convert_tts_models.py), or its int8 ConvRot copy
 INT8, BF16 = "INT8 ConvRot", "BF16"
 PRECISIONS = {INT8: "model_int8_convrot.safetensors", BF16: "model_bf16.safetensors"}
-# the speech tokenizer's weights: the release's speech_tokenizer/model.safetensors, float32
-SPEECH_TOKENIZER = "speech_tokenizer/model_fp32.safetensors"
+# the speech tokenizer's weights: the release's speech_tokenizer/model.safetensors in bfloat16, the dtype it computes in;
+# then the float32 copy earlier versions downloaded
+SPEECH_TOKENIZERS = ("speech_tokenizer/model_bf16.safetensors", "speech_tokenizer/model_fp32.safetensors")
 # the files every model reads besides its talker file
 FILES = ("config.json", "generation_config.json", "merges.txt", "tokenizer_config.json", "vocab.json",
-         "speech_tokenizer/config.json", SPEECH_TOKENIZER)
+         "speech_tokenizer/config.json")
 # the loaded modules -> their tensors' prefix in the released files: a LoRA names a layer by its released name
 # (models/common/tts/lora.py); the talker and the speaker encoder keep their names below it, the codec decoder too
 LORA_PREFIXES = {"talker": "talker.", "speaker": "speaker_encoder.", "codec": "decoder."}
@@ -286,7 +287,8 @@ def _build(model, load):
     from . import codec, speaker, talker, text
 
     name = PRECISIONS[load["precision"]]
-    folder = engine.fetch(ENGINE, repo(model), FILES + (name,))
+    tokenizer_file = engine.held(ENGINE, repo(model), SPEECH_TOKENIZERS)
+    folder = engine.fetch(ENGINE, repo(model), (*FILES, tokenizer_file, name))
     config = _json(folder, "config.json")
     generation = {**SUBTALKER, **_json(folder, "generation_config.json")}
     subtalker = Sampling(generation["subtalker_temperature"], generation["subtalker_top_k"],
@@ -295,7 +297,7 @@ def _build(model, load):
     dtype = _compute_dtype(state)
     operations = speech_operations(state, dtype, engine.compute_device())
     tokenizer_config = _json(folder, "speech_tokenizer/config.json")
-    tokenizer_state, _ = weights.read(os.path.join(folder, SPEECH_TOKENIZER))
+    tokenizer_state, _ = weights.read(os.path.join(folder, tokenizer_file))
     tokenizer_state = {key: tensor.to(dtype) if tensor.is_floating_point() else tensor
                        for key, tensor in tokenizer_state.items()}
     modules = {

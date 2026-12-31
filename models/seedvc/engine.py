@@ -8,10 +8,11 @@ speech model (DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned, no f0 condi
 the voice of a reference, with no training.
 
 The files are beycanai/tts-models' copies, each weight file's name with its precision:
-- Plachta/Seed-VC: the checkpoint's `cfm` and `length_regulator` weights as safetensors (DIT_FILE; the DDP `module.`
-  of their names dropped, its config's model_params in the metadata; its unused style encoder and quantizer left out);
-- openai/whisper-small: encoder_fp32.safetensors (the encoder's tensors of the release's model.safetensors, names
-  unchanged; the decoder is left out), config.json, preprocessor_config.json (whisper.py);
+- Plachta/Seed-VC: the checkpoint's `cfm` and `length_regulator` weights as safetensors (DIT_FILES; the DDP `module.`
+  of their names dropped, its config's model_params in the metadata; its unused parts left out), the weights the
+  solve's autocast rounds stored in float16, weight norm folded first;
+- openai/whisper-small: encoder_fp16.safetensors (the encoder's tensors of the release's model.safetensors, names
+  unchanged, in float16; the decoder is left out), config.json, preprocessor_config.json (whisper.py);
 - CAMPPlus and BigVGAN v2 from IndexTTS-2.5's folders (models/common/tts/campplus.py, bigvgan.py): one copy for both
   engines.
 
@@ -31,7 +32,7 @@ Precision as upstream picks it on a GPU: on a CUDA device ComfyUI runs fp16 on, 
 loads it so on every device) and the S2M solve under float16 autocast (its --fp16, on by default, on every device);
 elsewhere every model computes in float32, which upstream does not do on the CPU. CAMPPlus, the length regulator and BigVGAN compute in float32, as upstream. The
 call runs at PyTorch's default float32 precision whatever another node's job left set (engine.default_precision).
-No int8 file: every weight is the release's precision."""
+Elsewhere the float16 weights are widened to float32. No int8 file."""
 import json
 import os
 from typing import Any, NamedTuple
@@ -47,9 +48,12 @@ from . import whisper
 ENGINE = "seedvc"
 MODEL = "Seed-VC"
 REPO = "Plachta/Seed-VC"
-DIT_FILE = "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp32.safetensors"
+# each: the file downloaded, then the all-float32 one earlier versions downloaded
+DIT = "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned"
+DIT_FILES = (f"{DIT}_inference_fp16_fp32.safetensors", f"{DIT}_fp32.safetensors")
 WHISPER_REPO = "openai/whisper-small"
-WHISPER_FILES = ("encoder_fp32.safetensors", "config.json", "preprocessor_config.json")
+WHISPER_WEIGHTS = ("encoder_fp16.safetensors", "encoder_fp32.safetensors")
+WHISPER_CONFIGS = ("config.json", "preprocessor_config.json")
 SAMPLE_RATE = 22050
 HOP = 256  # the mel's hop: samples per frame
 REFERENCE_SECONDS = 25  # main() cuts the reference to its first 25 s
@@ -78,18 +82,20 @@ def half_precision(device):
 def _build():
     import comfy.ops
 
-    main = engine.fetch(ENGINE, REPO, (DIT_FILE,))
-    whisper_dir = engine.fetch(ENGINE, WHISPER_REPO, WHISPER_FILES)
+    dit_file = engine.held(ENGINE, REPO, DIT_FILES)
+    main = engine.fetch(ENGINE, REPO, (dit_file,))
+    whisper_file = engine.held(ENGINE, WHISPER_REPO, WHISPER_WEIGHTS)
+    whisper_dir = engine.fetch(ENGINE, WHISPER_REPO, (whisper_file, *WHISPER_CONFIGS))
     campplus_dir = engine.fetch(campplus.FOLDER, campplus.REPO, (campplus.FILE,))
     bigvgan_dir = engine.fetch(bigvgan.FOLDER, bigvgan.REPO, bigvgan.FILES)
-    device = engine.make_room(engine.files_bytes(main, (DIT_FILE,)) + engine.files_bytes(whisper_dir, WHISPER_FILES[:1])
+    device = engine.make_room(engine.files_bytes(main, (dit_file,)) + engine.files_bytes(whisper_dir, (whisper_file,))
                               + engine.files_bytes(campplus_dir, (campplus.FILE,))
                               + engine.files_bytes(bigvgan_dir, bigvgan.FILES[:1]))
     half = half_precision(device)
-    encoder, extract = whisper.load(whisper_dir, WHISPER_FILES[0], torch.float16 if half else torch.float32)
+    encoder, extract = whisper.load(whisper_dir, whisper_file, torch.float16 if half else torch.float32)
     plain = comfy.ops.disable_weight_init  # the float32 models, computed in their files' float32
-    state, metadata = weights.read(os.path.join(main, DIT_FILE))
-    flow = s2m.build(state, weights.config(metadata), plain)
+    state, metadata = weights.read(os.path.join(main, dit_file))
+    flow = s2m.build(state if half else weights.widened(state), weights.config(metadata), plain)
     speaker = campplus.build(weights.read(os.path.join(campplus_dir, campplus.FILE))[0], plain)
     with open(os.path.join(bigvgan_dir, bigvgan.FILES[1]), encoding="utf-8") as f:
         config = json.load(f)
