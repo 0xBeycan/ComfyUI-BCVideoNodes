@@ -922,10 +922,10 @@ def test_the_turkish_qwen3_files_are_where_the_engine_reads_them():
     copies = {entry.target[len(folder):]: entry.source for entry in entries if isinstance(entry, convert.Copy)}
     assert (join.target, join.repo, join.dtype) == (folder + "model_bf16.safetensors", "erkamk/qwen3-0.6b-tr",
                                                     "bfloat16")
-    assert set(engine.FILES) <= set(copies) and "model.safetensors.index.json" not in copies.values()
+    assert {*engine.FILES, engine.SPEECH_TOKENIZERS[1]} <= set(copies) and "model.safetensors.index.json" not in copies.values()
     # each copy under its upstream path, the speech tokenizer's weights named by their precision
     assert {name: source for name, source in copies.items() if name != source} == {
-        engine.SPEECH_TOKENIZER: "speech_tokenizer/model.safetensors"}
+        engine.SPEECH_TOKENIZERS[1]: "speech_tokenizer/model.safetensors"}
     assert {join.target, int8.target} == {folder + name for name in engine.PRECISIONS.values()}
     # the 0.6B recipe: the same layers as Qwen's 0.6B-Base, from the joined file this job makes first
     assert (int8.source, int8.upstream, int8.layers, int8.count) == (join.target, None, official.layers, official.count)
@@ -952,7 +952,7 @@ def test_the_indextts2_files_are_the_ones_its_engine_reads_where_it_reads_them()
     engine = indextts2.engine
     fetched = [(engine.REPO, name) for name in (*engine.GPT_FILES.values(), *engine.FILES, *engine.MATRIX_FILES,
                                                 *{name for files in engine.CLASSIFIER_FILES.values() for name in files})]
-    fetched += [(engine.W2V_REPO, name) for name in (*engine.W2V_WEIGHTS.values(), *engine.W2V_CONFIGS)]
+    fetched += [(engine.W2V_REPO, name) for name in (*(files[1] for files in engine.W2V_WEIGHTS.values()), *engine.W2V_CONFIGS)]
     fetched += [(engine.CAMPPLUS_REPO, engine.CAMPPLUS_FILE)]
     fetched += [(engine.BIGVGAN_REPO, name) for name in engine.BIGVGAN_FILES]
     made = {entry.target for entry in convert.ENTRIES if entry.target.startswith(f"tts/{engine.ENGINE}/")}
@@ -963,7 +963,8 @@ def test_the_seedvc_files_are_the_ones_its_engine_reads_where_it_reads_them():
     """Seed-VC's own files under tts/seedvc/ (its speech model and Whisper-small), and the CAMPPlus and BigVGAN files
     it reads from IndexTTS-2.5's folders, which the job makes once."""
     engine = seedvc.engine
-    fetched = [(engine.REPO, engine.DIT_FILE), *((engine.WHISPER_REPO, name) for name in engine.WHISPER_FILES)]
+    fetched = [(engine.REPO, engine.DIT_FILES[1]),
+               *((engine.WHISPER_REPO, name) for name in (engine.WHISPER_WEIGHTS[1], *engine.WHISPER_CONFIGS))]
     made = {entry.target for entry in convert.ENTRIES if entry.target.startswith(f"tts/{engine.ENGINE}/")}
     assert made == {f"tts/{engine.ENGINE}/{repo.replace('/', '--')}/{name}" for repo, name in fetched}
     targets = {entry.target for entry in convert.ENTRIES}
@@ -993,13 +994,13 @@ def test_the_zonos3_runtime_files_are_where_its_engine_reads_them():
 def test_the_fusealign_files_are_where_its_aligner_reads_them():
     aligner = fusealign.aligner
     folder = f"{aligner.FOLDER}/{aligner.REPO.rsplit('/', 1)[-1]}/"
-    (copy,) = [entry for entry in convert.ENTRIES if entry.target == folder + aligner.FILES[aligner.BF16]]
+    (copy,) = [entry for entry in convert.ENTRIES if entry.target == folder + aligner.FILES[aligner.BF16][1]]
     assert isinstance(copy, convert.Copy) and copy.repo == aligner.REPO
     # the release's file, named by its precisions (the network fp32, the bulk; Dia's text encoder bf16), and its int8
     # ConvRot file, made from it
-    assert (copy.source, aligner.FILES[aligner.BF16]) == ("fusealign-multilingual-v2.safetensors",
+    assert (copy.source, aligner.FILES[aligner.BF16][1]) == ("fusealign-multilingual-v2.safetensors",
                                                          "fusealign-multilingual-v2_fp32_bf16.safetensors")
-    (int8,) = [entry for entry in convert.ENTRIES if entry.target == folder + aligner.FILES[aligner.INT8]]
+    (int8,) = [entry for entry in convert.ENTRIES if entry.target == folder + aligner.FILES[aligner.INT8][0]]
     assert isinstance(int8, convert.Int8) and int8.source == copy.target
 
 
@@ -1287,12 +1288,12 @@ def test_every_weight_file_a_loader_opens_is_named_by_its_precision():
     assert weights - set(upload.RENAMES.values()) - set(upload.SEEDVC_ADDS) == int8
     assert {target for target in int8 if target.startswith("asr/")} == {
         *(f"{folder}model_int8_convrot.safetensors" for folder, *_ in convert.ASR_INT8),
-        f"asr/zyphra-fusealign-v2/{fusealign.aligner.FILES[fusealign.aligner.INT8]}"}
+        f"asr/zyphra-fusealign-v2/{fusealign.aligner.FILES[fusealign.aligner.INT8][0]}"}
     # the release copies the job does not make: where their loaders read them
     released = set(upload.RENAMES.values()) - targets
     qwen = qwen3.engine
     assert released == {*(f"tts/qwen3_tts/{qwen.repo(model).replace('/', '--')}/{name}" for model in qwen.BASE_MODELS
-                          for name in (qwen.PRECISIONS[qwen.BF16], qwen.SPEECH_TOKENIZER)),
+                          for name in (qwen.PRECISIONS[qwen.BF16], qwen.SPEECH_TOKENIZERS[1])),
                         f"tts/voxcpm2/{loaders.voxcpm2.REPO.replace('/', '--')}/{loaders.voxcpm2.MODEL_FILES['BF16']}",
                         *(f"asr/{repo.rsplit('/', 1)[-1]}/{loaders.qwen3_asr.WEIGHTS}"
                           for repo in (loaders.qwen3_asr.Qwen3Asr.REPO, loaders.qwen3_asr.Qwen3Asr.ALIGNER_REPO)),
@@ -1300,7 +1301,7 @@ def test_every_weight_file_a_loader_opens_is_named_by_its_precision():
                           for engine in (loaders.whisper.WhisperAsr, loaders.whisper.BreezeAsr))}
     # the files the RVC and separation loaders open, as the job makes them
     assert {f"rvc_base/{loaders.rvc.HUBERT_DIR}/{loaders.hubert.WEIGHTS}", f"rvc_base/{loaders.rvc.RMVPE_FILE}",
-            f"separation/{loaders.roformer.KIM_FILE}", "separation/htdemucs_ft/04573f0d_fp16.safetensors"} <= targets
+            f"separation/{loaders.roformer.KIM_FILES[1]}", "separation/htdemucs_ft/04573f0d_fp16.safetensors"} <= targets
 
 
 def test_the_moving_commit_renames_the_rows_and_drops_the_deleted_files_alone():

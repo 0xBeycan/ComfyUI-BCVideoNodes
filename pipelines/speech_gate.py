@@ -4,7 +4,7 @@ recording or a generated corpus becomes a clean training set for RVC Dataset Pre
 The gates, each off at its off value (the widgets' tooltips):
 - duration: the line's length in seconds;
 - loudness: the RMS level of the line's own samples, every channel, in dBFS (0 dBFS: a full-scale square wave). RMS, not
-  LUFS: the pack's LUFS meter (pyloudnorm, Audio Mix) is an optional install and measures nothing under 400 ms;
+  LUFS: the pack's LUFS meter (pyloudnorm, Audio Mix) measures nothing under 400 ms;
 - speaker similarity: the cosine of CAMPPlus' embeddings (models/common/speaker.py) of the line and of reference_audio,
   both mono at 16 kHz; needs reference_audio;
 - CER: Speech QA's character error rate of the line (its metrics, matched by line_id); needs the metrics.

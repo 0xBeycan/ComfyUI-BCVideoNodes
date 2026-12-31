@@ -230,7 +230,7 @@ class BCVSeparateAudio:
         return {
             "required": {
                 "audio": ("AUDIO", {"tooltip": "The audio to split (a driving video's soundtrack, for example)."}),
-                "separator": (list(SEPARATORS), {"default": ROFORMER, "tooltip": "mel_band_roformer_kim: Kim's vocal Mel-Band-RoFormer (models/separation/MelBandRoformer_fp32.safetensors). htdemucs_ft: Demucs v4 fine-tuned, its vocals model alone (models/separation/htdemucs_ft/04573f0d_fp16.safetensors; no demucs package needed). Each is downloaded there on first use."}),
+                "separator": (list(SEPARATORS), {"default": ROFORMER, "tooltip": "mel_band_roformer_kim: Kim's vocal Mel-Band-RoFormer (models/separation/MelBandRoformer_fp16_fp32.safetensors). htdemucs_ft: Demucs v4 fine-tuned, its vocals model alone (models/separation/htdemucs_ft/04573f0d_fp16.safetensors; no demucs package needed). Each is downloaded there on first use."}),
                 "overlap": ("INT", {"default": 2, "min": 1, "max": 8, "step": 1, "tooltip": "Mel-Band-RoFormer: how many 8 s chunks cover each sample (more: smoother seams, slower). htdemucs_ft uses demucs' own 25 % overlap."}),
             }
         }

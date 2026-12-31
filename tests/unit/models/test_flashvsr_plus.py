@@ -259,7 +259,7 @@ def test_each_file_lands_in_and_loads_from_its_path_in_the_video_models_repo(com
     monkeypatch.setattr(download, "download", fake_download)
     files = [*((fvsr.DIT_FOLDER, name) for name in (*fvsr.DIT_FILES.values(), *fvsr.LQ_FILES.values(),
                                                      fvsr.CONTEXT_FILE)),
-             (fvsr.VAE_FOLDER, fvsr.TCDECODER_FILE), (fvsr.VAE_FOLDER, fvsr.WAN_VAE_FILE)]
+             (fvsr.VAE_FOLDER, fvsr.TCDECODER_FILES[0]), (fvsr.VAE_FOLDER, fvsr.WAN_VAE_FILE)]
     models = comfy_folders / "models"
     paths = [fvsr.loader._path(folder, name) for folder, name in files]
     expected = ["diffusion_models/flashvsr_plus/flashvsr_plus_turbo_dit_int8_convrot.safetensors",
@@ -267,7 +267,7 @@ def test_each_file_lands_in_and_loads_from_its_path_in_the_video_models_repo(com
                 "diffusion_models/flashvsr_plus/flashvsr_plus_turbo_lq_proj_in_bf16.safetensors",
                 "diffusion_models/flashvsr_plus/flashvsr_plus_base_lq_proj_in_bf16.safetensors",
                 "diffusion_models/flashvsr_plus/flashvsr_plus_prompt_context_bf16.safetensors",
-                "vae/flashvsr_plus_tcdecoder.safetensors", "vae/wan_2.1_vae.safetensors"]
+                "vae/flashvsr_plus_tcdecoder_bf16.safetensors", "vae/wan_2.1_vae.safetensors"]
     base = "https://huggingface.co/beycanai/video-models/resolve/main/"
     assert sorted(fetched) == sorted((base + path, str(models / path)) for path in expected)
     assert sorted(paths) == sorted(str(models / path) for path in expected)

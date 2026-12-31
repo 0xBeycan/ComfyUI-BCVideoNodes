@@ -555,3 +555,15 @@ def test_pieces_aria2_is_refused_are_kept_and_the_error_says_where(host, tmp_pat
     dl.download(host.url, str(path))
     assert_downloaded(host, path)
     assert host.sent < SIZE
+
+
+def test_an_earlier_versions_file_is_used_where_it_is_and_the_new_one_wins(comfy_folders):
+    """file_held: names[0] when none is there, the earlier file when only it is, names[0] once it is there too."""
+    names = ("new_fp16.safetensors", "old_fp32.safetensors")
+    folder = comfy_folders / "models" / "tts" / "engine" / "repo"
+    folder.mkdir(parents=True)
+    assert dl.file_held("tts", "engine/repo", names) == names[0]
+    (folder / names[1]).write_bytes(b"")
+    assert dl.file_held("tts", "engine/repo", names) == names[1]
+    (folder / names[0]).write_bytes(b"")
+    assert dl.file_held("tts", "engine/repo", names) == names[0]

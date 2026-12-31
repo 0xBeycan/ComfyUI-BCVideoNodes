@@ -990,7 +990,7 @@ def write_checkpoint(path, net, state, fmt="fusealign-hub/1", extra=None, int8=F
 def checkpoint_path(root, precision="BF16"):
     folder = root / "asr" / "zyphra-fusealign-v2"
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / fa.FILES[precision]
+    return folder / fa.FILES[precision][0]
 
 
 def test_the_checkpoint_is_built_kept_and_dropped(monkeypatch, asr_folders):
@@ -1061,7 +1061,7 @@ def test_the_checkpoint_downloads_from_the_mirror(monkeypatch, asr_folders):
 
     monkeypatch.setattr(fa.download, "download", download)
     fa.load(fa.BF16)
-    assert fetched == [f"https://huggingface.co/beycanai/tts-models/resolve/main/asr/zyphra-fusealign-v2/{fa.FILES[fa.BF16]}"]
+    assert fetched == [f"https://huggingface.co/beycanai/tts-models/resolve/main/asr/zyphra-fusealign-v2/{fa.FILES[fa.BF16][0]}"]
 
 
 @pytest.mark.parametrize("fmt, extra, message", [

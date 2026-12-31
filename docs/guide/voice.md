@@ -133,8 +133,8 @@ gate passes. Each gate is off at its off value, written in its tooltip:
 | `min_similarity` | the cosine (-1 to 1) of the CAMPPlus speaker embeddings of the line and of `reference_audio`, both mono at 16 kHz; a line under 45 ms has none and is dropped | cosine | 0 |
 | `max_cer` | the line's character error rate in Speech QA's `metrics`, matched by `line_id`; a line Speech QA did not score (no reference text) is dropped | ratio (0.05: 5 %) | 0 |
 
-The loudness is RMS, not LUFS: the pack's LUFS meter (pyloudnorm, Audio Mix's) is an optional install
-and measures nothing shorter than 400 ms. `min_similarity` needs `reference_audio` and `max_cer` needs
+The loudness is RMS, not LUFS: the pack's LUFS meter (pyloudnorm, Audio Mix's)
+measures nothing shorter than 400 ms. `min_similarity` needs `reference_audio` and `max_cer` needs
 `metrics`: a gate set without its input is an error. The figures are measured whatever the gates are
 set to (the similarity whenever `reference_audio` is connected, the CER and WER whenever `metrics` is),
 so a first run with the gates off shows where to set them. The defaults are not yet tuned on data: the

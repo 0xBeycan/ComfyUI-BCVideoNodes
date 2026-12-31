@@ -20,7 +20,7 @@ content features -> the 22.05 kHz 80-band mel BigVGAN voices.
   zero and get no velocity, as upstream holds them at zero, and are cut from the result.
 
 The parameter names are the checkpoints' `net`: `cfm.estimator.` (here `estimator.`) and `length_regulator.`, the
-weight-normalised layers folded. The weights are float32, as released."""
+weight-normalised layers folded. The weights are float32, as released, or those a float16 solve rounds in float16 (Seed-VC's file)."""
 import math
 
 import torch
@@ -243,7 +243,8 @@ class DiT(torch.nn.Module):
     def _rope(self, frames, device):
         """The rotary table of `frames` positions on `device`, built once per length and kept: a solve's steps read the
         same tensor, and a CUDA graph of the step (flow.euler) captures no copy from the CPU."""
-        key = (frames, self.transformer.norm.project_layer.weight.dtype, device)
+        # the norm's own dtype: the Linears beside it may be stored in the solve's autocast dtype
+        key = (frames, self.transformer.norm.norm.weight.dtype, device)
         if self._rope_key != key:
             self._rope_key, self._rope_table = key, _rope(frames, self.head_dim, key[1], device)
         return self._rope_table

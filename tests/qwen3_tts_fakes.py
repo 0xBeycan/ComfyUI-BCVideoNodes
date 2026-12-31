@@ -193,7 +193,7 @@ def place(model):
 
 def write(folder, model, names=("model_bf16.safetensors",)):
     """The tiny `model`'s files in `folder`, its talker file under each of `names`: (the state dicts written, {file:
-    state}; the MimiModel whose tensors speech_tokenizer/model_fp32.safetensors holds)."""
+    state}; the MimiModel whose tensors speech_tokenizer/model_bf16.safetensors holds)."""
     import comfy.ops
     import torch
     from safetensors.torch import save_file
@@ -222,7 +222,7 @@ def write(folder, model, names=("model_bf16.safetensors",)):
         decoder.decoder[-1].conv.weight.mul_(0.05)  # keeps the random wave inside the final clamp
     encoder = mimi()
     tokenizer_state = {**_codec_names(decoder.state_dict()), **mimi_names(encoder.state_dict())}
-    written = {"speech_tokenizer/model_fp32.safetensors": tokenizer_state}
+    written = {"speech_tokenizer/model_bf16.safetensors": tokenizer_state}
     written.update({name: state for name in names})
     for name, tensors in written.items():
         save_file({k: v.contiguous() for k, v in tensors.items()}, os.path.join(folder, name))

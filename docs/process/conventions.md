@@ -62,6 +62,11 @@ both packs name is defined outside it.
    between) downloads itself on first use into its ComfyUI model folder
    (`models/common/download.py`), from a beycanai Hugging Face repository, never from upstream: a
    file published upstream is copied there (or its conversion uploaded) and the URL points there.
+   The file holds each tensor in the dtype the code computes it in on CUDA (float32 only where it
+   really computes in float32) and no tensor the code never reads: whatever the size, a larger file
+   is download, disk, RAM and load time for nothing. A file without a part of its model says what it
+   holds in its name (`encoder`, `17_layers`), and the whole model stays in the repository beside it.
+   A file made smaller (`scripts/slim_models.py`) must give the old one's output, bit for bit, on the same inputs.
    A widget that picks the file lists its default before the first download
    (`models/kandinsky6_vsr/loader.choices`). A model loaded with core's loader nodes (diffusion
    models, VAEs, text encoders, CLIP vision, LoRAs) is never downloaded;

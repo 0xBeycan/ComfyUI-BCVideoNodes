@@ -60,6 +60,14 @@ def fetch(engine, repo, files):
     return model_dir(TTS_FOLDER, _tts_path(engine, repo), files, TTS_MODELS)
 
 
+def held(engine, repo, names):
+    """The file of `names` (one model's: the one downloaded, then its earlier copies) to `fetch`: the first one there,
+    names[0] when none is (download.file_held)."""
+    from .download import file_held
+
+    return file_held(TTS_FOLDER, _tts_path(engine, repo), names)
+
+
 def lora_files(engine):
     """The LoRA files of the TTS engine `engine`, by their path below its loras/ folder (ComfyUI/models/tts/<engine>/
     loras/, in every tts folder ComfyUI has; subfolders included): its .safetensors files, sorted."""

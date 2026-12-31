@@ -292,6 +292,18 @@ def model_file(folder, name, repo):
     return model_path(folder, name, f"{repo_url(repo)}{folder}/{name}")
 
 
+def file_held(folder, path, names):
+    """The file of `names` (one model's, the one the pack downloads first, then its earlier copies: larger, the same
+    model) to load from the folder `path` ("" for the model folder itself) of the model folder `folder`: the first one
+    that is there, so a copy already downloaded is not downloaded again; names[0] when none is."""
+    from .folders import model_folder
+
+    model_folder(folder)
+    roots = folder_paths.get_folder_paths(folder)
+    return next((name for name in names if any(os.path.isfile(os.path.join(root, path, name)) for root in roots)),
+                names[0])
+
+
 def model_dir(folder, path, files, repo):
     """The folder `path` (a "/" path) of the model folder `folder` holding every file of `files` (paths inside
     it): the first of ComfyUI's `folder` folders (models/<folder> and the extra model paths) where it does;
