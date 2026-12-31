@@ -1,6 +1,6 @@
 """The error a library imported on use raises when it is not installed: the pack imports such a library
-(an optional one: Silero VAD, pyloudnorm, a TTS engine's Japanese or Spanish normaliser; or a requirement an
-install left out: faiss, zyphra-textnorm, wetext) inside the function that needs it, so a missing one never
+(an optional one: a TTS engine's Japanese or Spanish normaliser; or a requirement an install left out: faiss,
+Silero VAD, pyloudnorm, zyphra-textnorm, wetext) inside the function that needs it, so a missing one never
 breaks the pack's import and fails only the node that needs it, with the command that installs it."""
 
 

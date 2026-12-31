@@ -52,7 +52,8 @@ says where to get it). With [aria2](https://aria2.github.io) installed (optional
 download faster ([Models](docs/guide/models.md#faster-downloads-with-aria2)). The previews are plain JavaScript in
 `web/js/`, which ComfyUI serves; nothing to build. The four TTS engines of the speech nodes
 (Qwen3-TTS, VoxCPM2, ZONOS3-Mini, IndexTTS-2.5) are the pack's own code; the text normalisers English
-needs, and `faiss-cpu` for RVC's retrieval index, come with the requirements, and the narrower ones
+needs, `faiss-cpu` for RVC's retrieval index, `silero-vad` (Speech Segments) and `pyloudnorm` (Audio Mix's
+loudness target) come with the requirements, and the narrower normalisers
 (Japanese, Spanish, Speech Edit's Chinese and Japanese) are optional installs, imported only when a line needs them
 ([Installing the text normalisers](docs/guide/speech-nodes.md#installing-the-text-normalisers)).
 
@@ -228,8 +229,7 @@ The model weights keep their own licences:
 | FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | Apache-2.0 (Wan-AI) |
 
-The optional audio engines are the user's installs, not part of this package:
-silero-vad and pyloudnorm are MIT.
+silero-vad and pyloudnorm, installed with the requirements, are MIT.
 
 The person detector's weights (YOLOv10x) are AGPL-3.0. Running them locally
 is unaffected; offering a service over a network that runs them (a hosted

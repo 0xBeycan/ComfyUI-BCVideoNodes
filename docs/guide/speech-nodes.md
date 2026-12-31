@@ -714,8 +714,8 @@ take).
   Chinese and Japanese, ICU's words of each run of Han or kana (an optional
   install, [below](#installing-the-text-normalisers)). A line over 30 s, or
   whose text is over 1022 UTF-8 bytes, is timed in chunks routed by the
-  words the ASR hears in it and Silero VAD's speech regions (`silero-vad`,
-  an optional install: [Audio Mix and QA](audio-mix-and-qa.md)). The other
+  words the ASR hears in it and Silero VAD's speech regions
+  ([Audio Mix and QA](audio-mix-and-qa.md)). The other
   lines (no text, as Speech Segments' lines, or another language) are timed
   by the pack's ASR engines as Speech QA picks them (Qwen3-ASR with its
   aligner, Whisper large-v3 for the languages that aligner does not time,

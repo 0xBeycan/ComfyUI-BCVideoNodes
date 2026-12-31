@@ -1,8 +1,8 @@
 """Silero VAD (snakers4/silero-vad, MIT): the speech of 16 kHz mono audio, for Speech Segments
 (pipelines/speech_qa.py).
 
-`silero-vad` is an optional engine, imported on first use: a missing package raises with its install
-command (libs/optional.missing_package) and never breaks the pack's import. The package ships its model
+`silero-vad` is a requirement of the pack, imported on first use: where an install left it out, it raises with its
+install command (libs/optional.missing_package) and never breaks the pack's import. The package ships its model
 (silero_vad.jit), so nothing is downloaded. The model runs on the CPU, as Silero runs it (a 2 MB
 TorchScript model, under a millisecond per 32 ms window), so ComfyUI's model management never holds
 it; it is built once and kept in the engines' cache until the full clear (engine.unload). It runs at PyTorch's
