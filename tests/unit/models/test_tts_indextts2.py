@@ -593,9 +593,9 @@ def write_files(root, stop_bias=-1.0):
         "".join(f"{base64.b64encode(bytes([i])).decode()} {i}\n" for i in range(256)), encoding="utf-8")
     w2v = folders[ix.W2V_REPO]
     semantic = randomize(Wav2Vec2BertModel(Wav2Vec2BertConfig.from_dict(W2V)), 10, scale=0.2).state_dict()
-    save(semantic, w2v / ix.W2V_WEIGHTS["BF16"])
+    save(semantic, w2v / ix.W2V_WEIGHTS["BF16"][0])
     # its int8 ConvRot file: the layers' attention and feed-forward Linears (scripts/convert_tts_models.py)
-    save(tts_fakes.int8_convrot(semantic, W2V_LINEARS.search), w2v / ix.W2V_WEIGHTS["INT8 ConvRot"])
+    save(tts_fakes.int8_convrot(semantic, W2V_LINEARS.search), w2v / ix.W2V_WEIGHTS["INT8 ConvRot"][0])
     (w2v / "config.json").write_text(json.dumps(W2V))
     (w2v / "preprocessor_config.json").write_text(json.dumps(PREPROCESSOR))
     save(randomize(ix.CAMPPlus(OPS), 11, scale=0.02).state_dict(), folders[ix.CAMPPLUS_REPO] / ix.CAMPPLUS_FILE)
@@ -697,7 +697,7 @@ def test_each_precision_loads_its_gpt_and_w2v_bert_files_and_speaks(fake, precis
     assert ix.PRECISIONS == ("INT8 ConvRot", "BF16") and ix.GPT_FILES[precision] in ("gpt_int8_convrot.safetensors",
                                                                                       "gpt_bf16.safetensors")
     assert fake.fetches == [("indextts2", "IndexTeam/IndexTTS-2.5", (ix.GPT_FILES[precision], *ix.FILES)),
-                            ("indextts2", "facebook/w2v-bert-2.0", (ix.W2V_WEIGHTS[precision], *ix.W2V_CONFIGS)),
+                            ("indextts2", "facebook/w2v-bert-2.0", (ix.W2V_WEIGHTS[precision][0], *ix.W2V_CONFIGS)),
                             ("indextts2", "funasr/campplus", (ix.CAMPPLUS_FILE,)),
                             ("indextts2", "nvidia/bigvgan_v2_22khz_80band_256x", ix.BIGVGAN_FILES)]
     assert v["load"] == {"precision": precision} and v["lang"] == "" and v["model"] == "IndexTTS-2.5"

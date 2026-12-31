@@ -9,7 +9,7 @@ ConvNeXt blocks -> SnakeBeta conv decoder (8 x 5 x 4 x 3) -> clamped to [-1, 1].
 line decodes in windows: `codec.decode_windowed(decoder.decode, frames, WINDOW, LEFT_CONTEXT,
 decoder.samples_per_frame)`, as upstream's chunked_decode (300 frames, 25 before each window).
 
-Its tensors are speech_tokenizer/model_fp32.safetensors' `decoder.*`, loaded with `drop` and `rename`; its layers come
+Its tensors are speech_tokenizer/model_bf16.safetensors' `decoder.*`, loaded with `drop` and `rename`; its layers come
 from the `operations` passed in (comfy.ops), its RMSNorm from the core (rounding as upstream's); `config` is that
 file's config.json `decoder_config`.
 
@@ -24,7 +24,7 @@ import torch.nn.functional as F
 
 from ..common.tts.blocks import MLP, Attention, LlamaConfig, RMSNorm, Rope
 
-# the decoder's keys in speech_tokenizer/model_fp32.safetensors
+# the decoder's keys in speech_tokenizer/model_bf16.safetensors
 PREFIX = "decoder."
 # the decoder quantizer's encoder-side projections: in the file, never used to decode
 UNUSED = ("decoder.quantizer.rvq_first.input_proj.weight", "decoder.quantizer.rvq_rest.input_proj.weight")
@@ -35,7 +35,7 @@ EPSILON = 1e-5
 
 
 def drop(key):
-    """True for a key of speech_tokenizer/model_fp32.safetensors the decoder does not hold."""
+    """True for a key of speech_tokenizer/model_bf16.safetensors the decoder does not hold."""
     return not key.startswith(PREFIX) or key in UNUSED
 
 

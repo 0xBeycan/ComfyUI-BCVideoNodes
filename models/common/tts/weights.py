@@ -26,6 +26,13 @@ def read(path):
     return state, metadata or {}
 
 
+def widened(state):
+    """`state` with its float16 and bfloat16 tensors in float32 (exact), for a model computed in float32 whose file
+    stores the weights a CUDA autocast rounds already rounded."""
+    return {key: tensor.float() if tensor.dtype in (torch.float16, torch.bfloat16) else tensor
+            for key, tensor in state.items()}
+
+
 def config(metadata, key="config"):
     """The JSON stored under `key` in a model file's metadata."""
     if key not in metadata:

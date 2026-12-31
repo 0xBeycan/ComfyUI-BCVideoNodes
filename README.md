@@ -224,7 +224,7 @@ The model weights keep their own licences:
 | RVC pretrained_v2 (RVC Train) | `f0G*_fp16.safetensors`, `f0D*_fp16.safetensors` | MIT card (lj1995)*; trained on VCTK (CC-BY-4.0) |
 | ContentVec (RVC's hubert_base) | `hubert_base/model_fp16.safetensors` | MIT card (lj1995)*; ContentVec MIT |
 | RMVPE | `rmvpe_fp16.safetensors` | MIT card (lj1995)*; trained partly on M4Singer-derived audio (CC BY-NC-SA 4.0) |
-| Mel-Band-RoFormer (Kim) | `MelBandRoformer_fp32.safetensors` | MIT |
+| Mel-Band-RoFormer (Kim) | `MelBandRoformer_fp16_fp32.safetensors` | MIT |
 | htdemucs_ft (its vocals model) | `htdemucs_ft/04573f0d_fp16.safetensors` | unclear for the weights (the author's README: trained on MusDB, partly research-only, and Meta-internal data); demucs' code is MIT |
 | FlashVSR+ | `flashvsr_plus_*.safetensors` | Apache-2.0 (OpenImagingLab) |
 | Wan 2.1 VAE | `wan_2.1_vae.safetensors` | Apache-2.0 (Wan-AI) |

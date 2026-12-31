@@ -23,7 +23,8 @@ DIT_DIR = "flashvsr_plus"
 DIT_FILES = {mode: f"{DIT_DIR}/flashvsr_plus_{mode}_dit_int8_convrot.safetensors" for mode in config.MODES}
 LQ_FILES = {mode: f"{DIT_DIR}/flashvsr_plus_{mode}_lq_proj_in_bf16.safetensors" for mode in config.MODES}
 CONTEXT_FILE = f"{DIT_DIR}/flashvsr_plus_prompt_context_bf16.safetensors"
-TCDECODER_FILE = "flashvsr_plus_tcdecoder.safetensors"
+# the file downloaded, then the float32 one earlier versions downloaded
+TCDECODER_FILES = ("flashvsr_plus_tcdecoder_bf16.safetensors", "flashvsr_plus_tcdecoder.safetensors")
 WAN_VAE_FILE = "wan_2.1_vae.safetensors"
 # the DiT's dtypes (the official runs bf16)
 DIT_DTYPES = [torch.bfloat16, torch.float32]
@@ -155,8 +156,10 @@ def load_decoder(kind):
             raise ValueError(f"{path} is not the Wan 2.1 VAE; delete it so the file of {REPO} is downloaded again.")
         return Decoder(model.patcher, model, model.vae_dtype)
 
+    from ..common.download import file_held
+
     if kind == "tiny":
-        return _held(TCDECODER_KIND, _path(VAE_FOLDER, TCDECODER_FILE), tiny)
+        return _held(TCDECODER_KIND, _path(VAE_FOLDER, file_held(VAE_FOLDER, "", TCDECODER_FILES)), tiny)
     if kind == "vae":
         return _held(WAN_VAE_KIND, _path(VAE_FOLDER, WAN_VAE_FILE), vae)
     raise ValueError(f"decoder must be tiny or vae; got {kind!r}.")

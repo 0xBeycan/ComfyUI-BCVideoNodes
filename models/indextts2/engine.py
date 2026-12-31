@@ -17,8 +17,8 @@ its precision:
   feat1_fp32.safetensors and feat2_fp32.safetensors (MATRIX_FILES), for the text emotion qwen0.6bemo4-merge/
   (qwen_emotion.FILES, as released, its weights as model_bf16.safetensors; with INT8 ConvRot
   model_int8_convrot.safetensors: its 28 blocks' Linears in int8 ConvRot, its token table and norms as released);
-- facebook/w2v-bert-2.0: model_fp32.safetensors (the release's model.safetensors; only its first 17 layers are
-  built) or, with INT8 ConvRot, model_int8_convrot.safetensors (its layers' attention and feed-forward Linears in
+- facebook/w2v-bert-2.0: model_17_layers_fp32.safetensors (the release's model.safetensors without the last 7
+  layers, which nothing reads) or, with INT8 ConvRot, model_17_layers_int8_convrot.safetensors (its layers' attention and feed-forward Linears in
   int8 ConvRot, every other tensor as released), config.json, preprocessor_config.json;
 - funasr/campplus: campplus_cn_common_fp32.safetensors; nvidia/bigvgan_v2_22khz_80band_256x:
   bigvgan_generator_fp32.safetensors (the checkpoint's generator) and config.json.
@@ -87,8 +87,10 @@ TOKENIZER = "multilingual_zh_ja_yue_char_del.tiktoken"
 CODEC, S2MEL, STATS = "codec_fp32.safetensors", "s2mel_fp32.safetensors", "wav2vec2bert_stats_fp32.safetensors"
 FILES = (CODEC, S2MEL, STATS, TOKENIZER)
 W2V_REPO, W2V_CONFIGS = "facebook/w2v-bert-2.0", ("config.json", "preprocessor_config.json")
-# w2v-BERT's weights and QwenEmotion's files each `precision` loads
-W2V_WEIGHTS = {INT8: "model_int8_convrot.safetensors", BF16: "model_fp32.safetensors"}
+# w2v-BERT's weights (the 17 layers read; then the whole model earlier versions downloaded) and QwenEmotion's files
+# each `precision` loads
+W2V_WEIGHTS = {INT8: ("model_17_layers_int8_convrot.safetensors", "model_int8_convrot.safetensors"),
+               BF16: ("model_17_layers_fp32.safetensors", "model_fp32.safetensors")}
 CLASSIFIER_FILES = {INT8: (qwen_emotion.INT8_WEIGHTS, *qwen_emotion.FILES[1:]), BF16: qwen_emotion.FILES}
 # CAMPPlus' and BigVGAN's files, in this engine's folder (Seed-VC reads them there too)
 CAMPPLUS_REPO, CAMPPLUS_FILE = campplus.REPO, campplus.FILE
@@ -149,7 +151,8 @@ def _json(folder, name):
 def _build(load):
     import comfy.ops
 
-    gpt_file, w2v_file = GPT_FILES[load["precision"]], W2V_WEIGHTS[load["precision"]]
+    gpt_file = GPT_FILES[load["precision"]]
+    w2v_file = engine.held(ENGINE, W2V_REPO, W2V_WEIGHTS[load["precision"]])
     main = engine.fetch(ENGINE, REPO, (gpt_file, *FILES))
     w2v = engine.fetch(ENGINE, W2V_REPO, (w2v_file, *W2V_CONFIGS))
     campplus_dir = engine.fetch(ENGINE, CAMPPLUS_REPO, (CAMPPLUS_FILE,))

@@ -259,6 +259,14 @@ data, named by the voice). Config, tokenizer and other non-weight files keep the
   `tts/indextts2/IndexTeam--IndexTTS-2.5/qwen0.6bemo4-merge/model_int8_convrot.safetensors` (QwenEmotion's 28 blocks,
   196). The fp32 sources are told bfloat16 (convert_to_quant 1.3.4 writes no float32 label; core computes each layer
   in its loader's dtype) and every layer the recipe leaves out keeps its source's dtype and bytes.
+- The smaller copies the loaders download (`scripts/slim_models.py`; the files above they are made from stay, for the
+  versions before 2.8.2), a weight cast only where the code computes it in that dtype on CUDA, every other tensor's
+  bytes unchanged: `separation/MelBandRoformer_fp16_fp32.safetensors`, Seed-VC's
+  `DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned_fp16_fp32.safetensors` (weight norm folded first, its unread
+  embedders left out) and whisper-small's `encoder_fp16.safetensors`, each Qwen3-TTS model's
+  `speech_tokenizer/model_bf16.safetensors`, `asr/zyphra-fusealign-v2/fusealign-multilingual-v2_bf16_fp32.safetensors`,
+  and w2v-BERT 2.0's `model_17_layers_fp32.safetensors` and `model_17_layers_int8_convrot.safetensors` (its last 7
+  layers, never read, left out).
 - The ASR engines' weights: `asr/Qwen3-ASR-1.7B-hf/model_bf16.safetensors`,
   `asr/Qwen3-ForcedAligner-0.6B-hf/model_bf16.safetensors`, `asr/whisper-large-v3/model_fp16.safetensors`,
   `asr/Breeze-ASR-25/model_bf16.safetensors`; and their int8 ConvRot files, `model_int8_convrot.safetensors` beside
