@@ -186,5 +186,5 @@ def visual_state_dict(state_dict):
         out[key] = value
     if not out:
         raise ValueError(f"this file holds no Synchformer visual extractor ({PREFIX}* keys); pick "
-                         f"synchformer_fp32.safetensors or another safetensors conversion of synchformer_state_dict.pth.")
+                         f"synchformer_visual_fp16_fp32.safetensors or another safetensors conversion of synchformer_state_dict.pth.")
     return out

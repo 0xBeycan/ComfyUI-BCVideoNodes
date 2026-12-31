@@ -30,8 +30,8 @@ The node names, keys and widgets are provisional until the owner confirms them.
 - widgets: `model` (the diffusion transformer: `hunyuanvideo_foley_int8_convrot.safetensors`
   XXL, the default, or `hunyuanvideo_foley_xl_int8_convrot.safetensors` XL, or another file in
   `models/foley`: an fp8 conversion; XXL or XL is read from the weights), `vae`
-  (`vae_128d_48k_fp32.safetensors`, the default, or a conversion), `synchformer`
-  (`synchformer_fp32.safetensors`, the default, or a conversion), `siglip2` (`siglip2-base-patch16-512`, the default) and `clap`
+  (`vae_128d_48k_decoder_fp32.safetensors`, the default, or a conversion), `synchformer`
+  (`synchformer_visual_fp16_fp32.safetensors`, the default, or a conversion), `siglip2` (`siglip2-base-patch16-512`, the default) and `clap`
   (`larger_clap_general`, the default): folders holding the Hugging Face repositories
 - out: `hunyuan_foley`
 
@@ -44,16 +44,17 @@ below).
 | File or folder | In beycanai/video-models' `foley/` | Source |
 |----------------|------------------------------------|--------|
 | `hunyuanvideo_foley_int8_convrot.safetensors`, `hunyuanvideo_foley_xl_int8_convrot.safetensors` | yes | int8 convrot conversions (below) of `tencent/HunyuanVideo-Foley`'s two transformers |
-| `vae_128d_48k_fp32.safetensors`, `synchformer_fp32.safetensors` | yes | `tencent/HunyuanVideo-Foley`'s `vae_128d_48k.pth` and `synchformer_state_dict.pth`, their tensors unchanged |
-| `siglip2-base-patch16-512/` (config, weights, tokenizer) | yes | `google/siglip2-base-patch16-512` |
-| `larger_clap_general/` (config, weights, tokenizer) | yes | `laion/larger_clap_general` (its `pytorch_model.bin`'s tensors as `model.safetensors`) |
+| `vae_128d_48k_decoder_fp32.safetensors`, `synchformer_visual_fp16_fp32.safetensors` | yes | `tencent/HunyuanVideo-Foley`'s `vae_128d_48k.pth` (its decoder alone, tensors unchanged) and `synchformer_state_dict.pth` (its visual extractor alone, the weights its fp16 autocast rounds on CUDA in fp16; fp32 on other devices) |
+| `siglip2-base-patch16-512/` (config, weights, tokenizer) | yes | `google/siglip2-base-patch16-512` (its vision tower alone, as `vision_model_fp32.safetensors`) |
+| `larger_clap_general/` (config, weights, tokenizer) | yes | `laion/larger_clap_general` (its `pytorch_model.bin`'s text model alone, as `text_model_fp32.safetensors`) |
 | fp8 / fp16 safetensors conversions (same weight names) | no: put them there yourself | `phazei/HunyuanVideo-Foley` |
 
 The widgets list the files by name: `vae` the files with "vae" in their name,
 `synchformer` those with "synch", `model` the others; `siglip2` and `clap` the
 folders with a `config.json`. Only SigLIP2's vision tower and CLAP's text model
 are loaded, by the pack's own port of them (no transformers model class), from
-the folder's `config.json`, `model.safetensors` and, for CLAP, `tokenizer.json`.
+the folder's `config.json`, its weights (the tower's own file above, or the source repository's
+`model.safetensors`) and, for CLAP, `tokenizer.json`.
 
 The models are loaded once and kept while the same files are asked for, under
 ComfyUI's model management: kept on the offload device, brought to the GPU

@@ -108,13 +108,13 @@ def test_the_loader_lists_models_foley(monkeypatch, tmp_path):
     assert required["model"][0] == ["hunyuanvideo_foley_int8_convrot.safetensors",
                                     "hunyuanvideo_foley_xl_fp8_e4m3fn.safetensors",
                                     "hunyuanvideo_foley_xl_int8_convrot.safetensors"]
-    assert required["vae"][0] == ["vae_128d_48k_fp32.safetensors"]
-    assert required["synchformer"][0] == ["synchformer_fp32.safetensors", "synchformer_state_dict_fp16.safetensors"]
+    assert required["vae"][0] == ["vae_128d_48k_decoder_fp32.safetensors"]
+    assert required["synchformer"][0] == ["synchformer_state_dict_fp16.safetensors", "synchformer_visual_fp16_fp32.safetensors"]
     assert required["siglip2"][0] == required["clap"][0] == ["larger_clap_general", "siglip2-base-patch16-512"]
     # the defaults: the XXL transformer (the owner's pick until the two are compared), each other part's one file
     assert defaults("BCVHunyuanFoleyLoader") == {
-        "model": "hunyuanvideo_foley_int8_convrot.safetensors", "vae": "vae_128d_48k_fp32.safetensors",
-        "synchformer": "synchformer_fp32.safetensors", "siglip2": "siglip2-base-patch16-512", "clap": "larger_clap_general"}
+        "model": "hunyuanvideo_foley_int8_convrot.safetensors", "vae": "vae_128d_48k_decoder_fp32.safetensors",
+        "synchformer": "synchformer_visual_fp16_fp32.safetensors", "siglip2": "siglip2-base-patch16-512", "clap": "larger_clap_general"}
 
 
 def test_before_any_download_the_loader_lists_beycanais_files(monkeypatch, tmp_path):
@@ -125,8 +125,8 @@ def test_before_any_download_the_loader_lists_beycanais_files(monkeypatch, tmp_p
     required = spec("BCVHunyuanFoleyLoader")["required"]
     assert required["model"][0] == ["hunyuanvideo_foley_int8_convrot.safetensors",
                                     "hunyuanvideo_foley_xl_int8_convrot.safetensors"]
-    assert (required["vae"][0], required["synchformer"][0]) == (["vae_128d_48k_fp32.safetensors"],
-                                                                ["synchformer_fp32.safetensors"])
+    assert (required["vae"][0], required["synchformer"][0]) == (["vae_128d_48k_decoder_fp32.safetensors"],
+                                                                ["synchformer_visual_fp16_fp32.safetensors"])
     assert required["siglip2"][0] == required["clap"][0] == ["larger_clap_general", "siglip2-base-patch16-512"]
 
 

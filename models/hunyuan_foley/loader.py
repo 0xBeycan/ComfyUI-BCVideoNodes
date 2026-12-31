@@ -3,11 +3,12 @@
 
 models/foley holds the diffusion transformer (a safetensors conversion of tencent/HunyuanVideo-Foley's
 hunyuanvideo_foley.pth or hunyuanvideo_foley_xl.pth, fp8 and int8 convrot ones included), the DAC VAE and
-Synchformer (vae_128d_48k.pth's and synchformer_state_dict.pth's tensors as safetensors, or another conversion),
+Synchformer (vae_128d_48k.pth's decoder and synchformer_state_dict.pth's visual extractor as safetensors, or another conversion),
 and two folders with the Hugging Face repositories google/siglip2-base-patch16-512 and laion/larger_clap_general
-(their config, weights and tokenizer files; CLAP's pytorch_model.bin as model.safetensors). Weight files are
+(their config, weights and tokenizer files; the weights of the tower read alone, or the
+repository's model.safetensors). Weight files are
 safetensors only: the released pickles are never read. The files of beycanai/video-models' foley/ (DOWNLOADS: the
-two transformers as int8 convrot conversions, the others with their tensors unchanged; the weights are under the
+two transformers as int8 convrot conversions, the others without the parts nothing reads (scripts/slim_models.py); the weights are under the
 Tencent Hunyuan Community License) are listed by the loader's widgets before they are there, and the one picked
 is downloaded into models/foley on first use."""
 import os
@@ -30,14 +31,19 @@ MODEL, VAE, SYNCHFORMER = "model", "vae", "synch"
 # the files and folders of beycanai/video-models' foley/, downloaded into models/foley when picked and missing: the
 # widgets' defaults (the XXL transformer, the default until the two are compared) and the XL transformer
 DEFAULT_MODEL, XL_MODEL = "hunyuanvideo_foley_int8_convrot.safetensors", "hunyuanvideo_foley_xl_int8_convrot.safetensors"
-DEFAULT_VAE, DEFAULT_SYNCHFORMER = "vae_128d_48k_fp32.safetensors", "synchformer_fp32.safetensors"
+DEFAULT_VAE = "vae_128d_48k_decoder_fp32.safetensors"  # the decoder alone: nothing reads the encoder
+# the visual extractor alone, the weights its float16 autocast rounds on CUDA stored in float16
+DEFAULT_SYNCHFORMER = "synchformer_visual_fp16_fp32.safetensors"
 DEFAULT_SIGLIP2, DEFAULT_CLAP = "siglip2-base-patch16-512", "larger_clap_general"
 DOWNLOADS = (DEFAULT_MODEL, XL_MODEL, DEFAULT_VAE, DEFAULT_SYNCHFORMER)
-# each folder's files (all its source repository's but the README)
+# an encoder folder's weights: the tower the nodes read, then the source repository's whole model
+SIGLIP2_WEIGHTS = ("vision_model_fp32.safetensors", "model.safetensors")
+CLAP_WEIGHTS = ("text_model_fp32.safetensors", "model.safetensors")
+# each folder's files (its source repository's but the README and the unread tower)
 DOWNLOAD_FOLDERS = {
-    DEFAULT_SIGLIP2: ("config.json", "model.safetensors", "preprocessor_config.json", "special_tokens_map.json",
+    DEFAULT_SIGLIP2: ("config.json", SIGLIP2_WEIGHTS[0], "preprocessor_config.json", "special_tokens_map.json",
                       "tokenizer.json", "tokenizer.model", "tokenizer_config.json"),
-    DEFAULT_CLAP: ("config.json", "merges.txt", "preprocessor_config.json", "model.safetensors", "special_tokens_map.json",
+    DEFAULT_CLAP: ("config.json", "merges.txt", "preprocessor_config.json", CLAP_WEIGHTS[0], "special_tokens_map.json",
                    "tokenizer.json", "tokenizer_config.json", "vocab.json"),
 }
 # the model center family of a loaded set: its kind names the files beside the transformer, the transformer's path
@@ -144,20 +150,25 @@ def load_dac(path):
 
 
 def load_synchformer(path):
-    """Synchformer's visual extractor of `path`, float32 (run under float16 autocast on CUDA)."""
+    """Synchformer's visual extractor of `path`, run under float16 autocast on CUDA (its weights as the file stores
+    them: DEFAULT_SYNCHFORMER's in float16 but for the norms and embeddings) and in float32 elsewhere."""
+    import comfy.model_management as mm
     import comfy.utils
 
-    state_dict = {key: value.float() for key, value in
-                  synchformer_module.visual_state_dict(comfy.utils.load_torch_file(path, safe_load=True)).items()}
+    from ..common.tts import weights
+
+    state_dict = synchformer_module.visual_state_dict(comfy.utils.load_torch_file(path, safe_load=True))
+    if mm.get_torch_device().type != "cuda":
+        state_dict = weights.widened(state_dict)
     with torch.device("meta"):
         visual = synchformer_module.SynchformerVisual()
     return _loaded_module(visual, state_dict, f"Synchformer {os.path.basename(path)}")
 
 
-def _encoder(path, module, what):
+def _encoder(path, module, names, what):
     """The module `module` (clap_text or siglip_vision) of the Hugging Face folder `path`: built on the meta device
-    from its config.json with ComfyUI's casting operations, its weights (model.safetensors, below the module's
-    PREFIX; the other tower's are not read into it) assigned in float32."""
+    from its config.json with ComfyUI's casting operations, its weights (the first file of `names` there, below the
+    module's PREFIX; another tower's are not read into it) assigned in float32."""
     import json
 
     import comfy.ops
@@ -165,7 +176,8 @@ def _encoder(path, module, what):
 
     with open(os.path.join(path, "config.json"), encoding="utf-8") as f:
         cfg = module.config(json.load(f))
-    weights = comfy.utils.load_torch_file(os.path.join(path, "model.safetensors"), safe_load=True)
+    name = next((name for name in names if os.path.isfile(os.path.join(path, name))), names[0])
+    weights = comfy.utils.load_torch_file(os.path.join(path, name), safe_load=True)
     state_dict = {key[len(module.PREFIX):]: value.float() for key, value in weights.items()
                   if key.startswith(module.PREFIX)}
     with torch.device("meta"):
@@ -175,12 +187,12 @@ def _encoder(path, module, what):
 
 def load_siglip(path):
     """SigLIP2's vision tower of the Hugging Face folder `path` (the text tower is not loaded), float32."""
-    return _encoder(path, siglip_module, "SigLIP2")
+    return _encoder(path, siglip_module, SIGLIP2_WEIGHTS, "SigLIP2")
 
 
 def load_clap(path):
     """(CLAP's text model, its tokenizer) of the Hugging Face folder `path`, float32."""
-    return _encoder(path, clap_module, "CLAP"), clap_module.tokenizer(path)
+    return _encoder(path, clap_module, CLAP_WEIGHTS, "CLAP"), clap_module.tokenizer(path)
 
 
 def compute_dtype():
